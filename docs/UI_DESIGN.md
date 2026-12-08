@@ -1,0 +1,614 @@
+# Octopus — UI and frontend design
+
+**Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
+**Date:** 2026-12-08
+**Inputs:** `PRODUCT_SPEC.md` v0.2 (approved), ADR-0001…0006, `ARCHITECTURE.md` §1a (canonical conventions, which this document follows), §5.3, §7 and §10 (proposed). Revised after lead review (decisions recorded in §10).
+**Scope:** Experience, information architecture, screens, frontend architecture, graph library spike, accessibility, performance, testing, milestone mapping. Design only; no application code. All examples use the synthetic DGE scenario ("Demo PM", "Education Ontology"). Nothing here is DGE-specific: every type, label, colour and icon shown comes from workspace ontology data.
+
+---
+
+## 1. Experience principles and visual direction
+
+### 1.1 Principles
+1. **The graph is home.** Every list item, insight, citation and brief line resolves to nodes or relationships and opens them on the canvas in one click or keystroke (`G` from anywhere opens the graph focused on the current context).
+2. **Answers before administration.** Capture and editing never block on completeness. Drafts are saved and flagged "incomplete". Required fields only block when a record becomes active.
+3. **Calm density.** Consultants scan a lot of information. Use a tight 4 px spacing grid, 13–14 px body text, quiet chrome and strong hierarchy. Show metadata on demand, not by default.
+4. **Truthful by construction.** Unknown is shown as "Unknown", never as 0, blank or a missing edge. Pending, assumption and proposal states are always shown with a text label.
+5. **Keyboard first, pointer friendly.** Every action can be reached from the command palette (⌘K / Ctrl+K). Every drag has a single-pointer alternative (WCAG 2.5.7).
+6. **Never move the user's things.** Layout, selection, scroll position, open panels and draft edits survive live updates, AI actions and refetches.
+7. **AI is a colleague in a side panel, not a takeover.** All core manual flows work with AI disabled or unavailable.
+
+### 1.2 Visual direction
+- **Character:** "ink on paper". Neutral warm-grey surfaces, one deep ink-teal accent (the product identity), and node colours taken from the ontology. Chrome stays monochrome so ontology colours carry meaning on the canvas.
+- **Typography:** Inter (variable, with tabular numerals for counts, dates and percentages) for UI. JetBrains Mono for IDs, typed change payloads and keyboard hints. Fonts are **self-hosted** in the bundle: no font CDN or other third-party request (CLAUDE.md, external services). Scale: 12 / 13 / 14 / 16 / 20 / 24 px, with only two weights (450 and 600).
+- **Colour tokens** (CSS variables mapped to Tailwind, one set per theme):
+
+| Token group | Examples | Notes |
+|---|---|---|
+| Surface | `--bg`, `--surface-1/2/3`, `--border-subtle`, `--border-strong` | Warm greys. Dark theme uses deep blue-grey, not pure black |
+| Text | `--fg`, `--fg-muted`, `--fg-faint` | Every text and background pair is ≥ 4.5:1. `--fg-faint` is only for non-essential text at ≥ 3:1 |
+| Accent | `--accent`, `--accent-fg`, `--focus-ring` | Focus ring is 2 px, ≥ 3:1 against adjacent colours (WCAG 2.4.13 as a stretch goal) |
+| Semantic | `--ok`, `--warn`, `--danger`, `--info` | Always paired with an icon and text |
+| Claim | `--claim-pending`, `--claim-disputed`, `--claim-internal` | Used with a glyph and label, never alone |
+| Ontology palette | `--onto-1 … --onto-16` | A curated set of 16 hues, each tuned for light and dark (≥ 3:1 against the canvas). Type and badge editors pick from this palette (see Issues §I-7) |
+
+- **Light and dark** themes come from the same tokens. The default follows the OS setting and can be toggled with `⌘⇧L`. The canvas restyles from the tokens without re-running layout.
+- **Motion:** 120–180 ms ease-out for panels and highlights. No bouncing or spring physics on the canvas. Live-update arrivals get a single 600 ms halo. `prefers-reduced-motion` turns animation into instant changes. Layout never animates on its own; it animates only when the user explicitly runs a layout.
+
+### 1.3 Showing claim dimensions and Internal Only without noise
+Claim dimensions use one shared component, **ClaimMarks**, in two densities.
+
+- **Compact (lists, canvas, table cells):** shows marks only for *notable* values, as glyph + short label (the label hides at narrow widths but stays in the accessible name):
+
+| Dimension | Notable values shown compactly | Glyph + label |
+|---|---|---|
+| Claim type | observation, assumption, proposal, assessment | `◔ Obs` · `◇ Assumption` · `◈ Proposal` · `◎ Assessment` (fact shows nothing) |
+| Verification | verified, disputed | `✓ Verified` · `⚠ Disputed` (unverified shows nothing compactly but is counted in filters and home) |
+| Lifecycle | pending, superseded, expired, invalidated, archived | Dashed outline + `Pending` text. Other values show a text tag |
+| Origin | ai_extracted, ai_inferred | `✦ AI` with "accepted by X" in the tooltip |
+| Distribution | internal_only | `⊘ Internal only` tag |
+| Staleness (derived, M3) | past staleness period | `↻ Reconfirm` |
+
+- **Full (inspector claim row, opened with `i` or a click):** shows all five dimensions as labelled fields, plus provenance (`asserted_by`, `recorded_at`, `last_confirmed_at`), evidence count and confidence (assessments and assumptions only). This satisfies G09 ("every claim shows…") without filling every row with five chips.
+- **Internal Only is not shown as a padlock.** It controls distribution, not access (ADR-0002, §4.5). It uses an "outbound blocked" glyph `⊘` with the text "Internal only". Its tooltip explains: "Visible to all workspace members. Excluded from exports, client handovers and templates." The UI never says "private", "restricted" or "secure".
+- **Effective classification** is shown where it differs from the record value: "Internal only (from evidence)".
+
+## 2. Information architecture and routes
+
+### 2.1 Routes (TanStack Router, typed search params)
+```text
+/workspaces                      workspace picker (members' workspaces only)
+/workspaces/new                  create workspace (org-level permission; data flag choice)
+/w/:workspaceId/home             jobs-first home
+/w/:workspaceId/graph            ?focus=<nodeId>&depth=1|2&p=<perspectiveId>&asOf=YYYY-MM-DD
+                                 &sel=n:<id>,r:<id>&view=canvas|table&path=<idA>,<idB>
+                                 &f=<encoded filter state>
+/w/:workspaceId/entities/:nodeId               entity page  (#brief opens the brief tab)
+/w/:workspaceId/relationships/:relId           redirects to /graph?sel=r:<id>&focus=<source>
+/w/:workspaceId/groups[/:groupId]              group management (editors and admins; read-only for viewers)
+/w/:workspaceId/ontology/{types|relationships|badges|assessments|templates}[/:key]
+/w/:workspaceId/changes                        Change Set inbox (pending, applied, rejected)
+/w/:workspaceId/changes/:changeSetId           review screen
+/w/:workspaceId/capture                        paste notes (M3) · CSV import (M1) at /capture/import
+/w/:workspaceId/perspectives
+/w/:workspaceId/admin/{members|roles|governance|audit}
+```
+- The workspace ID is in every URL. Changing it **clears the whole TanStack Query cache, the Zustand stores (except theme), the undo stack and the AI conversation** (A06, SEC03).
+- A non-member workspace or a foreign or unknown record ID shows the **same** "Not found" page with the same copy and timing. It never says "no access" (W01).
+- Graph URLs are shareable within a workspace. They encode the view, never facts.
+
+### 2.2 Global shell
+```text
+┌────────────────────────────────────────────────────────────────────────────────────┐
+│ ◉ Octopus  [DGE ▾ · SYNTHETIC]   ⌕ Search or command…  ⌘K        ⇅ 3 pending  ✦ AI  ◐ ⓤ │
+├──────┬─────────────────────────────────────────────────────────────┬───────────────┤
+│ ⌂ Home│                                                             │ Octopus AI    │
+│ ◎ Graph│                     route outlet                            │ (collapsible, │
+│ ⇅ Changes│                                                           │  ⌘J)          │
+│ ✚ Capture│                                                           │               │
+│ ▤ Perspectives│                                                      │               │
+│ ◫ Groups│                                                            │               │
+│ ⛭ Ontology│                                                          │               │
+│ ⚙ Admin │                                                            │               │
+└──────┴─────────────────────────────────────────────────────────────┴───────────────┘
+```
+- **Workspace switcher** (`⌘⇧W`) lists only the user's workspaces. Each shows a **data-flag tag** (`SYNTHETIC` in neutral, `REAL DATA` in amber with an icon) so users always know whether real personal data is present. "Create workspace" appears only for holders of the org-level permission.
+- **Command palette** (`⌘K`, cmdk; M1 slice M1.10) has these sections: Jump to (nodes by name or alias, perspectives, routes), Search relationships (either label), Actions (context-aware: "Connect selected…", "Expand", "Archive…"), Quick add (§3g), and Ask AI ("Ask: …" with the typed text; hidden when AI is unavailable). Results show type icon, type label, ClaimMarks and the "led by Demo PM" context line.
+- **Pending Change Set indicator** (`⇅ 3 pending`) counts pending Change Sets in the workspace, with the user's own ones first. It updates over SSE. This is an in-app derived count, not a notification system (notifications are "Later" in the spec).
+- **Nav rail** collapses to icons. Ontology and Admin are visible to all roles. Non-admins can read the ontology; Admin shows a permission-denied page for non-admins (§3j).
+- **Shared-visibility banner** appears once per new member: "Everyone in this workspace sees everything here, including assessments when enabled. Don't enter anything not appropriate for every member." It must be acknowledged before the first edit.
+
+### 2.3 Common states
+Every data region uses `<QueryBoundary>` with five explicit slots:
+
+| State | Pattern |
+|---|---|
+| Loading | Skeletons shaped like the content. Canvas shows a faint node skeleton and "Loading neighborhood…" after 300 ms |
+| Empty | Teaches the next step. In a template workspace it offers "Explore sample data" (synthetic) and "Remove sample data" (admin) |
+| Error | Plain message, Problem Details `type` mapped to copy, Retry, and the request ID in small mono text. No record content is logged to the console |
+| Permission denied (action) | Viewers see the same data. Edit affordances render **disabled with a reason** ("Editors and admins can connect nodes") in primary places and are omitted from context menus. A server `403 forbidden_action` shows a toast and reverts the optimistic change |
+| AI unavailable | AI panel shows "Octopus AI is unavailable. Everything else works." with a Retry. AI entry points are hidden in the palette and Home; capture review of existing Change Sets still works |
+| Access removed | When the server closes the SSE stream because membership was removed or the session revoked (ARCHITECTURE §1a), or a request returns `401` or a `404` for the workspace itself (not just a record): a full-page state "You no longer have access to this workspace" with [Go to my workspaces]. The client immediately clears the workspace's query cache, stores, undo stack, AI conversation and session-stored canvas state. Unsaved drafts are discarded, and the page says so. A plain network drop instead shows a "Reconnecting…" banner with backoff |
+| Frozen workspace (M4) | Read-only banner. Edit controls disabled with "Workspace closed out". Personal-data corrections stay available to admins |
+
+## 3. Screens
+
+### 3a. Jobs-first Home
+```text
+┌ Home · DGE ───────────────────────────────────────────────────────────────────────┐
+│ ✦ Ask Octopus…  "Who decides on the Education Ontology budget?"     [Scope: Workspace]│ (1)
+├───────────────────────────────────────┬───────────────────────────────────────────┤
+│ Needs attention              (4)       │ Graph preview · "Education steering" ▾     │ (3)
+│  ⚠ 2 disputed claims        →          │   ○─────●─────○                            │
+│  ◇ 5 unverified LEADS       →          │    \   Demo PM  \                          │
+│  ⇅ 3 pending Change Sets    →          │     ○ Education Ontology ○                 │
+│  ↻ 7 stale claims (M3)      →          │                       [Open graph  G]      │
+│  ⚑ Project without LEADS (M4 insight) │                                            │
+├───────────────────────────────────────┼───────────────────────────────────────────┤
+│ Since your last visit (Tue 14:02)  (2) │ Prepare a meeting                    (5)   │
+│  + Demo FDE A ─CONTRIBUTES_TO→ Edu Ont │  [Pick person / org / project ⌕]  Brief ↵  │
+│  ✎ Decision "Add 3 FDEs" status       │  Recent: Demo PM · Demo Ministry           │
+│  ✦ AI added allocation 50% (by you)   │                                            │
+├───────────────────────────────────────┴───────────────────────────────────────────┤
+│ Quick capture  [Paste meeting notes…                                 ] [Capture ⌘↵] (6)│
+│                or type "Demo PM leads Education Ontology"                           │
+└────────────────────────────────────────────────────────────────────────────────────┘
+```
+- Numbers refer to the six spec §6.1 components. Every row opens `/graph?focus=…&sel=…` with the relevant elements highlighted. Aggregate rows ("5 unverified LEADS") open the **table view** with that filter applied and a "Show on canvas" toggle.
+- "Since your last visit" uses a per-user `last_seen_at` (server-side), grouped by actor and source (manual, AI, import, capture).
+- **M1 subset (H01):** graph preview, recent changes, unverified and disputed claims, pending Change Sets, plus a quick-add box that uses the deterministic grammar (§3g, slice M1.10). **M2** adds the AI entry. **M3** adds paste capture, contradictions and duplicates. Stale and expiring items reach Home in slice M3.2, when staleness and expiry exist. **M4 (N01)** adds deterministic insights with on-demand "Recommend ✦", meeting preparation briefs and the onboarding overview card for new members (N04).
+- States: an empty workspace shows a 3-step starter (Configure types, Import CSV, Add first entities). AI unavailable hides (1) and leaves the other components intact. An insight with no graph link is a bug and is never rendered (N03).
+
+### 3b. Graph workspace
+```text
+┌ Graph ─────────────────────────────────────────────────────────────────────────────┐
+│ [Perspective: Unsaved ▾] [Filters (3) ▾] [As of: today ▾] [Layout: Organic ▾] [Path ⇢] │
+│ [Depth 1|2]  [Canvas | Table]  [⤢ Fit] [⌖ Focus]  [⇲ Pin all] [↶ Undo ▾] 5 updates ●│
+├────────────┬──────────────────────────────────────────────────────┬──────────────────┤
+│ Legend     │                                                      │ Inspector        │
+│ ● Person   │        ◆ Demo Ministry                               │ (3c)             │
+│ ■ Project  │          │ part of                                   │                  │
+│ ◆ Org      │        ◆ Demo Agency ─employs→ ● Demo PM ⊘           │                  │
+│ ▲ Decision │                                  │ leads             │                  │
+│ ⬡ Assignment (collapsed as edge)              ▼                   │                  │
+│ ── strength: SPONSORS low│med│high           ■ Education Ontology  │                  │
+│ ┄┄ pending  ⊘ Internal  ⚠ disputed          ╎ (pending) contributes│                  │
+│ Badges: ★ key-stakeholder                    ● Demo FDE A          │                  │
+├────────────┴──────────────────────────────────────────────────────┴──────────────────┤
+│ Accessible list (toggle ⌥L): focused node · neighbors grouped by relationship label     │
+└────────────────────────────────────────────────────────────────────────────────────┘
+```
+**Encodings (all from ontology data):**
+- Node: the type's icon inside a shape keyed to the type, the type's colour, the display name label, and up to two badge glyphs.
+- Edge: forward label shown on hover, on selection or at high zoom. Arrowheads show direction; symmetric edges have none. Width = strength mapping **per relationship type**, with a legend entry per type. Unknown strength draws the base width with no fill marker, never width 0. Strengths from different types are never put on one shared scale.
+- Pending elements use a dashed outline and a "Pending" tag. Superseded and ended relationships are hidden unless "include history" is on or `asOf` falls inside their validity. Archived elements are hidden unless "include archived" is on.
+- Association nodes (`association` flag) render collapsed as an edge between their two designated participants, with a ⬡ midpoint glyph. Selecting the glyph inspects the association node. "Expand associations" shows them as nodes.
+
+**Behaviour:**
+- **Start focused.** The graph opens from an entity, perspective, path or question as an ego network (depth 1 by default). Opening `/graph` with no focus shows a focus picker ("Start from…" search plus recent and pinned perspectives), never the whole graph. Expanding beyond 300 visible nodes shows "Showing 300 of 812 — refine filters or switch to Table".
+- **Focus and expand:** `F` focuses (re-centres the ego network), `E` expands depth +1 from the selection, `⇧E` collapses. Expansion places new nodes around their parent using a local layout constrained to free space. **Existing positions never move.**
+- **Drag to connect:** drag from a node's connect handle (shown on hover or focus) to a target. On drop, a **type picker** lists only relationship types whose allowed source and target include the two node types, offering both directions. Each entry reads "Demo PM **leads** Education Ontology", and inverse-direction entries read "Education Ontology **led by** Demo PM". Invalid targets dim while dragging. Cardinality and duplicate rules are checked on submit; a violation shows the server explanation inline, with links to the conflicting relationship. **Single-pointer alternative:** `C` or "Connect…" opens a target search, then the same picker.
+- **Inline creation:** double-click empty canvas or press `N` → type picker → name → an optional "connect to selection" step. A possible-duplicate warning (G11) appears inline with a link and "Create anyway".
+- **Multi-select:** ⇧-click, lasso (`⇧`-drag), `Space` toggles on the keyboard. With several elements selected, the inspector switches to a bulk panel: add badge, add to group, archive (preview), open in table. Above the bulk threshold, confirmation shows exact counts.
+- **Path view (`P`):** pick A and B (or use the two selected nodes), set max length ≤ 4 and relationship-type filters. Up to k paths are highlighted; other elements dim to 25% with a non-colour dim pattern. A side list shows each path as a readable sentence: "Demo FDE A → reports to → Demo PM → leads → Education Ontology".
+- **As-of filter:** a date picker with presets. The banner "Viewing as of 15 Mar 2026" stays visible while it is active. Relationships with unknown validity are shown with an "Unknown dates" mark and included by default ("include unknown-validity" toggle), never silently dropped.
+- **Layout stability under live updates:** SSE patches add, remove and update elements **in place**. New remote elements are placed near existing neighbors without moving anything else and get a halo. Removed elements fade out. If the user's selected element is deleted remotely, the inspector shows "Removed by X" with a link to history. The "5 updates ●" pill lists remote changes. Global layout runs only when the user clicks "Re-layout". Layout options: "Organic" (pinned nodes stay fixed), "Hierarchical" for DAG-like types, and "Keep manual". Dragging a node pins it (pin glyph). Pinned positions live in the perspective's layout state once saved. For an unsaved view they live only in **browser session storage**, are not persisted server-side, and are lost when the tab closes (ARCHITECTURE §1a). Saving a perspective is the explicit way to keep a layout.
+- **Table view:** the same filter state (one shared filter object). Columns are generated from the selected type's property definitions, plus ClaimMarks and relationship count. Inline cell edit uses the schema-driven form controls. Rows are virtualized. Selection syncs with the canvas.
+- **Undo:** `⌘Z` when focus is not in a text field. The `↶ ▾` menu opens the undo history list. MVP has no redo (see §4.7).
+
+**States:** loading (skeleton), empty filter result ("No elements match — Clear filters"), neighborhood capped, error, viewer (connect handles hidden; disabled "Connect" with reason), AI unavailable (no effect).
+
+**Keyboard model for the canvas:** the canvas is one focusable widget (`role="application"`, `aria-roledescription="graph"`). An off-screen live region announces the active node or edge: "Demo PM, Person, 6 relationships, Internal only, selected".
+
+| Key | Action |
+|---|---|
+| `Tab` into canvas | Focuses the last active element, or the focus node |
+| Arrow keys | Move to the spatially nearest node in that direction |
+| `]` / `[` | Cycle through the active node's relationships (announced from its point of view: "leads Education Ontology") |
+| `Enter` | Follow the active relationship to the other node, or open the inspector on a node |
+| `Space` / `⇧+Arrow` | Toggle selection / extend selection |
+| `F` `E` `⇧E` `P` `C` `N` | Focus, expand, collapse, path, connect, new node |
+| `0` / `+` / `-` | Fit / zoom in / zoom out |
+| `Esc` | Clear selection, then leave the canvas |
+
+The **accessible list alternative** (`⌥L`, always available) is a DOM tree of the current view: focused node → relationship labels → neighbor nodes. It uses the same selection model and is the recommended screen-reader path. It is not a degraded copy.
+
+### 3c. Inspector (node and relationship)
+```text
+┌ ● Demo PM · Person                  ⊘ Internal only   v12   [⋯] ┐
+│ Aliases: "D. PM"   Badges: ★ key-stakeholder  [+]   Groups: Steering [+] │
+├ Properties ─────────────────────────────────────────────────────┤
+│ Title          Programme manager            ✓ Verified   [i]     │
+│ Start date     Unknown                                    [i]     │
+│ Allocation     None (explicit)                            [i]     │
+│ Budget until   30 Sep 2026        ◇ Assumption · ✦ AI     [i]     │
+├ Relationships (from Demo PM's point of view) ───────── [+ Connect]┤
+│ leads            ■ Education Ontology   Mar 2026 → open    ✓      │
+│ reports to       ● Demo Director  in ■ Education Ontology          │
+│ employed by      ◆ Demo Agency          Unknown → open             │
+│ sponsored by…    (none recorded — unknown)                         │
+├ Evidence (3) ─ History ─ Assessments (2, enabled) ──────────────┤
+└─────────────────────────────────────────────────────────────────┘
+```
+- **Properties** come from the type's property definitions in their defined order. Each value is in one of three explicitly labelled states: Unknown, Empty, None (explicit). Non-conforming values (after a schema change) show `≠ Non-conforming` with the reason and keep the original value. Required-but-missing on a draft shows "Incomplete" at the top.
+- **Claim detail `[i]`** expands the full five dimensions, provenance, evidence links and actions: Verify / Dispute (with reason) / Reconfirm (M3) / Change claim type. Changing verification or claim type is audited. For AI this is "preview" (§4.2 matrix); manual edits need no extra confirmation.
+- **Relationships** use the forward label when the node is the source and the inverse label when it is the target. Symmetric labels show once. Rows are grouped by label and show validity (Unknown vs open-ended are distinct), context node, strength (with the type's scale label) and ClaimMarks. "Expected" relationship types the node lacks (for example a Project with no LEADS) show as a faint "none recorded — unknown" row, never "none".
+- **Relationship inspector:** source → label → target with a "Flip view" toggle, properties, strength with assessor and basis, context node, validity, evidence, and actions: **End relationship** (sets `valid_to`) vs **Delete (entered in error)** (preview, consequential). These are visually separated, with different copy.
+- **Evidence:** source type, reference/text, author, observed date, classification. Pasted text renders as plain text only, never HTML or remote content. "Attach evidence" can target the node, a single property value, a relationship or a badge assignment.
+- **History:** per-record timeline (supersede chain, edits, verification changes, actor, source, "AI at the request of X"). Visible to all members (SEC08).
+- **Assessments** (tab only when enabled, M3) show dimension, context, value, confidence, basis/evidence, expiry, author, and an always-on `⊘ Internal only` tag. Actions: challenge (reason), correct (supersede), invalidate. The create form requires every mandatory field and shows the prohibited-content guidance inline.
+- **Inline edit:** click or `Enter` on a value → a schema-driven control → `Enter` to save, `Esc` to cancel. Free-text fields on Person-like types (any property flagged "personal data") show the reminder "Write as if the person will read it" with a link to the prohibited-content list.
+- **Version conflict (G08):** the save sends `If-Match: v12`. On `409`, the field stays in edit mode and a conflict card opens:
+```text
+┌ This changed while you were editing ───────────────────────────┐
+│ Title   Yours:  Programme lead                                  │
+│         Theirs: Programme director   (Demo FDE A, 1 min ago)    │
+│ [Use mine]  [Keep theirs]  [Edit combined…]        View history │
+└────────────────────────────────────────────────────────────────┘
+```
+"Use mine" re-submits against the new version, and the server applies supersede rules. Nothing is silently overwritten.
+
+States: loading skeleton; element deleted or archived remotely; viewer (read-only, no edit affordances, claim detail still available); invalid deep link → Not found.
+
+### 3d. Entity page and one-click brief
+```text
+┌ ● Demo PM · Person ⊘                 [Open in graph G] [Brief ✦ B] [⋯] ┐
+│ Overview │ Relationships │ Timeline │ Evidence │ Assessments │ Brief    │
+├──────────────────────────────────────┬─────────────────────────────────┤
+│ properties (as inspector, wider)      │ mini ego graph (depth 1)        │
+│ relationships table grouped by label  │ highlights on citation hover    │
+└──────────────────────────────────────┴─────────────────────────────────┘
+```
+**Brief (M4, N02), compact advisor contract:**
+```text
+┌ Brief: Demo PM — for meeting on 12 Dec        ⊘ Internal only (2 inputs) ┐
+│ Scope  Workspace DGE · node Demo PM · depth 2 · as of today · 41 claims   │
+│ Key points                                                                │
+│  • Leads Education Ontology since Mar 2026 [1] (fact, verified)           │
+│  • Proposed adding three FDEs [2] (proposal — not agreed)                 │
+│ Suggested talking points (ranked) … each with rationale + [n] + precondition │
+│ Assumptions   • Budget available until Q3 [3] (assumption)                 │
+│ Unknowns      • Who approves the FDE budget — no APPROVES recorded         │
+│                 [Add relationship…] [Create verification task]              │
+│ Alternatives / What would change this                                      │
+│ Sources [1] r:… LEADS  [2] n:… Decision  [3] p:… property · evidence 2     │
+│ [Copy as text] [Regenerate] [Open all cited in graph]                      │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+- Citations `[n]` are focusable chips. Hover or focus highlights the element in the mini graph, and in the main canvas if it is open. `Enter` opens the inspector. Each supporting claim shows its claim type as text.
+- The Internal Only header lists *why* ("2 inputs"), expandable to the contributing IDs. "Copy as text" keeps the "Internal only" line in the copied text, and the UI does not claim this prevents disclosure (§4.5).
+- States: generating (progress steps such as "Reading 41 claims…" and "Checking citations…", with the first progress event ≤ 1.5 s; the brief appears only after server grounding verification, within the advisor target of ≤ 30 s), AI unavailable ("Briefs need Octopus AI. The entity page has everything the brief would use."), insufficient data (the brief lists unknowns instead of padding).
+- Before M4, the Brief tab is absent. The M2 AI panel can answer "brief me on Demo PM" using the same renderer.
+
+### 3e. AI panel
+```text
+┌ Octopus AI                                  ⌘J  [⟲ New] [×] ┐
+│ Scope: [Workspace DGE] [+ Selection: 2 nodes ×] [Perspective: Steering ×] │
+├───────────────────────────────────────────────────────────────┤
+│ You: Add Demo PM as LEADS of Education Ontology                │
+│ ✦ Done — 1 change applied                                      │
+│   ┌ graph.create_relationship ─────────────────────────────┐   │
+│   │ Demo PM ─LEADS→ Education Ontology  origin ai_extracted │   │
+│   │ claim type fact · unverified · active · standard        │   │
+│   └──────────────────────────────── [Show in graph] [Undo] ┘   │
+│ You: Update the graph from these notes: "…"                    │
+│ ✦ I propose 6 changes (Change Set #41, nothing applied yet)    │
+│   [Review inline ▾]  [Open full review]                         │
+│ You: Who approves budget for Education Ontology?               │
+│ ✦ Unknown: no APPROVES relationship to a budget decision [1].  │
+│   Demo Director sponsors the project [2] (fact, verified)…     │
+│   Sources [1] [2]                     ⊘ Internal only          │
+├───────────────────────────────────────────────────────────────┤
+│ [Ask or instruct…                                   ] [Send ↵] │
+└───────────────────────────────────────────────────────────────┘
+```
+- **Scope chips** are always visible (A06). Selection and perspective chips follow the canvas live and can be removed. A pinned scope freezes them. Switching workspace clears the conversation and shows "New conversation in <workspace>".
+- **Progress, then grounded answer:** the stream carries **progress events** (first one ≤ 1.5 s), shown as quiet status lines: "Searching nodes…", "Traversing depth 2 from Demo PM…", "Checking citations…". The answer text is **released only after server-side grounding verification**, so no unverified draft text is ever shown. Targets (p90, ARCHITECTURE §1a): Q&A ≤ 10 s, advisor recommendation ≤ 30 s, direct operation ≤ 8 s. Status lines collapse when the answer arrives. Past the target, the panel shows "Still working…" with Stop (`Esc`). A grounding failure shows "I couldn't support an answer with cited graph data", never a partial answer.
+- **No over-claiming:** the footer may say "Citations checked" (each cited ID exists in the workspace and was returned by tools this turn). It never labels an answer "verified", "accurate" or "fact-checked". The ✓ Verified mark appears only on claims whose verification dimension is `verified`.
+- **Citations:** chips `[n]` resolve to node, relationship or evidence IDs. Hover or focus highlights them on the canvas (temporary overlay layer, no layout change). "Show all in graph" adds them to the view.
+- **Rendering safety (A08, §7.5):** markdown subset only (paragraphs, lists, emphasis, code). No images, iframes, raw HTML or auto-linked URLs. Links render as inert text with a copy button. All model text is treated as untrusted. This is backed by the app-wide Content Security Policy (§4.9) with `img-src 'self'`, so even a rendering bug cannot load a remote image.
+- **Direct execution results** (server-decided category) render a result card with the **exact typed command(s)** and dimensions, plus an Undo toast (10 s) that stays available in the card for the session. The card says "Performed by AI at your request".
+- **Change Set proposals** render inline as a compact item list (same item component as §3f). Larger sets (> 5 items) default to "Open full review".
+- **Confirmation dialogs** (consequential: archive, delete, merge, bulk ≥ threshold, schema change, claim type or verification change) show the typed changes as a table (command, target IDs and names, field, old → new, counts), not the AI's prose. The primary button names the action ("Archive 12 nodes"). Default focus is on Cancel.
+- **Refusal/reframe:** neutral card "I can't assess personal motives. I can show documented decision rights and stated positions on Education Ontology." with the reframe as a one-click suggestion. No red error styling.
+- **Internal Only marker:** response footer `⊘ Internal only` when the server flags that any contributing input was Internal Only.
+- **States:** AI unavailable (panel body replaced, manual functions unaffected), rate-limited, tool error (the answer explains what could not be checked), viewer (write requests return the server's role refusal as a normal message: "Viewers can't change the graph").
+
+### 3f. Change Set review
+```text
+┌ Change Set #41 · capture_text · proposed by AI for you · 9 items · base v… ┐
+│ Filter: [All 9] [Needs decision 4] [Contradictions 1] [Duplicates 1] [Blocked 1] │
+├────────────────────────────────┬───────────────────────────────────────────┤
+│ Source (meeting note, 12 Dec)   │ ▸ 1 ✓ Create Person "Demo FDE B"   new    │
+│ … Demo PM ▌proposed adding three│ ▸ 2 ? Match "PM" → ◉ Demo PM  ○ Demo PMO  │
+│ FDEs▐ to the Education Ontology │       (ambiguous: choose)                │
+│ team. Demo FDE B joins in Jan…  │ ▾ 3 · Create Decision "Add 3 FDEs"        │
+│                                 │       claim type ◈ proposal · ✦ ai_extracted│
+│ (span of focused item is        │       source span ▌…▐   rationale: "…"     │
+│  highlighted; others underlined)│       [a Approve] [r Reject] [e Edit]      │
+│                                 │ ▸ 4 ⚡ Contradiction: Demo PM LEADS        │
+│                                 │     existing: Demo Director LEADS (card 1) │
+│                                 │     [Supersede] [Keep both + dates] [Reject]│
+│                                 │ ▸ 5 ⛔ Blocked: depends on item 1 (rejected)│
+├────────────────────────────────┴───────────────────────────────────────────┤
+│ 3 approved · 1 rejected · 4 undecided · 1 blocked   [Approve all remaining valid ⇧A] │
+│                                                     [Apply 3 approved ⌘↵]  │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+- **Items** show the typed command in readable form ("Create relationship: Demo FDE B **contributes to** Education Ontology, role = FDE"), with a toggle (`t`) to the exact typed payload in mono (A08). Each item shows the claim dimensions it will set, its matching decision, markers and rationale.
+- **Source spans:** focusing an item scrolls to and highlights its span (highlight plus `▌▐` brackets for non-colour cues). Selecting text in the source filters to items citing it. CSV sources show row and column instead.
+- **Contradictions** show a side-by-side card (existing claim with its evidence and version vs proposed). Supersede, keep both (requires validity dates for both, prefilled where known), or reject.
+- **Duplicates / ambiguous matches:** radio choices of candidates with type, aliases and a key relationship line, plus "Create new". The item is undecided until one is chosen.
+- **Dependencies:** rejecting an item marks its dependents `Blocked` with the explanation "Depends on item 1 (Create Person Demo FDE B), which you rejected" and the actions [Re-open item 1] [Reject dependents].
+- **Approval semantics (lead decision):** per-item decisions are drafts. **Apply is the single approval act.** It binds the approver to the fingerprint of exactly the items being applied, as displayed (§7.3). Any edit after approval invalidates it: the edited item resets to undecided ("Edited — re-approve"), and the server rejects an Apply whose fingerprint no longer matches. If someone else edits the Change Set meanwhile, the screen shows "Changed by X — review updated items" and invalidated approvals reset.
+- **Stale revalidation:** on open and at apply, items whose base versions changed are flagged `↻ Stale: Demo PM changed since proposal` with a diff and "Revalidate" (refetch and re-run validation). Apply reports a per-dependency-group result: applied, failed (reason), or skipped as stale.
+- **Keyboard:** `j`/`k` next/previous item, `a` approve, `r` reject, `e` edit (inline schema form), `t` typed view, `1–9` choose a match candidate, `s` jump to source span, `⇧A` approve all remaining valid, `⌘↵` apply, `?` help. A live region announces "Item 3 of 9, approved".
+- **Inbox (`/changes`):** tabs for Pending (mine first), Applied (with "Revert" → compensating Change Set preview), Rejected/abandoned (retention note). Rows show source, proposer, item count and age.
+- **States:** viewer (read-only review, buttons disabled with "Editors and admins can approve"), approval invalidated, apply in progress (idempotent; double-submit safe), partially applied, empty inbox ("Nothing waiting for review").
+
+### 3g. Quick capture and quick-add grammar
+**Paste capture (M3):**
+```text
+[Paste notes ……………………………………]  Classification: (•) inherit default  ( ) Internal only
+Context: [Project: Education Ontology ×]   [Capture ⌘↵]
+→ ⟳ Extracting… reading note → matching 7 entities → checking contradictions (≈ 20 s)
+→ "Change Set #41 ready — 9 items" [Review now]   (you can leave; the item stays in ⇅)
+```
+- The job is asynchronous with stage-level progress (no fake percentages). It can be cancelled. Users can keep working; a toast and the pending indicator announce completion. Pasted text is stored as evidence on approval only, and the copy says so.
+- States: AI unavailable ("Capture needs Octopus AI. You can add items manually or import CSV."), extraction failed (retry; note kept as a draft locally until dismissed), nothing extracted.
+
+**CSV import (M1, `/capture/import`):** upload → column-to-property mapping (auto-suggest by label, per-column type validation preview) → per-row errors → creates an `import_csv` Change Set → §3f.
+
+**Quick-add grammar (palette and Home box):**
+```text
+<node ref> <relationship label> <node ref> [as <role>] [from <date>] [to <date>] [at <n>%]
+"Demo PM leads Education Ontology"
+"Education Ontology led by Demo PM"           (inverse label → same command)
+"new Person Demo FDE B"                        (create)
+"Demo FDE A contributes to Education Ontology as FDE from 2026-03"
+```
+- **M1 slice M1.10 (deterministic, no AI):** the parser matches node references against names and aliases, and relationship labels against the forward and inverse labels of types permitted between the two node types. A unique parse shows a live preview row ("Create relationship: Demo PM — leads → Education Ontology") and executes as a **normal manual command** with Undo. An ambiguous parse shows choices inline. An unknown token falls back to the "Connect" form prefilled with what was understood.
+- **M2:** an unparseable input offers "Ask AI to do this" (the server decides the execution category).
+
+### 3h. Ontology configuration (`/ontology`)
+```text
+┌ Ontology ─ Types │ Relationships │ Badges │ Assessments │ Templates ──────────┐
+│ Node types        │ Project  (key: project · 128 nodes)       [Archive type] │
+│ ● Person    412   │ Label [Project ]  Icon [■▾] Colour [onto-5▾]           │
+│ ■ Project   128   │ Display name rule [{name}]   Staleness [90 days] (M3)   │
+│ ◆ Org        57   │ Distribution default (•) Standard ( ) Internal only     │
+│ ⬡ Assignment 203  │ Flags [x] context-capable  [ ] association               │
+│ [+ New type]      │ Properties                         [+ Add property]     │
+│                   │  ⋮ name         short text  required                    │
+│                   │  ⋮ budget until date        optional  personal: no      │
+│                   │ Live preview: node chip · inspector form · legend entry │
+│                   │ ─────────────────────────────────────────────────────── │
+│                   │ Pending change: make "budget until" required            │
+│                   │  Impact: 128 records · 41 non-conforming (kept, flagged) │
+│                   │  [View 41] [Discard] [Review migration Change Set →]     │
+└───────────────────┴──────────────────────────────────────────────────────────┘
+```
+- **Type editor:** label, stable key (read-only after creation), icon (bundled icon set), colour (curated palette), display-name rule, staleness period (**M3 only**: the field appears when staleness ships, and its template defaults are an M3 decision), distribution default, association flag with participant-role editor (role → relationship type, required, "display as edge" ×2), property list (drag or `⌥↑/↓` to reorder).
+- **Property editor:** datatype (12 MVP types), required (active records only, with a note "never blocks drafts"), default, options (enum options keep stable keys; removing an in-use option deprecates it), constraints, distribution default, personal-data flag. Datatype-specific previews show the generated control in its Unknown, Empty and None states.
+- **Relationship type editor:** forward/inverse labels with a live sentence preview ("Demo PM **leads** Education Ontology" / "Education Ontology **led by** Demo PM"), symmetric flag, allowed source/target type multi-selects (or "any"), cardinality and scope, self-loop and duplicate policy, "expected for target type", strength scale (none / ordinal labels / numeric range) with a width-mapping preview and a required "what strength means" description, staleness (M3), distribution default.
+- **Impact preview:** safe changes apply immediately with a toast. Breaking changes (§5.7) collect into a pending migration panel with affected and non-conforming counts (server dry run), sample records, then "Review migration Change Set" → §3f with source `schema_migration` and explicit confirmation. Archiving a type or removing an in-use option shows "values stay readable and flagged".
+- **Badges:** label, colour, icon, applicable node and edge types (badge *definitions* are ontology, admin only; badge *assignment* is editor-level, done from the inspector and bulk panel). Groups are not ontology; see §3k. **Assessments:** dimension editor (scale, targets, mandatory context, expiry), shown only when enabled. **Templates:** source and version, "Remove sample data", "Remove template schema" (migration), offered upgrade diff, template export (admin, review step listing labels and options for the reviewer to check for client or personal data; Internal Only definitions are marked "will be dropped").
+- **Role states:** everyone can read the ontology (it helps understanding). Non-admins see editors read-only with a header "Only administrators can change the ontology" listing admin names. The template export button is hidden for non-admins.
+
+### 3i. Perspectives (`/perspectives` and the graph picker)
+- **What is stored** (shown on the save dialog in plain language): filters (types, badges, groups, relationship types, claim dimensions, as-of, project scope mode), focus and depth, layout positions and pins, visual settings (styling, strength mapping, association display). "Perspectives never copy or change data and never restrict who can see what."
+- **Save** (`⌘S` on the graph): name, description, Personal / Shared (shared only for editors and admins; viewers see the option disabled with the reason). **Apply:** the picker or the `p:` palette prefix. Applying restores filters and positions. Nodes that no longer exist are reported ("2 saved nodes no longer exist") and new nodes get placed near their neighbors.
+- **Dirty state:** a modified perspective shows "• Modified" with [Save] [Save as…] [Revert]. Editing a shared perspective you don't own offers "Save as personal copy".
+- **List page:** Mine / Shared, owner, last used, "Open", "Duplicate", "Delete" (confirmation copy: "Deletes the view only. No data changes").
+- States: empty ("Save the current graph view to come back to it"), a shared perspective referencing an archived type (still opens, with a notice).
+
+### 3j. Admin (`/admin`, administrators only)
+- **Members:** table (name, role, added by, added on, reason). **Add member** dialog: user picker (org directory), role, **reason (required)**, and the notice "This person will see everything in this workspace". In a `real` workspace with one admin and no org reviewer, a **blocking warning** appears (SEC07). On submit: "All administrators will be notified". **Remove:** offboarding dialog listing what happens (sessions revoked, pending Change Sets: reassign to… / discard, personal perspectives: transfer / delete). The last admin's remove or demote control is disabled with "A workspace needs at least one administrator".
+- **Roles:** read-only matrix of the §4.2 commands × roles, rendered from server policy data. There are no custom roles in MVP.
+- **Governance:** data flag shown read-only (`SYNTHETIC` or `REAL DATA`; "Real can never return to synthetic"). Assessments toggle: in `real`, enabling requires an **approval reference** field plus a confirmation; disabling explains "existing assessments are hidden and kept under retention". Also: bulk threshold, staleness defaults, retention (M3), Internal Only downgrade log, close-out (M4). Security settings have **no AI entry points** anywhere.
+- **Audit log:** filter by actor, source (manual / AI / import / capture / migration), operation, target ID and date. Rows show IDs and field keys only (as stored), with target names resolved live where the record still exists. Rows are immutable and have no edit affordances. Paginated with a cursor.
+- **Non-admins** opening `/admin/*` see "Administration is limited to workspace administrators" with the admin list and a link to per-record history (SEC08).
+
+### 3k. Groups (`/groups`, editors and admins; see the spec §4.2 matrix)
+- Groups are editor-level data, not schema, so they live outside the admin-only ontology area. **Groups page:** list with name, description, member count and last change. Create, rename, describe, archive. The member table supports add by search or from the current canvas selection, plus remove. A note reads "Groups organize nodes; they don't create relationships."
+- **In context:** the graph legend has a Groups section (toggle visibility, filter, outline members). The inspector has a "Groups [+]" chip row. The multi-select bulk panel offers "Add to group…". The palette has "Add selection to group…".
+- **States:** viewers see everything read-only, with create and edit controls disabled with the reason "Editors and admins can manage groups". Empty: "Create a group to collect nodes, e.g. steering committee invitees."
+
+## 4. Frontend architecture
+
+### 4.1 Folders (extends ARCHITECTURE §11)
+```text
+apps/web/src/
+├── app/            providers, router, QueryClient factory per workspace, theme, error boundary
+├── routes/         thin route files (TanStack Router), search-param schemas (zod)
+├── features/
+│   ├── shell/          nav, workspace switcher, palette (cmdk), pending indicator
+│   ├── home/           components per §6.1, insight renderers
+│   ├── graph/          GraphWorkspace, toolbar, legend, path view, table view, a11y list
+│   ├── inspector/      node/relationship inspector, claim detail, conflict card
+│   ├── entity/         entity page, brief renderer (advisor contract)
+│   ├── ai/             panel, stream client, citation registry, result & confirm cards
+│   ├── changesets/     inbox, review screen, item renderer, keyboard controller
+│   ├── capture/        paste flow, CSV mapping, quick-add parser
+│   ├── ontology/       editors, impact preview, templates
+│   ├── perspectives/   picker, save dialog, serializer
+│   ├── groups/         groups page, membership editing, legend section
+│   └── admin/          members, roles, governance, audit
+├── graph/          GraphCanvas adapter (library-specific code lives only here)
+├── schema/         ontology → zod compiler, control registry, value-state model
+├── realtime/       SSE client, event → cache/canvas reducers
+├── undo/           session undo stack
+├── components/ui/  shadcn components, ClaimMarks, QueryBoundary, Kbd, EmptyState
+├── api/            generated client wrapper (openapi-fetch), Problem Details mapping
+└── i18n/           message catalogs (en only), formatters
+```
+Lint rule: `features/*` must not import each other's internals (only `index.ts`). Only `graph/` imports the graph library.
+
+### 4.2 GraphCanvas adapter API
+```ts
+interface GraphCanvasProps {
+  elements: { nodes: CanvasNode[]; edges: CanvasEdge[] };    // ids = domain ids; data = display props only
+  styleMap: OntologyStyleMap;      // derived from ontology: type → shape/icon/colour token, badge glyphs,
+                                   // per-type strength → width, claim marks → outline/glyph rules
+  theme: ThemeTokens;
+  positions: Record<Id, {x: number; y: number; pinned?: boolean}>;  // from perspective or session storage, never from facts
+  layout: { strategy: 'organic' | 'hierarchical' | 'manual' | 'incremental'; seed?: number;
+            fixed?: Id[]; runToken?: number };              // runs only when runToken changes
+  selection: Id[]; activeId?: Id;
+  overlays: { highlight?: Id[]; dimOthers?: boolean; paths?: Id[][]; halos?: Id[] };
+  lod?: { labelZoomThreshold: number; maxVisible: number };
+  interaction: { connect: boolean; lasso: boolean; dragPin: boolean };  // false for viewers
+  on: { select(ids, mode); activate(id); contextMenu(id, point); connectRequest(src, tgt);
+        positionsChanged(delta); viewportChanged(vp); expandRequest(id); keyCommand(cmd) };
+}
+// Imperative handle: fit(ids?), center(id), zoomTo(level), screenPositionOf(id), exportImage()
+```
+- The adapter diffs `elements` and patches the library in place (add, remove, data update). It never re-runs layout implicitly. `incremental` places only elements without positions, around their positioned neighbours, with everything else fixed.
+- React overlays (hover card, context menu, connect type picker, a11y live region) are positioned with `screenPositionOf`.
+- Keyboard navigation (spatial nearest, edge cycling) is implemented in the adapter with library-agnostic geometry, so it survives a library switch.
+
+### 4.3 State boundaries
+| State | Owner | Notes |
+|---|---|---|
+| Canonical facts (nodes, relationships, ontology, Change Sets, audit) | TanStack Query | Keys start with `['ws', workspaceId, …]`. A new `QueryClient` per workspace, discarded on switch |
+| View state (filters, focus, depth, asOf, view mode, selection) | URL search params (zod-validated) + Zustand mirror | Shareable and restorable. One `FilterState` object drives canvas, table and the AI scope chip |
+| Layout (positions, pins, viewport) | Zustand `canvasStore`, persisted to the perspective on save. Unsaved views use **browser session storage** only, never persisted server-side, keyed by workspace and cleared on switch or access removal | **Never written into node data**; facts and layout are separate objects |
+| Panels (AI open, inspector width, list toggle) | Zustand `uiStore` (localStorage, per user, non-sensitive) | No record content in localStorage |
+| Perspective | Serializable `PerspectiveDefinition` (versioned schema, zod), converted to and from URL and view state | Same structure AI can generate later (§6.3) |
+| Drafts in forms | react-hook-form local state | Kept across SSE refetches; conflicts handled at save |
+| AI conversation | Query cache (server-stored), progress-event buffer in Zustand | Cleared on workspace switch |
+
+### 4.4 Realtime and optimistic updates
+- One SSE connection per active workspace (`/events`), with workspace-scoped `Last-Event-ID` resume. Per ARCHITECTURE §1a, **payloads carry IDs and a sequence number only**. All content (names, versions, actor, source) is fetched through the authorized API. The reducer maps the IDs to affected query keys, invalidates them, and refetches only the visible ones. The canvas is patched from the refetched data. The "updates" pill fetches actor and source details from the change history endpoint when opened. On a sequence gap or reconnect, the client refetches the visible subgraph and the pending count.
+- **Own mutations:** each request carries an `Idempotency-Key`. The mutation response already updates the cache with the new version. When the echoed event's refetch returns a version equal to the cached one, the patch is a no-op, so there is no flicker or halo for the user's own changes.
+- **Stream closure:** the server rechecks membership and role on delivery and closes the stream on membership removal or session revocation. The client distinguishes a deliberate close (terminal event or `401`/`404` on reconnect) from a network drop, and shows the "Access removed" state (§2.3) for the former. Governance events reach admins only.
+- **Optimistic UI** is limited to low-risk edits (property value, badge, group, position, connect). It rolls back on `4xx`. `409` opens the conflict card (§3c). `confirmation_required` opens the typed confirmation dialog. Change Set apply and consequential operations are never optimistic.
+
+### 4.5 Schema-driven forms
+- `schema/compile.ts` turns property definitions into `{ zodSchema, controls[] }`, cached by `(typeKey, ontologyVersion)`. Each value is a discriminated union `{state: 'unknown'} | {state: 'empty'} | {state: 'none'} | {state: 'value', value}`, so 0 and "" never stand in for unknown.
+- The control registry maps datatype → component: text, textarea, number, percentage, money+currency, boolean (tri-state with unknown), date, date range (with "open-ended" vs "unknown" end), single-select and multi-select (deprecated options shown, but only when currently selected), URL (rendered inert), and user reference (workspace members only).
+- Draft vs active: required rules apply only when the record's lifecycle target is active. Drafts save with a warning.
+- The backend stays authoritative. Server `validation_failed` errors map onto fields via JSON Pointer paths.
+
+### 4.6 Error boundaries
+A route-level boundary for each feature, plus a canvas-specific boundary that falls back to the table view ("The graph view failed to render — showing the table"). The panel-level boundary on the AI panel keeps a broken AI panel from affecting the app. Problem Details `type` values map to copy in i18n.
+
+### 4.7 Undo
+- **Undo only, no redo, in MVP** (ARCHITECTURE §1a). Undo tokens are **workspace-scoped server records** created with each G10-eligible mutation (create, edit, connect, end relationship, archive, badge and group changes, plus direct-executed AI commands). The client holds only token IDs and display labels for the current session. The server owns the compensating command and checks actor, workspace and target versions when it runs.
+- `⌘Z` sends the compensating request. If the target changed since, the conflict card shows "Demo FDE A changed this after you. Undo anyway / Keep". Merges and deletes are excluded and shown as non-undoable before confirmation. Applied Change Sets revert through a compensating Change Set (preview) from `/changes`.
+- An Undo toast (10 s) follows each undoable action. An **undo history list** (toolbar `↶ ▾` or palette "Undo history") shows the user's last 20 undoable operations in this workspace. Any entry can be undone if the server still holds its token and no conflict exists. Otherwise it shows "No longer undoable" with the reason.
+
+### 4.8 i18n readiness
+All strings go through message catalogs (ICU format). Dates, numbers, money and percentages use `Intl`. Ontology labels are user data and are not translated. English only in MVP. The layout tolerates 30% text expansion.
+
+### 4.9 Content Security Policy and assets
+- All assets are self-hosted from the app origin: fonts, icons (bundled icon set for ontology icons) and images. No CDNs, no remote avatars, no third-party analytics.
+- The CSP (set by the server) includes `default-src 'self'`, `img-src 'self'` (plus `data:`/`blob:` only if canvas image export requires it, to be confirmed), `font-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, and no `unsafe-eval`. Styles avoid `unsafe-inline` where the graph library allows; the spike checks this (§5).
+- User-supplied URLs (URL properties, evidence links) render as inert text plus a copy button, or as an explicit link opened with `rel="noopener noreferrer"` after a click. Nothing auto-loads.
+
+## 5. Graph library spike (M1.1)
+
+**Goal:** confirm Cytoscape.js (ARCHITECTURE §5.3, U2) or switch to React Flow, behind the unchanged `GraphCanvas` API. Time-box: 5 working days, one frontend engineer.
+
+**Synthetic datasets** (generated, seeded, committed to `fixtures/synthetic/graph-bench/`): DGE-like ontology with 10 node types (2 association) and 12 relationship types.
+- `S`: 300 nodes / 700 edges (typical focused view)
+- `M`: 1,000 nodes / 2,500 edges
+- `L`: 5,000 nodes / 12,000 edges (full workspace; render cap test)
+- Also: an ego network with a 150-neighbor hub, 40 parallel edges between two nodes, and long labels in 3 scripts.
+
+**Prototype tasks (both libraries):** render with the ontology style map; light and dark theme switch without re-layout; organic layout plus incremental placement of 20 new nodes with existing nodes fixed; drag-to-connect with endpoint-filtered picker; lasso; collapsed association edges; path highlight with dimming; keyboard spatial navigation plus live region; hover card overlay; 1 update/s live stream for 60 s.
+
+**Measurements** come from a **canvas benchmark page** (`/__bench`, dev builds only, synthetic data) driven by scripted Playwright runs (pan/zoom/drag sequences) that record Chrome performance traces. fps is computed from trace frame timings, because Lighthouse cannot measure interactive canvas fps. Runs use Chrome on a reference corporate laptop, with an additional 4× CPU throttle run:
+
+| Criterion | Gate (must pass) | Weight |
+|---|---|---|
+| Pan/zoom fps at 1k visible elements (M) | ≥ 50 fps (ARCHITECTURE §10) | 20 |
+| Pan/zoom fps at 300 visible elements (S) | ≥ 60 fps | gate |
+| Works under the §4.9 CSP (no `unsafe-eval`) | Yes | gate |
+| Initial layout time S / M | ≤ 0.5 s / ≤ 2 s (in a worker if needed) | 15 |
+| Incremental add: displacement of existing nodes | 0 px | gate |
+| Drag-to-connect and inline creation UX quality (team review, 5 tasks) | — | 20 |
+| Node card richness (icon, badges, ClaimMarks legibility at 100% zoom) | — | 15 |
+| Keyboard navigation and a11y overlay feasibility | Feasible | 10 |
+| Bundle size added (gz) | ≤ 200 KB lazy chunk | 5 |
+| Memory at L (render cap 1,500) | ≤ 300 MB tab | 5 |
+| Dev ergonomics (style mapping, testability with Playwright) | — | 10 |
+
+**Decision rule:** a library must pass all gates. If both pass, choose the higher weighted score — **no incumbent advantage** (greenfield, no switching cost). Criteria include rich custom nodes, icons/badges/context, editing, drag-to-connect, nested and collapsible groups, layout quality and stability, weighted relationships, path highlighting, accessibility, performance, visual quality and maintainability. Record the decision as an ADR with the measurements.
+
+**If React Flow wins:** node renderers become React components (richer cards, native handles). Layout moves to ELK (hierarchical) and d3-force (organic) in a Web Worker behind the same `layout.strategy`. Path and neighborhood algorithms stay server-side (`graph/paths`, `graph/neighborhood`), with graphology only if a client-side need appears. Large views rely on a stricter `lod.maxVisible` (≈ 500) and the table view. Nothing outside `src/graph/` changes.
+
+## 6. Accessibility, keyboard map and performance
+
+### 6.1 Accessibility (WCAG 2.2 AA)
+- Radix primitives for dialogs, menus, popovers and tabs. Focus is trapped in modals and returned on close. Skip links: "Skip to canvas / inspector / AI panel".
+- No information by colour alone: types have icon and shape, claims have glyph and text, strength has width plus a legend with text, path dimming uses opacity plus outline.
+- 2.4.11 Focus Not Obscured: sticky toolbars and toasts never cover the focused element, and toasts sit outside the canvas focus area. 2.5.7 Dragging: every drag has a keyboard and click alternative (connect, reorder, lasso → `Space`/`⇧+Arrow`). 2.5.8 Target Size: ≥ 24×24 px interactive targets, including canvas handles at default zoom. 3.3.7 Redundant Entry: Change Set edits prefill from the extraction. 3.3.8 Accessible Authentication: SSO, no cognitive tests.
+- AI progress and answers: each progress status line is announced once (`aria-live="polite"`). The grounded answer is announced when it is released. "Access removed" and conflict states use `role="alert"`.
+- Forms: visible labels, descriptions linked by `aria-describedby`, errors summarized at top and inline, and the Unknown, Empty and None states exposed as a labelled radio group.
+
+### 6.2 Global keyboard map
+| Keys | Action |
+|---|---|
+| `⌘K` / `Ctrl+K` | Command palette |
+| `⌘J` | Toggle AI panel · `⌘⇧J` ask about the current selection |
+| `G` then `H`/`G`/`C`/`P`/`O` | Go to Home / Graph / Changes / Perspectives / Ontology |
+| `⌘⇧W` | Workspace switcher |
+| `/` | Focus search in the current view |
+| `⌘Z` | Undo own last operation (no redo in MVP; history via palette "Undo history") |
+| `⌘S` | Save perspective (graph) |
+| `⌥L` | Toggle accessible list view (graph) |
+| `⌘↵` | Submit (capture, apply Change Set, save form) |
+| `?` | Context-specific shortcut help |
+Single-letter shortcuts are active only when focus is not in a text input, and they can be turned off in user settings (WCAG 2.1.4).
+
+### 6.3 Performance budgets
+| Metric | Budget |
+|---|---|
+| Initial JS (shell + Home), gz | ≤ 250 KB. Graph library, editors and AI panel are lazy chunks |
+| LCP Home (warm SSO session, corporate network) | ≤ 2.0 s p75 |
+| INP across the app | ≤ 200 ms p75 |
+| Palette open / first results | ≤ 50 ms / ≤ 200 ms (server ≤ 150 ms) |
+| Inspector open on selection (cached / fetched) | ≤ 100 ms / ≤ 300 ms |
+| Focus/expand depth 2 to rendered | ≤ 600 ms (server ≤ 300 ms) |
+| Canvas pan/zoom | ≥ 50 fps at 1k visible elements; ≥ 60 fps at 300 |
+| SSE event to canvas patch (incl. ID refetch) | ≤ 500 ms |
+| AI first progress event | ≤ 1.5 s |
+| AI grounded answer released (p90) | Q&A ≤ 10 s · advisor recommendation ≤ 30 s · direct operation ≤ 8 s |
+Page-load metrics (bundle size, LCP, INP on Home and route transitions) are measured with Lighthouse CI on a synthetic seed. Canvas fps and SSE-to-patch latency are measured on the canvas benchmark page with scripted Playwright traces (§5), nightly. AI latencies come from server-side metrics and the eval harness (synthetic workloads).
+
+## 7. Frontend testing
+- **Unit (vitest):** schema compiler (all 12 datatypes; unknown, empty and none; required-on-active-only; deprecated options), ClaimMarks mapping, quick-add parser (forward and inverse labels, ambiguity, endpoint filtering), FilterState ⇄ URL ⇄ PerspectiveDefinition round-trip, SSE reducer (IDs-only events, gap, own-echo no-op, deletes of selected, deliberate close vs network drop), undo history (conflict path, expired token, no redo), Change Set review reducer (dependency blocking, edit resets approval, approve-all-remaining-valid skips blocked and ambiguous items).
+- **Component (Testing Library + MSW with OpenAPI-typed handlers):** inspector conflict card, connect type picker filtering, Change Set keyboard review, AI result card with Undo, confirmation dialog shows typed changes, refusal card, citation focus → highlight call, permission-denied rendering per role, AI-unavailable rendering. AI output rendering test: injected `<img>`, `<script>` and links render inert. AI panel shows progress lines and no answer text before the grounded release, and never shows a "verified" label on an answer. Groups page editable for editors and read-only for viewers.
+- **E2E (Playwright, synthetic DGE seed, fake LLM):**
+  - J1: pick Demo PM → brief → citations highlight graph (M4. In M2, the AI panel brief).
+  - J2: paste the synthetic note → review with keyboard only → apply → graph shows new elements without moving pinned nodes (M3. In M1, the CSV import path).
+  - J3: "who leads Education Ontology / path Demo FDE A ↔ Demo Director" → path highlighted with evidence.
+  - J4: Home shows the change from a second browser context and deep-links to it.
+  - J5: a new member sees the shared-visibility notice and onboarding overview (M4).
+  - Also: G08 conflict across two contexts; viewer cannot see edit affordances and a forced API write shows the server 403; workspace switch clears caches and AI conversation (no workspace-A names in DOM or storage after switch); a non-member URL shows Not found identical to a random ID; an admin removes a member in one context and the other context shows "Access removed" with caches and session storage cleared; a CSP test asserts no request leaves the app origin during a full J3 run; keyboard-only canvas navigation.
+- **Accessibility:** `@axe-core/playwright` on every route in light and dark mode with zero serious or critical violations; a manual screen-reader pass (VoiceOver + NVDA) on canvas list, Change Set review and forms per milestone.
+- **Visual regression (optional):** Playwright screenshots on a fixed seed with `layout.seed` and positions frozen, for the legend, node styles and ClaimMarks.
+
+## 8. Milestone mapping
+
+| Milestone | UI scope |
+|---|---|
+| **M1 Graph** | Spike M1.1 first. Shell, workspace switcher (data-flag tag), access-removed state, CSP. Graph workspace (canvas, legend, focus/expand, connect, multi-select, path, as-of, table view, list alternative, live updates, undo with history list). Inspector (claims, evidence, history, conflict). Entity page (no brief). Ontology editors with impact preview and templates (no staleness field). Groups page. Perspectives. Command palette and deterministic quick-add (slice M1.10). Change Set inbox and review (CSV import, schema migration), CSV import, admin (members with reason, roles, governance, audit), Home initial (H01), all U01 states, spike M1.1 first |
+| **M2 AI** | AI panel (scope chips, progress events and grounded release, citations, result cards with Undo, inline Change Sets, typed confirmations, refusal/reframe, Internal Only footer), "Ask AI" in palette and Home, AI fallback for quick-add, AI-unavailable states across screens |
+| **M3 Capture** | Paste capture with async progress, source-span review, ambiguous matching, contradiction resolution, merge UI (admin, preview, reversal), staleness and reconfirm (incl. the ontology staleness field; Home stale/expiring items in M3.2), assessments tab and dimension editor, retention settings, personal-data search and deletion (admin) |
+| **M4 Intelligence** | Full Home (6 components, insights with on-demand recommendation), briefs, onboarding overview, handover review flow, export and authorized-disclosure flows (admin, reference + reason + confirmation), close-out/frozen states |
+
+## 9. API assumptions (to confirm with backend)
+1. `GET ontology` returns all definitions with an `ontologyVersion`. Ideally it also returns per-type JSON Schema from the Pydantic compiler, so the zod compiler mirrors server rules exactly.
+2. Graph read endpoints return elements plus claim dimensions and **effective classification** per element and per AI response (`internalOnlyInputs: Id[]`).
+3. `graph/neighborhood` supports `depth`, `asOf`, filters, `maxNodes` and a truncated flag. `graph/paths` returns ordered element ID lists.
+4. Mutations return the new `version` and an `undoTokenId` for G10-eligible commands. The token is a workspace-scoped server record holding the compensating command. `POST undo/{tokenId}` runs it, and `GET undo?mine` backs the history list (lead decision).
+5. SSE events carry IDs and `seq` only (lead decision, ARCHITECTURE §1a). The server sends a distinguishable terminal event (or `401`/`404` on reconnect) when it closes the stream for access removal. A "changes since seq" endpoint supplies actor and source for the updates pill.
+6. `POST relationships:validate` (or a dry-run flag) for picker-time cardinality and duplicate hints. Schema dry-run returns affected and non-conforming counts plus samples.
+7. Change Set item decisions persist server-side as drafts. Apply takes the approved item IDs plus the fingerprint the client displayed. The server recomputes it and rejects any mismatch (an edit after approval invalidates it).
+8. Per-user `last_seen_at` for "since your last visit". The policy matrix is exposed read-only for the Roles page and for disabling affordances (the server still enforces).
+9. Problem Details `type` values as listed in ARCHITECTURE §6, plus field JSON Pointers for validation errors.
+10. The AI stream emits typed progress events, then one final answer event after grounding verification, carrying citation IDs, a `citationsChecked` flag and `internalOnlyInputs`.
+11. Server sets the §4.9 CSP header on the SPA and API responses.
+
+## 10. Issues for the lead
+
+**Resolved by the lead (applied in this revision):**
+- I-1: Apply is the single approval act and binds the fingerprint of exactly the items applied. Any later edit invalidates it (§3f).
+- I-2: claim detail shows all five dimensions, and lists show notable values. G09 filters stay available in lists and the table view (§1.3).
+- I-3: staleness and expiry on Home arrive in M3 (slice M3.2). The ontology staleness field also appears only in M3 (§3a, §3h).
+- I-4: the pending Change Set count is an in-app indicator only (§2.2).
+- I-5: group management moved out of the admin-only ontology area into the editor-level `/groups` page plus in-context controls (§3k).
+- I-6: ≥ 50 fps at 1k and ≥ 60 fps at 300 visible elements (§5, §6.3).
+- I-7: node-type and badge colours use the curated accessible palette (§1.2).
+- I-8: the command palette and deterministic quick-add are in M1 slice M1.10 (§3g).
+- I-9: undo tokens are workspace-scoped server records. SSE carries IDs and seq only. No redo in MVP (§4.4, §4.7).
+- Also applied: AI latency per ARCHITECTURE §1a with grounded release and no "verified" over-claiming (§3e). Unsaved canvas state lives in browser session storage. Canvas fps measured on the benchmark page with Playwright traces, not Lighthouse. Access-removed state. CSP `img-src 'self'` with self-hosted assets only (§4.9).
+
+**Still open:**
+- **I-10 Workspace creation route** (`/workspaces/new`) and the organization-level permission holder (spec §13).
+- **I-11 Internal Only and copy limits.** UI copy must not claim protection (§4.5) and needs review by the owner of governance wording.
+- **I-12 Undo token lifetime.** The history list assumes tokens outlive a page reload within the session. The server-side expiry, and whether tokens survive logout, need a backend decision.
+- **I-13 Stream closure signal.** A distinguishable terminal SSE event for access removal (§9 item 5) must be agreed with the backend, so the UI does not mistake it for a network drop.
+- **I-14 CSP for canvas export.** If PNG export is kept, `img-src` may need `blob:`/`data:`. Confirm, or drop export from MVP.

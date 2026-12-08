@@ -1,0 +1,955 @@
+# Octopus — Data model
+
+**Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
+**Date:** 2026-12-08
+**Inputs:** `PRODUCT_SPEC.md` v0.2 (approved), ADR-0001…0006 (accepted), `ARCHITECTURE.md` (proposed: PostgreSQL 17 only, FastAPI/Pydantic v2/SQLAlchemy 2, command layer as the only write path, RLS by `workspace_id`, UUIDv4)
+**Scope:** Logical and physical persistence design. The DDL and JSON below are illustrative sketches, not migrations. Examples use the synthetic DGE scenario only (spec Appendix A).
+
+---
+
+## 0. Design decisions at a glance
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | **PostgreSQL only**, adjacency tables for nodes and relationships, no graph store | Workload is small (≤5k nodes per workspace) and transaction-heavy. RLS gives one security model. See §7.4 |
+| D2 | Every table has `workspace_id`. PK is `(workspace_id, id)`. Every FK is **composite** `(workspace_id, x_id)` | The schema itself prevents relationships, evidence, group members and change-set references from crossing workspaces |
+| D3 | **Property values live in their own table, one row per claim (`property_value`), not in a JSONB envelope on `node`** | Each value needs all five claim dimensions, its own evidence FK, validity, supersede chain, version and conformance flag, plus row-level deletion (§5.2) |
+| D4 | Claim dimensions are **real columns** on every claim table (node, property_value, relationship, badge_assignment, assessment) | Uniform filtering (G09), CHECK constraints and indexes |
+| D5 | **Superseded claims stay in their own table** (`lifecycle='superseded'`, `superseded_by_id`). `claim_history` holds snapshots of in-place edits only | History stays queryable with the same code. Undo (G10) has a value store, and audit stays value-free |
+| D6 | `pending` is **not materialised** in canonical tables. Pending claims exist only as `change_set_item`s, which every member can read, and are shown through an overlay | Approval-free writes never touch canonical tables, and rejected Change Sets need no cleanup (L1, accepted) |
+| D7 | Cardinality, endpoint, self-loop and duplicate rules are enforced in the **command handler under a transaction-scoped advisory lock**, not by exclusion constraints | Rules are configurable data and may be tightened later, and non-conforming legacy rows must be kept and flagged, which a hard constraint would forbid |
+| D8 | Business validity is stored as date + precision + status per bound, with a **generated `daterange`** for GiST "as of" queries | Keeps unknown and open-ended distinct, and gives fast overlap queries |
+| D9 | Ontology definitions are workspace data with stable immutable keys, a `version` and revision snapshots. User schema changes never run DDL | Spec §5.7, ARCHITECTURE §15 |
+| D10 | Polymorphic targets (evidence links, badges, assessments) use **exclusive arcs**: nullable composite FKs plus `CHECK (num_nonnulls(...) = 1)` | Real referential integrity and `ON DELETE CASCADE`, which a `target_kind/target_id` pair cannot give |
+
+---
+
+## 1. Entity-relationship overview
+
+```mermaid
+erDiagram
+  workspace ||--o{ membership : has
+  user_account ||--o{ membership : holds
+  workspace ||--o{ node_type : defines
+  workspace ||--o{ relationship_type : defines
+  node_type ||--o{ property_def : owns
+  relationship_type ||--o{ property_def : owns
+  node_type ||--o{ association_participant_def : declares
+  association_participant_def }o--|| relationship_type : "bound to"
+  workspace ||--o{ badge_def : defines
+  workspace ||--o{ assessment_dimension : defines
+  workspace ||--o{ template_source : "copied from"
+  node_type ||--o{ node : types
+  node ||--o{ node_alias : has
+  node ||--o{ property_value : "has values"
+  relationship ||--o{ property_value : "has values"
+  property_def ||--o{ property_value : defines
+  relationship_type ||--o{ relationship : types
+  node ||--o{ relationship : "source"
+  node ||--o{ relationship : "target"
+  node |o--o{ relationship : "context"
+  badge_def ||--o{ badge_assignment : assigned
+  node |o--o{ badge_assignment : on
+  relationship |o--o{ badge_assignment : on
+  group ||--o{ group_member : contains
+  node ||--o{ group_member : "member of"
+  evidence ||--o{ evidence_link : supports
+  evidence_link }o--o| node : target
+  evidence_link }o--o| relationship : target
+  evidence_link }o--o| property_value : target
+  evidence_link }o--o| badge_assignment : target
+  evidence_link }o--o| assessment : target
+  assessment_dimension ||--o{ assessment : kind
+  node |o--o{ assessment : "target / context"
+  node ||--o| node_redirect : "merged into"
+  merge_record ||--o{ node_redirect : creates
+  change_set ||--o{ change_set_item : contains
+  change_set_item ||--o{ change_set_approval : "approved by"
+  workspace ||--o{ perspective : saves
+  workspace ||--o{ audit_event : logs
+  workspace ||--o{ tombstone : records
+  workspace ||--o{ claim_history : snapshots
+  workspace ||--o{ ai_conversation : holds
+  ai_conversation ||--o{ ai_message : contains
+  workspace ||--o{ egress_event : logs
+```
+
+Module ownership follows ARCHITECTURE §4.1, and this document is authoritative for table names. Platform tables (session, jobs, idempotency, undo, AI conversation, egress, retention) are in §2.4.
+
+---
+
+## 2. Tenancy and isolation
+
+### 2.1 Keys and composite foreign keys
+```sql
+CREATE TABLE node (
+  workspace_id uuid NOT NULL REFERENCES workspace(id),
+  id           uuid NOT NULL DEFAULT gen_random_uuid(),   -- UUIDv4
+  node_type_id uuid NOT NULL,
+  ...
+  PRIMARY KEY (workspace_id, id),
+  FOREIGN KEY (workspace_id, node_type_id) REFERENCES node_type(workspace_id, id)
+);
+-- every child references (workspace_id, parent_id); e.g. relationship.source_id:
+FOREIGN KEY (workspace_id, source_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE
+```
+A relationship whose `workspace_id` differs from its endpoints' `workspace_id` cannot be inserted. The same holds for evidence links, group members, aliases, badge assignments, assessments, redirects, change-set items, perspectives' owner rows and audit references to `change_set`. The only cross-workspace tables are `user_account` (identity) and `workspace`/`membership`. Users are referenced by plain `user_account(id)` FKs, and handlers check membership at write time.
+
+### 2.2 Roles and RLS (canonical names per ARCHITECTURE §1a)
+| DB role | Attributes | Use |
+|---|---|---|
+| `octopus_owner` | NOLOGIN; owns schema, tables, views and `SECURITY DEFINER` functions | Never used by running services |
+| `octopus_migrator` | LOGIN; `SET ROLE octopus_owner` for DDL | Release jobs only (Alembic) |
+| `octopus_app` | LOGIN, **NOBYPASSRLS**, not owner; DML only | API and worker, including governance and retention jobs |
+| `octopus_maint` | LOGIN, `BYPASSRLS`; audited | Release-time data migrations with asserted row counts, and break-glass only |
+
+```sql
+ALTER TABLE node ENABLE ROW LEVEL SECURITY;
+ALTER TABLE node FORCE ROW LEVEL SECURITY;
+CREATE POLICY ws_isolation ON node
+  USING      (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid)
+  WITH CHECK (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid);
+```
+- The same policy is applied to every workspace-scoped table, generated by a migration helper. A CI test fails if any table with a `workspace_id` column has no policy or has `relforcerowsecurity = false`.
+- An unset setting gives NULL, so **no rows** are returned (fail closed).
+- Every transaction, including reads, runs `SELECT set_config('app.workspace_id', $1, true), set_config('app.user_id', $2, true)` with bound parameters, never string-built `SET`. This is transaction-local and safe with transaction pooling.
+- **All views are created `WITH (security_invoker = true)`**, so RLS is evaluated as `octopus_app`, not as the view owner. A CI test checks `pg_class.reloptions` for every view.
+- **Data migrations** either loop over workspaces as `octopus_app`, calling `set_config('app.workspace_id', ws, true)` per workspace transaction, or run as `octopus_maint`. In the `octopus_maint` case the migration asserts expected row counts before commit and is audited.
+- Defence in depth: repositories still filter by `workspace_id` explicitly. RLS is the backstop.
+
+**Membership and identity policies (split per command):**
+```sql
+CREATE POLICY m_select ON membership FOR SELECT
+  USING (user_id = NULLIF(current_setting('app.user_id', true), '')::uuid
+         OR workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid);
+CREATE POLICY m_insert ON membership FOR INSERT
+  WITH CHECK (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid);
+CREATE POLICY m_update ON membership FOR UPDATE
+  USING (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid)
+  WITH CHECK (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid);
+CREATE POLICY m_delete ON membership FOR DELETE
+  USING (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid);
+```
+- The `SELECT` branch on `user_id` lets the server list a user's workspaces before one is selected.
+- Writes require the workspace context. The handler also requires the actor to be an admin of that workspace, and applies the reason, notification and last-admin rules (SEC07).
+- **Workspace creation** goes through the `SECURITY DEFINER` function `create_workspace(name, data_flag, creator)`. It checks the org-level permission flag on `user_account`, then inserts the workspace, the first admin membership and the audit partition (§2.3) atomically.
+- `user_account` is visible only to co-members (user pickers, SEC03). Its columns are `id, oidc_subject, display_name, email, org_can_create_workspace, created_at`.
+- Test: a user who is a member of A, running with `app.workspace_id = A`, tries to insert a membership row for workspace B (themself or anyone). RLS `WITH CHECK` rejects it. The same insert with `app.workspace_id = B` but no membership in B is refused by the handler, because membership is resolved before `set_config`.
+
+### 2.3 Append-only audit, partitioned per workspace
+```sql
+CREATE TABLE audit_event (
+  workspace_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(),
+  seq bigint GENERATED ALWAYS AS IDENTITY,
+  occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  actor_id uuid NOT NULL,                                  -- always the human user
+  actor_kind text NOT NULL CHECK (actor_kind IN ('user','ai_for_user')),
+  ai_conversation_id uuid, ai_tool_call_id text, model_version text,
+  approver_id uuid, source text NOT NULL,                  -- manual, ai_command, capture_text, ...
+  change_set_id uuid, command_name text NOT NULL, operation text NOT NULL,
+  targets jsonb NOT NULL,                                  -- [{"kind":"relationship","id":"..."}]  IDs only
+  field_keys text[] NOT NULL DEFAULT '{}',                 -- stable definition keys only, never values
+  request_id uuid, PRIMARY KEY (workspace_id, id)
+) PARTITION BY LIST (workspace_id);
+-- one partition per workspace, created by create_workspace(): audit_event_w_<hex> FOR VALUES IN (<ws>)
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_event FROM octopus_app, octopus_maint;
+GRANT INSERT, SELECT ON audit_event TO octopus_app;
+CREATE TRIGGER audit_immutable BEFORE UPDATE OR DELETE ON audit_event
+  FOR EACH ROW EXECUTE FUNCTION raise_immutable();         -- also blocks octopus_maint (BYPASSRLS ≠ bypass trigger)
+```
+- Scheduled jobs record the human who configured or initiated them as `actor_id`, with `source='retention'` etc. There is no `system` actor kind.
+- SEC02 test: fixture values containing sentinel strings run through every command, then the test asserts that no sentinel appears in `audit_event::text`.
+- **Close-out:** after the retention timer, the approved owner procedure `closeout_drop_workspace_audit(ws, approval_ref)` runs in a release job as `octopus_migrator` → `octopus_owner`. It writes a content-free `closeout_record` (workspace ID, approval reference, operator, row count, time), then `DETACH PARTITION` + `DROP`. No admin path exists in the application.
+
+### 2.4 Platform tables (all workspace-scoped unless noted)
+```sql
+CREATE TABLE session (id uuid PK, user_id uuid NOT NULL, created_at, last_seen_at, expires_at, revoked_at,
+  user_agent_hash bytea);                         -- cross-workspace (identity); RLS: user_id = app.user_id
+CREATE TABLE workspace_member_state (workspace_id, user_id, last_seen_at timestamptz,   -- home "since last visit"
+  PRIMARY KEY (workspace_id, user_id));
+CREATE TABLE idempotency_key (workspace_id, actor_id uuid, key text, request_hash bytea NOT NULL,
+  response_status int, response_ref jsonb,        -- result IDs only, no bodies
+  created_at timestamptz, expires_at timestamptz NOT NULL,      -- TTL 24 h
+  PRIMARY KEY (workspace_id, actor_id, key));     -- same key + different hash ⇒ 422
+CREATE TABLE undo_token (workspace_id, id, actor_id, session_id, command_id uuid,
+  inverse_command jsonb NOT NULL,                 -- may contain prior values ⇒ deletion scope
+  target_versions jsonb NOT NULL, created_at, expires_at, used_at);   -- undo only, no redo
+CREATE TABLE retention_policy (workspace_id, item_kind text CHECK (item_kind IN ('assessment',
+  'ai_conversation','rejected_change_set','change_set_source_text','claim_history','idempotency_key',
+  'undo_token','egress_artifact')), days int NOT NULL, PRIMARY KEY (workspace_id, item_kind));
+CREATE TABLE ai_conversation (workspace_id, id, user_id uuid NOT NULL, title text, created_at, last_activity_at,
+  distribution distribution NOT NULL DEFAULT 'standard');   -- taint: max of inputs used
+CREATE TABLE ai_message (workspace_id, id, conversation_id, user_id uuid NOT NULL, role text, seq int,
+  content jsonb,                                  -- text and tool calls; personal data likely
+  cited_ids uuid[], distribution distribution, created_at);
+CREATE TABLE ai_usage (workspace_id, id, user_id, conversation_id, model text, input_tokens int,
+  output_tokens int, cost_micros bigint, created_at);   -- no content
+CREATE TABLE egress_event (workspace_id, id, kind text CHECK (kind IN ('export','client_handover',
+  'external_disclosure','template_export','subject_access')), actor_id, reason text,
+  process_reference text, selection jsonb,        -- IDs and filters only
+  artifact_uri text, artifact_expires_at timestamptz, artifact_deleted_at timestamptz, created_at);
+```
+**AI conversation RLS:** conversations are per user, so the policy is stricter than workspace isolation.
+```sql
+CREATE POLICY ai_conv_owner ON ai_conversation FOR ALL
+  USING (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid
+         AND (user_id = NULLIF(current_setting('app.user_id', true), '')::uuid
+              OR current_setting('app.subject_rights', true) = 'on'))
+  WITH CHECK (... same ...);                      -- ai_message identical
+```
+`app.subject_rights` is set only by the `governance.personal_data_*` handlers, after an admin role check, and the use is audited.
+
+**Jobs** live in a separate schema, `jobs`. The table holds IDs only, no tenant content:
+```sql
+CREATE TABLE jobs.job (id uuid PK, workspace_id uuid NOT NULL, kind text NOT NULL, initiator_id uuid NOT NULL,
+  args jsonb NOT NULL,                            -- IDs, keys, counters only (validated per kind)
+  state text, attempts int, run_after timestamptz, locked_until timestamptz,
+  progress jsonb,                                 -- e.g. {"cursor":"<uuid>","done":1200}
+  completed_at timestamptz, created_at);
+-- octopus_app has no direct grants on jobs.job; only these SECURITY DEFINER functions (owner = octopus_owner):
+--   jobs.enqueue(kind, workspace_id, initiator_id, args) (checks workspace_id = app.workspace_id)
+--   jobs.dequeue(worker_id, kinds[]) → (id, workspace_id, kind, initiator_id, args)  -- FOR UPDATE SKIP LOCKED
+--   jobs.heartbeat(id, progress), jobs.complete(id), jobs.fail(id, error_code)
+```
+- Each job runs in a **new transaction** with `set_config('app.workspace_id', job.workspace_id, true)` and `app.user_id = initiator_id`.
+- At job start, the initiator's current membership and role are rechecked against what the job kind requires. If the check fails, the job ends as `cancelled_unauthorized`.
+- Job args go through retention and personal-data deletion (§13).
+
+**Change feed (SSE):**
+- `NOTIFY ws_<workspace hex>` with payload `{"seq":<audit seq>,"kind":"node","ids":[…]}` (IDs + sequence only).
+- The API holds **one dedicated direct (non-pooled) connection** for `LISTEN`, with one channel per workspace that has active subscribers.
+- Clients resume with `Last-Event-ID = <workspace_id>:<seq>`. The server rejects any ID whose workspace differs from the stream's workspace, and replays from `audit_event.seq` within that workspace only.
+- Membership is rechecked on delivery, per ARCHITECTURE §1a.
+
+---
+
+## 3. Ontology metadata
+
+All definition tables share `workspace_id, id, key, label, description, version, archived_at, template_source_id, template_key, created_*/updated_*`. **`key` is immutable** (`UNIQUE (workspace_id, key)`, lowercase snake). Labels are free to change.
+
+### 3.1 Tables
+```sql
+CREATE TYPE distribution AS ENUM ('standard','internal_only');   -- declared order: max() = most restrictive
+
+CREATE TABLE node_type (
+  ..., icon text, color text,
+  display_name_rule jsonb NOT NULL DEFAULT '{"kind":"manual"}',  -- or {"kind":"template","template":"{assignee} – {project}"}
+  is_association boolean NOT NULL DEFAULT false,
+  is_context_capable boolean NOT NULL DEFAULT false,
+  staleness_days int,                    -- NULL → workspace default
+  distribution_default distribution NOT NULL DEFAULT 'standard',
+  match_keys text[] NOT NULL DEFAULT '{}' -- property keys used for entity matching (opt-in)
+);
+
+CREATE TABLE relationship_type (
+  ..., forward_label text NOT NULL, inverse_label text NOT NULL,
+  is_symmetric boolean NOT NULL DEFAULT false,      -- inverse_label = forward_label when true
+  source_types uuid[],                    -- NULL = any node type
+  target_types uuid[],                    -- NULL = any node type
+  context_types uuid[],                   -- NULL = context not allowed; must be context-capable types
+  max_per_source int, max_per_target int, -- NULL = unbounded
+  cardinality_scope text NOT NULL DEFAULT 'global'
+      CHECK (cardinality_scope IN ('global','per_active_period','per_context_node')),
+  allow_self_loop boolean NOT NULL DEFAULT false,
+  duplicate_policy text NOT NULL DEFAULT 'flag_overlapping'
+      CHECK (duplicate_policy IN ('allow','flag_overlapping','reject_overlapping')),
+  strength_scale text NOT NULL DEFAULT 'none' CHECK (strength_scale IN ('none','ordinal','numeric')),
+  strength_config jsonb,                  -- ordinal: {"levels":[{"key":"low","label":"Low","rank":1},...]}
+                                          -- numeric: {"min":0,"max":10,"step":1}
+  strength_meaning text,                  -- shown in legend/inspector
+  expected_for jsonb NOT NULL DEFAULT '[]', -- [{"node_type_id":"…","side":"target","min":1}]  insights only
+  staleness_days int, distribution_default distribution NOT NULL DEFAULT 'standard',
+  CHECK ((strength_scale = 'none') = (strength_config IS NULL))
+);
+
+CREATE TABLE property_def (
+  ..., node_type_id uuid, relationship_type_id uuid,          -- exclusive arc: owner
+  datatype text NOT NULL CHECK (datatype IN ('short_text','long_text','number','percentage','money',
+           'boolean','date','date_range','single_select','multi_select','url','user_ref')),
+  required_for_complete boolean NOT NULL DEFAULT false,      -- never blocks drafts
+  default_value jsonb,                                         -- never 0 for numbers unless explicit
+  options jsonb,          -- [{"key":"fde","label":"FDE","order":1,"deprecated":false}]
+  constraints jsonb NOT NULL DEFAULT '{}',  -- {"max_length":200} {"min":0,"max":100} {"currencies":["CHF","EUR"]}
+  is_temporal boolean NOT NULL DEFAULT false,                  -- values carry business validity
+  is_personal_data boolean NOT NULL DEFAULT false,
+  distribution_default distribution NOT NULL DEFAULT 'standard',
+  deprecated_at timestamptz, display_order int,
+  CHECK (num_nonnulls(node_type_id, relationship_type_id) = 1),
+  UNIQUE (workspace_id, node_type_id, key), UNIQUE (workspace_id, relationship_type_id, key)
+);
+
+CREATE TABLE association_participant_def (
+  workspace_id, id, node_type_id uuid NOT NULL,          -- must be is_association
+  role_key text NOT NULL, label text NOT NULL,
+  relationship_type_id uuid NOT NULL,                     -- association node is the source
+  min_count int NOT NULL DEFAULT 0, max_count int,        -- required ⇔ min_count ≥ 1
+  display_slot smallint CHECK (display_slot IN (1,2)),    -- collapsed-edge endpoints
+  distribution_default distribution NOT NULL DEFAULT 'standard',
+  UNIQUE (workspace_id, node_type_id, role_key), UNIQUE (workspace_id, node_type_id, display_slot)
+);
+
+CREATE TABLE badge_def (..., icon, color, distribution_default distribution NOT NULL DEFAULT 'standard',
+  applies_to_node_types uuid[], applies_to_relationship_types uuid[]);  -- NULL = all
+
+CREATE TABLE assessment_dimension (..., scale jsonb NOT NULL,     -- ordered options with stable keys
+  target_node_types uuid[], target_relationship_types uuid[],
+  context_node_types uuid[], context_relationship_allowed boolean NOT NULL DEFAULT false,
+  default_expiry_days int NOT NULL, guidance text);
+
+CREATE TABLE template_source (workspace_id, id, template_key text, template_version text,
+  applied_at timestamptz, applied_by uuid,
+  schema_manifest jsonb,       -- definition IDs created
+  sample_manifest jsonb,       -- node/relationship IDs of synthetic sample data
+  sample_removed_at timestamptz);
+
+CREATE TABLE ontology_revision (workspace_id, id, revision bigint,  -- monotonic per workspace
+  def_kind text, def_id uuid, def_version int, snapshot jsonb, change_set_id uuid,
+  created_by uuid, created_at timestamptz,
+  conformance_completed_at timestamptz);   -- set by the post-apply conformance job (§10)
+```
+Endpoint lists are stored as `uuid[]` and validated in the handler against `node_type` in the same workspace. Arrays are used here because these are small metadata lists that are read with the type.
+
+### 3.2 DGE example (synthetic)
+`REPORTS_TO`: forward "reports to", inverse "manages", Person → Person, `context_types=[Project]`, `max_per_source=1`, `cardinality_scope='per_context_node'`, strength `none`.
+`Assignment` node type: `is_association=true`. Participants: `assignee` via `ASSIGNED_PERSON` (min 1, slot 1) and `project` via `ASSIGNED_TO` (min 1, slot 2). Properties: `role` (single_select: fde, pm, super_user), `allocation` (percentage), `period` (date_range).
+
+### 3.3 Versioning
+Each definition row has `version` for optimistic concurrency. Every committed definition change writes an `ontology_revision` snapshot and bumps the workspace `ontology_revision` counter. Compiled validators (§4) are cached by `(workspace_id, ontology_revision)`. Values reference definitions by **ID**, never by label, and API payloads use the stable `key`.
+
+---
+
+## 4. Runtime validation
+
+**Single source:** `property_def` rows. Three compilers derive from them, and a shared fixture suite in CI checks that they agree:
+
+| Target | Produced by | Use |
+|---|---|---|
+| Pydantic v2 model (`create_model`) per (type, mode) | backend `ontology.compiler` | Authoritative validation in command handlers |
+| JSON Schema (`model_json_schema()`) | from the Pydantic model | AI tool input (`describe_type` tool returns it; tool inputs stay generic `{type_key, values}`), API docs |
+| zod schema | frontend compiler from the same `property_def` JSON | Form UX only. The backend stays authoritative |
+
+- **Two modes per type:** `draft` (all optional) and `complete` (required properties enforced). A node or association is `is_draft=true` when it was saved in draft mode or fails `complete` (L2, accepted). Draft nodes are visible and usable. They are flagged "incomplete".
+- **Per-datatype value encoding** (`property_value.value`, JSONB):
+
+| Datatype | Canonical JSON | Validation notes |
+|---|---|---|
+| short_text / long_text | `"text"` | max length; long_text marked for the personal-data reminder in UI |
+| number | `"12.5"` (decimal string) | min/max/step; no implicit 0 |
+| percentage | `"50"` (decimal string, 0–100) | |
+| money | `{"amount":"1250000.00","currency":"CHF"}` | ISO 4217, allowed list |
+| boolean | `true` | |
+| date | `{"date":"2026-03-01","precision":"month"}` | precision ∈ day, month, quarter, year |
+| date_range | `{"from":{date,precision}\|{"status":"unknown"}, "to":{…}\|{"status":"open"\|"unknown"}}` | from ≤ to |
+| single_select | `"fde"` (option key) | key must exist; deprecated keys accepted on read and flagged, rejected on new write |
+| multi_select | `["fde","pm"]` | distinct keys |
+| url | `"https://…"` | http/https only, no rendering of remote content |
+| user_ref | `"<user uuid>"` | member at write time; former members retained |
+
+- **Unknown, empty and explicit none** (`property_value.value_state`):
+  - unknown = **no active row** (the default; never stored as a sentinel)
+  - `empty` = known to be blank (for example, no selected options)
+  - `none` = explicitly "none / not applicable" (for example, no budget)
+  - `value` = `value` is not null
+  - `CHECK ((value_state = 'value') = (value IS NOT NULL))`.
+- **Non-conforming values are kept.** Validation on write rejects invalid *new* input. Existing values that stop conforming after a schema change get `conformance='non_conforming'` and `conformance_issues=[{"code":"datatype_mismatch"}]` (codes only, no values). They stay readable, editable and exportable under the normal rules.
+
+---
+
+## 5. Instance tables
+
+### 5.1 Common claim columns
+These appear on `node`, `property_value`, `relationship` and `badge_assignment`. `assessment` has a constrained variant.
+```sql
+claim_type   claim_type NOT NULL DEFAULT 'fact',      -- enum fact|observation|assessment|assumption|proposal
+origin       claim_origin NOT NULL DEFAULT 'manual',  -- manual|import|ai_extracted|ai_inferred
+verification claim_verification NOT NULL DEFAULT 'unverified',
+lifecycle    claim_lifecycle NOT NULL DEFAULT 'active', -- enum incl. pending, but see CHECK
+distribution distribution NOT NULL DEFAULT 'standard',
+asserted_by uuid NOT NULL, accepted_by uuid, recorded_at timestamptz NOT NULL DEFAULT now(),
+last_confirmed_at timestamptz, confidence numeric(3,2),
+superseded_by_id uuid, version int NOT NULL DEFAULT 1,
+conformance text NOT NULL DEFAULT 'ok' CHECK (conformance IN ('ok','non_conforming')),
+conformance_issues jsonb NOT NULL DEFAULT '[]',
+CHECK (claim_type <> 'assessment'),                       -- C06: governance cannot be bypassed
+CHECK (lifecycle <> 'pending'),                           -- D6
+CHECK (origin <> 'ai_inferred' OR accepted_by IS NOT NULL),
+CHECK (confidence IS NULL OR claim_type = 'assumption'),
+CHECK ((lifecycle = 'superseded') = (superseded_by_id IS NOT NULL))
+```
+Claim-dimension vocabularies come from the product (ADR-0003), so they are PG enums. Workspace vocabularies (options, scales) are data.
+
+### 5.2 Why a claim table for property values (not a JSONB envelope)
+A JSONB envelope on `node.properties` would put the claim dimensions in nested keys without CHECKs. Evidence would need a `(node_id, key)` pointer with no FK that breaks on supersede. Temporal values and "keep both" would become arrays inside JSON. Versioning would be per document, and deletion would mean rewriting the document and its history.
+
+A row per value gives the shared claim columns and CHECKs, composite-FK evidence links, multiple validity rows with a GiST index, per-row `version` and `superseded_by_id` (G08/G12), cascading deletes, and indexed claim-dimension filters (G09).
+
+Cost: table views pivot values with a join. At ≤50k active values per workspace this is cheap. A denormalised `node.props` projection is **deferred** until a benchmark shows a need, which avoids a second representation (it would need same-transaction maintenance and a rebuild check).
+
+### 5.3 Core instance DDL (abridged)
+```sql
+CREATE TABLE node (
+  workspace_id, id, node_type_id,
+  display_name text NOT NULL, display_name_distribution distribution NOT NULL DEFAULT 'standard',
+  is_draft boolean NOT NULL DEFAULT false,
+  steward_user_id uuid, merged_into_id uuid,            -- set ⇒ behaves as redirect
+  archive_batch_id uuid,                                 -- cascade unit for unarchive
+  template_source_id uuid,                               -- synthetic sample data marker
+  <claim columns>,                                       -- node existence claim
+  created_at, created_by, updated_at, updated_by,
+  FOREIGN KEY (workspace_id, merged_into_id) REFERENCES node(workspace_id, id)
+);
+
+CREATE TABLE node_alias (workspace_id, id, node_id, alias text NOT NULL, is_personal_data boolean DEFAULT true,
+  FOREIGN KEY (workspace_id, node_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE);
+
+CREATE TABLE property_value (
+  workspace_id, id, property_def_id uuid NOT NULL,
+  node_id uuid, relationship_id uuid,                    -- exclusive arc: owner
+  value_state text NOT NULL CHECK (value_state IN ('value','empty','none')), value jsonb,
+  <validity columns §6.1>,                               -- only when property_def.is_temporal
+  <claim columns>,
+  CHECK (num_nonnulls(node_id, relationship_id) = 1),
+  FOREIGN KEY (workspace_id, node_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (workspace_id, relationship_id) REFERENCES relationship(workspace_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE relationship (
+  workspace_id, id, relationship_type_id,
+  source_id uuid NOT NULL, target_id uuid NOT NULL,      -- immutable after creation
+  context_node_id uuid,
+  <validity columns §6.1>,
+  strength_state text NOT NULL DEFAULT 'unknown' CHECK (strength_state IN ('unknown','known')),
+  strength_ordinal_key text, strength_numeric numeric,
+  strength_assessed_by uuid, strength_assessed_at timestamptz, strength_basis text,
+  archive_batch_id uuid, <claim columns>, created_*, updated_*,
+  CHECK ((strength_state = 'known') = (num_nonnulls(strength_ordinal_key, strength_numeric) = 1)),
+  CHECK (strength_state = 'unknown' OR strength_assessed_by IS NOT NULL),
+  FOREIGN KEY (workspace_id, source_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (workspace_id, target_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (workspace_id, context_node_id) REFERENCES node(workspace_id, id)
+      ON DELETE SET NULL (context_node_id)                -- PG15+ column list; preview lists these
+);
+
+CREATE TABLE badge_assignment (workspace_id, id, badge_def_id, node_id, relationship_id, <claim columns>,
+  CHECK (num_nonnulls(node_id, relationship_id) = 1));
+CREATE UNIQUE INDEX ON badge_assignment (workspace_id, badge_def_id, coalesce(node_id, relationship_id))
+  WHERE lifecycle = 'active';
+
+CREATE TABLE "group" (workspace_id, id, name text NOT NULL, description text,
+  distribution distribution NOT NULL DEFAULT 'standard', version int);
+CREATE TABLE group_member (workspace_id, group_id, node_id, added_by, added_at,
+  PRIMARY KEY (workspace_id, group_id, node_id));          -- composite FKs to group and node, cascade
+```
+Handler-enforced rules, all under the advisory lock in §6.3:
+- endpoint types are in the allowed lists
+- the context node's type is in `context_types`
+- self-loop policy
+- for symmetric types, `source_id < target_id` (stored once and shown from both ends)
+- strength key or range against the scale, and strength rejected when the scale is `none` (S04)
+- for AI-origin writes, strength is set only when the user stated it (ADR-0006), recorded through `strength_basis`
+
+**Association display.** An Assignment is a normal node with `ASSIGNED_PERSON` and `ASSIGNED_TO` edges. The collapsed edge is a query-time projection between the slot-1 and slot-2 participants. An association missing a required participant gets `is_draft=true` with issue `missing_participant:assignee`.
+
+### 5.4 Evidence
+```sql
+CREATE TABLE evidence (workspace_id, id,
+  source_type text NOT NULL,          -- open list: note, document_ref, meeting_record, link, capture_text, import_file
+  title text, body text,              -- body may contain personal data
+  reference text,                     -- URL or document reference
+  author_user_id uuid NOT NULL, observed_on date, observed_precision text,
+  distribution distribution NOT NULL DEFAULT 'standard', origin claim_origin NOT NULL,
+  body_tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', coalesce(title,'')||' '||coalesce(body,''))) STORED,
+  version int, created_at, created_by);
+
+CREATE TABLE evidence_link (workspace_id, id, evidence_id uuid NOT NULL,
+  node_id uuid, relationship_id uuid, property_value_id uuid, badge_assignment_id uuid, assessment_id uuid,
+  span_start int, span_end int,        -- code-point offsets into evidence.body (capture)
+  created_by, created_at,
+  CHECK (num_nonnulls(node_id, relationship_id, property_value_id, badge_assignment_id, assessment_id) = 1)
+  -- each arc: composite FK ON DELETE CASCADE
+);
+```
+
+### 5.5 Assessment (C06)
+```sql
+CREATE TABLE assessment (workspace_id, id, dimension_id uuid NOT NULL,
+  target_node_id uuid, target_relationship_id uuid,
+  context_node_id uuid, context_relationship_id uuid,
+  value_key text NOT NULL, confidence numeric(3,2) NOT NULL, basis text,
+  author_user_id uuid NOT NULL, expires_on date NOT NULL, challenge_reason text,
+  claim_type claim_type NOT NULL DEFAULT 'assessment' CHECK (claim_type = 'assessment'),
+  distribution distribution NOT NULL DEFAULT 'internal_only' CHECK (distribution = 'internal_only'),
+  origin claim_origin NOT NULL CHECK (origin IN ('manual','import')),   -- AI never authors (5.6)
+  verification, lifecycle, superseded_by_id, recorded_at, version,
+  CHECK (num_nonnulls(target_node_id, target_relationship_id) = 1),
+  CHECK (num_nonnulls(context_node_id, context_relationship_id) = 1));  -- context mandatory
+```
+- **Evidence or basis is required.** This is a cross-table rule, enforced by a `DEFERRABLE INITIALLY DEFERRED` constraint trigger: `basis IS NOT NULL OR EXISTS evidence_link`. The handler checks the same rule first to give a friendly error.
+- When AI records a statement the user explicitly made, it uses `origin='manual'` with `author_user_id` set to that user. The audit row carries `actor_kind='ai_for_user'`.
+- When assessments are disabled, reads filter them out in the service layer and in the AI tool layer, and create commands are rejected.
+
+### 5.6 History, merge and deletion support
+```sql
+CREATE TABLE claim_history (workspace_id, id, target_table text, target_id uuid, target_version int,
+  snapshot jsonb NOT NULL,             -- prior row state for in-place edits (values may be personal data)
+  reason text CHECK (reason IN ('correct_in_place','dimension_change','end','archive','merge_move')),
+  command_id uuid, created_by, created_at);
+CREATE TABLE node_redirect (workspace_id, from_node_id, to_node_id, merge_id, PRIMARY KEY (workspace_id, from_node_id));
+CREATE TABLE merge_record (workspace_id, id, survivor_id, merged_id, manifest jsonb,   -- IDs only (§11)
+  status text CHECK (status IN ('applied','reverted')), performed_by, performed_at, reverted_by, reverted_at);
+CREATE TABLE tombstone (workspace_id, id, target_kind text, target_id uuid, reason text
+  CHECK (reason IN ('error_correction','personal_data','retention','close_out')),
+  field_keys text[], legal_reference text, requested_by uuid, deleted_at timestamptz);  -- no content
+```
+**Edit semantics (G12).** Changing a claim's *content* (value, validity, context, strength, display name) uses one of two modes:
+- `supersede`: a new row is created and the old row becomes `superseded` with `superseded_by_id`. This is **mandatory** when the old claim has evidence links or known validity, and for any AI overwrite.
+- `correct_in_place`: allowed only otherwise. The prior state goes to `claim_history`.
+
+Dimension-only changes are in place with a snapshot:
+- verification, reconfirm (`last_confirmed_at`) and distribution upgrade are in place
+- claim type is in place but consequential for AI
+
+End relationship = set `valid_to` in place with snapshot (`reason='end'`). Delete = hard delete + tombstone (§13).
+
+Relationship `source_id`, `target_id` and type are immutable. To retarget, use delete (error) or end + create.
+
+---
+
+## 6. Temporal model
+
+### 6.1 Columns (relationships and temporal property values)
+```sql
+valid_from date, valid_from_precision date_precision,   -- day|month|quarter|year
+valid_from_status text NOT NULL DEFAULT 'unknown' CHECK (valid_from_status IN ('known','unknown')),
+valid_to date, valid_to_precision date_precision,
+valid_to_status text NOT NULL DEFAULT 'open' CHECK (valid_to_status IN ('known','open','unknown')),
+CHECK ((valid_from_status = 'known') = (valid_from IS NOT NULL)),
+CHECK ((valid_to_status = 'known') = (valid_to IS NOT NULL)),
+validity daterange GENERATED ALWAYS AS (daterange(
+   CASE WHEN valid_from_status = 'known' THEN valid_from END,
+   CASE WHEN valid_to_status = 'known' THEN valid_to + 1 END, '[)')) STORED
+```
+- Imprecise dates are normalised: `valid_from` is stored as the first day of its period and `valid_to` as the last day. For example, "March 2026" is stored as 2026-03-01 to 2026-03-31.
+- Unknown and open bounds both become infinite in `validity`. The status columns keep them apart for display and for certainty.
+- **System time** is `recorded_at`, `created_at` and `updated_at`, plus `claim_history` and `audit_event`. There is no bitemporal engine (ADR-0003), and no feature may depend on keeping deleted personal data.
+
+### 6.2 "As of" pattern
+```sql
+-- "Who led the Education AI Use Case in March 2026?"
+SELECT r.source_id, r.id,
+       CASE WHEN (r.valid_from_status = 'known' AND r.valid_from <= :d_end)
+             AND (r.valid_to_status = 'open' OR (r.valid_to_status='known' AND r.valid_to >= :d_start))
+            THEN 'definite' ELSE 'possible' END AS certainty   -- 'possible' = relies on an unknown bound
+FROM relationship r
+WHERE r.workspace_id = :ws AND r.relationship_type_id = :leads AND r.target_id = :use_case
+  AND r.lifecycle = 'active' AND r.validity && daterange(:d_start, :d_end, '[]');
+```
+Superseded rows are excluded from "as of" because of the lifecycle filter. "As of" works on business validity, not on system time. Rows that rely on an unknown bound come back as "possible", and the AI reports them as unknowns.
+
+### 6.3 Cardinality and duplicate enforcement
+**Choice: handler validation under `pg_advisory_xact_lock`** at READ COMMITTED, not exclusion constraints and not SERIALIZABLE.
+- The lock key is `hashtextextended(workspace_id||':'||relationship_type_id||':'||anchor_node_id, 0)`, taken for the source anchor (for `max_per_source`) and the target anchor (for `max_per_target`) in sorted order to avoid deadlocks.
+- After taking the lock, the handler counts conflicting active rows:
+
+| Scope | Conflicting set |
+|---|---|
+| `global` | same type + anchor, `lifecycle='active'` |
+| `per_active_period` | the above, and `validity && new.validity` |
+| `per_context_node` | the above, same `context_node_id` (NULL is its own bucket), and `validity && new.validity` (L3, accepted) |
+
+- A violation is rejected for direct commands (S08, with the conflicting IDs). In Change Sets it becomes a **contradiction** marker, offering supersede, keep both (requires non-overlapping validity) or reject.
+- Duplicates: same type, endpoints and context with overlapping validity are flagged (`conformance_issues: duplicate_of:<id>`) or rejected, per `duplicate_policy`.
+- Why not exclusion constraints: they only cover max = 1 and need type rules copied onto rows. They would also block keeping legacy rows after a cardinality is tightened (spec §5.7 requires keep and flag). SERIALIZABLE would add retry storms during Change Set apply, whereas advisory locks serialise only the affected anchor.
+
+Example: REPORTS_TO(Demo FDE A → Demo PM, context Education Ontology). A second active REPORTS_TO from Demo FDE A with the same context and overlapping validity is rejected. One with context "Other Project" is accepted.
+
+---
+
+## 7. Traversal and search
+
+### 7.1 Neighborhood (depth ≤ 3, node cap, hub guard)
+```sql
+WITH RECURSIVE adj AS (                    -- undirected view over filtered edges
+  SELECT r.id rel_id, r.source_id a, r.target_id b FROM relationship r
+   WHERE r.workspace_id=:ws AND r.lifecycle='active'
+     AND (:types::uuid[] IS NULL OR r.relationship_type_id = ANY(:types))
+     AND (:as_of::date IS NULL OR r.validity @> :as_of)
+  UNION ALL SELECT r.id, r.target_id, r.source_id FROM relationship r WHERE /* same filters */
+), walk(node_id, depth) AS (
+  SELECT :start::uuid, 0
+  UNION                                     -- UNION (not ALL): each (node, depth) at most once ⇒ ≤ 3N rows
+  SELECT adj.b, w.depth + 1 FROM walk w JOIN adj ON adj.a = w.node_id
+   WHERE w.depth < :depth
+     AND (w.depth = 0 OR (SELECT count(*) FROM relationship x WHERE x.workspace_id=:ws
+          AND x.lifecycle='active' AND (x.source_id=w.node_id OR x.target_id=w.node_id)) <= :hub_limit)
+)
+SELECT n.id, min(w.depth) AS depth FROM walk w
+JOIN node n ON n.workspace_id=:ws AND n.id=w.node_id AND n.lifecycle='active' AND n.merged_into_id IS NULL
+GROUP BY n.id ORDER BY depth LIMIT :node_cap + 1;   -- +1 ⇒ response flags "truncated"
+```
+- The edges among the returned nodes are fetched in a second query.
+- Defaults: depth 2 (max 3), `node_cap` 500, `hub_limit` 200. Hubs are returned but not expanded, and are flagged `expandable`.
+- `statement_timeout` is 2 s per traversal.
+- Archived and merged nodes and non-active edges are excluded unless `include_archived`. Pending items come from the Change Set overlay only when `include_pending`.
+
+### 7.2 Path search (length ≤ 4)
+```sql
+WITH RECURSIVE p(node_id, depth, rels) AS (
+  SELECT :a::uuid, 0, ARRAY[]::uuid[]
+  UNION ALL
+  SELECT adj.b, p.depth+1, p.rels || adj.rel_id FROM p JOIN adj ON adj.a = p.node_id
+   WHERE p.depth < :max_len AND p.node_id <> :b
+) CYCLE node_id SET is_cycle USING visited
+SELECT rels FROM p WHERE node_id = :b AND NOT is_cycle ORDER BY depth LIMIT :k;   -- k ≤ 10
+```
+The service runs this as a **bidirectional** search (depth ≤ 2 from each end, joined on the meeting node) when either endpoint's degree is above `hub_limit`. This avoids branching^4 blow-up. Both variants are behind the `GraphQuery` interface. The §10 performance targets of ARCHITECTURE decide whether the plain CTE is enough.
+
+### 7.3 Search and entity matching
+`node_search(workspace_id, node_id, term, term_norm, term_kind ∈ display_name|alias|match_key, is_personal_data)` is maintained by the same command handlers, in the same transaction, as the node, alias or match-key value. It is derived and rebuildable, and a consistency check runs in CI and nightly.
+```sql
+-- Required extensions (all used): pg_trgm (similarity), unaccent (normalisation),
+-- btree_gist (uuid in GiST validity index), btree_gin (uuid in trigram GIN index)
+CREATE EXTENSION pg_trgm; CREATE EXTENSION unaccent; CREATE EXTENSION btree_gist; CREATE EXTENSION btree_gin;
+CREATE FUNCTION f_norm(text) RETURNS text IMMUTABLE PARALLEL SAFE LANGUAGE sql
+  AS $$ SELECT lower(public.unaccent('public.unaccent', $1)) $$;
+CREATE INDEX node_search_trgm ON node_search USING gin (workspace_id, term_norm gin_trgm_ops);  -- btree_gin for uuid
+CREATE INDEX node_search_fts  ON node_search USING gin (to_tsvector('simple', term));
+
+-- Candidate query (duplicate warning G11, capture matching C02)
+SELECT set_config('pg_trgm.similarity_threshold', '0.4', true);
+SELECT n.id, n.display_name, n.node_type_id,
+       bool_or(s.term_norm = f_norm(:q)) AS exact, max(similarity(s.term_norm, f_norm(:q))) AS score
+FROM node_search s JOIN node n ON n.workspace_id=s.workspace_id AND n.id=s.node_id
+WHERE s.workspace_id=:ws AND s.term_norm % f_norm(:q) AND n.merged_into_id IS NULL
+  AND (:type IS NULL OR n.node_type_id=:type)
+GROUP BY n.id ORDER BY exact DESC, score DESC LIMIT 10;
+```
+- Relationship-label search (G05) matches `forward_label` and `inverse_label` on the small `relationship_type` table.
+- The 'simple' text-search config is language-agnostic, which suits multilingual names.
+
+### 7.4 Relational vs graph store (workload tradeoff)
+At this size, PostgreSQL handles a depth-2 ego network (≤500 nodes from a 5k-node graph) and paths of length ≤4 in the millisecond range with indexed adjacency. Neo4j's native traversal only pays off at depths and sizes we do not have.
+
+PostgreSQL also covers what a graph store would complicate:
+- **Change Set apply:** one ACID transaction including audit, instead of cross-store 2PC or an outbox with reconciliation.
+- **Isolation:** RLS plus composite FKs, instead of a second security model that would double the SEC03 tests.
+- **Personal-data deletion:** one store and its indexes, instead of two stores and their backups.
+- **Operations:** one backup/restore and one migration tool.
+
+Dual storage is rejected. The exit ramp is ARCHITECTURE §5.2 (`GraphQuery` interface, possibly Apache AGE). Any future read replica of the graph must be a rebuildable projection fed by the outbox of applied commands, with PostgreSQL as the system of record.
+
+---
+
+## 8. Change Sets
+
+```sql
+CREATE TABLE change_set (workspace_id, id,
+  source text NOT NULL,          -- open list: manual, ai_command, ai_inference, capture_text, import_csv, schema_migration
+  proposer_user_id uuid NOT NULL, ai_conversation_id uuid, rationale text,
+  source_text text,              -- capture note / CSV rows; personal data; retention-bound
+  source_distribution distribution NOT NULL DEFAULT 'standard',  -- anti-laundering input (§12)
+  state text NOT NULL CHECK (state IN ('draft','in_review','applying','applied','partially_applied',
+                                       'rejected','abandoned','reverted')),
+  reverts_change_set_id uuid,    -- compensating Change Set
+  expires_at timestamptz,        -- retention for rejected/abandoned
+  version int, created_at, updated_at);
+
+CREATE TABLE change_set_item (workspace_id, id, change_set_id, ordinal int NOT NULL,
+  command_name text NOT NULL, command_schema_version int NOT NULL,
+  payload jsonb NOT NULL,        -- command input; references as {"$ref":"tmp:n1"} or real IDs
+  temp_id text,                  -- "tmp:n1" if the item creates an entity
+  depends_on uuid[] NOT NULL DEFAULT '{}',   -- derived from $refs plus explicit
+  claim jsonb NOT NULL,          -- {"claim_type":"fact","origin":"ai_extracted","verification":"unverified","distribution":"standard"}
+  source_spans jsonb NOT NULL DEFAULT '[]',  -- [{"start":120,"end":168}] code points into source_text
+  match_decision jsonb,          -- {"kind":"existing|new|ambiguous","node_id":…, "candidates":[{"node_id":…,"score":0.82}]}
+  duplicate_refs jsonb NOT NULL DEFAULT '[]', contradiction_refs jsonb NOT NULL DEFAULT '[]',
+  contradiction_resolution text CHECK (contradiction_resolution IN ('supersede','keep_both','reject')),
+  rationale text, base_versions jsonb NOT NULL DEFAULT '{}',   -- {"<target id>": version | "absent"}
+  state text NOT NULL CHECK (state IN ('proposed','approved','rejected','blocked','stale','applied','failed')),
+  state_reason text,             -- e.g. "blocked: depends on rejected item #3"
+  dependency_group int,          -- computed at apply (connected components of approved items)
+  result jsonb,                  -- {"created":{"tmp:n1":"<uuid>"}}
+  error jsonb, version int NOT NULL DEFAULT 1,
+  UNIQUE (workspace_id, change_set_id, ordinal));
+
+CREATE TABLE change_set_approval (workspace_id, id, change_set_item_id, item_version int,
+  approver_id uuid, fingerprint bytea NOT NULL, approved_at timestamptz);
+```
+- **Fingerprint** = `sha256(JCS({item id, item version, command_name, command_schema_version, payload, claim, base_versions, contradiction_resolution}))`. Any edit bumps `version`, so the old approval no longer matches and is ignored.
+- **Apply:**
+  1. Take `SELECT … FOR UPDATE` on the change_set row.
+  2. Recheck the approver's role (current membership).
+  3. Recompute fingerprints.
+  4. Resolve temp IDs in `ordinal` order.
+  5. Revalidate against current state. Items whose base versions moved become `stale` and need re-review.
+  6. Execute each dependency group in its own transaction through the **same command handlers**, with item `state→applied` written in that transaction. A retried or concurrent apply skips applied items, which makes apply exactly-once.
+- **Dependency rule:** rejecting an item marks transitive dependents `blocked` with a reason.
+- **Retention:** rejected or abandoned sets are hard-deleted after `retention_policy[rejected_change_set]` days, with the deletion recorded. Applied sets are kept with workspace retention for undo and provenance. Their `source_text` is purged after `retention_policy[change_set_source_text]` days unless the note became evidence.
+- **Visibility:** all Change Sets, including pending items, are readable by every workspace member (shared visibility). Review actions follow the role matrix.
+- **Evidence for capture:** applying a capture set auto-adds an `evidence.create` item (the note) and `evidence_link` items with spans to each applied claim (C01).
+
+---
+
+## 9. Perspectives
+
+```sql
+CREATE TABLE perspective (workspace_id, id, owner_user_id uuid NOT NULL,
+  visibility text CHECK (visibility IN ('personal','shared')), name text NOT NULL,
+  definition jsonb NOT NULL, definition_schema_version int NOT NULL, version int);
+```
+`definition` is validated by `PerspectiveDefinitionV1` (Pydantic, `extra='forbid'`). Its JSON Schema is exported so that AI can generate perspectives later. It holds **IDs, keys and settings only, never facts**:
+```json
+{
+  "focus": {"node_ids": ["5b0e…"], "depth": 2},
+  "filters": {
+    "node_type_keys": ["person", "project", "assignment"],
+    "relationship_type_keys": ["reports_to", "leads", "assigned_person", "assigned_to"],
+    "badge_keys": [], "group_ids": ["c41d…"],
+    "project": {"node_id": "9f2a…", "mode": "related_or_context"},
+    "claim": {"claim_type": ["fact", "observation"], "verification": ["verified", "unverified"],
+              "lifecycle": ["active"], "distribution": null},
+    "as_of": "2026-03-15", "include_archived": false, "include_pending": false
+  },
+  "layout": {"algorithm": "fcose", "positions": {"5b0e…": {"x": 120.5, "y": -40, "pinned": true}}},
+  "visual": {"collapse_associations": true, "strength_width": {"sponsors": {"low": 1, "medium": 2, "high": 4}},
+             "color_by": "node_type", "label_mode": "display_name"}
+}
+```
+Dangling IDs (deleted or merged) are resolved through `node_redirect` on read or ignored. Layout is never a fact, and deleting a perspective never touches the graph. **Unsaved canvas state lives in browser session storage only** (ARCHITECTURE §1a). Only explicitly saved perspectives are persisted, so `name` is `NOT NULL`.
+
+---
+
+## 10. Schema evolution
+
+All ontology changes are commands. Safe changes apply directly (admin). Migration changes create a `schema_migration` Change Set whose preview lists affected counts and record IDs.
+
+| Change | Mechanics |
+|---|---|
+| Add optional property, rename label, add option, widen endpoints | Update definition + revision; no data touched |
+| Make required | Preview the count of non-draft nodes missing the value; on apply those nodes become `is_draft=true` with issue `missing_required:<key>`. Nothing is rejected retroactively |
+| Change datatype | Preview runs the coercion per value: convertible values are superseded with the coerced value (the original stays in the superseded row), and the rest stay as they are, `non_conforming:datatype_mismatch` |
+| Narrow endpoints or cardinality | Violating relationships listed and kept, flagged `non_conforming:endpoint` / `cardinality` |
+| Remove option or property in use | `deprecated=true` / `deprecated_at`; values readable and flagged `deprecated_option`; new writes rejected |
+| Archive type | `archived_at`; no new instances; existing nodes readable and flagged |
+| Change node type (S09) | Preview maps old→new property keys with compatible datatype; mapped values move by supersede, unmapped values stay attached and flagged `def_not_on_type` |
+| Merge two types | = bulk type change Change Set |
+
+**Conformance computation:** a pure function `check(value_row, current_defs) → issues[]` runs (1) on every write, and (2) after a migration applies, **not inside the apply transaction**:
+- The migration Change Set's apply commits the definition change, and any supersede-based coercion or type moves, as its dependency groups. In the same transaction it enqueues a `conformance_recompute` job (args: workspace ID, ontology revision, definition IDs).
+- The job scans the affected rows in keyset order (`id > cursor`) in batches of 500. Each batch commits its `conformance` updates together with the job's `progress.cursor`, so a crash resumes from the last cursor and re-running a batch is idempotent.
+- On finish it writes a completion marker: `ontology_revision.conformance_completed_at`, plus a content-free audit event.
+- Until the marker exists, the UI and insights show "conformance check in progress" for that revision instead of presenting flags as complete.
+- Issue payloads are codes and keys only.
+
+---
+
+## 11. Merge and entity resolution
+
+**Resolution:** the candidate query (§7.3) gives a match decision: an exact or strong match uses the existing node, an ambiguous match goes to the reviewer, and no match proposes a new node with a duplicate warning. The merge preview shows moved relationships, resulting self-loops, new duplicates and property conflicts.
+
+**Merge `X → S`:** one admin command in one transaction:
+1. Repoint X's relationships (`source_id`/`target_id`/`context_node_id`) to S, keeping relationship IDs. Relationships that become self-loops are archived unless the type allows them.
+2. Move property values, evidence links, badge assignments, group memberships and aliases. X's display name becomes an alias of S.
+3. For each single-valued property conflict, the preview offers: keep S's value (X's moves as `superseded` by S's), take X's, or keep both with validity. **Nothing is dropped.**
+4. Set `X.merged_into_id = S`, insert `node_redirect(X→S)`, and path-compress older redirects that pointed to X.
+5. Write `merge_record.manifest`: an ID-only list of each moved row with its original column (`{"relationship":[{"id":…,"side":"source"}], "property_value":[…], "conflicts":[{"key":"…","resolution":"keep_survivor"}]}`).
+6. Write the audit event.
+
+**Unmerge** replays the manifest in reverse for rows that still exist and clears the redirect. Rows created on S after the merge stay on S and are listed for review. Lookups by ID go through `node_redirect` within the workspace only; under RLS a foreign or deleted ID returns the same 404.
+
+---
+
+## 12. Distribution and effective classification
+
+Effective classification is computed at **egress** by SQL views that the egress service uses, never by the UI:
+```sql
+CREATE VIEW v_effective_distribution_pv WITH (security_invoker = true) AS
+SELECT pv.workspace_id, pv.id AS property_value_id,
+       GREATEST(pv.distribution, pd.distribution_default,
+                COALESCE(nt.distribution_default, rt.distribution_default),
+                COALESCE(ev.max_dist, 'standard')) AS effective
+FROM property_value pv JOIN property_def pd ON (pd.workspace_id, pd.id) = (pv.workspace_id, pv.property_def_id)
+LEFT JOIN node_type nt ON (nt.workspace_id, nt.id) = (pd.workspace_id, pd.node_type_id)
+LEFT JOIN relationship_type rt ON (rt.workspace_id, rt.id) = (pd.workspace_id, pd.relationship_type_id)
+LEFT JOIN LATERAL (SELECT max(e.distribution) max_dist FROM evidence_link l
+                   JOIN evidence e ON (e.workspace_id, e.id) = (l.workspace_id, l.evidence_id)
+                   WHERE l.workspace_id = pv.workspace_id AND l.property_value_id = pv.id) ev ON true;
+-- analogous views (all security_invoker) for node, relationship, badge_assignment, group, evidence;
+-- assessment is constant 'internal_only'
+```
+Additional distribution sources (fix for derived and auxiliary content):
+| Element | Effective classification |
+|---|---|
+| Node display name derived by a `display_name_rule` | `node.display_name_distribution` = max of the source property values' effective classification. The handler recomputes it whenever the name is recomputed. The node's effective classification includes it, so an Internal Only-derived name never leaves |
+| Badge assignment | max(assignment record, `badge_def.distribution_default`, evidence, container) |
+| Group and its membership list | `group.distribution` (name and description may be sensitive) and the members' own effective classification |
+| Evidence | `evidence.distribution`. A link inherits nothing downward; the target's effective classification includes it |
+| Collapsed association edge | max(association node, its participant relationships, both displayed endpoints) |
+| Association participant definitions, assessment dimensions | `association_participant_def.distribution_default` is used for template export; **assessment dimensions are always excluded** from template export and client handover (hard rule) |
+- **Container rule:** an element leaves only if it is `standard` itself and so are its container (the node or relationship) and both endpoint nodes of an exported relationship.
+- **Anti-laundering defaults (command layer):**
+  - every create command receives `derived_from_distribution` from its context: the Change Set `source_distribution`, the maximum over evidence attached in the same item group, or the AI-turn taint (any Internal Only input read in the turn)
+  - the record's `distribution` defaults to that maximum and to the type default
+  - a lower value supplied by AI is rejected, and one supplied by a user raises a confirmation
+- **Downgrade:** the internal_only→standard change on a record, *or* on a definition default, is the separate admin command `governance.downgrade_distribution` (reason required, audited, admins notified). It is not registered as an AI tool, and a test asserts this.
+
+---
+
+## 13. Personal-data deletion and redaction
+
+| Where values live | Deletion or redaction action |
+|---|---|
+| `node.display_name`, `node_alias`, `node_search` | delete the node (cascade), or redact the field by superseding with a placeholder and purging the predecessors |
+| `property_value` (active + superseded) | hard delete the rows; cascades to their `evidence_link` |
+| `relationship` (+ its values, `strength_basis`) | hard delete (cascade) |
+| `assessment.basis`, `value_key` | hard delete |
+| `evidence.body/title` | delete evidence, or redact spans (body rewritten, `version+1`, links' spans recomputed or dropped) |
+| `claim_history.snapshot` | delete rows where `target_id ∈ deleted set`; for free-text mentions, redact matching snapshot fields |
+| `change_set.source_text`, `change_set_item.payload` | replace values with `{"$redacted":true,"tombstone_id":…}` (keys kept so the structure stays valid); delete rejected sets outright |
+| `perspective.definition` | remove deleted IDs from positions and filters |
+| `ai_message.content` (via the `app.subject_rights` path, §2.4) | delete or redact the messages; the conversation row stays if other content remains |
+| `idempotency_key.response_ref`, `undo_token.inverse_command` | delete rows that reference the deleted targets (short TTL anyway) |
+| `jobs.job.args` / `progress` | IDs only by design; cancel pending jobs that target deleted rows |
+| Egress artifacts (`egress_event.artifact_uri`, files in export storage) | delete the artifact objects that contain the subject; set `artifact_deleted_at`; the `selection` (IDs) stays |
+| `audit_event` | **untouched**: IDs and field keys only |
+
+**Flow** (`governance.personal_data_search` → preview → `governance.personal_data_delete`, admin only, manual only):
+1. Locate the subject: the node ID(s) including merged ones, incident relationships and assessments, and evidence linked to them.
+2. Find mentions with full-text and trigram search over `evidence.body_tsv`, `claim_history`, `change_set.source_text`, `change_set_item.payload::text` and long-text property values.
+3. The admin selects the targets.
+4. In one transaction: delete or redact, and write a `tombstone` per deleted target (kind, ID, field keys, legal reference; no content).
+5. After commit, a job runs `VACUUM` on the touched tables to bound physical retention, and evicts AI caches.
+
+The same applies in a frozen workspace (the freeze blocks normal commands, but not the governance ones).
+
+### 13.1 Deletion ledger and backup restore
+The in-database `tombstone` table is lost when an older backup is restored, so every deletion is also written to an **external deletion ledger**. The ledger holds no content.
+- **Store:** WORM object storage in the same approved region: a bucket with Object Lock in compliance mode, retention ≥ the backup window plus margin, versioned, and no delete permission for the app identity. Only the API's ledger writer can `PUT`.
+- **Entry** (JSON, one object per entry): `entry_id, prev_hmac, phase ∈ {intent, confirm, abort}, tombstone_id, workspace_id, target_kind, row_ids[], field_keys[], redaction_spans[{table,row_id,column,start,end}], deleted_at, hmac`.
+  - `hmac = HMAC-SHA256(k_ledger, canonical(entry without hmac) ‖ prev_hmac)`, chained per workspace. The key is in the platform secret manager.
+  - There are no values, names or legal free text. The legal reference stays in the DB `tombstone`.
+- **Write protocol:**
+  1. Write the `intent` entry **before** the DB commit.
+  2. Commit the deletion transaction, which includes the `tombstone` rows with the same `tombstone_id`.
+  3. Write the `confirm` entry after the commit. If the commit fails, write `abort`.
+  - A reconciler job resolves dangling `intent` entries by checking whether the `tombstone_id` exists in the DB.
+- **Restore procedure (runbook):**
+  1. Restore into an **isolated instance** with no app traffic.
+  2. Verify the ledger chain.
+  3. Replay every `intent`/`confirm` entry (without `abort`) newer than the backup's timestamp, idempotently: deleting already-missing rows is a no-op, and replayed span redactions are skipped when the row version already matches. **If a span redaction cannot be replayed exactly** (the text differs), delete the whole row or field and tombstone it.
+  4. Rebuild the derived indexes (`node_search`).
+  5. Only then reopen the instance to traffic.
+- **PITR/WAL** retention is set within the documented backup window, so no restore point outlives it.
+- Retention and close-out deletions use the same ledger.
+
+---
+
+## 14. API resource shapes
+
+All resources use stable keys, show inverse labels from the viewer's side, and return `version` for `If-Match`.
+
+```json
+// GET /api/v1/workspaces/{ws}/nodes/5b0e…
+{ "id": "5b0e…", "type": {"id": "…", "key": "person", "label": "Person"},
+  "display_name": "Demo FDE A", "aliases": ["FDE A"], "is_draft": false, "version": 4,
+  "claim": {"claim_type": "fact", "origin": "manual", "verification": "verified", "lifecycle": "active",
+            "distribution": "standard", "effective_distribution": "standard",
+            "asserted_by": "u-1…", "recorded_at": "2026-12-01T09:00:00Z", "last_confirmed_at": null, "stale": false},
+  "properties": {
+    "seniority": {"id": "pv-7…", "state": "value", "value": "senior", "version": 2, "conformance": "ok",
+                  "claim": {"claim_type": "observation", "verification": "unverified", "...": "..."},
+                  "evidence_count": 1}
+  },
+  "badges": [{"id": "ba-1…", "key": "synthetic"}], "groups": [{"id": "c41d…", "name": "Steering committee invitees"}] }
+```
+Properties are absent when unknown. `GET …/nodes/{id}/properties/{key}/history` lists the superseded rows.
+
+```json
+// POST …/commands/graph.create_relationship  (same payload as a Change Set item)
+{ "relationship_type_key": "reports_to", "source_id": "5b0e…", "target_id": "a7c3…",
+  "context_node_id": "9f2a…",
+  "validity": {"from": {"date": "2026-03-01", "precision": "month"}, "to": {"date": "2026-06-30", "precision": "month"}},
+  "strength": null,
+  "claim": {"claim_type": "fact", "verification": "unverified"},
+  "properties": {} }
+// 201 → { "id": "r-91…", "label_from_source": "reports to", "label_from_target": "manages", "version": 1, ... }
+// 409 cardinality_violation → { "type": ".../cardinality_violation", "conflicting_ids": ["r-12…"], "scope": "per_context_node" }
+```
+
+```json
+// change_set_item (capture of "Demo FDE A is an FDE on the Education Ontology at 50% from March to June")
+{ "id": "csi-3…", "ordinal": 3, "command_name": "graph.create_node", "command_schema_version": 1,
+  "temp_id": "tmp:asg1",
+  "payload": {"node_type_key": "assignment", "properties": {"role": "fde", "allocation": "50",
+              "period": {"from": {"date": "2026-03-01", "precision": "month"},
+                         "to": {"date": "2026-06-30", "precision": "month"}}}},
+  "claim": {"claim_type": "fact", "origin": "ai_extracted", "verification": "unverified", "distribution": "standard"},
+  "source_spans": [{"start": 0, "end": 82}],
+  "match_decision": {"kind": "new", "candidates": []},
+  "depends_on": [], "duplicate_refs": [], "contradiction_refs": [],
+  "state": "proposed", "version": 1 }
+// item 4: graph.create_relationship {"relationship_type_key":"assigned_person","source_id":{"$ref":"tmp:asg1"},"target_id":"5b0e…"}
+```
+
+---
+
+## 15. Sizing and indexes
+
+**Assumptions (per workspace, to validate in M1 benchmarks):** 5k nodes (≤10% association nodes); 15k relationships (average degree 6, some hubs of 200+); 50k active property values (about 100k with superseded rows); 10k evidence and 30k evidence links; 3k Change Sets / 60k items over an engagement; 500k audit events; ≤200 definitions.
+
+Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of it fits in RAM on a modest managed instance. No partitioning in the MVP. `audit_event` is the first candidate (by `occurred_at`).
+
+**Index list** (all lead with `workspace_id`; partial on `lifecycle='active'` where noted):
+
+| Table | Index |
+|---|---|
+| node | PK; `(ws, node_type_id) WHERE active AND merged_into_id IS NULL`; `(ws, updated_at DESC)` (recent changes); `(ws, coalesce(last_confirmed_at, recorded_at))` (staleness); `(ws, verification) WHERE verification <> 'verified'` |
+| relationship | PK; `(ws, source_id, relationship_type_id) WHERE active`; `(ws, target_id, relationship_type_id) WHERE active`; `(ws, context_node_id) WHERE context_node_id IS NOT NULL`; GiST `(ws, relationship_type_id, validity)` (btree_gist); `(ws, updated_at DESC)` |
+| property_value | `(ws, node_id, property_def_id) WHERE active`; `(ws, relationship_id, property_def_id) WHERE active`; `(ws, property_def_id)` (migrations, conformance); `(ws, superseded_by_id)`; `(ws) WHERE conformance='non_conforming'` |
+| node_alias / node_search | `(ws, node_id)`; GIN trgm on `term_norm`; GIN FTS on `term` |
+| evidence / evidence_link | GIN `body_tsv`; one index per arc column `(ws, node_id)` … `(ws, assessment_id)`; `(ws, evidence_id)` |
+| badge_assignment | unique active (see §5.3); `(ws, badge_def_id)` |
+| group_member | PK; `(ws, node_id)` |
+| assessment | `(ws, target_node_id)`, `(ws, target_relationship_id)`, `(ws, expires_on) WHERE active` |
+| claim_history | `(ws, target_id, created_at DESC)` |
+| change_set / item | `(ws, state, created_at)`; `(ws, expires_at) WHERE state IN ('rejected','abandoned')`; `(ws, change_set_id, ordinal)` unique |
+| audit_event | `(ws, occurred_at DESC)`; GIN `(targets jsonb_path_ops)` for per-record history |
+| tombstone / node_redirect | `(ws, target_id)`; PK `(ws, from_node_id)` |
+
+---
+
+## 16. Test cases (data layer, synthetic)
+
+- **Isolation:** inserting a relationship whose endpoint is in workspace B from workspace A fails on the composite FK.
+- **Membership:** a self-insert of a membership row into a foreign workspace is blocked, both by RLS `WITH CHECK` and by the handler. Another user's `ai_conversation` is invisible without the subject-rights path. Every view has `security_invoker=true`. A job whose initiator lost membership is cancelled at start. `Last-Event-ID` from another workspace is rejected. An idempotency key reused with a different request hash returns 422.
+- **Audit:** update or delete as `octopus_app` or `octopus_maint` fails. The close-out procedure drops exactly one partition and writes a `closeout_record`.
+- **Ledger:** a crash between intent and commit is reconciled. A restore drill on synthetic data replays ledger entries, and sentinel values deleted after the backup are absent before reopening. Tampering with an entry breaks the HMAC chain. A query with no `app.workspace_id` returns 0 rows. The policy coverage test passes. Under workspace B, a redirected ID from workspace A returns 404.
+- **Claims:** `claim_type='assessment'` is rejected on node, value, relationship and badge. `ai_inferred` without `accepted_by` is rejected. `pending` is rejected in canonical tables. An assessment with `distribution='standard'` is rejected, and so is one without context. An assessment without basis or evidence is rejected at commit.
+- **Values:** each datatype has valid and invalid fixtures, run through the Pydantic and zod parity suite. Unknown, empty and none round-trip distinctly. A number is never defaulted to 0.
+- **Temporal:** month-precision ranges, and as-of queries returning definite and possible results. Ending a relationship keeps it visible as of past dates.
+- **Cardinality:** each scope, with concurrent inserts from two connections (only one succeeds), tightened cardinality keeping and flagging legacy rows, and the REPORTS_TO per-project example.
+- **Change Sets:** temp-ID resolution, blocked dependents, fingerprint invalidated by an edit, double apply (parallel) executing once, stale base version, and compensating revert.
+- **Schema evolution:** a datatype change with mixed coercible and non-coercible values loses no rows (the row count is invariant). The conformance job resumes from its cursor after a kill, and the completion marker is set exactly once. Option deprecation. Type change preview.
+- **Merge:** moved IDs are preserved, conflicts are kept, unmerge restores the original endpoints, and the manifest contains no values.
+- **Deletion:** after personal-data deletion, sentinel strings are absent from every table, `audit_event` included (by construction), a tombstone exists, and the search index is clean.
+- **Distribution:** an internal-only evidence item on a standard value makes it effectively internal-only. A capture from an internal-only note defaults its items to internal-only. A display name derived from an internal-only property makes the node effectively internal-only. No downgrade AI tool exists.
+
+---
+
+## Issues for the lead
+
+**Resolved by the lead (2026-12-08), reflected above:**
+- L1 (pending only in Change Sets, readable by all): D6, §8.
+- L2 (`is_draft`): §4.
+- L3 (cardinality semantics): §6.3.
+- L4 (topic = configured node type; context = node or relationship): §5.5.
+- L5 (WORM deletion ledger): §13.1.
+- L6 (audit partition per workspace, owner procedure at close-out): §2.3.
+- L7 (ARCHITECTURE updated; this doc is authoritative for names such as `merge_record`, `retention_policy`, `workspace_member_state`, `undo_token`).
+- L9 (extensions `pg_trgm`, `unaccent`, `btree_gist`, `btree_gin`): §7.3, with availability to confirm under U4.
+
+**Remaining:**
+- **L8 (residual risk, accepted).** Mentions of a person inside other records' free text and evidence are found by search and redacted manually. Completeness cannot be guaranteed automatically, and the subject-rights process must say so.
+- **L10.** The WORM ledger is a second, ID-only store. Its bucket, key management (`k_ledger` rotation) and restore drill cadence need an owner in `SECURITY.md` and the ops runbook.
+- **L11.** Treating assessment dimensions as always excluded from template export is a conservative interpretation (spec §4.4 lists only "Internal Only definitions"). The product owner should confirm.
+- **L12.** Per-workspace audit partitions mean a workspace's partition is created by a `SECURITY DEFINER` DDL function at workspace creation. Security review should confirm this narrow DDL path is acceptable at runtime, rather than only in release jobs.

@@ -18,6 +18,7 @@ Octopus AI acts as the requesting user, with that user's role, inside the active
 | Membership, roles, governance settings, assessment enablement, Internal Only downgrade, exports, handovers, external disclosure | Manual only; no AI tool exists |
 
 - **The server, not the model, assigns the category.** This prevents prompt injection (e.g. instructions hidden in pasted notes) from producing direct writes: any turn that read untrusted content yields a Change Set.
+- **Affirmative instruction required (PO decision 2026-12-08):** direct execution additionally requires the user's message to be an affirmative, explicit, unambiguous instruction. Questions, hypotheticals/conditionals, negations, quotations and reported speech never trigger direct mutations. Intent classification is deterministic and server-side and fails closed: if intent cannot be established reliably, the operation is staged as a Change Set. Taint tracking and argument anchoring (accepted) are necessary but not sufficient.
 - Overwriting an existing value is never direct; it creates a supersede entry via Change Set or confirmation.
 - Approval binds to the approver and a fingerprint of the exact items; the approver's authority is rechecked at apply time; bulk thresholds count cumulatively so splitting cannot evade them.
 - AI never creates, infers or scores assessments, and never sets strength unless the user stated it.
