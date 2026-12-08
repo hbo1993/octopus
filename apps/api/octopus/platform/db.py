@@ -14,12 +14,15 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from octopus.platform.errors import NotFound
+
 _engine: AsyncEngine | None = None
 
 _SET_CONTEXT = text(
     "SELECT set_config('app.workspace_id', :workspace_id, true), "
     "set_config('app.user_id', :user_id, true)"
 )
+_IS_MEMBER = text("SELECT octopus_is_member(CAST(:workspace_id AS uuid), CAST(:user_id AS uuid))")
 _SET_WORKSPACE = text("SELECT set_config('app.workspace_id', :workspace_id, true)")
 
 
@@ -50,15 +53,20 @@ async def dispose() -> None:
 async def workspace_session(
     workspace_id: UUID | None, user_id: UUID
 ) -> AsyncGenerator[AsyncSession]:
-    """One transaction with the RLS context set. Commits on success, rolls back on error."""
+    """One transaction with the RLS context set. Commits on success, rolls back on error.
+
+    A workspace context is accepted only for a verified member of that workspace (NotFound
+    otherwise, identical to a missing workspace). `workspace_id=None` is the user-level context
+    (own memberships only) used for listing and workspace creation.
+    """
     async with AsyncSession(app_engine(), expire_on_commit=False) as session, session.begin():
-        await session.execute(
-            _SET_CONTEXT,
-            {
-                "workspace_id": str(workspace_id) if workspace_id else "",
-                "user_id": str(user_id),
-            },
-        )
+        params = {
+            "workspace_id": str(workspace_id) if workspace_id else "",
+            "user_id": str(user_id),
+        }
+        await session.execute(_SET_CONTEXT, params)
+        if workspace_id is not None and not (await session.execute(_IS_MEMBER, params)).scalar():
+            raise NotFound()
         yield session
 
 

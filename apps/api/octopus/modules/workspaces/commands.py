@@ -202,9 +202,11 @@ async def handle_remove_member(
     current = await _current_role(session, ws, cmd.user_id)
     if current == "admin" and len(await _admin_ids(session, ws)) <= 1:
         raise ForbiddenAction("The last administrator cannot be removed")
+    # Record first: RLS only lets current members write governance records (an administrator
+    # removing themselves is no longer a member after the DELETE).
+    await _record_change(session, ctx, cmd.user_id, "remove")
     await session.execute(
         text("DELETE FROM membership WHERE workspace_id = :ws AND user_id = :uid"),
         {"ws": ws, "uid": cmd.user_id},
     )
-    await _record_change(session, ctx, cmd.user_id, "remove")
     return CommandResult(value=None, target_ids=[cmd.user_id], field_keys=[])

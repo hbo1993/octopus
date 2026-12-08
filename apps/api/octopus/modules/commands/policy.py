@@ -16,13 +16,19 @@ AiExposure = Literal["direct_eligible", "changeset_only", "confirmation", "manua
 class Policy:
     required_role: Role | Literal["org_creator"]
     ai_exposure: AiExposure
+    # Governance commands change membership/roles. dispatch() takes the workspace row lock
+    # FOR UPDATE before resolving the caller's role, serializing them per workspace; other
+    # commands take FOR KEY SHARE, which still waits for any in-flight governance change.
+    governance: bool = False
 
 
 POLICY: Final[dict[str, Policy]] = {
     "workspace.create": Policy(required_role="org_creator", ai_exposure="manual_only"),
-    "membership.add": Policy(required_role="admin", ai_exposure="manual_only"),
-    "membership.change_role": Policy(required_role="admin", ai_exposure="manual_only"),
-    "membership.remove": Policy(required_role="admin", ai_exposure="manual_only"),
+    "membership.add": Policy(required_role="admin", ai_exposure="manual_only", governance=True),
+    "membership.change_role": Policy(
+        required_role="admin", ai_exposure="manual_only", governance=True
+    ),
+    "membership.remove": Policy(required_role="admin", ai_exposure="manual_only", governance=True),
 }
 
 

@@ -95,6 +95,12 @@ def install_error_handlers(app: FastAPI) -> None:
             return problem_response(mapped.type_, mapped.status, mapped.title)
         return problem_response("about:blank", exc.status_code, str(exc.detail))
 
+    async def unhandled_handler(_: Request, __: Exception) -> JSONResponse:
+        # Generic body only: no message, exception type or traceback reaches the client.
+        # (Starlette re-raises afterwards so the server still logs the error.)
+        return problem_response("internal_error", 500, "Internal error")
+
     app.add_exception_handler(DomainError, domain_handler)
     app.add_exception_handler(RequestValidationError, validation_handler)
     app.add_exception_handler(StarletteHTTPException, http_handler)
+    app.add_exception_handler(Exception, unhandled_handler)

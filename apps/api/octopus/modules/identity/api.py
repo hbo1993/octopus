@@ -15,6 +15,7 @@ from octopus.modules.identity.sessions import (
     SESSION_COOKIE,
     create_session,
     delete_session,
+    hash_token,
     upsert_user,
 )
 from octopus.platform.config import get_settings
@@ -32,6 +33,14 @@ def safe_next_path(raw: str | None) -> str:
     return "/"
 
 
+async def _revoke_presented_session(request: Request) -> None:
+    """Delete the server-side session behind any cookie the browser presents (no fixation or
+    orphaned sessions when signing in again). Unknown or forged tokens are a no-op."""
+    token = request.cookies.get(SESSION_COOKIE)
+    if token and len(token) <= 256:
+        await delete_session(hash_token(token))
+
+
 def _oidc(request: Request) -> OidcClient:
     client: OidcClient = request.app.state.oidc
     return client
@@ -47,6 +56,7 @@ class MeOut(BaseModel):
 
 @auth_router.get("/login", status_code=302, response_class=RedirectResponse)
 async def login(request: Request, next: str | None = Query(default=None)) -> RedirectResponse:
+    await _revoke_presented_session(request)
     request.session.clear()
     request.session["next"] = safe_next_path(next)
     return await _oidc(request).authorize_redirect(request)
@@ -57,6 +67,7 @@ async def callback(request: Request) -> RedirectResponse:
     identity = await _oidc(request).complete(request)
     next_path = safe_next_path(request.session.get("next"))
     request.session.clear()
+    await _revoke_presented_session(request)
 
     user_id = await upsert_user(
         identity.issuer, identity.subject, identity.email, identity.display_name

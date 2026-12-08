@@ -1,0 +1,69 @@
+"""OIDC claim handling (security review M4): email_verified and the dev-only fallback."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from octopus.modules.identity.oidc import OidcClient
+from octopus.platform.config import Settings
+from octopus.platform.errors import Unauthenticated
+from tests.test_config import PROD_OK
+
+ISSUER = "http://localhost:8080/default"
+
+
+class _FakeAuthlibClient:
+    def __init__(self, userinfo: dict[str, Any]) -> None:
+        self._userinfo = userinfo
+
+    async def authorize_access_token(self, _request: object) -> dict[str, Any]:
+        return {"userinfo": self._userinfo}
+
+
+async def _complete(settings: Settings, userinfo: dict[str, Any]) -> str:
+    client = OidcClient(settings)
+    client._client = _FakeAuthlibClient(userinfo)  # pyright: ignore[reportPrivateUsage]
+    identity = await client.complete(None)  # pyright: ignore[reportArgumentType]
+    return identity.email
+
+
+def _prod() -> Settings:
+    return Settings(**PROD_OK)
+
+
+def _dev() -> Settings:
+    return Settings(environment="dev", oidc_dev_email_domain="synthetic.test")
+
+
+async def test_prod_requires_email_verified_true() -> None:
+    base = {"iss": ISSUER, "sub": "carol", "email": "carol@synthetic.test"}
+    for extra in ({}, {"email_verified": False}, {"email_verified": "true"}, {"email_verified": 1}):
+        with pytest.raises(Unauthenticated):
+            await _complete(_prod(), {**base, **extra})
+    assert await _complete(_prod(), {**base, "email_verified": True}) == "carol@synthetic.test"
+
+
+async def test_prod_rejects_missing_email() -> None:
+    with pytest.raises(Unauthenticated):
+        await _complete(_prod(), {"iss": ISSUER, "sub": "carol"})
+
+
+async def test_dev_rejects_unverified_idp_email_but_allows_synthetic_fallback() -> None:
+    with pytest.raises(Unauthenticated):
+        await _complete(
+            _dev(),
+            {"iss": ISSUER, "sub": "carol", "email": "ceo@synthetic.test", "email_verified": False},
+        )
+    with pytest.raises(Unauthenticated):
+        await _complete(_dev(), {"iss": ISSUER, "sub": "carol", "email": "ceo@synthetic.test"})
+    # The existing mock-IdP fallback: no email claim -> <sub>@<dev domain>.
+    assert await _complete(_dev(), {"iss": ISSUER, "sub": "carol"}) == "carol@synthetic.test"
+    assert (
+        await _complete(
+            _dev(),
+            {"iss": ISSUER, "sub": "dave", "email": "Dave@Synthetic.test", "email_verified": True},
+        )
+        == "dave@synthetic.test"
+    )

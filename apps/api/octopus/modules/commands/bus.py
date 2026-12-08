@@ -1,8 +1,13 @@
 """Command bus: the only write path for manual (and, later, AI) operations.
 
-dispatch() opens one RLS-scoped transaction, resolves the caller's role from `membership`
-inside it (never trusting the request), enforces the POLICY table, runs the handler and appends
-the audit event in the same transaction.
+dispatch() opens one RLS-scoped transaction, locks the workspace row, resolves the caller's role
+from `membership` inside it (never trusting the request), enforces the POLICY table, runs the
+handler and appends the audit event in the same transaction.
+
+The workspace row lock is taken *before* the role is read: governance commands lock it FOR UPDATE
+(as their handlers do), every other command FOR KEY SHARE. Both conflict with an in-flight
+governance transaction, so under READ COMMITTED the subsequent role read sees the committed
+result of any concurrent removal or demotion of the caller (no stale-role window).
 """
 
 from __future__ import annotations
@@ -48,6 +53,18 @@ class CommandResult:
 type Handler[C: Command] = Callable[[AsyncSession, WorkspaceContext, C], Awaitable[CommandResult]]
 
 
+async def _lock_workspace(session: AsyncSession, workspace_id: UUID, *, governance: bool) -> None:
+    mode = "FOR UPDATE" if governance else "FOR KEY SHARE"
+    locked = (
+        await session.execute(
+            text(f"SELECT id FROM workspace WHERE id = :ws {mode}"),  # noqa: S608 - fixed literal
+            {"ws": workspace_id},
+        )
+    ).scalar_one_or_none()
+    if locked is None:
+        raise NotFound()
+
+
 async def _resolve_role(session: AsyncSession, ctx: WorkspaceContext) -> Role | None:
     if ctx.workspace_id is None:
         return None
@@ -82,6 +99,9 @@ async def dispatch[C: Command](ctx: WorkspaceContext, cmd: C, handler: Handler[C
                 raise ForbiddenAction("Workspace creation is not permitted for this user")
             role: Role | None = None
         else:
+            if ctx.workspace_id is None:
+                raise NotFound()
+            await _lock_workspace(session, ctx.workspace_id, governance=policy.governance)
             role = await _resolve_role(session, ctx)
             if role is None:
                 raise NotFound()  # non-members cannot distinguish existing from missing

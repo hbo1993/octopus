@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from octopus.platform.db import app_engine, workspace_session
+from octopus.platform.errors import NotFound
 from tests.helpers import OwnerDB
 
 
@@ -157,3 +158,185 @@ async def test_every_workspace_table_forces_rls() -> None:
     assert {"workspace", "membership", "audit_event"} <= names
     for name, enabled, forced, policies in rows:
         assert enabled and forced and policies > 0, name
+
+
+TENANT_TABLES = ("workspace", "membership", "membership_change", "notification", "audit_event")
+
+
+async def _raw_app_tx_count(table: str, ws: uuid.UUID, uid: uuid.UUID) -> int:
+    async with app_engine().connect() as conn, conn.begin():
+        await conn.execute(
+            text(
+                "SELECT set_config('app.workspace_id', :ws, true), "
+                "set_config('app.user_id', :uid, true)"
+            ),
+            {"ws": str(ws), "uid": str(uid)},
+        )
+        return (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
+
+
+async def _raw_app_tx_execute(
+    sql: str, params: dict[str, object], ws: uuid.UUID, uid: uuid.UUID
+) -> int:
+    async with app_engine().connect() as conn, conn.begin():
+        await conn.execute(
+            text(
+                "SELECT set_config('app.workspace_id', :ws, true), "
+                "set_config('app.user_id', :uid, true)"
+            ),
+            {"ws": str(ws), "uid": str(uid)},
+        )
+        return (await conn.execute(text(sql), params)).rowcount
+
+
+async def test_rls_requires_membership_not_just_workspace_context(owner_db: OwnerDB) -> None:
+    """M2: a real workspace_id with a non-member user_id sees nothing and writes nothing."""
+    alice, _bob, ws_a, _ws_b = await _two_workspaces(owner_db)
+    mallory = await owner_db.insert_user("mallory@synthetic.test")
+    async with owner_db.connect(ws_a, alice) as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO membership_change (workspace_id, user_id, kind, actor_id) "
+                "VALUES (:ws, :u, 'add', :u)"
+            ),
+            {"ws": ws_a, "u": alice},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO notification (workspace_id, recipient_id, kind, subject_id) "
+                "VALUES (:ws, :u, 'membership.added', :u)"
+            ),
+            {"ws": ws_a, "u": alice},
+        )
+    # Sanity: the real member sees rows in every table under the same context.
+    for table in TENANT_TABLES:
+        assert await _raw_app_tx_count(table, ws_a, alice) > 0, table
+    for table in TENANT_TABLES:
+        assert await _raw_app_tx_count(table, ws_a, mallory) == 0, table
+
+    blocked_inserts: list[tuple[str, dict[str, object]]] = [
+        (
+            "INSERT INTO membership (workspace_id, user_id, role, added_by) "
+            "VALUES (:ws, :u, 'admin', :u)",
+            {"ws": ws_a, "u": mallory},
+        ),
+        (
+            "INSERT INTO membership_change (workspace_id, user_id, kind, actor_id) "
+            "VALUES (:ws, :u, 'add', :u)",
+            {"ws": ws_a, "u": mallory},
+        ),
+        (
+            "INSERT INTO notification (workspace_id, recipient_id, kind) "
+            "VALUES (:ws, :u, 'membership.added')",
+            {"ws": ws_a, "u": mallory},
+        ),
+        (
+            "INSERT INTO audit_event (workspace_id, actor_id, actor_kind, source, command) "
+            "VALUES (:ws, :u, 'user', 'manual', 'membership.add')",
+            {"ws": ws_a, "u": mallory},
+        ),
+    ]
+    for sql, params in blocked_inserts:
+        with pytest.raises(DBAPIError, match="row-level security"):
+            await _raw_app_tx_execute(sql, params, ws_a, mallory)
+    for sql in (
+        "UPDATE workspace SET name = 'Synthetic hijacked'",
+        "UPDATE membership SET role = 'viewer'",
+        "DELETE FROM membership",
+        "UPDATE notification SET read_at = now()",
+    ):
+        assert await _raw_app_tx_execute(sql, {}, ws_a, mallory) == 0, sql
+
+    # Workspace bootstrap cannot be used to forge a workspace attributed to someone else.
+    forged = uuid.uuid4()
+    with pytest.raises(DBAPIError, match="row-level security"):
+        await _raw_app_tx_execute(
+            "INSERT INTO workspace (id, name, data_flag, created_by) "
+            "VALUES (:id, 'Synthetic forged', 'synthetic', :by)",
+            {"id": forged, "by": alice},
+            forged,
+            mallory,
+        )
+    rows = await owner_db.fetch(
+        "SELECT user_id, role FROM membership WHERE workspace_id = :ws", {"ws": ws_a}, ws_a
+    )
+    assert rows == [{"user_id": alice, "role": "admin"}]
+
+
+async def test_membership_bootstrap_is_limited_to_creator_first_admin(owner_db: OwnerDB) -> None:
+    """The first-admin INSERT exception only applies to the creator of an empty workspace."""
+    alice = await owner_db.insert_user("alice@synthetic.test")
+    mallory = await owner_db.insert_user("mallory@synthetic.test")
+    ws = uuid.uuid4()
+    # Mallory creates a workspace row herself (allowed: creator == app.user_id) ...
+    async with app_engine().connect() as conn, conn.begin():
+        await conn.execute(
+            text(
+                "SELECT set_config('app.workspace_id', :ws, true), "
+                "set_config('app.user_id', :uid, true)"
+            ),
+            {"ws": str(ws), "uid": str(mallory)},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO workspace (id, name, data_flag, created_by) "
+                "VALUES (:id, 'Synthetic M', 'synthetic', :by)"
+            ),
+            {"id": ws, "by": mallory},
+        )
+        # ... but cannot bootstrap someone else, or herself as a non-admin.
+        for user_id, role in ((alice, "admin"), (mallory, "viewer")):
+            await conn.execute(text("SAVEPOINT attempt"))
+            with pytest.raises(DBAPIError, match="row-level security"):
+                await conn.execute(
+                    text(
+                        "INSERT INTO membership (workspace_id, user_id, role, added_by) "
+                        "VALUES (:ws, :u, :r, :by)"
+                    ),
+                    {"ws": ws, "u": user_id, "r": role, "by": mallory},
+                )
+            await conn.execute(text("ROLLBACK TO SAVEPOINT attempt"))
+        await conn.execute(
+            text(
+                "INSERT INTO membership (workspace_id, user_id, role, added_by) "
+                "VALUES (:ws, :u, 'admin', :u)"
+            ),
+            {"ws": ws, "u": mallory},
+        )
+
+    # Once the workspace has an admin, the bootstrap path is closed for the creator's friends.
+    alice_ws = await owner_db.insert_workspace("Synthetic A", alice, members={alice: "admin"})
+    with pytest.raises(DBAPIError, match="row-level security"):
+        await _raw_app_tx_execute(
+            "INSERT INTO membership (workspace_id, user_id, role, added_by) "
+            "VALUES (:ws, :u, 'admin', :u)",
+            {"ws": alice_ws, "u": mallory},
+            alice_ws,
+            mallory,
+        )
+
+
+async def test_workspace_session_rejects_non_member_context(owner_db: OwnerDB) -> None:
+    alice, bob, ws_a, _ws_b = await _two_workspaces(owner_db)
+    with pytest.raises(NotFound):
+        async with workspace_session(ws_a, bob):
+            pass
+    async with workspace_session(ws_a, alice) as s:
+        assert (await s.execute(text("SELECT count(*) FROM workspace"))).scalar_one() == 1
+
+
+async def test_membership_helper_function_is_hardened() -> None:
+    async with app_engine().connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT p.prosecdef, p.provolatile::text, pg_get_userbyid(p.proowner), "
+                    "p.proconfig "
+                    "FROM pg_proc p WHERE p.proname = 'octopus_is_member'"
+                )
+            )
+        ).one()
+    assert row[0] is True  # SECURITY DEFINER
+    assert row[1] == "s"  # STABLE
+    assert row[2] == "octopus_owner"
+    assert any(c.startswith("search_path=") for c in row[3])

@@ -38,9 +38,16 @@ export function UserMenu({ me }: { me: Me }) {
   const signOut = async () => {
     try {
       await logout()
-    } catch (error) {
-      toast.error(errorMessage(error))
-      return
+    } catch {
+      // The cached CSRF token may be stale (e.g. another tab signed in again):
+      // drop it so the client fetches the session's current token, then retry once.
+      setCsrfToken(null)
+      try {
+        await logout()
+      } catch (error) {
+        toast.error(errorMessage(error))
+        return
+      }
     }
     queryClient.clear()
     setCsrfToken(null)

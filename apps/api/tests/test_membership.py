@@ -3,8 +3,14 @@ from __future__ import annotations
 import asyncio
 import uuid
 
+import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 
+from octopus.modules.commands.bus import WorkspaceContext, dispatch
+from octopus.modules.workspaces.commands import AddMember, handle_add_member
+from octopus.platform.db import app_engine, workspace_session
+from octopus.platform.errors import ForbiddenAction, NotFound
 from tests.conftest import SignedInUser, create_test_session
 from tests.helpers import OwnerDB
 from tests.test_workspaces import create_ws
@@ -266,3 +272,91 @@ async def test_audit_pagination_and_isolation(client: AsyncClient) -> None:
         f"/api/v1/workspaces/{ws}/audit", params={"cursor": "garbage"}, headers=admin.cookies
     )
     assert r.status_code == 422
+
+
+async def _wait_for_lock_waiter() -> None:
+    """Block (max 5 s) until another octopus_app connection is waiting on a row lock."""
+    async with asyncio.timeout(5):
+        while True:
+            async with app_engine().connect() as conn:
+                waiting = (
+                    await conn.execute(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity "
+                            "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                        )
+                    )
+                ).scalar_one()
+            if waiting:
+                return
+            await asyncio.sleep(0.02)
+
+
+@pytest.mark.parametrize("change", ["remove", "demote"])
+async def test_in_flight_governance_command_uses_committed_role(
+    owner_db: OwnerDB, change: str
+) -> None:
+    """M1: admin A removes/demotes admin B while B's add_member is in flight."""
+    a = await owner_db.insert_user("a@synthetic.test")
+    b = await owner_db.insert_user("b@synthetic.test")
+    await owner_db.insert_user("newbie@synthetic.test")
+    ws = await owner_db.insert_workspace("Synthetic", a, members={a: "admin", b: "admin"})
+    ctx_b = WorkspaceContext(workspace_id=ws, user_id=b, role="admin", request_id="req-b")
+    cmd = AddMember(email="newbie@synthetic.test", role="viewer", reason="Synthetic onboarding")
+
+    # Admin A's governance transaction (same statements as the remove/change-role handlers).
+    async with workspace_session(ws, a) as s_a:
+        await s_a.execute(text("SELECT id FROM workspace WHERE id = :ws FOR UPDATE"), {"ws": ws})
+        if change == "remove":
+            await s_a.execute(
+                text("DELETE FROM membership WHERE workspace_id = :ws AND user_id = :b"),
+                {"ws": ws, "b": b},
+            )
+        else:
+            await s_a.execute(
+                text(
+                    "UPDATE membership SET role = 'viewer', version = version + 1 "
+                    "WHERE workspace_id = :ws AND user_id = :b"
+                ),
+                {"ws": ws, "b": b},
+            )
+        task = asyncio.create_task(dispatch(ctx_b, cmd, handle_add_member))
+        await _wait_for_lock_waiter()
+        assert not task.done()
+
+    expected = NotFound if change == "remove" else ForbiddenAction
+    with pytest.raises(expected):
+        await task
+
+    members = await owner_db.fetch("SELECT user_id FROM membership", workspace_id=ws)
+    assert {m["user_id"] for m in members} == ({a} if change == "remove" else {a, b})
+    assert await owner_db.fetch("SELECT id FROM membership_change", workspace_id=ws) == []
+    assert await owner_db.fetch("SELECT id FROM notification", workspace_id=ws) == []
+    assert await owner_db.fetch("SELECT id FROM audit_event", workspace_id=ws) == []
+
+
+async def test_admin_can_remove_self_when_another_admin_remains(
+    client: AsyncClient, owner_db: OwnerDB
+) -> None:
+    a = await create_test_session("a@synthetic.test")
+    b = await create_test_session("b@synthetic.test")
+    ws = await create_ws(client, a)
+    await add_member(client, ws, a, b, "admin")
+
+    r = await client.delete(f"/api/v1/workspaces/{ws}/members/{a.user_id}", headers=a.headers)
+    assert r.status_code == 204, r.text
+    r = await client.get(f"/api/v1/workspaces/{ws}", headers=a.cookies)
+    assert r.status_code == 404
+
+    ws_id = uuid.UUID(ws)
+    kinds = await owner_db.fetch(
+        "SELECT kind, actor_id FROM membership_change WHERE user_id = :u",
+        {"u": a.user_id},
+        ws_id,
+    )
+    assert kinds == [{"kind": "remove", "actor_id": a.user_id}]
+    audits = await owner_db.fetch(
+        "SELECT actor_id FROM audit_event WHERE command = 'membership.remove'",
+        workspace_id=ws_id,
+    )
+    assert audits == [{"actor_id": a.user_id}]

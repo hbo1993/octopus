@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -11,6 +12,17 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _DEV_SESSION_SECRET = "local-dev-session-secret-change-me"  # noqa: S105 - dev-only marker value
 _DEV_DB = "postgresql+asyncpg://{role}:{role}_local_dev@localhost:5432/{db}"
+
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _is_loopback_url(url: str) -> bool:
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return False
+    return host is not None and host.lower() in _LOOPBACK_HOSTS
 
 
 class Settings(BaseSettings):
@@ -53,14 +65,26 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _prod_guards(self) -> Settings:
-        if self.environment == "prod":
-            if self.session_secret == _DEV_SESSION_SECRET or len(self.session_secret) < 32:
-                raise ValueError("OCTOPUS_SESSION_SECRET must be set to a strong value in prod")
-            if not self.cookie_secure:
-                raise ValueError("OCTOPUS_COOKIE_SECURE must be true in prod")
-            if self.oidc_dev_email_domain:
-                raise ValueError("OCTOPUS_OIDC_DEV_EMAIL_DOMAIN must be empty in prod")
+    def _environment_guards(self) -> Settings:
+        if self.environment != "prod":
+            # Fail closed: dev/test defaults (wildcard creators, dev secret, insecure cookies,
+            # synthetic e-mail fallback) are only acceptable on a loopback host. A deployment
+            # that forgets OCTOPUS_ENVIRONMENT=prod refuses to start instead.
+            for name in ("app_base_url", "web_base_url"):
+                if not _is_loopback_url(getattr(self, name)):
+                    raise ValueError(
+                        f"OCTOPUS_{name.upper()} must point to localhost/127.0.0.1 unless "
+                        "OCTOPUS_ENVIRONMENT=prod"
+                    )
+            return self
+        if self.session_secret == _DEV_SESSION_SECRET or len(self.session_secret) < 32:
+            raise ValueError("OCTOPUS_SESSION_SECRET must be set to a strong value in prod")
+        if not self.cookie_secure:
+            raise ValueError("OCTOPUS_COOKIE_SECURE must be true in prod")
+        if self.oidc_dev_email_domain:
+            raise ValueError("OCTOPUS_OIDC_DEV_EMAIL_DOMAIN must be empty in prod")
+        if "*" in self.workspace_creators:
+            raise ValueError("OCTOPUS_WORKSPACE_CREATORS must list explicit users in prod (no *)")
         return self
 
     def can_create_workspaces(self, email: str) -> bool:

@@ -13,6 +13,7 @@ from octopus.modules.identity.api import auth_router, me_router
 from octopus.modules.identity.oidc import OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE, OidcClient
 from octopus.modules.workspaces.api import router as workspaces_router
 from octopus.platform import db
+from octopus.platform.access_log import install_access_log_filter
 from octopus.platform.config import Settings, configure_settings, get_settings
 from octopus.platform.errors import install_error_handlers
 
@@ -31,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Octopus API", version="0.1.0", lifespan=_lifespan)
     app.state.oidc = OidcClient(settings)
     install_error_handlers(app)
+    install_access_log_filter()
 
     # Short-lived signed cookie for OIDC state/nonce/PKCE verifier only (scoped to /auth).
     app.add_middleware(

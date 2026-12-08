@@ -59,7 +59,12 @@ class OidcClient:
             raise Unauthenticated("Sign-in failed")
         subject = str(claims["sub"])
         email = claims.get("email")
-        if not email and self._settings.oidc_dev_email_domain:
+        if email:
+            # E-mail drives workspace-creator checks and add-member lookups, so only an address
+            # the IdP has verified is accepted (strict boolean True, never a truthy string).
+            if claims.get("email_verified") is not True:
+                raise Unauthenticated("Identity provider did not return a verified email address")
+        elif self._settings.environment != "prod" and self._settings.oidc_dev_email_domain:
             # Dev/test only (mock IdP): derive a synthetic address from the typed username.
             email = f"{subject}@{self._settings.oidc_dev_email_domain}"
         if not email:

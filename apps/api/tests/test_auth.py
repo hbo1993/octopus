@@ -151,3 +151,39 @@ async def test_oidc_round_trip_with_mock_idp(client: AsyncClient) -> None:
     # Replaying the same callback (state already consumed) is rejected.
     replay = await client.get(f"/auth/callback?{callback.query}")
     assert replay.status_code == 401
+
+
+async def test_login_revokes_presented_session(client: AsyncClient, owner_db: OwnerDB) -> None:
+    """L1: starting a new login with an existing session cookie deletes that session row."""
+    old = await create_test_session("alice@synthetic.test")
+    keep = await create_test_session("bob@synthetic.test")
+    r = await client.get("/auth/login", headers=old.cookies)
+    assert r.status_code == 302
+    assert (
+        await owner_db.fetch("SELECT id FROM session WHERE user_id = :u", {"u": old.user_id}) == []
+    )
+    assert await owner_db.fetch("SELECT id FROM session WHERE user_id = :u", {"u": keep.user_id})
+    r = await client.get("/api/v1/me", headers=old.cookies)
+    assert r.status_code == 401
+
+
+async def test_callback_replaces_presented_session(client: AsyncClient, owner_db: OwnerDB) -> None:
+    """L1: completing sign-in deletes the session the browser presented, then issues a new one."""
+    old = await create_test_session("old@synthetic.test")
+    r = await client.get("/auth/login", params={"next": "/"})
+    authorize_url = r.headers["location"]
+    async with AsyncClient() as idp:
+        login = await idp.post(authorize_url, data={"username": "carol", "claims": ""})
+    callback = urlparse(login.headers["location"])
+
+    client.cookies.set(SESSION_COOKIE, old.cookie)
+    r = await client.get(f"/auth/callback?{callback.query}")
+    assert r.status_code == 302
+    assert (
+        await owner_db.fetch("SELECT id FROM session WHERE user_id = :u", {"u": old.user_id}) == []
+    )
+    new_cookie = r.cookies.get(SESSION_COOKIE)
+    assert new_cookie and new_cookie != old.cookie
+    client.cookies.clear()
+    me = await client.get("/api/v1/me", headers={"Cookie": f"{SESSION_COOKIE}={new_cookie}"})
+    assert me.status_code == 200 and me.json()["email"] == "carol@synthetic.test"
