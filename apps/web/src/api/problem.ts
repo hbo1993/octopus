@@ -1,0 +1,96 @@
+import type { ProblemDetails, ProblemType } from "./types"
+
+const KNOWN_TYPES: readonly ProblemType[] = [
+  "validation_failed",
+  "version_conflict",
+  "forbidden_action",
+  "not_found",
+  "confirmation_required",
+  "unauthenticated",
+]
+
+/** Error thrown by API helpers. Carries the Problem Details `type` and request ID only — never response bodies with record content. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly type: ProblemType | "network_error" | "unknown"
+  readonly detail: string | null
+  readonly requestId: string | null
+
+  constructor(args: {
+    status: number
+    type: ApiError["type"]
+    title: string
+    detail?: string | null
+    requestId?: string | null
+  }) {
+    super(args.title)
+    this.name = "ApiError"
+    this.status = args.status
+    this.type = args.type
+    this.detail = args.detail ?? null
+    this.requestId = args.requestId ?? null
+  }
+}
+
+function isProblem(value: unknown): value is ProblemDetails {
+  return typeof value === "object" && value !== null && "type" in value && "status" in value
+}
+
+/** Normalise a Problem Details type. Servers may send a bare key or a URI ending in the key. */
+function normaliseType(raw: string): ApiError["type"] {
+  const key = raw.split(/[/#:]/).pop() ?? raw
+  return (KNOWN_TYPES as readonly string[]).includes(key) ? (key as ProblemType) : "unknown"
+}
+
+function fallbackType(status: number): ApiError["type"] {
+  if (status === 401) return "unauthenticated"
+  if (status === 403) return "forbidden_action"
+  if (status === 404) return "not_found"
+  if (status === 409) return "version_conflict"
+  if (status === 422 || status === 400) return "validation_failed"
+  return "unknown"
+}
+
+export function toApiError(error: unknown, response: Response): ApiError {
+  const requestId = response.headers.get("x-request-id")
+  if (isProblem(error)) {
+    const type = normaliseType(String(error.type))
+    return new ApiError({
+      status: response.status,
+      type: type === "unknown" ? fallbackType(response.status) : type,
+      title: error.title ?? "Request failed",
+      detail: error.detail ?? null,
+      requestId,
+    })
+  }
+  return new ApiError({
+    status: response.status,
+    type: fallbackType(response.status),
+    title: "Request failed",
+    requestId,
+  })
+}
+
+/** User-facing copy per Problem Details type (UI_DESIGN §2.3). */
+export const PROBLEM_COPY: Record<ApiError["type"], string> = {
+  validation_failed: "Some of the information isn't valid. Check the fields and try again.",
+  version_conflict: "This changed while you were working. Reload to see the latest version.",
+  forbidden_action: "Your role doesn't allow this action.",
+  not_found: "We couldn't find that.",
+  confirmation_required: "This action needs an explicit confirmation.",
+  unauthenticated: "Your session has ended. Redirecting to sign in…",
+  network_error: "Octopus can't reach the server. Check your connection and try again.",
+  unknown: "Something went wrong on our side. Try again in a moment.",
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.type === "validation_failed" && error.detail) return error.detail
+    return PROBLEM_COPY[error.type]
+  }
+  return PROBLEM_COPY.unknown
+}
+
+export function isApiError(error: unknown, type?: ApiError["type"]): error is ApiError {
+  return error instanceof ApiError && (type === undefined || error.type === type)
+}

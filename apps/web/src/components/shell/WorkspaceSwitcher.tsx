@@ -1,0 +1,83 @@
+import { useNavigate } from "@tanstack/react-router"
+import { ChevronsUpDown, LayoutGrid, Plus } from "lucide-react"
+import { useState } from "react"
+
+import { ROLE_LABEL, type WorkspaceSummary } from "@/api/types"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { useModShiftHotkey } from "@/lib/useHotkey"
+
+import { DataFlagChip } from "./DataFlagChip"
+
+export interface WorkspaceSwitcherProps {
+  /** Only the caller's memberships (server-filtered). */
+  workspaces: WorkspaceSummary[]
+  currentWorkspaceId: string
+  canCreateWorkspaces: boolean
+}
+
+export function WorkspaceSwitcher({ workspaces, currentWorkspaceId, canCreateWorkspaces }: WorkspaceSwitcherProps) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const current = workspaces.find((w) => w.id === currentWorkspaceId)
+
+  useModShiftHotkey("w", () => setOpen(true))
+
+  const select = (workspaceId: string) => {
+    setOpen(false)
+    if (workspaceId === currentWorkspaceId) return
+    void navigate({ to: "/w/$workspaceId/home", params: { workspaceId } })
+  }
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 max-w-[22rem] gap-2 px-2 font-semibold"
+          aria-label={`Switch workspace (current: ${current?.name ?? "unknown"})`}
+          aria-keyshortcuts="Meta+Shift+W Control+Shift+W"
+        >
+          <span className="truncate">{current?.name ?? "Workspace"}</span>
+          {current ? <DataFlagChip flag={current.data_flag} /> : null}
+          <ChevronsUpDown aria-hidden className="size-3.5 text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-80">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+          Your workspaces
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={currentWorkspaceId} onValueChange={select}>
+          {workspaces.map((workspace) => (
+            <DropdownMenuRadioItem key={workspace.id} value={workspace.id} className="gap-2">
+              <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+              <DataFlagChip flag={workspace.data_flag} />
+              <span className="w-12 text-right text-xs text-muted-foreground">{ROLE_LABEL[workspace.role]}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void navigate({ to: "/workspaces" })}>
+          <LayoutGrid aria-hidden /> All workspaces
+          <DropdownMenuShortcut>⌘⇧W</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        {canCreateWorkspaces ? (
+          <DropdownMenuItem onSelect={() => void navigate({ to: "/workspaces", search: { create: true } })}>
+            <Plus aria-hidden /> Create workspace
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

@@ -1,0 +1,154 @@
+import type { QueryClient } from "@tanstack/react-query"
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  Outlet,
+  redirect,
+} from "@tanstack/react-router"
+
+import { isApiError } from "@/api/problem"
+import { AppShell, PlainShell } from "@/components/shell/AppShell"
+import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
+import { AuditPage } from "@/features/admin/AuditPage"
+import { MembersPage } from "@/features/admin/MembersPage"
+import { WorkspaceHome } from "@/features/home/WorkspaceHome"
+import { lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
+import { WorkspacesPage } from "@/features/workspaces/WorkspacesPage"
+
+interface RouterContext {
+  queryClient: QueryClient
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
+  notFoundComponent: () => (
+    <PlainShell>
+      <NotFoundState />
+    </PlainShell>
+  ),
+  errorComponent: ({ error, reset }) =>
+    isApiError(error, "unauthenticated") ? (
+      <RedirectingState />
+    ) : (
+      <PlainShell>
+        <ErrorState error={error} onRetry={reset} />
+      </PlainShell>
+    ),
+  pendingComponent: PageSkeleton,
+})
+
+/** `/` → last workspace (if still a member) or the workspace picker. */
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  beforeLoad: async ({ context }) => {
+    const workspaces = await context.queryClient.ensureQueryData(workspacesQueryOptions)
+    const last = lastWorkspace.get()
+    if (last && workspaces.some((w) => w.id === last)) {
+      throw redirect({ to: "/w/$workspaceId/home", params: { workspaceId: last }, replace: true })
+    }
+    throw redirect({ to: "/workspaces", replace: true })
+  },
+})
+
+const workspacesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workspaces",
+  validateSearch: (search: Record<string, unknown>): { create?: boolean } =>
+    search.create === true || search.create === "true" ? { create: true } : {},
+  component: function WorkspacesRouteComponent() {
+    const { create } = workspacesRoute.useSearch()
+    return (
+      <PlainShell>
+        <WorkspacesPage createOpen={create === true} />
+      </PlainShell>
+    )
+  },
+})
+
+const workspaceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/w/$workspaceId",
+  component: function WorkspaceLayout() {
+    const { workspaceId } = workspaceRoute.useParams()
+    return (
+      <AppShell workspaceId={workspaceId}>
+        <Outlet />
+      </AppShell>
+    )
+  },
+})
+
+const workspaceIndexRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "/",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/w/$workspaceId/home", params, replace: true })
+  },
+})
+
+const homeRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "home",
+  component: function HomeRouteComponent() {
+    const { workspaceId } = homeRoute.useParams()
+    return <WorkspaceHome workspaceId={workspaceId} />
+  },
+})
+
+const adminRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "admin",
+})
+
+const adminIndexRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/w/$workspaceId/admin/members", params, replace: true })
+  },
+})
+
+const membersRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "members",
+  component: function MembersRouteComponent() {
+    const { workspaceId } = membersRoute.useParams()
+    return <MembersPage workspaceId={workspaceId} />
+  },
+})
+
+const auditRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "audit",
+  component: function AuditRouteComponent() {
+    const { workspaceId } = auditRoute.useParams()
+    return <AuditPage workspaceId={workspaceId} />
+  },
+})
+
+export const routeTree = rootRoute.addChildren([
+  indexRoute,
+  workspacesRoute,
+  workspaceRoute.addChildren([
+    workspaceIndexRoute,
+    homeRoute,
+    adminRoute.addChildren([adminIndexRoute, membersRoute, auditRoute]),
+  ]),
+])
+
+export function createAppRouter(queryClient: QueryClient) {
+  return createRouter({
+    routeTree,
+    context: { queryClient },
+    defaultPreload: "intent",
+    scrollRestoration: true,
+  })
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof createAppRouter>
+  }
+}
