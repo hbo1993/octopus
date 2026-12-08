@@ -1,0 +1,106 @@
+"""Command bus: the only write path for manual (and, later, AI) operations.
+
+dispatch() opens one RLS-scoped transaction, resolves the caller's role from `membership`
+inside it (never trusting the request), enforces the POLICY table, runs the handler and appends
+the audit event in the same transaction.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, cast
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from octopus.modules.commands.policy import POLICY, Role, role_allows
+from octopus.platform.audit import append_audit
+from octopus.platform.config import get_settings
+from octopus.platform.db import current_workspace_context, workspace_session
+from octopus.platform.errors import ForbiddenAction, NotFound, Unauthenticated
+
+
+class WorkspaceContext(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    workspace_id: UUID | None
+    user_id: UUID
+    role: Role | None = None
+    request_id: str
+
+
+class Command(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: ClassVar[str]
+
+
+@dataclass
+class CommandResult:
+    value: Any
+    target_ids: list[UUID] = field(default_factory=lambda: list[UUID]())
+    field_keys: list[str] = field(default_factory=lambda: list[str]())
+
+
+type Handler[C: Command] = Callable[[AsyncSession, WorkspaceContext, C], Awaitable[CommandResult]]
+
+
+async def _resolve_role(session: AsyncSession, ctx: WorkspaceContext) -> Role | None:
+    if ctx.workspace_id is None:
+        return None
+    row = (
+        await session.execute(
+            text("SELECT role FROM membership WHERE workspace_id = :ws AND user_id = :uid"),
+            {"ws": ctx.workspace_id, "uid": ctx.user_id},
+        )
+    ).scalar_one_or_none()
+    return cast(Role | None, row)
+
+
+async def _is_org_creator(session: AsyncSession, user_id: UUID) -> bool:
+    email = (
+        await session.execute(
+            text("SELECT email FROM user_account WHERE id = :uid"), {"uid": user_id}
+        )
+    ).scalar_one_or_none()
+    if email is None:
+        raise Unauthenticated()
+    return get_settings().can_create_workspaces(str(email))
+
+
+async def dispatch[C: Command](ctx: WorkspaceContext, cmd: C, handler: Handler[C]) -> CommandResult:
+    policy = POLICY.get(cmd.name)
+    if policy is None:
+        raise ForbiddenAction("Unknown command")
+
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        if policy.required_role == "org_creator":
+            if not await _is_org_creator(session, ctx.user_id):
+                raise ForbiddenAction("Workspace creation is not permitted for this user")
+            role: Role | None = None
+        else:
+            role = await _resolve_role(session, ctx)
+            if role is None:
+                raise NotFound()  # non-members cannot distinguish existing from missing
+            if not role_allows(role, policy.required_role):
+                raise ForbiddenAction()
+
+        effective = ctx.model_copy(update={"role": role})
+        result = await handler(session, effective, cmd)
+
+        audit_ws = await current_workspace_context(session)
+        if audit_ws is None:
+            raise RuntimeError("command finished without a workspace context")
+        if policy.required_role != "org_creator" and audit_ws != ctx.workspace_id:
+            raise RuntimeError("handler changed the workspace context")
+        await append_audit(
+            session,
+            effective.model_copy(update={"workspace_id": audit_ws}),
+            cmd.name,
+            result.target_ids,
+            result.field_keys,
+        )
+        return result

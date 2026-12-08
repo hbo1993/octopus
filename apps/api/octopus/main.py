@@ -1,0 +1,63 @@
+"""Application factory."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+from starlette.middleware.sessions import SessionMiddleware
+
+from octopus.modules.identity.api import auth_router, me_router
+from octopus.modules.identity.oidc import OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE, OidcClient
+from octopus.modules.workspaces.api import router as workspaces_router
+from octopus.platform import db
+from octopus.platform.config import Settings, configure_settings, get_settings
+from octopus.platform.errors import install_error_handlers
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    yield
+    await db.dispose()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    if settings is not None:
+        configure_settings(settings)
+    settings = get_settings()
+
+    app = FastAPI(title="Octopus API", version="0.1.0", lifespan=_lifespan)
+    app.state.oidc = OidcClient(settings)
+    install_error_handlers(app)
+
+    # Short-lived signed cookie for OIDC state/nonce/PKCE verifier only (scoped to /auth).
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.session_secret,
+        session_cookie=OIDC_STATE_COOKIE,
+        max_age=OIDC_STATE_MAX_AGE,
+        path="/auth",
+        same_site="lax",
+        https_only=settings.cookie_secure,
+    )
+
+    @app.middleware("http")
+    async def request_id(  # pyright: ignore[reportUnusedFunction]
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        # Server-generated only; never trusted from the client.
+        request.state.request_id = uuid.uuid4().hex
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        return response
+
+    @app.get("/api/v1/health", tags=["platform"])
+    async def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        return {"status": "ok"}
+
+    app.include_router(auth_router)
+    app.include_router(me_router)
+    app.include_router(workspaces_router)
+    return app

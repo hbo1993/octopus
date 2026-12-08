@@ -1,0 +1,85 @@
+"""Database engines and RLS-scoped sessions.
+
+Every application transaction runs as octopus_app and sets `app.workspace_id` and `app.user_id`
+with `set_config(name, :value, true)` (bound parameters, transaction-local) so RLS applies even
+if a query forgets its workspace filter.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+
+_engine: AsyncEngine | None = None
+
+_SET_CONTEXT = text(
+    "SELECT set_config('app.workspace_id', :workspace_id, true), "
+    "set_config('app.user_id', :user_id, true)"
+)
+_SET_WORKSPACE = text("SELECT set_config('app.workspace_id', :workspace_id, true)")
+
+
+def configure(url: str) -> AsyncEngine:
+    """(Re)configure the application engine. Must connect as a non-owner, non-BYPASSRLS role."""
+    global _engine
+    _engine = create_async_engine(url, pool_pre_ping=True)
+    return _engine
+
+
+def app_engine() -> AsyncEngine:
+    global _engine
+    if _engine is None:
+        from octopus.platform.config import get_settings
+
+        _engine = create_async_engine(get_settings().database_url_app, pool_pre_ping=True)
+    return _engine
+
+
+async def dispose() -> None:
+    global _engine
+    if _engine is not None:
+        await _engine.dispose()
+        _engine = None
+
+
+@asynccontextmanager
+async def workspace_session(
+    workspace_id: UUID | None, user_id: UUID
+) -> AsyncGenerator[AsyncSession]:
+    """One transaction with the RLS context set. Commits on success, rolls back on error."""
+    async with AsyncSession(app_engine(), expire_on_commit=False) as session, session.begin():
+        await session.execute(
+            _SET_CONTEXT,
+            {
+                "workspace_id": str(workspace_id) if workspace_id else "",
+                "user_id": str(user_id),
+            },
+        )
+        yield session
+
+
+async def set_workspace_context(session: AsyncSession, workspace_id: UUID) -> None:
+    """Switch the transaction's workspace context (used only by workspace creation)."""
+    await session.execute(_SET_WORKSPACE, {"workspace_id": str(workspace_id)})
+
+
+async def current_workspace_context(session: AsyncSession) -> UUID | None:
+    value = (
+        await session.execute(text("SELECT NULLIF(current_setting('app.workspace_id', true), '')"))
+    ).scalar_one_or_none()
+    return UUID(str(value)) if value else None
+
+
+@asynccontextmanager
+async def system_session() -> AsyncGenerator[AsyncSession]:
+    """Transaction without workspace context: tenant tables return no rows (fail closed).
+
+    Use only for non-tenant tables (user_account, session).
+    """
+    async with AsyncSession(app_engine(), expire_on_commit=False) as session, session.begin():
+        await session.execute(_SET_CONTEXT, {"workspace_id": "", "user_id": ""})
+        yield session

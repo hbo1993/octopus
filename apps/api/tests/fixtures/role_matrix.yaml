@@ -1,0 +1,34 @@
+# Command x role matrix for CP1 commands, transcribed from docs/PRODUCT_SPEC.md §4.2
+# ("Membership, roles, governance settings ... — admin only"; workspace creation is an
+# organization-level permission held outside any workspace). Product-owner reviewed source.
+#
+# requires: workspace_role -> cells are decided by the caller's role in the target workspace.
+# requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
+#                             workspace role; the cells state the outcome for an org creator who
+#                             holds that role elsewhere (a non-creator is denied in every cell).
+# ai: manual_only = never exposed to Octopus AI (spec §4.2: membership/role changes are manual only).
+commands:
+  workspace.create:
+    requires: org_creator
+    ai: manual_only
+    viewer: allow
+    editor: allow
+    admin: allow
+  membership.add:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  membership.change_role:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  membership.remove:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow

@@ -1,0 +1,33 @@
+# Local development infrastructure only (synthetic data). Not for deployment.
+name: octopus
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      # Local-only superuser password for the throwaway dev container.
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-postgres_local_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d octopus"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mock-oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:2.3.0
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_PORT: "8080"
+      JSON_CONFIG_PATH: /config/mock-oidc.json
+    volumes:
+      - ./infra/mock-oidc/mock-oidc.json:/config/mock-oidc.json:ro
+
+volumes:
+  pgdata:

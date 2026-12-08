@@ -1,0 +1,71 @@
+"""OIDC Authorization Code + PKCE (S256) client via Authlib.
+
+state, nonce and the PKCE verifier live in a short-lived signed cookie (Starlette
+SessionMiddleware, path /auth, 10 minutes) and are consumed on callback.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, cast
+
+from authlib.integrations.starlette_client import OAuth, OAuthError  # pyright: ignore[reportMissingTypeStubs]
+from starlette.requests import Request
+from starlette.responses import RedirectResponse
+
+from octopus.platform.config import Settings
+from octopus.platform.errors import Unauthenticated
+
+OIDC_STATE_COOKIE = "octopus_oidc"
+OIDC_STATE_MAX_AGE = 600
+
+
+@dataclass(frozen=True)
+class OidcIdentity:
+    issuer: str
+    subject: str
+    email: str
+    display_name: str
+
+
+class OidcClient:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        oauth: Any = OAuth()
+        oauth.register(
+            name="octopus",
+            client_id=settings.oidc_client_id,
+            client_secret=settings.oidc_client_secret,
+            server_metadata_url=settings.oidc_discovery_url,
+            client_kwargs={"scope": "openid email profile", "code_challenge_method": "S256"},
+        )
+        self._client: Any = oauth.octopus
+
+    @property
+    def redirect_uri(self) -> str:
+        return self._settings.app_base_url.rstrip("/") + "/auth/callback"
+
+    async def authorize_redirect(self, request: Request) -> RedirectResponse:
+        response = await self._client.authorize_redirect(request, self.redirect_uri)
+        return cast(RedirectResponse, response)
+
+    async def complete(self, request: Request) -> OidcIdentity:
+        try:
+            token = cast(dict[str, Any], await self._client.authorize_access_token(request))
+        except OAuthError as exc:  # pyright: ignore[reportUnknownVariableType]
+            raise Unauthenticated("Sign-in failed") from exc
+        claims = cast(dict[str, Any] | None, token.get("userinfo"))
+        if not claims or not claims.get("sub") or not claims.get("iss"):
+            raise Unauthenticated("Sign-in failed")
+        subject = str(claims["sub"])
+        email = claims.get("email")
+        if not email and self._settings.oidc_dev_email_domain:
+            # Dev/test only (mock IdP): derive a synthetic address from the typed username.
+            email = f"{subject}@{self._settings.oidc_dev_email_domain}"
+        if not email:
+            raise Unauthenticated("Identity provider did not return an email address")
+        email = str(email).strip().lower()
+        display_name = str(claims.get("name") or email.split("@")[0])
+        return OidcIdentity(
+            issuer=str(claims["iss"]), subject=subject, email=email, display_name=display_name
+        )
