@@ -113,7 +113,9 @@ function ConnectForm({
   const inline = relationshipErrorCopy(error)
   const duplicateId = relationshipErrorCode(error) === "duplicate_relationship" && isApiError(error) ? error.conflictingIds[0] : undefined
   const loading = relTypes.isPending
-  const items = results.data?.pages.flatMap((p) => p.items) ?? []
+  // The from-node is only a valid target when some active type allows a self-loop for its type.
+  const selfAllowed = relationshipChoices({ nodeTypeId: from.type.id, id: from.id }, { nodeTypeId: from.type.id, id: from.id }, relTypes.data ?? []).length > 0
+  const items = (results.data?.pages.flatMap((p) => p.items) ?? []).filter((n) => n.id !== from.id || selfAllowed)
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>

@@ -70,6 +70,15 @@ describe("relationshipChoices", () => {
     expect(choices[0]).toMatchObject({ typeKey: "collaborates", direction: "forward" })
   })
 
+  it("swaps ids for an inconsistent symmetric type so the posted direction is allowed", () => {
+    const odd = rt("odd", { is_symmetric: true, source_types: [ref(PERSON)], target_types: [ref(PROJECT)] })
+    const choices = relationshipChoices(project, person, [odd])
+    expect(choices).toHaveLength(1)
+    expect([choices[0].sourceId, choices[0].targetId]).toEqual(["p1", "j1"])
+    const straight = relationshipChoices(person, project, [odd])
+    expect([straight[0].sourceId, straight[0].targetId]).toEqual(["p1", "j1"])
+  })
+
   it("works with type ids only", () => {
     const [c] = relationshipChoices({ nodeTypeId: PERSON }, { nodeTypeId: PROJECT }, [rt("x", { source_types: [ref(PERSON)], target_types: [ref(PROJECT)] })])
     expect(c.sourceId).toBe("")

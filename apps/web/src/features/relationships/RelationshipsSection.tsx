@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { Skeleton } from "@/components/ui/skeleton"
 
 import { graphHref, useNodeRelationships, useSetRelationshipArchived, type NodeRelationship } from "./api"
@@ -50,9 +51,10 @@ export function RelationshipsSection({
     archive.mutate(
       { relationship: pending, archive: true, nodeIds: [node.id, pending.other.id] },
       {
-        onSuccess: () => toast.success("Relationship archived"),
-        onError: (e) => toast.error(errorMessage(e)),
-        onSettled: () => setPending(null),
+        onSuccess: () => {
+          toast.success("Relationship archived")
+          setPending(null)
+        },
       },
     )
   }
@@ -144,7 +146,12 @@ export function RelationshipsSection({
 
       {editable && connecting ? <ConnectDialog workspaceId={workspaceId} from={node} open onOpenChange={setConnecting} /> : null}
 
-      <AlertDialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
+      <AlertDialog open={pending !== null} onOpenChange={(o) => {
+          if (!o) {
+            setPending(null)
+            archive.reset()
+          }
+        }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Archive this relationship?</AlertDialogTitle>
@@ -153,6 +160,7 @@ export function RelationshipsSection({
               It is hidden from lists and the graph. Nothing is deleted, and you can restore it later.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <MutationAlert error={archive.error} onReload={() => void query.refetch().then(() => setPending(null))} />
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction

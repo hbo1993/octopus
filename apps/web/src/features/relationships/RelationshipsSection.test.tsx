@@ -108,18 +108,15 @@ describe("RelationshipsSection", () => {
     expect(screen.queryByText(/none/i)).not.toBeInTheDocument()
   })
 
-  it("symmetric relationship shows one label from both ends", async () => {
-    const symmetric = (otherId: string, name: string) =>
-      row({ label: "works with", direction: "symmetric", other: { id: otherId, display_name: name, type: PERSON } })
-    setup([symmetric(PEER_ID, "Peer")])
-    await mount(pm, false)
-    expect(await screen.findByRole("group", { name: "works with" })).toBeInTheDocument()
-    vi.unstubAllGlobals()
-
-    setup([symmetric(PM_ID, "Demo PM")])
-    await mount({ ...pm, id: PEER_ID, display_name: "Peer" }, false)
+  it.each([
+    ["from the first end", PM_ID, PEER_ID, "Peer"],
+    ["from the other end", PEER_ID, PM_ID, "Demo PM"],
+  ])("symmetric relationship shows one label %s", async (_name, nodeId, otherId, otherName) => {
+    setup([row({ label: "works with", direction: "symmetric", other: { id: otherId, display_name: otherName, type: PERSON } })])
+    await mount({ ...pm, id: nodeId }, false)
     const groups = await screen.findAllByRole("group", { name: "works with" })
-    expect(groups.length).toBeGreaterThanOrEqual(1)
+    expect(groups).toHaveLength(1)
+    expect(within(groups[0]).getAllByRole("listitem")).toHaveLength(1)
     expect(screen.queryByText("is led by")).not.toBeInTheDocument()
   })
 
@@ -218,5 +215,63 @@ describe("RelationshipsSection", () => {
     expect(await screen.findByText(/already connected this way/i)).toBeInTheDocument()
     const link = screen.getByRole("link", { name: /view the existing relationship/i })
     expect(link.getAttribute("href")).toContain(`relationship-${EXISTING}`)
+  })
+
+  it("archive conflict keeps the row and shows the error", async () => {
+    setup([row()], (request) => {
+      if (request.method === "POST" && request.url.endsWith(`/relationships/${REL_ID}/archive`)) {
+        return jsonResponse({ type: "version_conflict", title: "Conflict", status: 409 }, 409)
+      }
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /archive relationship with education ontology/i }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive" }))
+    expect(await screen.findByText(/changed while you were working/i)).toBeInTheDocument()
+    expect(screen.getByRole("group", { name: "leads", hidden: true })).toBeInTheDocument()
+  })
+
+  it("shows an error with retry when relationship types fail to load", async () => {
+    setup([], (request) =>
+      new URL(request.url).pathname.endsWith("/relationship-types")
+        ? jsonResponse({ type: "unknown", title: "Boom", status: 500 }, 500)
+        : undefined,
+    )
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/something went wrong/i)
+    expect(within(dialog).getByRole("button", { name: "Try again" })).toBeInTheDocument()
+  })
+
+  it("excludes the from-node from target results unless a self-loop type fits", async () => {
+    const search = (request: Request) =>
+      new URL(request.url).pathname.endsWith("/nodes") && request.method === "GET"
+        ? jsonResponse({ items: [pm, project], next_cursor: null })
+        : undefined
+    const user = userEvent.setup()
+    setup([], search)
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "e")
+    const list = await screen.findByRole("list", { name: "Search results" })
+    expect(within(list).getAllByRole("button")).toHaveLength(1)
+    expect(within(list).queryByText("Demo PM")).not.toBeInTheDocument()
+  })
+
+  it("keeps the from-node in target results when a self-loop type fits", async () => {
+    const loop = { ...peers, allow_self_loop: true }
+    const user = userEvent.setup()
+    setup([], (request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith("/relationship-types")) return jsonResponse([loop])
+      if (path.endsWith("/nodes") && request.method === "GET") return jsonResponse({ items: [pm, project], next_cursor: null })
+    })
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "e")
+    const list = await screen.findByRole("list", { name: "Search results" })
+    expect(within(list).getAllByRole("button")).toHaveLength(2)
   })
 })

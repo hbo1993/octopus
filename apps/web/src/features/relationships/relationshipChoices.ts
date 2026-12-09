@@ -44,13 +44,15 @@ export function relationshipChoices(from: ChoiceEndpoint, to: ChoiceEndpoint, ty
   for (const type of types) {
     if (type.archived_at !== null) continue
     if (type.is_symmetric) {
-      if (fits(type, from, to) || fits(type, to, from)) {
+      const straight = fits(type, from, to)
+      if (straight || fits(type, to, from)) {
         choices.push({
           typeKey: type.key,
           direction: "forward",
           sentence: { subject, verb: type.forward_label, object },
-          sourceId: fromId,
-          targetId: toId,
+          // Defensive: when only the swapped order fits, post that so the direction is always allowed.
+          sourceId: straight ? fromId : toId,
+          targetId: straight ? toId : fromId,
         })
       }
       continue
