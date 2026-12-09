@@ -53,4 +53,31 @@ describe("UserMenu sign out", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/"))
     expect(logoutTokens).toEqual(["stale-token", "fresh-token"])
   })
+
+  it("clears graph session entries (positions and recent focus) on sign out", async () => {
+    setCsrfToken("token")
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign, pathname: "/", search: "" })
+    window.sessionStorage.setItem("octopus.graph.positions:ws-1:node-1", JSON.stringify({ a: { x: 1, y: 2 } }))
+    window.sessionStorage.setItem("octopus.graph.recent:ws-1", JSON.stringify(["node-1"]))
+    window.sessionStorage.setItem("unrelated", "kept")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url)
+        if (url.pathname === "/api/v1/me") return Response.json(me)
+        if (url.pathname === "/auth/logout") return new Response(null, { status: 204 })
+        return new Response(null, { status: 404 })
+      }),
+    )
+    const user = userEvent.setup()
+    await renderWithProviders(<UserMenu me={me} />)
+    await user.click(await screen.findByRole("button", { name: /account: alice/i }))
+    await user.click(await screen.findByRole("menuitem", { name: /sign out/i }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/"))
+    expect(window.sessionStorage.getItem("octopus.graph.positions:ws-1:node-1")).toBeNull()
+    expect(window.sessionStorage.getItem("octopus.graph.recent:ws-1")).toBeNull()
+    expect(window.sessionStorage.getItem("unrelated")).toBe("kept")
+    window.sessionStorage.clear()
+  })
 })

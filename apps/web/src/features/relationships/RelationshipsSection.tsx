@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { Archive, Network, Plus } from "lucide-react"
+import { Archive, ArchiveRestore, Network, Plus } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -16,11 +16,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { Skeleton } from "@/components/ui/skeleton"
 
-import { useNodeRelationships, useSetRelationshipArchived, type NodeRelationship } from "./api"
+import { relationshipErrorCopy, useNodeRelationships, useSetRelationshipArchived, type NodeRelationship } from "./api"
 import { ConnectDialog } from "./ConnectDialog"
 import { TypeChip } from "./TypeChip"
 
@@ -33,12 +34,28 @@ export function RelationshipsSection({
   node: NodeSummary
   canEdit: boolean
 }) {
-  const query = useNodeRelationships(workspaceId, node.id)
+  const readOnly = node.lifecycle === "archived"
+  const [showArchived, setShowArchived] = useState(false)
+  // An archived entity's relationships are hidden by the server; don't ask for archived rows then.
+  const includeArchived = showArchived && !readOnly
+  const query = useNodeRelationships(workspaceId, node.id, includeArchived)
   const archive = useSetRelationshipArchived(workspaceId)
+  const restore = useSetRelationshipArchived(workspaceId)
   const [connecting, setConnecting] = useState(false)
   const [pending, setPending] = useState<NodeRelationship | null>(null)
-  const readOnly = node.lifecycle === "archived"
+  const [restoreFailed, setRestoreFailed] = useState<{ row: NodeRelationship; error: unknown } | null>(null)
   const editable = canEdit && !readOnly
+
+  const restoreRow = (r: NodeRelationship) => {
+    setRestoreFailed(null)
+    restore.mutate(
+      { relationship: r, archive: false, nodeIds: [node.id, r.other.id] },
+      {
+        onSuccess: () => toast.success("Relationship restored"),
+        onError: (error) => setRestoreFailed({ row: r, error }),
+      },
+    )
+  }
 
   const groups = useMemo(() => {
     const map = new Map<string, NodeRelationship[]>()
@@ -72,6 +89,30 @@ export function RelationshipsSection({
         ) : null}
       </div>
 
+      {readOnly ? null : (
+        <label className="flex w-fit items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={showArchived}
+            onChange={(e) => {
+              setShowArchived(e.target.checked)
+              setRestoreFailed(null)
+            }}
+          />
+          Show archived
+        </label>
+      )}
+
+      {restoreFailed && !isApiError(restoreFailed.error, "unauthenticated") ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>
+            Couldn't restore the relationship with {restoreFailed.row.other.display_name}:{" "}
+            {relationshipErrorCopy(restoreFailed.error) ?? errorMessage(restoreFailed.error)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {query.isPending ? (
         <div aria-busy="true" aria-label="Loading relationships" className="flex flex-col gap-2">
           <Skeleton className="h-10 w-full" />
@@ -94,6 +135,11 @@ export function RelationshipsSection({
             </AlertDescription>
           </Alert>
         )
+      ) : readOnly ? (
+        <p className="flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
+          <Network aria-hidden className="size-4" /> Relationships are hidden while this entity is archived — restore the entity to see
+          them.
+        </p>
       ) : groups.length === 0 ? (
         <p className="flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
           <Network aria-hidden className="size-4" /> No relationships recorded yet
@@ -116,6 +162,7 @@ export function RelationshipsSection({
                       {r.other.display_name}
                     </Link>
                     <span className="text-xs text-muted-foreground">{r.other.type.label}</span>
+                    {r.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
                     <span className="ml-auto flex items-center gap-1">
                       <Link
                         to="/w/$workspaceId/graph"
@@ -126,7 +173,17 @@ export function RelationshipsSection({
                       >
                         Open in graph
                       </Link>
-                      {editable ? (
+                      {editable && r.lifecycle === "archived" ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Restore relationship with ${r.other.display_name}`}
+                          disabled={restore.isPending}
+                          onClick={() => restoreRow(r)}
+                        >
+                          <ArchiveRestore aria-hidden /> Restore
+                        </Button>
+                      ) : editable ? (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -158,10 +215,18 @@ export function RelationshipsSection({
             <AlertDialogTitle>Archive this relationship?</AlertDialogTitle>
             <AlertDialogDescription>
               {pending ? `${node.display_name} ${pending.label} ${pending.other.display_name}. ` : ""}
-              It is hidden from lists and the graph. Nothing is deleted, and you can restore it later.
+              It is hidden from lists and the graph. Nothing is deleted: use “Show archived” to find and restore it later.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <MutationAlert error={archive.error} onReload={() => void query.refetch().then(() => setPending(null))} />
+          <MutationAlert
+            error={archive.error}
+            onReload={() =>
+              void query.refetch().then(() => {
+                archive.reset()
+                setPending(null)
+              })
+            }
+          />
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction

@@ -66,3 +66,18 @@ export function clearOtherWorkspacePositions(workspaceId: string) {
   }
   for (const key of stale) store.removeItem(key)
 }
+
+/** Every Octopus graph session entry (layout positions and recent focus ids). */
+const GRAPH_SESSION_PREFIX = "octopus.graph."
+
+/** Sign-out: drop all graph session entries so the next user of this tab starts clean. */
+export function clearGraphSession() {
+  const store = storage()
+  if (!store) return
+  const stale: string[] = []
+  for (let i = 0; i < store.length; i++) {
+    const key = store.key(i)
+    if (key?.startsWith(GRAPH_SESSION_PREFIX)) stale.push(key)
+  }
+  for (const key of stale) store.removeItem(key)
+}

@@ -27,8 +27,18 @@ export interface ViewExtras {
   edges: NeighbourhoodEdge[]
 }
 
+export interface MergeOptions {
+  cap?: number
+  /**
+   * Server edge set among the view's nodes (GET /graph/edges). When given it replaces the parts'
+   * own edges, so links between nodes from different parts are shown; extras are still added.
+   */
+  edges?: NeighbourhoodEdge[]
+}
+
 /** Union of the parts and optimistic extras; existing nodes keep their first-seen order. */
-export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], edges: [] }, cap = NODE_LIMIT): GraphView {
+export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], edges: [] }, options: MergeOptions = {}): GraphView {
+  const cap = options.cap ?? NODE_LIMIT
   const nodes = new Map<string, NeighbourhoodNode>()
   const edges = new Map<string, NeighbourhoodEdge>()
   const offered = new Set<string>()
@@ -47,7 +57,8 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
     for (const n of data.nodes) if (mode === "all" || n.id === data.focus_id) offer(n)
   }
   for (const n of extras.nodes) offer(n)
-  for (const e of [...parts.flatMap((p) => p.data?.edges ?? []), ...extras.edges]) {
+  const base = options.edges ?? parts.flatMap((p) => p.data?.edges ?? [])
+  for (const e of [...base, ...extras.edges]) {
     if (nodes.has(e.source_id) && nodes.has(e.target_id) && !edges.has(e.id)) edges.set(e.id, e)
   }
   return { nodes, edges, capped, total: offered.size }

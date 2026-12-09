@@ -176,6 +176,32 @@ test("graph opens focused, expands, and the accessible list shows the relationsh
   await alice.context.close()
 })
 
+test("expanding shows links between nodes that came from different neighbourhoods", async ({ browser }) => {
+  const { stamp, alice, workspaceId } = await setup(browser, "edges")
+  const page = alice.page
+  const [ada, ben, cy, dee] = [`Ada ${stamp}`, `Ben ${stamp}`, `Cy ${stamp}`, `Dee ${stamp}`]
+  const adaId = await createPerson(page, workspaceId, ada)
+  const benId = await createPerson(page, workspaceId, ben)
+  await createPerson(page, workspaceId, cy)
+  const deeId = await createPerson(page, workspaceId, dee)
+  await connectFromEntityPage(page, workspaceId, adaId, ada, ben, `${ada} leads ${ben}`)
+  await connectFromEntityPage(page, workspaceId, adaId, ada, dee, `${ada} leads ${dee}`)
+  await connectFromEntityPage(page, workspaceId, benId, ben, cy, `${ben} leads ${cy}`)
+  await connectFromEntityPage(page, workspaceId, deeId, dee, cy, `${dee} leads ${cy}`)
+
+  // Focus Ada (Ben, Dee); expanding Ben brings Cy. Dee–Cy is in neither response but is real.
+  await page.goto(`/w/${workspaceId}/graph?focus=${adaId}`)
+  await expect(page.getByRole("application")).toBeVisible()
+  await page.keyboard.press("Alt+L")
+  const list = page.getByRole("list", { name: "Entities in view" })
+  await list.getByRole("button", { name: ben, exact: true }).first().click()
+  await page.getByRole("button", { name: "Expand" }).click()
+  await expect(list.getByRole("button", { name: `${ben} leads ${cy}` })).toBeVisible()
+  await expect(list.getByRole("button", { name: `${dee} leads ${cy}` })).toBeVisible()
+
+  await alice.context.close()
+})
+
 test("editor connects via keyboard C in the graph", async ({ browser }) => {
   const { stamp, alice, workspaceId } = await setup(browser, "kbd")
   const page = alice.page
@@ -255,13 +281,14 @@ test("foreign relationship and neighbourhood URLs are not found", async ({ brows
       const get = async (path: string) => (await fetch(`${base}${path}`, { credentials: "include" })).status
       return [
         await get(`/graph/neighbourhood?focus=${adaId}&depth=1`),
+        await get(`/graph/edges?ids=${adaId}`),
         await get(`/nodes/${adaId}/relationships`),
         await get(`/relationship-types`),
       ]
     },
     { workspaceId, adaId },
   )
-  expect(statuses).toEqual([404, 404, 404])
+  expect(statuses).toEqual([404, 404, 404, 404])
 
   await alice.context.close()
   await mallory.context.close()

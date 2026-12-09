@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { logout } from "@/features/session/api"
 import { lastWorkspace } from "@/features/workspaces/api"
+import { clearGraphSession } from "@/graph/positions"
 
 function initials(me: Me) {
   const source = me.display_name || me.email
@@ -52,6 +53,7 @@ export function UserMenu({ me }: { me: Me }) {
     queryClient.clear()
     setCsrfToken(null)
     lastWorkspace.clear()
+    clearGraphSession()
     window.location.assign("/")
   }
 

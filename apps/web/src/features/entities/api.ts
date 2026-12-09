@@ -3,7 +3,9 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, unwrap } from "@/api/client"
 import { isApiError } from "@/api/problem"
 import type { Node, NodeCreate, NodeUpdate } from "@/api/types"
+import { graphKeys } from "@/features/graph/keys"
 import { ifMatch } from "@/features/ontology/api"
+import { relationshipKeys } from "@/features/relationships/keys"
 import { workspaceKeys } from "@/features/workspaces/api"
 
 export interface EntityFilters {
@@ -59,12 +61,18 @@ export function useNode(workspaceId: string, nodeId: string) {
   })
 }
 
-function useAfterWrite(workspaceId: string) {
+function useAfterWrite(workspaceId: string, { related = false }: { related?: boolean } = {}) {
   const queryClient = useQueryClient()
   return (node?: Node) => {
     if (node) queryClient.setQueryData(entityKeys.detail(workspaceId, node.id), node)
     void queryClient.invalidateQueries({ queryKey: [...entityKeys.all(workspaceId), "list"] })
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
+    // A rename, archive or restore changes how this entity appears in others' relationship lists
+    // and in graph views (archived endpoints hide their relationships).
+    if (related) {
+      void queryClient.invalidateQueries({ queryKey: relationshipKeys.all(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+    }
   }
 }
 
@@ -78,7 +86,7 @@ export function useCreateNode(workspaceId: string) {
 }
 
 export function useUpdateNode(workspaceId: string) {
-  const after = useAfterWrite(workspaceId)
+  const after = useAfterWrite(workspaceId, { related: true })
   return useMutation({
     mutationFn: ({ node, body }: { node: Pick<Node, "id" | "version">; body: NodeUpdate }) =>
       unwrap(
@@ -93,7 +101,7 @@ export function useUpdateNode(workspaceId: string) {
 }
 
 export function useSetNodeArchived(workspaceId: string) {
-  const after = useAfterWrite(workspaceId)
+  const after = useAfterWrite(workspaceId, { related: true })
   return useMutation({
     mutationFn: ({ node, archive }: { node: Pick<Node, "id" | "version">; archive: boolean }) => {
       const params = { path: { workspace_id: workspaceId, node_id: node.id } }

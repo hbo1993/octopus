@@ -1,23 +1,18 @@
-import { useQueries, useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
 import { ApiError, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
 import { entityKeys } from "@/features/entities/api"
-import { workspaceKeys } from "@/features/workspaces/api"
+
+import { graphKeys, NODE_LIMIT } from "./keys"
 
 export type Neighbourhood = components["schemas"]["Neighbourhood"]
 export type NeighbourhoodNode = components["schemas"]["NeighbourhoodNode"]
 export type NeighbourhoodEdge = components["schemas"]["NeighbourhoodEdge"]
+export type GraphEdges = components["schemas"]["GraphEdges"]
 
-/** Server cap on visible nodes for one neighbourhood request (UI_DESIGN §3b). */
-export const NODE_LIMIT = 300
-
-export const graphKeys = {
-  all: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "graph"] as const,
-  neighbourhood: (workspaceId: string, focus: string, depth: 1 | 2) =>
-    [...graphKeys.all(workspaceId), "neighbourhood", { focus, depth, limit: NODE_LIMIT }] as const,
-}
+export { graphKeys, NODE_LIMIT } from "./keys"
 
 function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2) {
   return {
@@ -40,6 +35,27 @@ export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 
 /** Depth-1 neighbourhoods of expanded nodes, merged into the view by the page. */
 export function useExpansions(workspaceId: string, nodeIds: string[]) {
   return useQueries({ queries: nodeIds.map((id) => neighbourhoodQuery(workspaceId, id, 1)) })
+}
+
+/**
+ * Active relationships among every node in view. Neighbourhood responses only carry edges among
+ * their own nodes, so links between nodes that arrived from different responses (focus vs. an
+ * expansion) come from here. `ids` must be sorted so the key is stable; at most NODE_LIMIT.
+ */
+export function useGraphEdges(workspaceId: string, ids: string[]) {
+  return useQuery({
+    queryKey: graphKeys.edges(workspaceId, ids),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/graph/edges", {
+          params: { path: { workspace_id: workspaceId }, query: { ids: ids.join(",") } },
+        }),
+      ),
+    enabled: ids.length > 0 && ids.length <= NODE_LIMIT,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    retry: (count: number, error: unknown) => !isApiError(error) && count < 1,
+  })
 }
 
 export type GraphLoadError = "not_found" | "node_archived" | "unknown_relationship_type" | "traversal_timeout" | "other"

@@ -25,6 +25,7 @@ import {
   graphKeys,
   recentFocus,
   useExpansions,
+  useGraphEdges,
   useNeighbourhood,
   type NeighbourhoodEdge,
   type NeighbourhoodNode,
@@ -116,24 +117,40 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   const inclusions = useExpansions(workspaceId, included)
   /** Optimistic edges/nodes from connects; shown only until every graph query has refetched since. */
   const [optimistic, setOptimistic] = useState<(ViewExtras & { addedAt: number })[]>([])
-  const queries = [base, ...expansions, ...inclusions]
-  const oldestUpdate = Math.min(...queries.map((q) => q.dataUpdatedAt))
+  const neighbourhoods = [base, ...expansions, ...inclusions]
+  const dataKey = neighbourhoods.map((q) => q.dataUpdatedAt).join(",")
+  const parts = useMemo(
+    () => [
+      { data: base.data, mode: "all" as const },
+      ...expansions.map((q) => ({ data: q.data, mode: "all" as const })),
+      ...inclusions.map((q) => ({ data: q.data, mode: "self" as const })),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks every query's data identity
+    [dataKey],
+  )
+  // Nodes first (parts + optimistic nodes), then the server's edge set among exactly those nodes.
+  const optimisticNodes = useMemo(() => optimistic.flatMap((o) => o.nodes), [optimistic])
+  const nodeIds = useMemo(
+    () => [...mergeView(parts, { nodes: optimisticNodes, edges: [] }).nodes.keys()].sort(),
+    [parts, optimisticNodes],
+  )
+  const edgeSet = useGraphEdges(workspaceId, nodeIds)
+  // Optimistic entries stay until every graph query (including the edge set) has refreshed since.
+  const edgeSetUpdated = edgeSet.isPlaceholderData ? 0 : Math.max(edgeSet.dataUpdatedAt, edgeSet.errorUpdatedAt)
+  const oldestUpdate = Math.min(...neighbourhoods.map((q) => q.dataUpdatedAt), edgeSetUpdated)
   const isPendingRefresh = (o: { addedAt: number }) => oldestUpdate < o.addedAt
-  const dataKey = queries.map((q) => q.dataUpdatedAt).join(",")
   const view = useMemo(
     () => {
       const live = optimistic.filter(isPendingRefresh)
-      return mergeView(
-        [
-          { data: base.data, mode: "all" },
-          ...expansions.map((q) => ({ data: q.data, mode: "all" as const })),
-          ...inclusions.map((q) => ({ data: q.data, mode: "self" as const })),
-        ],
-        { nodes: live.flatMap((o) => o.nodes), edges: live.flatMap((o) => o.edges) },
-      )
+      // Until the edge set for the current nodes arrives, keep the parts' edges plus the previous set.
+      const edges =
+        edgeSet.data && !edgeSet.isPlaceholderData
+          ? edgeSet.data.edges
+          : [...parts.flatMap((p) => p.data?.edges ?? []), ...(edgeSet.data?.edges ?? [])]
+      return mergeView(parts, { nodes: live.flatMap((o) => o.nodes), edges: live.flatMap((o) => o.edges) }, { edges })
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks every query's data identity
-    [dataKey, optimistic],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- oldestUpdate drives which optimistic entries are live
+    [parts, optimistic, edgeSet.data, edgeSet.isPlaceholderData, oldestUpdate],
   )
   const elements = useMemo(() => toCanvasElements(view), [view])
 
@@ -327,6 +344,14 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
     return d?.truncated ? [{ id, shown: d.nodes.length, total: d.total_nodes }] : []
   })
   const isolated = view.edges.size === 0
+  // One truncation notice at most: the focus neighbourhood, else the merged-view cap, else an expansion.
+  const truncation = base.data.truncated
+    ? { shown: base.data.nodes.length, total: formatTotal(base.data.total_nodes), around: null }
+    : view.capped
+      ? { shown: view.nodes.size, total: formatTotal(view.total), around: null }
+      : truncatedExpansions[0]
+        ? { shown: truncatedExpansions[0].shown, total: formatTotal(truncatedExpansions[0].total), around: nodeName(truncatedExpansions[0].id) }
+        : null
 
   const toolbarButton = "h-8"
   return (
@@ -423,30 +448,14 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
         </Button>
       </div>
 
-      {base.data.truncated ? (
+      {truncation ? (
         <Notice>
-          Showing {base.data.nodes.length} of {base.data.total_nodes} — refine filters or{" "}
+          Showing {truncation.shown} of {truncation.total}
+          {truncation.around ? ` around ${truncation.around}` : ""} — narrow the depth or{" "}
           <Link to="/w/$workspaceId/entities" params={{ workspaceId }} className="underline underline-offset-2">
-            open the table
+            open the entity table
           </Link>
           .
-        </Notice>
-      ) : null}
-      {truncatedExpansions.map((t) => (
-        <Notice key={t.id}>
-          Showing {t.shown} of {t.total} around {nodeName(t.id)} — refine filters or{" "}
-          <Link to="/w/$workspaceId/entities" params={{ workspaceId }} className="underline underline-offset-2">
-            open the table
-          </Link>
-          .
-        </Notice>
-      ))}
-      {view.capped ? (
-        <Notice>
-          Showing {view.nodes.size} of {view.total} — refine filters or{" "}
-          <Link to="/w/$workspaceId/entities" params={{ workspaceId }} className="underline underline-offset-2">
-            open the table
-          </Link>
         </Notice>
       ) : null}
       {failed.length > 0 ? (
@@ -556,6 +565,12 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
       ) : null}
     </div>
   )
+}
+
+/** The server stops counting at TOTAL_NODES_BOUND (2000): show that as "2000+". */
+const TOTAL_BOUND = 2000
+function formatTotal(total: number) {
+  return total >= TOTAL_BOUND ? `${TOTAL_BOUND}+` : String(total)
 }
 
 function Notice({ children }: { children: ReactNode }) {

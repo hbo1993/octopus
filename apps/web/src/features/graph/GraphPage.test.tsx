@@ -9,7 +9,7 @@ import type { GraphCanvasHandle, GraphCanvasProps } from "@/graph/types"
 import { seedFromString } from "@/graph/seed"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
-import type { Neighbourhood, NeighbourhoodNode } from "./api"
+import type { Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
 import { GraphPage } from "./GraphPage"
 
 /** The library implementation can't render in jsdom: replace it and test the adapter contract + page wiring. */
@@ -99,24 +99,42 @@ interface ServerOptions {
   handler?: (r: Request) => Response | undefined
   /** Whether neighbourhood responses include the new edge after the POST. */
   returnsEdgeAfterPost?: boolean
-  /** Neighbourhood responses after the POST wait for this. */
+  /** Neighbourhood and edge-set responses after the POST wait for this. */
   gate?: Promise<void>
+  /** Further relationships that exist on the server (returned by GET /graph/edges). */
+  extraEdges?: NeighbourhoodEdge[]
+  /** The relationship the server holds after the POST (default E9). */
+  postedEdge?: NeighbourhoodEdge
 }
 
-function setup({ role = "editor", hood = focusHood, handler, returnsEdgeAfterPost = true, gate }: ServerOptions = {}) {
+function setup({ role = "editor", hood = focusHood, handler, returnsEdgeAfterPost = true, gate, extraEdges = [], postedEdge = E9 }: ServerOptions = {}) {
   setCsrfToken("csrf-synthetic-token")
   const server = { posted: false }
+  /** Server-side graph: every relationship among active nodes, as GET /graph/edges sees it. */
+  const serverEdges = () => [...hood.edges, ...projectHood.edges, ...extraEdges, ...(server.posted && returnsEdgeAfterPost ? [postedEdge] : [])]
   const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
-    const custom = handler?.(request)
-    if (custom) return custom
     const url = new URL(request.url)
     const path = url.pathname
+    if (path.endsWith("/relationships") && request.method === "POST") server.posted = true
+    const custom = handler?.(request)
+    if (custom) return custom
     if (path === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", data_flag: "synthetic", role })
     if (path.endsWith("/graph/neighbourhood")) {
       const focus = url.searchParams.get("focus")
       if (server.posted && gate) await gate
       const data = focus === PROJECT ? projectHood : hood
-      return jsonResponse(server.posted && returnsEdgeAfterPost && focus === PM ? { ...data, edges: [...data.edges, E9] } : data)
+      if (!(server.posted && returnsEdgeAfterPost)) return jsonResponse(data)
+      // A neighbourhood carries the new relationship only when both endpoints are among its nodes.
+      const inHood = new Set(data.nodes.map((n) => n.id))
+      const withPosted = inHood.has(postedEdge.source_id) && inHood.has(postedEdge.target_id)
+      return jsonResponse(withPosted ? { ...data, edges: [...data.edges, postedEdge] } : data)
+    }
+    if (path.endsWith("/graph/edges")) {
+      if (server.posted && gate) await gate
+      const ids = new Set((url.searchParams.get("ids") ?? "").split(","))
+      const seen = new Set<string>()
+      const edges = serverEdges().filter((e) => ids.has(e.source_id) && ids.has(e.target_id) && !seen.has(e.id) && seen.add(e.id))
+      return jsonResponse({ edges })
     }
     if (path.endsWith("/relationship-types")) return jsonResponse([peers])
     if (path.endsWith("/node-types")) return jsonResponse([PERSON_T, PROJECT_T])
@@ -241,8 +259,32 @@ describe("GraphPage", () => {
   it("shows truncated notice", async () => {
     setup({ hood: { ...focusHood, truncated: true, total_nodes: 812 } })
     await mount(PM)
-    expect(await screen.findByText(/Showing 3 of 812 — refine filters or/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "open the table" })).toHaveAttribute("href", `/w/${WS}/entities`)
+    expect(await screen.findByText(/Showing 3 of 812 — narrow the depth or/)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "open the entity table" })).toHaveAttribute("href", `/w/${WS}/entities`)
+  })
+
+  it("shows the server's bounded total as 2000+", async () => {
+    setup({ hood: { ...focusHood, truncated: true, total_nodes: 2000 } })
+    await mount(PM)
+    expect(await screen.findByText(/Showing 3 of 2000\+ — narrow the depth or/)).toBeInTheDocument()
+  })
+
+  it("never shows two truncation notices at once", async () => {
+    setup({
+      hood: { ...focusHood, truncated: true, total_nodes: 812 },
+      handler: (r) => {
+        const url = new URL(r.url)
+        return url.pathname.endsWith("/graph/neighbourhood") && url.searchParams.get("focus") === PROJECT
+          ? jsonResponse({ ...projectHood, truncated: true, total_nodes: 950 })
+          : undefined
+      },
+    })
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.expandRequest(PROJECT))
+    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(NEW_PERSON))
+    expect(screen.getAllByText(/— narrow the depth or/)).toHaveLength(1)
+    expect(screen.getByText(/Showing 3 of 812/)).toBeInTheDocument()
   })
 
   it("viewer has no connect affordance", async () => {
@@ -313,7 +355,8 @@ describe("GraphPage", () => {
       total_nodes: 3,
     }
     const fetchMock = setup({
-      returnsEdgeAfterPost: false,
+      postedEdge: { ...E9, target_id: OUTSIDER },
+      extraEdges: [outsiderHood.edges[1]],
       handler: (r) => {
         const url = new URL(r.url)
         if (url.pathname.endsWith("/graph/neighbourhood") && url.searchParams.get("focus") === OUTSIDER) return jsonResponse(outsiderHood)
@@ -362,7 +405,7 @@ describe("GraphPage", () => {
     await canvasWidget()
     // The view already holds 300; expanding another neighbourhood (2 new entities) hits the cap.
     act(() => canvas.props!.on.expandRequest(PROJECT))
-    expect(await screen.findByText(/Showing 300 of 302 — refine filters or/)).toBeInTheDocument()
+    expect(await screen.findByText(/Showing 300 of 302 — narrow the depth or/)).toBeInTheDocument()
   })
 
   it("positions persist in session storage only and never travel in a request", async () => {
@@ -395,6 +438,52 @@ describe("GraphPage", () => {
     await canvasWidget()
     expect(canvas.props!.layout).toEqual({ strategy: "incremental", seed: seedFromString(PM) })
     expect(canvas.props!.positions).toEqual({ [PM]: { x: 5, y: 6 } })
+  })
+
+  it("shows a real relationship between nodes that came from different neighbourhoods", async () => {
+    // FDE is only in the focus neighbourhood, the analyst only in the project's: neither response
+    // carries their link, the view's edge set does.
+    const E11: NeighbourhoodEdge = { id: "e11", type_key: "peer_of", source_id: FDE, target_id: NEW_PERSON, label: "works with", inverse_label: "works with", is_symmetric: true }
+    const fetchMock = setup({ extraEdges: [E11] })
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.expandRequest(PROJECT))
+    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e11"))
+    expect(canvas.props!.elements.edges.map((e) => e.id).sort()).toEqual(["e1", "e11", "e2", "e3"])
+    const edgeRequest = fetchMock.mock.calls.map(([r]) => new URL(r.url)).filter((u) => u.pathname.endsWith("/graph/edges")).at(-1)!
+    expect(edgeRequest.searchParams.get("ids")!.split(",")).toEqual([FDE, PM, PROJECT, NEW_PERSON].sort())
+  })
+
+  it("a relationship created between nodes from different neighbourhoods survives the refetch", async () => {
+    const created: NeighbourhoodEdge = { id: "e12", type_key: "peer_of", source_id: FDE, target_id: NEW_PERSON, label: "works with", inverse_label: "works with", is_symmetric: true }
+    setup({
+      postedEdge: created,
+      handler: (r) =>
+        new URL(r.url).pathname.endsWith("/relationships") && r.method === "POST"
+          ? jsonResponse(
+              {
+                ...relationshipOut({ id: NEW_PERSON, display_name: "Demo Analyst" }),
+                id: "e12",
+                source: { id: FDE, display_name: "Demo FDE A", type_key: "person" },
+              },
+              201,
+            )
+          : undefined,
+    })
+    await mount(PM)
+    await canvasWidget()
+    await waitFor(() => expect(canvas.props!.interaction.connect).toBe(true))
+    act(() => canvas.props!.on.expandRequest(PROJECT))
+    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(NEW_PERSON))
+    act(() => canvas.props!.on.connectRequest(FDE, NEW_PERSON))
+    const dialog = await screen.findByRole("dialog")
+    await userEvent.click(await within(dialog).findByRole("radio", { name: /demo fde a works with demo analyst/i }))
+    await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
+    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e12"))
+    // Neither neighbourhood response contains e12; once everything has refetched it must stay.
+    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent(/Relationship recorded/))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e12")
   })
 
   it.each([

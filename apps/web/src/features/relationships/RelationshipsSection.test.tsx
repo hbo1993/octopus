@@ -128,12 +128,84 @@ describe("RelationshipsSection", () => {
     expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
   })
 
-  it("archived entity is read-only for editors", async () => {
-    setup([row()])
+  it("archived entity explains its relationships are hidden and is read-only", async () => {
+    // Like the real API: an archived node's relationships are not listed.
+    const fetchMock = setup([])
     await mount({ ...pm, lifecycle: "archived" }, true)
-    await screen.findByRole("group", { name: "leads" })
+    expect(
+      await screen.findByText(/Relationships are hidden while this entity is archived — restore the entity to see them/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/No relationships recorded yet/)).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /connect/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("checkbox", { name: /show archived/i })).not.toBeInTheDocument()
+    const list = fetchMock.mock.calls.map(([r]) => new URL(r.url)).find((u) => u.pathname.endsWith(`/nodes/${PM_ID}/relationships`))!
+    expect(list.searchParams.get("include_archived")).toBe("false")
+  })
+
+  describe("show archived", () => {
+    const archivedRow = row({ id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd2", lifecycle: "archived", version: 4 })
+    const byArchived = (request: Request) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith("/relationships") && request.method === "GET") {
+        return jsonResponse(url.searchParams.get("include_archived") === "true" ? [row(), archivedRow] : [row()])
+      }
+    }
+
+    it("lists archived relationships, marked, with Restore sending If-Match", async () => {
+      const restores: Request[] = []
+      setup([], (request) => {
+        if (request.method === "POST" && request.url.endsWith(`/relationships/${archivedRow.id}/restore`)) {
+          restores.push(request)
+          return jsonResponse({}, 200)
+        }
+        return byArchived(request)
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      const group = await screen.findByRole("group", { name: "leads" })
+      expect(within(group).getAllByRole("listitem")).toHaveLength(1)
+      expect(screen.queryByText("Archived")).not.toBeInTheDocument()
+      await user.click(screen.getByRole("checkbox", { name: /show archived/i }))
+      await waitFor(() => expect(within(screen.getByRole("group", { name: "leads" })).getAllByRole("listitem")).toHaveLength(2))
+      const items = within(screen.getByRole("group", { name: "leads" })).getAllByRole("listitem")
+      const archivedItem = items.find((li) => li.id === `relationship-${archivedRow.id}`)!
+      expect(within(archivedItem).getByText("Archived")).toBeInTheDocument()
+      // Active rows keep Archive; archived rows offer Restore instead.
+      expect(within(archivedItem).queryByRole("button", { name: /archive relationship/i })).not.toBeInTheDocument()
+      await user.click(within(archivedItem).getByRole("button", { name: /restore relationship with education ontology/i }))
+      await waitFor(() => expect(restores).toHaveLength(1))
+      expect(restores[0].headers.get("If-Match")).toBe('"4"')
+    })
+
+    it.each([
+      ["relationship_type_archived", /This relationship type has been archived/],
+      ["node_archived", /One of these entities is archived/],
+      ["duplicate_relationship", /already connected this way/],
+    ])("restore 422 %s shows the server's reason", async (code, copy) => {
+      setup([], (request) => {
+        if (request.method === "POST" && request.url.endsWith(`/relationships/${archivedRow.id}/restore`)) {
+          return jsonResponse({ type: "validation_failed", title: "Validation failed", status: 422, code }, 422)
+        }
+        return byArchived(request)
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await user.click(await screen.findByRole("checkbox", { name: /show archived/i }))
+      await user.click(await screen.findByRole("button", { name: /restore relationship with education ontology/i }))
+      const alert = await screen.findByRole("alert")
+      expect(alert).toHaveTextContent(copy)
+      expect(alert).toHaveTextContent(/Couldn't restore the relationship with Education Ontology/)
+    })
+
+    it("viewers see archived rows without Restore", async () => {
+      setup([], byArchived)
+      const user = userEvent.setup()
+      await mount(pm, false)
+      await user.click(await screen.findByRole("checkbox", { name: /show archived/i }))
+      expect(await screen.findByText("Archived")).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /restore/i })).not.toBeInTheDocument()
+    })
   })
 
   it("archive asks for confirmation and sends If-Match", async () => {
@@ -229,6 +301,23 @@ describe("RelationshipsSection", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive" }))
     expect(await screen.findByText(/changed while you were working/i)).toBeInTheDocument()
     expect(screen.getByRole("group", { name: "leads", hidden: true })).toBeInTheDocument()
+  })
+
+  it("reload after a conflict clears the stale error", async () => {
+    setup([row()], (request) => {
+      if (request.method === "POST" && request.url.endsWith(`/relationships/${REL_ID}/archive`)) {
+        return jsonResponse({ type: "version_conflict", title: "Conflict", status: 409 }, 409)
+      }
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /archive relationship with education ontology/i }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive" }))
+    await user.click(await screen.findByRole("button", { name: "Reload latest" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+    await user.click(await screen.findByRole("button", { name: /archive relationship with education ontology/i }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).queryByText(/changed while you were working/i)).not.toBeInTheDocument()
   })
 
   it("shows an error with retry when relationship types fail to load", async () => {

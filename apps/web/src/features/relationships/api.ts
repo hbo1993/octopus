@@ -4,7 +4,10 @@ import { api, unwrap } from "@/api/client"
 import { isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
 import { ifMatch } from "@/features/ontology/api"
+import { graphKeys } from "@/features/graph/keys"
 import { workspaceKeys } from "@/features/workspaces/api"
+
+import { relationshipKeys } from "./keys"
 
 export type NodeRelationship = components["schemas"]["NodeRelationshipOut"]
 export type Relationship = components["schemas"]["RelationshipOut"]
@@ -14,13 +17,7 @@ export interface RelationshipCreate {
   target_id: string
 }
 
-/** Under ["w", workspaceId, ...] so switching workspaces drops them. */
-export const relationshipKeys = {
-  all: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "node-relationships"] as const,
-  forNode: (workspaceId: string, nodeId: string) => [...relationshipKeys.all(workspaceId), nodeId] as const,
-  list: (workspaceId: string, nodeId: string, includeArchived: boolean) =>
-    [...relationshipKeys.forNode(workspaceId, nodeId), { includeArchived }] as const,
-}
+export { relationshipKeys } from "./keys"
 
 export function useNodeRelationships(workspaceId: string, nodeId: string, includeArchived = false) {
   return useQuery({
@@ -39,13 +36,14 @@ export function useNodeRelationships(workspaceId: string, nodeId: string, includ
   })
 }
 
-/** A relationship change affects both endpoints' lists. */
+/** A relationship change affects both endpoints' lists and every graph view. */
 function useAfterWrite(workspaceId: string) {
   const queryClient = useQueryClient()
   return (nodeIds: string[]) => {
     for (const id of new Set(nodeIds)) {
       void queryClient.invalidateQueries({ queryKey: relationshipKeys.forNode(workspaceId, id) })
     }
+    void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
   }
 }

@@ -10,6 +10,8 @@ import type {
   RelationshipTypeUpdate,
 } from "@/api/types"
 import { entityKeys } from "@/features/entities/api"
+import { graphKeys } from "@/features/graph/keys"
+import { relationshipKeys } from "@/features/relationships/keys"
 import { workspaceKeys } from "@/features/workspaces/api"
 
 /**
@@ -55,6 +57,9 @@ function useInvalidateOntology(workspaceId: string) {
     void queryClient.invalidateQueries({ queryKey: ontologyKeys.nodeTypes(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: ontologyKeys.relationshipTypes(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: entityKeys.all(workspaceId) })
+    // Type labels, colours and archive state show in relationship lists and graph views.
+    void queryClient.invalidateQueries({ queryKey: relationshipKeys.all(workspaceId) })
+    void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
   }
 }
