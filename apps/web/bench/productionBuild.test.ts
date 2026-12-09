@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 const webRoot = path.resolve(import.meta.dirname, "..")
 const outDir = mkdtempSync(path.join(tmpdir(), "octopus-prod-build-"))
@@ -14,7 +14,9 @@ function files(dir: string): string[] {
 }
 
 describe("production build", () => {
-  it("bench route absent in production: no bench code, hooks or fixtures in dist", { timeout: 120_000 }, () => {
+  let all: string[] = []
+
+  beforeAll(() => {
     // A real `vite build` with NODE_ENV=production (vitest itself runs with NODE_ENV=test, which
     // would make import.meta.env.DEV true and hide a leak).
     const result = spawnSync(process.execPath, [path.join(webRoot, "node_modules/vite/bin/vite.js"), "build", "--outDir", outDir, "--emptyOutDir", "--logLevel", "error"], {
@@ -23,8 +25,10 @@ describe("production build", () => {
       encoding: "utf8",
     })
     expect(result.status, result.stderr).toBe(0)
+    all = files(outDir)
+  }, 120_000)
 
-    const all = files(outDir)
+  it("bench route absent in production: no bench code, hooks or fixtures in dist", () => {
     expect(all.some((f) => /GraphPage-.*\.js$/.test(f))).toBe(true)
     expect(all.filter((f) => /\.json$/.test(f))).toEqual([])
     for (const file of all.filter((f) => /\.(js|css|html|map)$/.test(f))) {
@@ -33,5 +37,15 @@ describe("production build", () => {
         expect(text.includes(needle), `${path.basename(file)} contains ${needle}`).toBe(false)
       }
     }
+  })
+
+  it("fonts are emitted as same-origin files, never inlined as data: URIs (§4.9 CSP font-src 'self')", () => {
+    const css = all.filter((f) => /\.css$/.test(f))
+    expect(css.length).toBeGreaterThan(0)
+    for (const file of css) {
+      const text = readFileSync(file, "utf8")
+      expect(/data:(font\/|application\/(x-)?font)/i.test(text), `${path.basename(file)} inlines a font as a data: URI`).toBe(false)
+    }
+    expect(all.some((f) => /\.woff2?$/.test(f))).toBe(true)
   })
 })

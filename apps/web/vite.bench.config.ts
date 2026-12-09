@@ -18,10 +18,8 @@ export default mergeConfig(
       outDir: "dist-bench",
       emptyOutDir: true,
       manifest: true,
-      // Never inline fonts as data: URIs: the §4.9 CSP has `font-src 'self'`, so an inlined woff2 subset is
-      // blocked. The app build has the same issue (reported in the spike results); here it would mask the
-      // library-specific CSP findings, so the bench build emits every font as a same-origin file.
-      assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+      // assetsInlineLimit (fonts emitted as files for the §4.9 CSP `font-src 'self'`) is inherited from
+      // vite.config.ts, so the bench CSP results isolate library behaviour.
       rollupOptions: { input: { bench: path.resolve(import.meta.dirname, "bench.html") } },
     },
   }),

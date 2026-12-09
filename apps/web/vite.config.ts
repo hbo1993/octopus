@@ -13,6 +13,12 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  build: {
+    // Never inline fonts as data: URIs: the §4.9 CSP has `font-src 'self'`, which blocks an inlined woff2
+    // subset. Fonts are always emitted as same-origin files; other assets keep Vite's default inline limit.
+    // Checked by bench/productionBuild.test.ts. vite.bench.config.ts inherits this.
+    assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf|eot)$/.test(file) ? false : undefined),
+  },
   server: {
     port: 5173,
     strictPort: true,
