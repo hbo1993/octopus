@@ -24,6 +24,8 @@ function def(c: Pick<Case, "datatype" | "constraints" | "options">, extra: Parti
     datatype: c.datatype,
     required_for_complete: false,
     is_personal_data: false,
+    distribution_default: "standard",
+    default_value: null,
     options: c.options ?? [],
     constraints: c.constraints,
     display_order: 1,

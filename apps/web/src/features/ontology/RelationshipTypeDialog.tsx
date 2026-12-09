@@ -175,6 +175,7 @@ function RelationshipTypeForm({
             add_target_type_ids: addTarget,
             source_any: source.any && relationshipType.source_types !== null,
             target_any: effectiveTarget.any && relationshipType.target_types !== null,
+            confirm: false,
           },
         },
         { onSuccess: done },
@@ -192,6 +193,7 @@ function RelationshipTypeForm({
           source_type_ids: source.any ? null : source.ids,
           target_type_ids: effectiveTarget.any ? null : effectiveTarget.ids,
           allow_self_loop: selfLoop,
+          distribution_default: "standard",
         },
         { onSuccess: done },
       )

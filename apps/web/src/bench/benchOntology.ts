@@ -32,6 +32,7 @@ export function toRelationshipTypes(types: BenchRelationshipType[]): Relationshi
     inverse_label: r.inverseLabel,
     is_symmetric: r.symmetric,
     allow_self_loop: false,
+    distribution_default: "standard",
     archived_at: null,
     color: null,
     description: null,

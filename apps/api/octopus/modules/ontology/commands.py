@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from decimal import Decimal
-from typing import Any, ClassVar, Final
+from typing import Any, ClassVar, Final, cast
 from uuid import UUID, uuid4
 
 from pydantic import Field
@@ -21,9 +21,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.ontology.compiler import (
     DECIMAL_RE,
+    DEFAULT_MAX_LENGTH,
     MAX_DECIMAL_LENGTH,
     MAX_PROPERTIES,
+    PRECISIONS,
+    PropertyDefSpec,
+    PropertyInput,
     build_compiled,
+    normalize_default,
+    validate_default,
 )
 from octopus.modules.ontology.queries import (
     fetch_node_type,
@@ -37,11 +43,17 @@ from octopus.modules.ontology.schemas import (
     Constraints,
     Datatype,
     Description,
+    Distribution,
     Icon,
     Label,
     OptionIn,
 )
-from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
+from octopus.platform.errors import (
+    ConfirmationRequired,
+    NotFound,
+    ValidationFailed,
+    VersionConflict,
+)
 
 MAX_NODE_TYPES: Final = 100
 MAX_RELATIONSHIP_TYPES: Final = 100
@@ -66,10 +78,13 @@ class CreateNodeType(Command):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    distribution_default: Distribution = "standard"
 
 
 class UpdateNodeType(Command):
-    """Only fields in ``model_fields_set`` change (so description/icon/color can be cleared)."""
+    """Only fields in ``model_fields_set`` change (so description/icon/color can be cleared).
+
+    ``confirm`` is required to downgrade ``distribution_default`` from internal_only."""
 
     name: ClassVar[str] = "ontology.update_node_type"
     node_type_id: UUID
@@ -78,6 +93,8 @@ class UpdateNodeType(Command):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    distribution_default: Distribution | None = None
+    confirm: bool = False
 
 
 class ArchiveNodeType(Command):
@@ -103,6 +120,8 @@ class AddPropertyDef(Command):
     is_personal_data: bool = False
     options: list[OptionIn] | None = None
     constraints: Constraints | None = None
+    distribution_default: Distribution = "standard"
+    default_value: PropertyInput | None = None
 
 
 class UpdatePropertyDef(Command):
@@ -117,6 +136,10 @@ class UpdatePropertyDef(Command):
     display_order: int | None = None
     add_options: list[OptionIn] = Field(default_factory=lambda: list[OptionIn]())
     deprecate_option_keys: list[str] = Field(default_factory=lambda: list[str]())
+    constraints: Constraints | None = None
+    distribution_default: Distribution | None = None
+    default_value: PropertyInput | None = None
+    confirm: bool = False
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -162,36 +185,137 @@ def _decimal(value: Any) -> Decimal | None:
     return None
 
 
+_ALLOWED_CONSTRAINTS: Final[dict[str, frozenset[str]]] = {
+    "short_text": frozenset({"max_length"}),
+    "long_text": frozenset({"max_length"}),
+    "number": frozenset({"min", "max", "step"}),
+    "percentage": frozenset({"min", "max", "step"}),
+    "date": frozenset({"precisions"}),
+}
+
+
+def _constraint_error(detail: str, name: str | None = None) -> ValidationFailed:
+    """422 invalid_constraint. ``name`` is only ever a known constraint key, never user input."""
+    return ValidationFailed(
+        detail,
+        code="invalid_constraint",
+        errors=[
+            {
+                "loc": ["body", "constraints", *([name] if name else [])],
+                "code": "invalid_constraint",
+                "msg": "Constraint is not valid.",
+            }
+        ],
+    )
+
+
 def validate_constraints(datatype: str, constraints: dict[str, Any]) -> dict[str, Any]:
     """Reject malformed constraints at definition time (the compiler fails open on them)."""
-    allowed: set[str]
-    if datatype in ("short_text", "long_text"):
-        allowed = {"max_length"}
-    elif datatype in ("number", "percentage"):
-        allowed = {"min", "max"}
-    else:
-        allowed = set()
+    allowed = _ALLOWED_CONSTRAINTS.get(datatype, frozenset[str]())
     if len(constraints) > MAX_CONSTRAINT_KEYS:
         raise ValidationFailed("Too many constraints", code="too_many_constraints")
     if set(constraints) - allowed:  # never echo the submitted name
-        raise ValidationFailed("Unknown constraint")
+        raise _constraint_error("Unknown constraint")
+    out = dict(constraints)
     if "max_length" in constraints:
         n = constraints["max_length"]
         if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_TEXT_LENGTH:
-            raise ValidationFailed(f"max_length must be an integer from 1 to {MAX_TEXT_LENGTH}")
+            raise _constraint_error(
+                f"max_length must be an integer from 1 to {MAX_TEXT_LENGTH}", "max_length"
+            )
     bounds: dict[str, Decimal] = {}
-    for name in ("min", "max"):
+    for name in ("min", "max", "step"):
         if name not in constraints:
             continue
         parsed = _decimal(constraints[name])
         if parsed is None:
-            raise ValidationFailed(f"{name} must be a canonical decimal string")
+            raise _constraint_error(f"{name} must be a canonical decimal string", name)
         if datatype == "percentage" and not 0 <= parsed <= 100:
-            raise ValidationFailed(f"{name} must be within 0 to 100")
+            raise _constraint_error(f"{name} must be within 0 to 100", name)
+        if name == "step" and parsed <= 0:
+            raise _constraint_error("step must be greater than 0", name)
         bounds[name] = parsed
     if "min" in bounds and "max" in bounds and bounds["min"] > bounds["max"]:
-        raise ValidationFailed("min must not exceed max")
-    return dict(constraints)
+        raise _constraint_error("min must not exceed max", "min")
+    if "precisions" in constraints:
+        raw = constraints["precisions"]
+        items: list[Any] = list(cast("list[Any]", raw)) if isinstance(raw, list) else []
+        if (
+            not items
+            or len(set(map(str, items))) != len(items)
+            or not all(isinstance(p, str) and p in PRECISIONS for p in items)
+        ):
+            raise _constraint_error(
+                "precisions must be a non-empty subset of day, month, quarter, year", "precisions"
+            )
+        out["precisions"] = [p for p in PRECISIONS if p in items]  # canonical order
+    return out
+
+
+def _effective_bound(datatype: str, constraints: dict[str, Any], name: str) -> Decimal | None:
+    parsed = _decimal(constraints.get(name))
+    if parsed is None and datatype == "percentage" and name in ("min", "max"):
+        return Decimal(0) if name == "min" else Decimal(100)
+    return parsed
+
+
+def is_loosening(datatype: str, old: dict[str, Any], new: dict[str, Any]) -> bool:
+    """True when every value valid under ``old`` stays valid under ``new``."""
+    if datatype in DEFAULT_MAX_LENGTH:
+        default = DEFAULT_MAX_LENGTH[datatype]
+        before, after = old.get("max_length", default), new.get("max_length", default)
+        return not (isinstance(before, int) and isinstance(after, int) and after < before)
+    if datatype in ("number", "percentage"):
+        old_min, new_min = (_effective_bound(datatype, c, "min") for c in (old, new))
+        if new_min is not None and (old_min is None or new_min > old_min):
+            return False
+        old_max, new_max = (_effective_bound(datatype, c, "max") for c in (old, new))
+        if new_max is not None and (old_max is None or new_max < old_max):
+            return False
+        old_step, new_step = _decimal(old.get("step")), _decimal(new.get("step"))
+        return new_step is None or (old_step is not None and old_step % new_step == 0)
+    if datatype == "date":
+        before = set(cast("list[str]", old.get("precisions") or PRECISIONS))
+        return before <= set(cast("list[str]", new.get("precisions") or PRECISIONS))
+    return True
+
+
+def _default_error() -> ValidationFailed:
+    return ValidationFailed(
+        "Default value does not conform to the property definition",
+        code="invalid_default",
+        errors=[
+            {
+                "loc": ["body", "default_value"],
+                "code": "invalid_default",
+                "msg": "Default value does not conform to the property definition.",
+            }
+        ],
+    )
+
+
+def _checked_default(spec: PropertyDefSpec, default: dict[str, Any] | None) -> str | None:
+    """JSON to store for a default (canonical), or None for no default; 422 if it does not fit."""
+    if default is None:
+        return None
+    if validate_default(spec, default) is not None:
+        raise _default_error()
+    return to_jsonb(normalize_default(spec, default))
+
+
+def _check_downgrade(current: str, wanted: str | None, confirm: bool) -> None:
+    if current == "internal_only" and wanted == "standard" and not confirm:
+        raise ConfirmationRequired(
+            "Changing the distribution default from Internal Only to Standard needs confirm: "
+            "true. New records will no longer default to Internal Only; existing records keep "
+            "their classification."
+        )
+
+
+def _set_sql(name: str) -> str:
+    if name == "distribution_default":
+        return f"{name} = CAST(:{name} AS distribution)"
+    return f"{name} = :{name}"
 
 
 def _build_options(options: list[OptionIn], existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -263,8 +387,9 @@ async def handle_create_node_type(
     await session.execute(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
-            "created_by, updated_by) "
-            "VALUES (:ws, :id, :key, :label, :description, :icon, :color, :uid, :uid)"
+            "distribution_default, created_by, updated_by) "
+            "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
+            "CAST(:dist AS distribution), :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -274,12 +399,15 @@ async def handle_create_node_type(
             "description": cmd.description,
             "icon": cmd.icon,
             "color": cmd.color,
+            "dist": cmd.distribution_default,
             "uid": ctx.user_id,
         },
     )
     fields = ["key", "label"] + [
         f for f in ("description", "icon", "color") if getattr(cmd, f) is not None
     ]
+    if cmd.distribution_default != "standard":
+        fields.append("distribution_default")
     return CommandResult(
         value=await fetch_node_type(session, ws, type_id), target_ids=[type_id], field_keys=fields
     )
@@ -290,13 +418,20 @@ async def handle_update_node_type(
 ) -> CommandResult:
     ws = _ws(ctx)
     await _bump_revision(session, ws)
-    await _node_type_row(session, ws, cmd.node_type_id, cmd.expected_version)
-    changed = [f for f in ("label", "description", "icon", "color") if f in cmd.model_fields_set]
+    row = await _node_type_row(session, ws, cmd.node_type_id, cmd.expected_version)
+    changed = [
+        f
+        for f in ("label", "description", "icon", "color", "distribution_default")
+        if f in cmd.model_fields_set
+    ]
     if not changed:
         raise ValidationFailed("At least one field is required")
-    if "label" in changed and cmd.label is None:
-        raise ValidationFailed("label cannot be cleared")
-    sets = ", ".join(f"{f} = :{f}" for f in changed)
+    for f in ("label", "distribution_default"):
+        if f in changed and getattr(cmd, f) is None:
+            raise ValidationFailed(f"{f} cannot be cleared")
+    if "distribution_default" in changed:
+        _check_downgrade(row["distribution_default"], cmd.distribution_default, cmd.confirm)
+    sets = ", ".join(_set_sql(f) for f in changed)
     await session.execute(
         text(
             f"UPDATE node_type SET {sets}, version = version + 1, "  # noqa: S608 - fixed names
@@ -383,6 +518,20 @@ async def handle_add_property_def(
         raise ValidationFailed("Options are only allowed for select properties")
     options = _build_options(cmd.options or [], []) if is_select else None
     constraints = validate_constraints(cmd.datatype, cmd.constraints or {})
+    prop_id = uuid4()
+    default_json = _checked_default(
+        PropertyDefSpec.model_validate(
+            {
+                "id": prop_id,
+                "key": "default",
+                "label": cmd.label,
+                "datatype": cmd.datatype,
+                "options": options or [],
+                "constraints": constraints,
+            }
+        ),
+        None if cmd.default_value is None else cmd.default_value.model_dump(),
+    )
 
     existing = (
         (
@@ -408,14 +557,14 @@ async def handle_add_property_def(
     order = 1 + max(
         (r["display_order"] for r in existing if r["display_order"] is not None), default=-1
     )
-    prop_id = uuid4()
     await session.execute(
         text(
             "INSERT INTO property_def (workspace_id, id, node_type_id, key, label, description, "
             "datatype, required_for_complete, options, constraints, is_personal_data, "
-            "display_order, created_by, updated_by) "
+            "display_order, distribution_default, default_value, created_by, updated_by) "
             "VALUES (:ws, :id, :nt, :key, :label, :description, :datatype, :req, "
-            "CAST(:options AS jsonb), CAST(:constraints AS jsonb), :pd, :ord, :uid, :uid)"
+            "CAST(:options AS jsonb), CAST(:constraints AS jsonb), :pd, :ord, "
+            "CAST(:dist AS distribution), CAST(:default AS jsonb), :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -430,6 +579,8 @@ async def handle_add_property_def(
             "constraints": to_jsonb(constraints),
             "pd": cmd.is_personal_data,
             "ord": order,
+            "dist": cmd.distribution_default,
+            "default": default_json,
             "uid": ctx.user_id,
         },
     )
@@ -440,6 +591,10 @@ async def handle_add_property_def(
         fields.append("options")
     if constraints:
         fields.append("constraints")
+    if cmd.distribution_default != "standard":
+        fields.append("distribution_default")
+    if default_json is not None:
+        fields.append("default_value")
     if cmd.required_for_complete:
         await _recompute_drafts(session, ws, cmd.node_type_id)
     return CommandResult(
@@ -478,6 +633,7 @@ async def handle_update_property_def(
         {"ws": ws, "nt": cmd.node_type_id, "id": cmd.property_def_id},
         cmd.expected_version,
     )
+    fs = cmd.model_fields_set
     scalar = [
         f
         for f in (
@@ -486,22 +642,27 @@ async def handle_update_property_def(
             "required_for_complete",
             "is_personal_data",
             "display_order",
+            "distribution_default",
         )
-        if f in cmd.model_fields_set
+        if f in fs
     ]
-    for f in ("label", "required_for_complete", "is_personal_data"):
+    for f in ("label", "required_for_complete", "is_personal_data", "distribution_default"):
         if f in scalar and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be null")
-    if not scalar and not cmd.add_options and not cmd.deprecate_option_keys:
+    touches_options = bool(cmd.add_options or cmd.deprecate_option_keys)
+    if not scalar and not touches_options and "constraints" not in fs and "default_value" not in fs:
         raise ValidationFailed("At least one field is required")
+    if "distribution_default" in scalar:
+        _check_downgrade(row["distribution_default"], cmd.distribution_default, cmd.confirm)
 
     params: dict[str, Any] = {f: getattr(cmd, f) for f in scalar}
+    sets = [_set_sql(f) for f in scalar]
     changed = list(scalar)
-    if cmd.add_options or cmd.deprecate_option_keys:
+    stored: list[dict[str, Any]] = list(row["options"] or [])
+    options: list[dict[str, Any]] = [dict(o) for o in stored]
+    if touches_options:
         if row["datatype"] not in _SELECTS:
             raise ValidationFailed("Options can only be changed on select properties")
-        current: list[dict[str, Any]] = list(row["options"] or [])
-        options: list[dict[str, Any]] = [dict(o) for o in current]
         options += _build_options(cmd.add_options, options)
         if len(options) > MAX_OPTIONS:
             raise ValidationFailed(f"A select can have at most {MAX_OPTIONS} options")
@@ -511,17 +672,44 @@ async def handle_update_property_def(
                 raise ValidationFailed("Unknown option key")
             by_key[key]["deprecated"] = True
         params["options"] = to_jsonb(options)
-        scalar_sql = ["options = CAST(:options AS jsonb)"]
+        sets.append("options = CAST(:options AS jsonb)")
         if cmd.add_options:
             changed.append("add_options")
         if cmd.deprecate_option_keys:
             changed.append("deprecate_option_keys")
-    else:
-        scalar_sql = []
-    sets = ", ".join([f"{f} = :{f}" for f in scalar] + scalar_sql)
+    constraints: dict[str, Any] = dict(row["constraints"] or {})
+    if "constraints" in fs:
+        wanted = validate_constraints(row["datatype"], cmd.constraints or {})
+        if not is_loosening(row["datatype"], constraints, wanted):
+            raise _constraint_error("Constraints on an existing property can only be loosened")
+        constraints = wanted
+        params["constraints"] = to_jsonb(constraints)
+        sets.append("constraints = CAST(:constraints AS jsonb)")
+        changed.append("constraints")
+    default: dict[str, Any] | None = row["default_value"]
+    if "default_value" in fs:
+        default = None if cmd.default_value is None else cmd.default_value.model_dump()
+    if "default_value" in fs or touches_options or "constraints" in fs:
+        # A default must still fit after options are deprecated (it is never "unchanged").
+        params["default_value"] = _checked_default(
+            PropertyDefSpec.model_validate(
+                {
+                    "id": row["id"],
+                    "key": row["key"],
+                    "label": row["label"],
+                    "datatype": row["datatype"],
+                    "options": options,
+                    "constraints": constraints,
+                }
+            ),
+            default,
+        )
+        sets.append("default_value = CAST(:default_value AS jsonb)")
+        if "default_value" in fs:
+            changed.append("default_value")
     await session.execute(
         text(
-            f"UPDATE property_def SET {sets}, version = version + 1, "  # noqa: S608 - fixed names
+            f"UPDATE property_def SET {', '.join(sets)}, version = version + 1, "  # noqa: S608
             "updated_at = now(), updated_by = :uid "
             "WHERE workspace_id = :ws AND node_type_id = :nt AND id = :id"
         ),
@@ -555,6 +743,7 @@ class CreateRelationshipType(Command):
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
     allow_self_loop: bool = False
+    distribution_default: Distribution = "standard"
 
 
 class UpdateRelationshipType(Command):
@@ -577,6 +766,8 @@ class UpdateRelationshipType(Command):
     )
     source_any: bool = False
     target_any: bool = False
+    distribution_default: Distribution | None = None
+    confirm: bool = False
 
 
 class ArchiveRelationshipType(Command):
@@ -669,9 +860,10 @@ async def handle_create_relationship_type(
         text(
             "INSERT INTO relationship_type (workspace_id, id, key, label, description, color, "
             "forward_label, inverse_label, is_symmetric, source_types, target_types, "
-            "allow_self_loop, created_by, updated_by) "
+            "allow_self_loop, distribution_default, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :color, :fwd, :inv, :sym, "
-            "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, :uid, :uid)"
+            "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, CAST(:dist AS distribution), "
+            ":uid, :uid)"
         ),
         {
             "ws": ws,
@@ -686,6 +878,7 @@ async def handle_create_relationship_type(
             "src": source,
             "tgt": target,
             "loop": cmd.allow_self_loop,
+            "dist": cmd.distribution_default,
             "uid": ctx.user_id,
         },
     )
@@ -700,6 +893,8 @@ async def handle_create_relationship_type(
         fields.append("target_types")
     if cmd.allow_self_loop:
         fields.append("allow_self_loop")
+    if cmd.distribution_default != "standard":
+        fields.append("distribution_default")
     return CommandResult(
         value=await fetch_relationship_type(session, ws, type_id),
         target_ids=[type_id],
@@ -736,16 +931,27 @@ async def handle_update_relationship_type(
     row = await _relationship_type_row(session, ws, cmd.relationship_type_id, cmd.expected_version)
     fs = cmd.model_fields_set
     simple = [
-        f for f in ("label", "description", "color", "forward_label", "inverse_label") if f in fs
+        f
+        for f in (
+            "label",
+            "description",
+            "color",
+            "forward_label",
+            "inverse_label",
+            "distribution_default",
+        )
+        if f in fs
     ]
     touches_ends = bool(
         cmd.add_source_type_ids or cmd.add_target_type_ids or cmd.source_any or cmd.target_any
     )
     if not simple and not touches_ends:
         raise ValidationFailed("At least one field is required")
-    for f in ("label", "forward_label", "inverse_label"):
+    for f in ("label", "forward_label", "inverse_label", "distribution_default"):
         if f in simple and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
+    if "distribution_default" in simple:
+        _check_downgrade(row["distribution_default"], cmd.distribution_default, cmd.confirm)
     values: dict[str, Any] = {f: getattr(cmd, f) for f in simple}
     symmetric: bool = row["is_symmetric"]
     if symmetric:
@@ -771,7 +977,7 @@ async def handle_update_relationship_type(
             target_ids=[cmd.relationship_type_id],
             audit=False,
         )
-    sets = [f"{f} = :{f}" for f in values]
+    sets = [_set_sql(f) for f in values]
     params: dict[str, Any] = dict(values)
     if src_changed or tgt_changed:
         sets += ["source_types = CAST(:src AS uuid[])", "target_types = CAST(:tgt AS uuid[])"]

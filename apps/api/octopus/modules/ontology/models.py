@@ -1,4 +1,6 @@
-"""Ontology tables (SQLAlchemy Core descriptions of migrations 0003, 0006; DDL lives in Alembic).
+"""Ontology tables (SQLAlchemy Core descriptions of migrations 0003, 0006, 0008).
+
+DDL lives in Alembic.
 
 Used for column references in typed queries; all access is RLS-scoped via ``workspace_session``.
 """
@@ -79,6 +81,8 @@ property_def = Table(
     Column("display_order", Integer),
     Column("version", Integer, nullable=False),
     Column("deprecated_at", DateTime(timezone=True)),
+    Column("distribution_default", Text, nullable=False),
+    Column("default_value", JSONB),
     UniqueConstraint("workspace_id", "node_type_id", "key"),
 )
 

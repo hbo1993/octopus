@@ -9,11 +9,16 @@ validator, authorization from the command bus. Rules:
   (``superseded_by_id``). Clear = the old row becomes ``archived``; unknown has no row.
 * Unchanged values are no-ops. If nothing changes there is no version bump and no audit event.
 * Audit ``field_keys`` hold property keys (and ``display_name`` / ``lifecycle``), never values.
+* New rows are stamped with the definitions' distribution defaults (ADR-0002): a node with its
+  type's default, a value with the most restrictive of its property's and its node type's
+  default, a relationship with its type's default. A superseding value never becomes less
+  restrictive than the row it replaces (downgrades are a separate, explicit action).
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -84,24 +89,35 @@ def _same(state: str, old: Any, new: Any) -> bool:
     return bool(old == new)
 
 
-async def _def_ids(session: AsyncSession, ws: UUID, node_type_id: UUID) -> dict[str, UUID]:
+@dataclass(frozen=True)
+class _Def:
+    id: UUID
+    distribution: str  # max(property_def default, node_type default); internal_only > standard
+
+
+async def _defs(session: AsyncSession, ws: UUID, node_type_id: UUID) -> dict[str, _Def]:
     rows = (
         await session.execute(
             text(
-                "SELECT key, id FROM property_def WHERE workspace_id = :ws "
-                "AND node_type_id = :nt AND deprecated_at IS NULL"
+                "SELECT pd.key, pd.id, "
+                "GREATEST(pd.distribution_default, nt.distribution_default)::text "
+                "FROM property_def pd JOIN node_type nt "
+                "ON nt.workspace_id = pd.workspace_id AND nt.id = pd.node_type_id "
+                "WHERE pd.workspace_id = :ws AND pd.node_type_id = :nt "
+                "AND pd.deprecated_at IS NULL"
             ),
             {"ws": ws, "nt": node_type_id},
         )
     ).all()
-    return {r[0]: r[1] for r in rows}
+    return {r[0]: _Def(r[1], r[2]) for r in rows}
 
 
 _INSERT_VALUE = text(
     "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "
-    "value_state, value, lifecycle, version, created_by, updated_by, asserted_by) "
+    "value_state, value, lifecycle, version, distribution, created_by, updated_by, asserted_by) "
     "VALUES (:ws, :id, :def, :node, :node_type, :state, CAST(:value AS jsonb), "
-    "CAST(:lifecycle AS claim_lifecycle), :version, :uid, :uid, :uid)"
+    "CAST(:lifecycle AS claim_lifecycle), :version, "
+    "GREATEST(CAST(:dist AS distribution), CAST(:floor AS distribution)), :uid, :uid, :uid)"
 )
 
 
@@ -110,11 +126,12 @@ async def _insert_value(
     ctx: WorkspaceContext,
     node_id: UUID,
     node_type_id: UUID,
-    def_id: UUID,
+    definition: _Def,
     parsed: Parsed,
     *,
     lifecycle: str = "active",
     version: int = 1,
+    floor: str = "standard",
 ) -> UUID:
     new_id = uuid4()
     await session.execute(
@@ -122,13 +139,15 @@ async def _insert_value(
         {
             "ws": ctx.workspace_id,
             "id": new_id,
-            "def": def_id,
+            "def": definition.id,
             "node": node_id,
             "node_type": node_type_id,
             "state": parsed["state"],
             "value": json.dumps(parsed["value"]) if parsed["state"] == "value" else None,
             "lifecycle": lifecycle,
             "version": version,
+            "dist": definition.distribution,
+            "floor": floor,
             "uid": ctx.user_id,
         },
     )
@@ -143,8 +162,8 @@ async def handle_create_node(
         (
             await session.execute(
                 text(
-                    "SELECT id, archived_at FROM node_type WHERE workspace_id = :ws AND key = :k "
-                    "FOR SHARE"
+                    "SELECT id, archived_at, distribution_default::text AS distribution "
+                    "FROM node_type WHERE workspace_id = :ws AND key = :k FOR SHARE"
                 ),
                 {"ws": ws, "k": cmd.node_type_key},
             )
@@ -158,14 +177,15 @@ async def handle_create_node(
         raise ValidationFailed("Node type is archived", code="node_type_archived")
     compiled = await get_compiled(session, ws, nt["id"])
     parsed = compiled.validate_inputs(_raw(cmd.properties), mode="draft")
-    defs = await _def_ids(session, ws, nt["id"])
+    defs = await _defs(session, ws, nt["id"])
 
     node_id = uuid4()
     await session.execute(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
-            "created_by, updated_by, asserted_by) "
-            "VALUES (:ws, :id, :nt, :name, :draft, :uid, :uid, :uid)"
+            "distribution, created_by, updated_by, asserted_by) "
+            "VALUES (:ws, :id, :nt, :name, :draft, CAST(:dist AS distribution), "
+            ":uid, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -173,6 +193,7 @@ async def handle_create_node(
             "nt": nt["id"],
             "name": cmd.display_name,
             "draft": not compiled.is_complete({k: True for k in parsed}),
+            "dist": nt["distribution"],
             "uid": ctx.user_id,
         },
     )
@@ -217,6 +238,7 @@ async def _active_values(
             await session.execute(
                 text(
                     "SELECT pv.id, pv.property_def_id, pv.value_state, pv.value, pv.version, "
+                    "pv.distribution::text AS distribution, "
                     "pd.key FROM property_value pv JOIN property_def pd "
                     "ON pd.workspace_id = pv.workspace_id AND pd.id = pv.property_def_id "
                     "WHERE pv.workspace_id = :ws AND pv.node_id = :n AND pv.lifecycle = 'active' "
@@ -239,7 +261,7 @@ async def _apply(
     key: str,
     current: dict[str, Any] | None,
     wanted: Parsed | None,
-    def_id: UUID,
+    definition: _Def,
 ) -> bool:
     """Apply one property change; returns True if anything changed."""
     if wanted is None:  # clear to unknown
@@ -254,7 +276,7 @@ async def _apply(
     ):
         return False
     if current is None:
-        await _insert_value(session, ctx, node_id, node_type_id, def_id, wanted)
+        await _insert_value(session, ctx, node_id, node_type_id, definition, wanted)
         return True
     # Supersede. The active-row unique index and the superseded<->superseded_by_id CHECK/FK
     # cannot both hold at once, so: insert the new row parked as archived, retire the old row
@@ -264,10 +286,11 @@ async def _apply(
         ctx,
         node_id,
         node_type_id,
-        def_id,
+        definition,
         wanted,
         lifecycle="archived",
         version=current["version"] + 1,
+        floor=current["distribution"],
     )
     await _set_lifecycle(session, ctx, current["id"], "superseded", new_id)
     await _set_lifecycle(session, ctx, new_id, "active", None)
@@ -305,7 +328,7 @@ async def handle_update_node(
         existing={k: v["value"] for k, v in active.items()},
         mode="draft",
     )
-    defs = await _def_ids(session, ws, node["node_type_id"])
+    defs = await _defs(session, ws, node["node_type_id"])
 
     changed: list[str] = []
     for key in sorted(parsed):
@@ -500,8 +523,8 @@ async def handle_create_relationship(
             await session.execute(
                 text(
                     "SELECT id, is_symmetric, source_types, target_types, allow_self_loop, "
-                    "archived_at FROM relationship_type WHERE workspace_id = :ws AND key = :k "
-                    "FOR SHARE"
+                    "archived_at, distribution_default::text AS distribution "
+                    "FROM relationship_type WHERE workspace_id = :ws AND key = :k FOR SHARE"
                 ),
                 {"ws": ws, "k": cmd.relationship_type_key},
             )
@@ -553,9 +576,17 @@ async def handle_create_relationship(
     await _write_unique(
         session,
         "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "
-        "target_id, created_by, updated_by, asserted_by) "
-        "VALUES (:ws, :id, :rt, :s, :t, :uid, :uid, :uid)",
-        {"ws": ws, "id": rel_id, "rt": rt["id"], "s": source, "t": target, "uid": ctx.user_id},
+        "target_id, distribution, created_by, updated_by, asserted_by) "
+        "VALUES (:ws, :id, :rt, :s, :t, CAST(:dist AS distribution), :uid, :uid, :uid)",
+        {
+            "ws": ws,
+            "id": rel_id,
+            "rt": rt["id"],
+            "s": source,
+            "t": target,
+            "dist": rt["distribution"],
+            "uid": ctx.user_id,
+        },
         (rt["id"], source, target, None),
     )
     return CommandResult(

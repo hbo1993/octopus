@@ -124,7 +124,7 @@ function PropertyForm({
     }
     const trimmedDescription = description.trim()
     if (property) {
-      const body: PropertyDefUpdate = {}
+      const body: Omit<PropertyDefUpdate, "confirm"> = {}
       if (trimmed !== property.label) body.label = trimmed
       if (trimmedDescription !== (property.description ?? "")) body.description = trimmedDescription || null
       if (required !== property.required_for_complete) body.required_for_complete = required
@@ -132,7 +132,7 @@ function PropertyForm({
       if (added.length) body.add_options = added.map((l) => ({ label: l }))
       if (deprecateKeys.length) body.deprecate_option_keys = deprecateKeys
       if (Object.keys(body).length === 0) return close()
-      update.mutate({ nodeTypeId: nodeType.id, property, body }, { onSuccess: done })
+      update.mutate({ nodeTypeId: nodeType.id, property, body: { ...body, confirm: false } }, { onSuccess: done })
     } else {
       add.mutate(
         {
@@ -142,6 +142,7 @@ function PropertyForm({
             datatype,
             required_for_complete: required,
             is_personal_data: personal,
+            distribution_default: "standard",
             ...(customKey !== null ? { key: customKey } : {}),
             ...(trimmedDescription ? { description: trimmedDescription } : {}),
             ...(selectType ? { options: added.map((l) => ({ label: l })) } : {}),

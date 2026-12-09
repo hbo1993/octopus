@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Final, Literal, cast
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
     ValidationInfo,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
 
+from octopus.modules.ontology.compiler import PropertyInput
+from octopus.platform.icons import ICON_KEYS, ICON_KEYS_ORDERED
 from octopus.platform.text import NoControl, NoControlMultiline
 
 Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
@@ -25,7 +29,26 @@ Label = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120), NoControl
 ]
 Description = Annotated[str, StringConstraints(max_length=2000), NoControlMultiline]
-Icon = Annotated[str, StringConstraints(max_length=64), NoControl]
+
+
+def _known_icon(value: str) -> str:
+    if value not in ICON_KEYS:
+        raise PydanticCustomError("unknown_icon", "Icon is not in the curated icon set.")
+    return value
+
+
+_ICON_SCHEMA: Final = {"type": "string", "enum": list(ICON_KEYS_ORDERED)}
+# Writes accept only curated keys (or null). Reads report a stored non-curated value as
+# icon null plus icon_unrecognised true; that value is kept until the icon is changed.
+Icon = Annotated[
+    str,
+    StringConstraints(max_length=64),
+    NoControl,
+    AfterValidator(_known_icon),
+    WithJsonSchema(_ICON_SCHEMA),
+]
+IconOut = Annotated[str, WithJsonSchema(_ICON_SCHEMA)]
+Distribution = Literal["standard", "internal_only"]
 Color = Annotated[str, StringConstraints(max_length=32), NoControl]
 MAX_CONSTRAINT_KEYS = 5
 
@@ -60,26 +83,37 @@ class OptionIn(_In):
     label: Label
 
 
+def _require_set(model: BaseModel, non_null: tuple[str, ...]) -> None:
+    if not model.model_fields_set - {"confirm"}:
+        raise ValueError("at least one field is required")
+    for name in non_null:
+        if name in model.model_fields_set and getattr(model, name) is None:
+            raise ValueError(f"{name} cannot be null")
+
+
 class CreateNodeTypeIn(_In):
     key: Key | None = None
     label: Label
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    distribution_default: Distribution = "standard"
 
 
 class UpdateNodeTypeIn(_In):
+    """``confirm`` must be true to change ``distribution_default`` from internal_only to
+    standard (409 confirmation_required otherwise); it is not a field and is not audited."""
+
     label: Label | None = None
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    distribution_default: Distribution | None = None
+    confirm: bool = False
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
-        if not self.model_fields_set:
-            raise ValueError("at least one field is required")
-        if "label" in self.model_fields_set and self.label is None:
-            raise ValueError("label cannot be cleared")
+        _require_set(self, ("label", "distribution_default"))
         return self
 
 
@@ -92,9 +126,15 @@ class AddPropertyDefIn(_In):
     is_personal_data: bool = False
     options: list[OptionIn] | None = Field(default=None, max_length=200)
     constraints: Constraints | None = None
+    distribution_default: Distribution = "standard"
+    # Prefills create forms only; validated against this definition, never applied by the server.
+    default_value: PropertyInput | None = None
 
 
 class UpdatePropertyDefIn(_In):
+    """``constraints`` replaces the whole object and may only loosen (422 invalid_constraint);
+    ``default_value: null`` removes the default; ``confirm`` as on node types."""
+
     label: Label | None = None
     description: Description | None = None
     required_for_complete: bool | None = None
@@ -102,14 +142,16 @@ class UpdatePropertyDefIn(_In):
     display_order: Annotated[int, Field(ge=0, le=10000)] | None = None
     add_options: list[OptionIn] = Field(default_factory=lambda: list[OptionIn](), max_length=200)
     deprecate_option_keys: list[Key] = Field(default_factory=lambda: list[str](), max_length=200)
+    constraints: Constraints | None = None
+    distribution_default: Distribution | None = None
+    default_value: PropertyInput | None = None
+    confirm: bool = False
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdatePropertyDefIn:
-        if not self.model_fields_set:
-            raise ValueError("at least one field is required")
-        for name in ("label", "required_for_complete", "is_personal_data"):
-            if name in self.model_fields_set and getattr(self, name) is None:
-                raise ValueError(f"{name} cannot be null")
+        _require_set(
+            self, ("label", "required_for_complete", "is_personal_data", "distribution_default")
+        )
         return self
 
 
@@ -132,6 +174,8 @@ class PropertyDefOut(BaseModel):
     constraints: dict[str, Any]
     display_order: int | None
     version: int
+    distribution_default: Distribution
+    default_value: PropertyInput | None
 
 
 class NodeTypeOut(BaseModel):
@@ -139,10 +183,12 @@ class NodeTypeOut(BaseModel):
     key: str
     label: str
     description: str | None
-    icon: str | None
+    icon: IconOut | None
+    icon_unrecognised: bool
     color: str | None
     version: int
     archived_at: datetime | None
+    distribution_default: Distribution
     properties: list[PropertyDefOut]
 
 
@@ -164,6 +210,7 @@ class CreateRelationshipTypeIn(_In):
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
     allow_self_loop: bool = False
+    distribution_default: Distribution = "standard"
 
     @field_validator("inverse_label")
     @classmethod
@@ -190,14 +237,12 @@ class UpdateRelationshipTypeIn(_In):
     )
     source_any: bool = False
     target_any: bool = False
+    distribution_default: Distribution | None = None
+    confirm: bool = False
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateRelationshipTypeIn:
-        if not self.model_fields_set:
-            raise ValueError("at least one field is required")
-        for name in ("label", "forward_label", "inverse_label"):
-            if name in self.model_fields_set and getattr(self, name) is None:
-                raise ValueError(f"{name} cannot be null")
+        _require_set(self, ("label", "forward_label", "inverse_label", "distribution_default"))
         return self
 
 
@@ -221,3 +266,4 @@ class RelationshipTypeOut(BaseModel):
     allow_self_loop: bool
     version: int
     archived_at: datetime | None
+    distribution_default: Distribution

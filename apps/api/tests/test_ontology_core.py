@@ -1,0 +1,471 @@
+"""M1.2 ontology core: distribution defaults, property default values, constraints and icons."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+
+from octopus.modules.ontology.compiler import PropertyDefSpec, validate_default
+from tests.conftest import create_test_session
+from tests.helpers import OwnerDB
+from tests.test_nodes import Env, val
+from tests.test_workspaces import create_ws
+
+
+@pytest.fixture
+async def env(client: AsyncClient) -> Env:
+    admin = await create_test_session("admin@synthetic.test")
+    editor = await create_test_session("editor@synthetic.test")
+    ws = await create_ws(client, admin)
+    r = await client.post(
+        f"/api/v1/workspaces/{ws}/members",
+        json={"email": editor.email, "role": "editor", "reason": "Synthetic setup"},
+        headers=admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    return Env(client, admin, editor, ws)
+
+
+async def _node_type(env: Env, **body: Any) -> dict[str, Any]:
+    r = await env.admin_post("/node-types", {"label": "Synthetic Type", **body})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _prop(env: Env, type_id: str, **body: Any) -> Any:
+    return await env.admin_post(f"/node-types/{type_id}/properties", body)
+
+
+async def _audit(owner_db: OwnerDB, env: Env, command: str) -> list[dict[str, Any]]:
+    return await owner_db.fetch(
+        "SELECT command, field_keys FROM audit_event WHERE command = :c ORDER BY occurred_at",
+        {"c": command},
+        workspace_id=uuid.UUID(env.ws),
+    )
+
+
+def _codes(r: Any) -> list[str]:
+    return [e["code"] for e in r.json().get("errors", [])]
+
+
+async def test_property_def_distribution_default_roundtrip(env: Env) -> None:
+    nt = await _node_type(env)
+    assert nt["distribution_default"] == "standard"
+    r = await _prop(
+        env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
+    )
+    assert r.status_code == 201, r.text
+    prop = r.json()
+    assert prop["distribution_default"] == "internal_only"
+    assert prop["default_value"] is None
+    plain = (await _prop(env, nt["id"], label="Title", datatype="short_text")).json()
+    assert plain["distribution_default"] == "standard"
+    listed = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()[0]
+    by_key = {p["key"]: p for p in listed["properties"]}
+    assert by_key["notes"]["distribution_default"] == "internal_only"
+    assert by_key["title"]["distribution_default"] == "standard"
+    # Upgrading needs no confirmation.
+    r = await env.admin_patch(
+        f"/node-types/{nt['id']}/properties/{plain['id']}",
+        {"distribution_default": "internal_only"},
+        plain["version"],
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["distribution_default"] == "internal_only"
+    # Node types and relationship types carry the default too.
+    other = await _node_type(env, label="Other", distribution_default="internal_only")
+    assert other["distribution_default"] == "internal_only"
+    r = await env.admin_post(
+        "/relationship-types",
+        {
+            "label": "Advises",
+            "forward_label": "advises",
+            "inverse_label": "advised by",
+            "distribution_default": "internal_only",
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["distribution_default"] == "internal_only"
+    r = await env.admin_post("/node-types", {"label": "Bad", "distribution_default": "secret"})
+    assert r.status_code == 422
+
+
+async def test_distribution_default_downgrade_requires_confirmation(
+    env: Env, owner_db: OwnerDB
+) -> None:
+    nt = await _node_type(env, distribution_default="internal_only")
+    path = f"/node-types/{nt['id']}"
+    r = await env.admin_patch(path, {"distribution_default": "standard"}, nt["version"])
+    assert r.status_code == 409, r.text
+    assert r.json()["type"] == "confirmation_required"
+    assert (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()[0][
+        "distribution_default"
+    ] == "internal_only"
+    r = await env.admin_patch(
+        path, {"distribution_default": "standard", "confirm": True}, nt["version"]
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["distribution_default"] == "standard"
+    events = await _audit(owner_db, env, "ontology.update_node_type")
+    assert [e["field_keys"] for e in events] == [["distribution_default"]]
+
+    # The same rule applies to property definitions and relationship types.
+    prop = (
+        await _prop(
+            env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
+        )
+    ).json()
+    ppath = f"/node-types/{nt['id']}/properties/{prop['id']}"
+    r = await env.admin_patch(ppath, {"distribution_default": "standard"}, prop["version"])
+    assert r.status_code == 409 and r.json()["type"] == "confirmation_required"
+    r = await env.admin_patch(
+        ppath, {"distribution_default": "standard", "confirm": True}, prop["version"]
+    )
+    assert r.status_code == 200, r.text
+    events = await _audit(owner_db, env, "ontology.update_property_def")
+    assert [e["field_keys"] for e in events] == [["distribution_default"]]
+
+    rt = (
+        await env.admin_post(
+            "/relationship-types",
+            {
+                "label": "Advises",
+                "forward_label": "advises",
+                "inverse_label": "advised by",
+                "distribution_default": "internal_only",
+            },
+        )
+    ).json()
+    rpath = f"/relationship-types/{rt['id']}"
+    r = await env.admin_patch(rpath, {"distribution_default": "standard"}, rt["version"])
+    assert r.status_code == 409 and r.json()["type"] == "confirmation_required"
+    r = await env.admin_patch(
+        rpath, {"distribution_default": "standard", "confirm": True}, rt["version"]
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["distribution_default"] == "standard"
+    events = await _audit(owner_db, env, "ontology.update_relationship_type")
+    assert [e["field_keys"] for e in events] == [["distribution_default"]]
+
+
+async def _distributions(owner_db: OwnerDB, env: Env, node_id: str) -> tuple[str, dict[str, str]]:
+    ws = uuid.UUID(env.ws)
+    node = await owner_db.fetch(
+        "SELECT distribution::text AS d FROM node WHERE id = :id", {"id": uuid.UUID(node_id)}, ws
+    )
+    values = await owner_db.fetch(
+        "SELECT pd.key, pv.distribution::text AS d FROM property_value pv "
+        "JOIN property_def pd ON pd.workspace_id = pv.workspace_id AND pd.id = pv.property_def_id "
+        "WHERE pv.node_id = :id AND pv.lifecycle = 'active'",
+        {"id": uuid.UUID(node_id)},
+        ws,
+    )
+    return node[0]["d"], {v["key"]: v["d"] for v in values}
+
+
+async def test_new_node_and_values_stamp_distribution_defaults(env: Env, owner_db: OwnerDB) -> None:
+    secret = await _node_type(env, label="Internal Thing", distribution_default="internal_only")
+    for label in ("Title", "Notes"):
+        r = await _prop(env, secret["id"], label=label, datatype="short_text")
+        assert r.status_code == 201, r.text
+    r = await env.create(secret["key"], "Synthetic A", {"title": val("A"), "notes": val("B")})
+    assert r.status_code == 201, r.text
+    assert r.json()["claim"]["distribution"] == "internal_only"
+    node, values = await _distributions(owner_db, env, r.json()["id"])
+    assert node == "internal_only"
+    assert values == {"title": "internal_only", "notes": "internal_only"}
+
+    plain = await _node_type(env, label="Plain Thing")
+    r = await _prop(
+        env, plain["id"], label="Notes", datatype="short_text", distribution_default="internal_only"
+    )
+    assert r.status_code == 201
+    notes = r.json()
+    assert (await _prop(env, plain["id"], label="Title", datatype="short_text")).status_code == 201
+    r = await env.create(plain["key"], "Synthetic B", {"title": val("A"), "notes": val("B")})
+    assert r.status_code == 201, r.text
+    created = r.json()
+    node, values = await _distributions(owner_db, env, created["id"])
+    assert node == "standard"
+    assert values == {"title": "standard", "notes": "internal_only"}
+
+    # Downgrading the default affects new records only; a superseding write keeps internal_only.
+    r = await env.admin_patch(
+        f"/node-types/{plain['id']}/properties/{notes['id']}",
+        {"distribution_default": "standard", "confirm": True},
+        notes["version"],
+    )
+    assert r.status_code == 200, r.text
+    r = await env.patch(created["id"], {"properties": {"notes": val("C")}}, created["version"])
+    assert r.status_code == 200, r.text
+    _, values = await _distributions(owner_db, env, created["id"])
+    assert values["notes"] == "internal_only"
+    r = await env.create(plain["key"], "Synthetic C", {"notes": val("D")})
+    _, values = await _distributions(owner_db, env, r.json()["id"])
+    assert values == {"notes": "standard"}
+
+    # Relationships take the relationship type's default.
+    rt = await env.admin_post(
+        "/relationship-types",
+        {
+            "label": "Advises",
+            "forward_label": "advises",
+            "inverse_label": "advised by",
+            "distribution_default": "internal_only",
+        },
+    )
+    assert rt.status_code == 201, rt.text
+    r = await env.client.post(
+        f"{env.root}/relationships",
+        json={
+            "relationship_type_key": rt.json()["key"],
+            "source_id": created["id"],
+            "target_id": r.json()["id"],
+        },
+        headers=env.editor.headers,
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["claim"]["distribution"] == "internal_only"
+
+
+async def test_default_value_validated(env: Env) -> None:
+    nt = await _node_type(env)
+    bad = [
+        {"label": "Budget", "datatype": "number", "default_value": val("abc")},
+        {"label": "Budget", "datatype": "number", "default_value": val(5)},
+        {
+            "label": "Budget",
+            "datatype": "number",
+            "constraints": {"max": "10"},
+            "default_value": val("11"),
+        },
+        {
+            "label": "Stage",
+            "datatype": "single_select",
+            "options": [{"label": "Early"}],
+            "default_value": val("late"),
+        },
+        {"label": "Title", "datatype": "short_text", "default_value": val("   ")},
+    ]
+    for body in bad:
+        r = await _prop(env, nt["id"], **body)
+        assert r.status_code == 422, (body, r.text)
+        assert _codes(r) == ["invalid_default"], (body, r.text)
+        assert r.json()["errors"][0]["loc"] == ["body", "default_value"]
+    # A malformed property input is rejected by the typed request model before the handler.
+    r = await _prop(
+        env, nt["id"], label="Title", datatype="short_text", default_value={"state": "maybe"}
+    )
+    assert r.status_code == 422 and r.json()["errors"][0]["loc"] == ["body", "default_value"]
+    r = await _prop(env, nt["id"], label="Budget", datatype="number", default_value=val("12.50"))
+    assert r.status_code == 201, r.text
+    budget = r.json()
+    assert budget["default_value"] == val("12.5")  # stored canonical
+    r = await _prop(
+        env,
+        nt["id"],
+        label="Stage",
+        datatype="single_select",
+        options=[{"label": "Early"}, {"label": "Late"}],
+        default_value=val("early"),
+    )
+    assert r.status_code == 201, r.text
+    stage = r.json()
+    ok = await _prop(
+        env, nt["id"], label="Flag", datatype="boolean", default_value={"state": "none"}
+    )
+    assert ok.status_code == 201 and ok.json()["default_value"] == {"state": "none"}
+    path = f"/node-types/{nt['id']}/properties"
+    r = await env.admin_patch(
+        f"{path}/{budget['id']}", {"default_value": val("x")}, budget["version"]
+    )
+    assert r.status_code == 422 and "invalid_default" in _codes(r)
+    r = await env.admin_patch(f"{path}/{budget['id']}", {"default_value": None}, budget["version"])
+    assert r.status_code == 200 and r.json()["default_value"] is None
+    # Deprecating the option used as default needs the default changed in the same request.
+    r = await env.admin_patch(
+        f"{path}/{stage['id']}", {"deprecate_option_keys": ["early"]}, stage["version"]
+    )
+    assert r.status_code == 422 and "invalid_default" in _codes(r)
+    r = await env.admin_patch(
+        f"{path}/{stage['id']}",
+        {"deprecate_option_keys": ["early"], "default_value": val("late")},
+        stage["version"],
+    )
+    assert r.status_code == 200, r.text
+
+
+async def test_default_value_never_applied_by_server(env: Env, owner_db: OwnerDB) -> None:
+    nt = await _node_type(env)
+    r = await _prop(env, nt["id"], label="Budget", datatype="number", default_value=val("5"))
+    assert r.status_code == 201, r.text
+    r = await _prop(
+        env, nt["id"], label="Title", datatype="short_text", default_value=val("Synthetic")
+    )
+    assert r.status_code == 201, r.text
+    r = await env.create(nt["key"], "Synthetic Node", {})
+    assert r.status_code == 201, r.text
+    assert r.json()["properties"] == {}
+    rows = await owner_db.fetch(
+        "SELECT id FROM property_value WHERE node_id = :id",
+        {"id": uuid.UUID(r.json()["id"])},
+        uuid.UUID(env.ws),
+    )
+    assert rows == []
+
+
+async def test_constraints_validated(env: Env) -> None:
+    nt = await _node_type(env)
+    cases: list[tuple[str, dict[str, Any]]] = [
+        ("short_text", {"bogus": 1}),
+        ("number", {"min": "5", "max": "1"}),
+        ("number", {"step": "0"}),
+        ("number", {"step": "-1"}),
+        ("percentage", {"step": "101"}),
+        ("date", {"precisions": []}),
+        ("date", {"precisions": ["week"]}),
+        ("date", {"precisions": ["day", "day"]}),
+        ("date", {"precisions": "day"}),
+        ("boolean", {"step": "1"}),
+    ]
+    for datatype, constraints in cases:
+        r = await _prop(env, nt["id"], label="P", datatype=datatype, constraints=constraints)
+        assert r.status_code == 422, (datatype, constraints, r.text)
+        assert _codes(r) == ["invalid_constraint"], (datatype, constraints, r.text)
+        assert r.json()["code"] == "invalid_constraint"
+
+    r = await _prop(
+        env, nt["id"], label="Amount", datatype="number", constraints={"min": "0", "step": "0.5"}
+    )
+    assert r.status_code == 201, r.text
+    amount = r.json()
+    r = await _prop(
+        env, nt["id"], label="When", datatype="date", constraints={"precisions": ["month", "year"]}
+    )
+    assert r.status_code == 201, r.text
+    when = r.json()
+    r = await env.create(nt["key"], "S", {"amount": val("1.25")})
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "step_mismatch"
+    r = await env.create(nt["key"], "S", {"when": val({"date": "2026-03-04", "precision": "day"})})
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "precision_not_allowed"
+    r = await env.create(
+        nt["key"],
+        "S",
+        {"amount": val("1.5"), "when": val({"date": "2026-03-01", "precision": "month"})},
+    )
+    assert r.status_code == 201, r.text
+
+    # Existing definitions: loosening is allowed, tightening is not.
+    path = f"/node-types/{nt['id']}/properties"
+    for tighter in (
+        {"min": "1", "step": "0.5"},
+        {"min": "0", "step": "1"},
+        {"min": "0", "max": "100", "step": "0.5"},
+        {"min": "0", "step": "0.5", "bogus": 1},
+    ):
+        r = await env.admin_patch(f"{path}/{amount['id']}", {"constraints": tighter}, 1)
+        assert r.status_code == 422, (tighter, r.text)
+        assert _codes(r) == ["invalid_constraint"]
+    r = await env.admin_patch(
+        f"{path}/{amount['id']}", {"constraints": {"min": "-5", "step": "0.25"}}, 1
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["constraints"] == {"min": "-5", "step": "0.25"}
+    r = await env.admin_patch(f"{path}/{when['id']}", {"constraints": {"precisions": ["year"]}}, 1)
+    assert r.status_code == 422 and _codes(r) == ["invalid_constraint"]
+    r = await env.admin_patch(f"{path}/{when['id']}", {"constraints": {}}, 1)
+    assert r.status_code == 200 and r.json()["constraints"] == {}
+
+
+async def test_audit_has_no_default_values(env: Env, owner_db: OwnerDB) -> None:
+    nt = await _node_type(env)
+    r = await _prop(
+        env,
+        nt["id"],
+        label="Title",
+        datatype="short_text",
+        default_value=val("ZebraDefault991"),
+        distribution_default="internal_only",
+    )
+    assert r.status_code == 201, r.text
+    prop = r.json()
+    r = await env.admin_patch(
+        f"/node-types/{nt['id']}/properties/{prop['id']}",
+        {"default_value": val("ZebraDefault992")},
+        prop["version"],
+    )
+    assert r.status_code == 200, r.text
+    rows = await owner_db.fetch(
+        "SELECT * FROM audit_event WHERE command LIKE 'ontology.%'",
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert len(rows) == 3
+    for row in rows:
+        assert "ZebraDefault" not in str(row)
+        assert "internal_only" not in str(row)
+    keys = {k for row in rows for k in row["field_keys"]}
+    assert {"default_value", "distribution_default"} <= keys
+
+
+async def test_node_type_icon_must_be_known(env: Env) -> None:
+    nt = await _node_type(env, icon="user")
+    assert nt["icon"] == "user" and nt["icon_unrecognised"] is False
+    none = await _node_type(env, label="No Icon", icon=None)
+    assert none["icon"] is None and none["icon_unrecognised"] is False
+    r = await env.admin_post("/node-types", {"label": "Rocket", "icon": "rocket-ship"})
+    assert r.status_code == 422, r.text
+    assert _codes(r) == ["unknown_icon"]
+    r = await env.admin_patch(f"/node-types/{nt['id']}", {"icon": "rocket-ship"}, nt["version"])
+    assert r.status_code == 422 and _codes(r) == ["unknown_icon"]
+    r = await env.admin_patch(f"/node-types/{nt['id']}", {"icon": None}, nt["version"])
+    assert r.status_code == 200 and r.json()["icon"] is None
+
+
+async def test_legacy_icon_value_kept(env: Env, owner_db: OwnerDB) -> None:
+    nt = await _node_type(env, icon="user")
+    ws, nid = uuid.UUID(env.ws), uuid.UUID(nt["id"])
+    async with owner_db.connect(ws, env.admin.user_id) as conn:
+        await conn.execute(
+            text("UPDATE node_type SET icon = 'not-an-icon' WHERE workspace_id = :ws AND id = :id"),
+            {"ws": ws, "id": nid},
+        )
+    got = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()[0]
+    assert got["icon"] is None
+    assert got["icon_unrecognised"] is True
+    r = await env.admin_patch(f"/node-types/{nt['id']}", {"label": "Renamed"}, nt["version"])
+    assert r.status_code == 200, r.text
+    assert r.json()["icon_unrecognised"] is True
+    rows = await owner_db.fetch(
+        "SELECT icon FROM node_type WHERE id = :id", {"id": nid}, workspace_id=ws
+    )
+    assert rows == [{"icon": "not-an-icon"}]
+
+
+def _spec(datatype: str, **extra: Any) -> PropertyDefSpec:
+    return PropertyDefSpec.model_validate(
+        {"id": uuid.uuid4(), "key": "p", "label": "P", "datatype": datatype, **extra}
+    )
+
+
+def test_validate_default_is_pure_and_returns_codes() -> None:
+    number = _spec("number", constraints={"min": "0", "step": "0.5"})
+    assert validate_default(number, val("1.5")) is None
+    assert validate_default(number, {"state": "none"}) is None
+    assert validate_default(number, val("-1")) == "out_of_range"
+    assert validate_default(number, val("0.25")) == "step_mismatch"
+    assert validate_default(number, val(1)) == "invalid_type"
+    assert validate_default(number, {"state": "maybe"}) == "invalid_input"
+    options = [{"key": "a", "label": "A"}, {"key": "b", "label": "B", "deprecated": True}]
+    select = _spec("single_select", options=options)
+    assert validate_default(select, val("a")) is None
+    assert validate_default(select, val("b")) == "deprecated_option"
+    when = _spec("date", constraints={"precisions": ["year"]})
+    assert validate_default(when, val({"date": "2026-01-01", "precision": "year"})) is None
+    assert (
+        validate_default(when, val({"date": "2026-01-01", "precision": "day"}))
+        == "precision_not_allowed"
+    )

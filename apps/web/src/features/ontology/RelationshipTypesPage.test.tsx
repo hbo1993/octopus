@@ -14,7 +14,7 @@ const PERSON = "66666666-6666-4666-8666-666666666661"
 const PROJECT = "66666666-6666-4666-8666-666666666662"
 
 function nodeType(id: string, key: string, label: string): NodeType {
-  return { id, key, label, description: null, icon: null, color: null, archived_at: null, version: 1, properties: [] }
+  return { id, key, label, description: null, icon: null, icon_unrecognised: false, color: null, archived_at: null, version: 1, distribution_default: "standard", properties: [] }
 }
 
 const leads: RelationshipType = {
@@ -29,6 +29,7 @@ const leads: RelationshipType = {
   source_types: [{ id: PERSON, key: "person", label: "Person" }],
   target_types: null,
   allow_self_loop: false,
+  distribution_default: "standard",
   version: 2,
   archived_at: null,
 }

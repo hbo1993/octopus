@@ -89,13 +89,14 @@ function NodeTypeForm({
     }
     if (nodeType) {
       update.mutate(
-        { nodeType, body: { label: trimmed, description: description.trim() || null, color } },
+        { nodeType, body: { label: trimmed, description: description.trim() || null, color, confirm: false } },
         { onSuccess: done },
       )
     } else {
       create.mutate(
         {
           label: trimmed,
+          distribution_default: "standard",
           ...(customKey !== null ? { key: customKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),

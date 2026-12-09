@@ -72,6 +72,7 @@ const peers: RelationshipType = {
   inverse_label: "works with",
   is_symmetric: true,
   allow_self_loop: false,
+  distribution_default: "standard",
   source_types: [PERSON_T],
   target_types: [PERSON_T],
   archived_at: null,

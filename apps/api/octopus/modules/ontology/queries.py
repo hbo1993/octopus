@@ -18,11 +18,16 @@ from octopus.modules.ontology.schemas import (
 )
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import NotFound
+from octopus.platform.icons import ICON_KEYS
 
-_TYPE_COLS = "id, key, label, description, icon, color, version, archived_at"
+_TYPE_COLS = (
+    "id, key, label, description, icon, color, version, archived_at, "
+    "distribution_default::text AS distribution_default"
+)
 _PROP_COLS = (
     "id, node_type_id, key, label, description, datatype, required_for_complete, "
-    "is_personal_data, options, constraints, display_order, version"
+    "is_personal_data, options, constraints, display_order, version, "
+    "distribution_default::text AS distribution_default, default_value"
 )
 _PROP_ORDER = "ORDER BY display_order ASC NULLS LAST, key"
 
@@ -42,6 +47,21 @@ def property_out(row: Any) -> PropertyDefOut:
         constraints=row["constraints"] or {},
         display_order=row["display_order"],
         version=row["version"],
+        distribution_default=row["distribution_default"],
+        default_value=row["default_value"],
+    )
+
+
+def node_type_out(row: Any, properties: list[PropertyDefOut]) -> NodeTypeOut:
+    """A stored icon outside the curated set is kept in the row but reported as unrecognised."""
+    d = dict(row)
+    icon: str | None = d.pop("icon")
+    recognised = icon is None or icon in ICON_KEYS
+    return NodeTypeOut(
+        **d,
+        icon=icon if recognised else None,
+        icon_unrecognised=not recognised,
+        properties=properties,
     )
 
 
@@ -101,7 +121,7 @@ async def _fetch_types(
     by_type: dict[UUID, list[PropertyDefOut]] = {}
     for p in props:
         by_type.setdefault(p["node_type_id"], []).append(property_out(p))
-    return [NodeTypeOut(**dict(t), properties=by_type.get(t["id"], [])) for t in types]
+    return [node_type_out(t, by_type.get(t["id"], [])) for t in types]
 
 
 async def fetch_node_type(
@@ -121,7 +141,8 @@ async def list_node_types(ctx: WorkspaceContext, include_archived: bool) -> list
 
 _RT_COLS = (
     "id, key, label, description, color, forward_label, inverse_label, is_symmetric, "
-    "source_types, target_types, allow_self_loop, version, archived_at"
+    "source_types, target_types, allow_self_loop, version, archived_at, "
+    "distribution_default::text AS distribution_default"
 )
 
 

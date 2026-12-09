@@ -19,6 +19,7 @@ function rt(key: string, extra: Partial<RelationshipType> = {}): RelationshipTyp
     inverse_label: `${key} inv`,
     is_symmetric: false,
     allow_self_loop: false,
+    distribution_default: "standard",
     source_types: null,
     target_types: null,
     archived_at: null,

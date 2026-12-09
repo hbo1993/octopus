@@ -65,6 +65,35 @@
             "title": "Datatype",
             "type": "string"
           },
+          "default_value": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "empty": "#/components/schemas/EmptyInput",
+                    "none": "#/components/schemas/NoneInput",
+                    "value": "#/components/schemas/ValueInput"
+                  },
+                  "propertyName": "state"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmptyInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoneInput"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Value"
+          },
           "description": {
             "anyOf": [
               {
@@ -76,6 +105,15 @@
               }
             ],
             "title": "Description"
+          },
+          "distribution_default": {
+            "default": "standard",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution Default",
+            "type": "string"
           },
           "is_personal_data": {
             "default": false,
@@ -351,10 +389,39 @@
             ],
             "title": "Description"
           },
+          "distribution_default": {
+            "default": "standard",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution Default",
+            "type": "string"
+          },
           "icon": {
             "anyOf": [
               {
-                "maxLength": 64,
+                "enum": [
+                  "box",
+                  "briefcase",
+                  "building-2",
+                  "calendar",
+                  "circle",
+                  "file-signature",
+                  "file-text",
+                  "flag",
+                  "folder-kanban",
+                  "gavel",
+                  "layers",
+                  "lightbulb",
+                  "link-2",
+                  "map-pin",
+                  "tag",
+                  "target",
+                  "triangle-alert",
+                  "user",
+                  "users"
+                ],
                 "type": "string"
               },
               {
@@ -447,6 +514,15 @@
               }
             ],
             "title": "Description"
+          },
+          "distribution_default": {
+            "default": "standard",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution Default",
+            "type": "string"
           },
           "forward_label": {
             "maxLength": 120,
@@ -1062,9 +1138,38 @@
             ],
             "title": "Description"
           },
+          "distribution_default": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution Default",
+            "type": "string"
+          },
           "icon": {
             "anyOf": [
               {
+                "enum": [
+                  "box",
+                  "briefcase",
+                  "building-2",
+                  "calendar",
+                  "circle",
+                  "file-signature",
+                  "file-text",
+                  "flag",
+                  "folder-kanban",
+                  "gavel",
+                  "layers",
+                  "lightbulb",
+                  "link-2",
+                  "map-pin",
+                  "tag",
+                  "target",
+                  "triangle-alert",
+                  "user",
+                  "users"
+                ],
                 "type": "string"
               },
               {
@@ -1072,6 +1177,10 @@
               }
             ],
             "title": "Icon"
+          },
+          "icon_unrecognised": {
+            "title": "Icon Unrecognised",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -1104,9 +1213,11 @@
           "label",
           "description",
           "icon",
+          "icon_unrecognised",
           "color",
           "version",
           "archived_at",
+          "distribution_default",
           "properties"
         ],
         "title": "NodeTypeOut",
@@ -1217,6 +1328,35 @@
             "title": "Datatype",
             "type": "string"
           },
+          "default_value": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "empty": "#/components/schemas/EmptyInput",
+                    "none": "#/components/schemas/NoneInput",
+                    "value": "#/components/schemas/ValueInput"
+                  },
+                  "propertyName": "state"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmptyInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoneInput"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Value"
+          },
           "description": {
             "anyOf": [
               {
@@ -1238,6 +1378,14 @@
               }
             ],
             "title": "Display Order"
+          },
+          "distribution_default": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution Default",
+            "type": "string"
           },
           "id": {
             "format": "uuid",
@@ -1283,7 +1431,9 @@
           "options",
           "constraints",
           "display_order",
-          "version"
+          "version",
+          "distribution_default",
+          "default_value"
         ],
         "title": "PropertyDefOut",
         "type": "object"
@@ -1457,6 +1607,14 @@
             ],
             "title": "Description"
           },
+          "distribution_default": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution Default",
+            "type": "string"
+          },
           "forward_label": {
             "title": "Forward Label",
             "type": "string"
@@ -1528,7 +1686,8 @@
           "target_types",
           "allow_self_loop",
           "version",
-          "archived_at"
+          "archived_at",
+          "distribution_default"
         ],
         "title": "RelationshipTypeOut",
         "type": "object"
@@ -1676,6 +1835,7 @@
       },
       "UpdateNodeTypeIn": {
         "additionalProperties": false,
+        "description": "``confirm`` must be true to change ``distribution_default`` from internal_only to\nstandard (409 confirmation_required otherwise); it is not a field and is not audited.",
         "properties": {
           "color": {
             "anyOf": [
@@ -1689,6 +1849,11 @@
             ],
             "title": "Color"
           },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
           "description": {
             "anyOf": [
               {
@@ -1701,10 +1866,45 @@
             ],
             "title": "Description"
           },
+          "distribution_default": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distribution Default"
+          },
           "icon": {
             "anyOf": [
               {
-                "maxLength": 64,
+                "enum": [
+                  "box",
+                  "briefcase",
+                  "building-2",
+                  "calendar",
+                  "circle",
+                  "file-signature",
+                  "file-text",
+                  "flag",
+                  "folder-kanban",
+                  "gavel",
+                  "layers",
+                  "lightbulb",
+                  "link-2",
+                  "map-pin",
+                  "tag",
+                  "target",
+                  "triangle-alert",
+                  "user",
+                  "users"
+                ],
                 "type": "string"
               },
               {
@@ -1732,6 +1932,7 @@
       },
       "UpdatePropertyDefIn": {
         "additionalProperties": false,
+        "description": "``constraints`` replaces the whole object and may only loosen (422 invalid_constraint);\n``default_value: null`` removes the default; ``confirm`` as on node types.",
         "properties": {
           "add_options": {
             "items": {
@@ -1740,6 +1941,52 @@
             "maxItems": 200,
             "title": "Add Options",
             "type": "array"
+          },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "constraints": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Constraints"
+          },
+          "default_value": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "empty": "#/components/schemas/EmptyInput",
+                    "none": "#/components/schemas/NoneInput",
+                    "value": "#/components/schemas/ValueInput"
+                  },
+                  "propertyName": "state"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmptyInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoneInput"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Value"
           },
           "deprecate_option_keys": {
             "items": {
@@ -1774,6 +2021,21 @@
               }
             ],
             "title": "Display Order"
+          },
+          "distribution_default": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distribution Default"
           },
           "is_personal_data": {
             "anyOf": [
@@ -1848,6 +2110,11 @@
             ],
             "title": "Color"
           },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
           "description": {
             "anyOf": [
               {
@@ -1859,6 +2126,21 @@
               }
             ],
             "title": "Description"
+          },
+          "distribution_default": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distribution Default"
           },
           "forward_label": {
             "anyOf": [

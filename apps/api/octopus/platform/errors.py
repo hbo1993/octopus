@@ -110,9 +110,10 @@ _MESSAGES: Final = {
     "invalid_characters": "Text contains invalid characters.",
     "too_many_properties": "Too many properties.",
     "too_many_constraints": "Too many constraints.",
+    "unknown_icon": "Icon is not in the curated icon set.",
 }
 _CUSTOM_CODES: Final = frozenset(
-    {"invalid_characters", "too_many_properties", "too_many_constraints"}
+    {"invalid_characters", "too_many_properties", "too_many_constraints", "unknown_icon"}
 )
 _SAFE_LOC: Final = re.compile(r"[A-Za-z0-9_.\-]{1,63}")
 

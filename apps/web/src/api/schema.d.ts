@@ -568,8 +568,16 @@ export interface components {
              * @enum {string}
              */
             datatype: "short_text" | "long_text" | "number" | "percentage" | "boolean" | "date" | "single_select" | "multi_select" | "url";
+            /** Default Value */
+            default_value?: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Description */
             description?: string | null;
+            /**
+             * Distribution Default
+             * @default standard
+             * @enum {string}
+             */
+            distribution_default: "standard" | "internal_only";
             /**
              * Is Personal Data
              * @default false
@@ -671,8 +679,14 @@ export interface components {
             color?: string | null;
             /** Description */
             description?: string | null;
+            /**
+             * Distribution Default
+             * @default standard
+             * @enum {string}
+             */
+            distribution_default: "standard" | "internal_only";
             /** Icon */
-            icon?: string | null;
+            icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /** Key */
             key?: string | null;
             /** Label */
@@ -704,6 +718,12 @@ export interface components {
             color?: string | null;
             /** Description */
             description?: string | null;
+            /**
+             * Distribution Default
+             * @default standard
+             * @enum {string}
+             */
+            distribution_default: "standard" | "internal_only";
             /** Forward Label */
             forward_label: string;
             /** Inverse Label */
@@ -964,8 +984,15 @@ export interface components {
             color: string | null;
             /** Description */
             description: string | null;
+            /**
+             * Distribution Default
+             * @enum {string}
+             */
+            distribution_default: "standard" | "internal_only";
             /** Icon */
-            icon: string | null;
+            icon: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
+            /** Icon Unrecognised */
+            icon_unrecognised: boolean;
             /**
              * Id
              * Format: uuid
@@ -1025,10 +1052,17 @@ export interface components {
             };
             /** Datatype */
             datatype: string;
+            /** Default Value */
+            default_value: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Description */
             description: string | null;
             /** Display Order */
             display_order: number | null;
+            /**
+             * Distribution Default
+             * @enum {string}
+             */
+            distribution_default: "standard" | "internal_only";
             /**
              * Id
              * Format: uuid
@@ -1118,6 +1152,11 @@ export interface components {
             color: string | null;
             /** Description */
             description: string | null;
+            /**
+             * Distribution Default
+             * @enum {string}
+             */
+            distribution_default: "standard" | "internal_only";
             /** Forward Label */
             forward_label: string;
             /**
@@ -1192,27 +1231,55 @@ export interface components {
                 [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };
         };
-        /** UpdateNodeTypeIn */
+        /**
+         * UpdateNodeTypeIn
+         * @description ``confirm`` must be true to change ``distribution_default`` from internal_only to
+         *     standard (409 confirmation_required otherwise); it is not a field and is not audited.
+         */
         UpdateNodeTypeIn: {
             /** Color */
             color?: string | null;
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
             /** Description */
             description?: string | null;
+            /** Distribution Default */
+            distribution_default?: ("standard" | "internal_only") | null;
             /** Icon */
-            icon?: string | null;
+            icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /** Label */
             label?: string | null;
         };
-        /** UpdatePropertyDefIn */
+        /**
+         * UpdatePropertyDefIn
+         * @description ``constraints`` replaces the whole object and may only loosen (422 invalid_constraint);
+         *     ``default_value: null`` removes the default; ``confirm`` as on node types.
+         */
         UpdatePropertyDefIn: {
             /** Add Options */
             add_options?: components["schemas"]["OptionIn"][];
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
+            /** Constraints */
+            constraints?: {
+                [key: string]: unknown;
+            } | null;
+            /** Default Value */
+            default_value?: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Deprecate Option Keys */
             deprecate_option_keys?: string[];
             /** Description */
             description?: string | null;
             /** Display Order */
             display_order?: number | null;
+            /** Distribution Default */
+            distribution_default?: ("standard" | "internal_only") | null;
             /** Is Personal Data */
             is_personal_data?: boolean | null;
             /** Label */
@@ -1231,8 +1298,15 @@ export interface components {
             add_target_type_ids?: string[];
             /** Color */
             color?: string | null;
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
             /** Description */
             description?: string | null;
+            /** Distribution Default */
+            distribution_default?: ("standard" | "internal_only") | null;
             /** Forward Label */
             forward_label?: string | null;
             /** Inverse Label */

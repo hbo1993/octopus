@@ -56,7 +56,8 @@ MAX_PROPERTIES: Final = 100  # property keys per node write (and property defini
 
 DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 _DATE_RE: Final = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
-_PRECISIONS: Final = ("day", "month", "quarter", "year")
+PRECISIONS: Final = ("day", "month", "quarter", "year")
+_PRECISIONS: Final = PRECISIONS
 _QUARTER_MONTHS: Final = (1, 4, 7, 10)
 
 
@@ -176,6 +177,9 @@ def _check_number(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | 
     low, high = _bound(constraints, "min"), _bound(constraints, "max")
     if (low is not None and number < low) or (high is not None and number > high):
         return "out_of_range"
+    step = _bound(constraints, "step")
+    if step is not None and step > 0 and number % step != 0:  # multiples of step from zero
+        return "step_mismatch"
     return None
 
 
@@ -192,7 +196,7 @@ def _check_boolean(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
     return None if isinstance(value, bool) else "invalid_type"
 
 
-def _check_date(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
+def _check_date(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | None:
     if not isinstance(value, dict):
         return "invalid_type"
     parts = {str(k): v for k, v in cast("dict[Any, Any]", value).items()}
@@ -211,6 +215,9 @@ def _check_date(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
         return "invalid_date"
     if precision == "year" and parsed.month != 1:
         return "invalid_date"
+    allowed = constraints.get("precisions")
+    if isinstance(allowed, list) and precision not in allowed:
+        return "precision_not_allowed"
     return None
 
 
@@ -296,6 +303,8 @@ _MESSAGES: Final = {
     "invalid_url": "URL must be http or https without credentials.",
     "invalid_characters": "Text contains invalid characters.",
     "use_empty_state": "Use the empty state instead of an empty value.",
+    "step_mismatch": "Value is not a multiple of the step.",
+    "precision_not_allowed": "Date precision is not allowed for this property.",
 }
 
 
@@ -324,11 +333,12 @@ def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
     if dt == "boolean":
         return {"type": "boolean"}
     if dt == "date":
+        allowed = c.get("precisions")
         return {
             "type": "object",
             "properties": {
                 "date": {"type": "string", "pattern": _DATE_RE.pattern},
-                "precision": {"enum": list(_PRECISIONS)},
+                "precision": {"enum": list(allowed) if allowed else list(_PRECISIONS)},
             },
             "required": ["date", "precision"],
             "additionalProperties": False,
@@ -339,6 +349,40 @@ def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
     if dt == "multi_select":
         return {"type": "array", "items": {"type": "string", "enum": keys}, "uniqueItems": True}
     return {"type": "string", "format": "uri", "maxLength": MAX_URL_LENGTH}
+
+
+def _check_default(spec: PropertyDefSpec, default: Any) -> tuple[_Parsed | None, str | None]:
+    try:
+        parsed = _INPUT_ADAPTER.validate_python(default)
+    except ValidationError:
+        return None, "invalid_input"
+    if not isinstance(parsed, ValueInput):
+        return parsed, None
+    options = {o.key: o for o in spec.options}
+    # No existing value: a deprecated option is never a valid default.
+    code = _CHECKERS[spec.datatype](parsed.value, spec.constraints, _Ctx(options, None))
+    if code is not None:
+        return None, code
+    if (normalize := _NORMALIZERS.get(spec.datatype)) is not None:
+        parsed = parsed.model_copy(update={"value": normalize(parsed.value)})
+    return parsed, None
+
+
+def validate_default(spec: PropertyDefSpec, default: dict[str, Any]) -> str | None:
+    """Check a property definition's ``default_value`` (a property input) against the definition.
+
+    Returns the value error code, or None when the default conforms. Defaults only prefill forms;
+    the server never writes them as values.
+    """
+    return _check_default(spec, default)[1]
+
+
+def normalize_default(spec: PropertyDefSpec, default: dict[str, Any]) -> dict[str, Any]:
+    """Canonical stored form of a valid default (for example ``"12.50"`` becomes ``"12.5"``)."""
+    parsed, code = _check_default(spec, default)
+    if parsed is None or code is not None:
+        raise ValueError("default does not conform")
+    return parsed.model_dump()
 
 
 def _field_validator(spec: PropertyDefSpec, options: Mapping[str, OptionSpec]) -> Any:

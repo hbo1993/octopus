@@ -30,6 +30,7 @@ const leads: RelationshipType = {
   inverse_label: "is led by",
   is_symmetric: false,
   allow_self_loop: false,
+  distribution_default: "standard",
   source_types: [PERSON],
   target_types: [PROJECT],
   archived_at: null,
