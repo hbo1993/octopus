@@ -54,7 +54,7 @@ After changing API schemas: `make openapi && pnpm --dir apps/web gen:api`.
 
 Synthetic data only. The results are in [`docs/benchmarks/2026-12-graph-spike.md`](docs/benchmarks/2026-12-graph-spike.md) and the decision is in [ADR-0014](docs/decisions/0014-graph-library-spike-result.md).
 
-- **Bench page (dev only):** with `make dev` (or `make web`) running, open `http://localhost:5173/__bench?lib=cytoscape&dataset=S`. URL parameters: `lib` (`cytoscape`, `reactflow`), `dataset` (`S`, `M`, `L`, `hub`, `parallel`, `labels`), `cap`, `connect=1`, `tuned=1`, `theme`, `lod`, `ontology=strict`. The route is absent from production builds.
+- **Bench page (dev only):** with `make dev` (or `make web`) running, open `http://localhost:5173/__bench?lib=cytoscape&dataset=S`. URL parameters: `lib` (`cytoscape`, `reactflow`), `dataset` (`S`, `M`, `L`, `hub`, `parallel`, `labels`), `cap`, `connect=1`, `tuned=1`, `theme`, `lod`, `cull` (`0` or `1`: force React Flow viewport culling off or on; absent = adapter default), `ontology=strict`. The route is absent from production builds.
 - **Benchmark runner:** Playwright drives headed Chrome against a production-like bench build (`dist-bench/`).
 
 ```bash

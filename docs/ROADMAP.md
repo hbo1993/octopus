@@ -27,7 +27,7 @@
 
 **Status (2026-12-09):** CP1, CP2 and CP3 done (CP3 done 2026-12-09, after a fix wave for the final security and whole-branch reviews: the graph edge set across neighbourhoods, restoring archived relationships, shared-layer bounds and migration 0007 integrity backstops). Verified with the API, web and Playwright e2e suites.
 
-**M1.1 status (2026-12-09):** spike done. Cytoscape.js is confirmed in [ADR-0014](decisions/0014-graph-library-spike-result.md), which is **Proposed** until the product owner confirms the subjective scores. React Flow fails the fps gates; measurements are in [benchmarks/2026-12-graph-spike.md](benchmarks/2026-12-graph-spike.md). Follow-ups carried into M1.5: tuned fcose profile in production, worker layout, the RTL ellipsis fix, canvas testability hooks and the strict `style-src` stylesheet.
+**M1.1 status (2026-12-09):** spike done. Cytoscape.js is confirmed in [ADR-0014](decisions/0014-graph-library-spike-result.md), which is **Proposed** until the product owner confirms the subjective scores. React Flow fails the fps gates; measurements are in [benchmarks/2026-12-graph-spike.md](benchmarks/2026-12-graph-spike.md). Follow-ups carried into M1.5: tuned fcose profile in production, worker layout (candidate, decide in M1.5), the RTL ellipsis fix, canvas testability hooks and the strict `style-src` stylesheet.
 
 The graph spike (M1.1) runs alongside CP3; CP3 uses the adapter so the winning library replaces the baseline without touching features. Remaining M1 slices (M1.2–M1.12) then complete and harden each capability.
 

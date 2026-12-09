@@ -12,7 +12,7 @@ Both prototypes implement the same §5 task set behind `GraphCanvas`: ontology s
 
 **Machine and conditions.** Apple M5 (Mac17,2, 10 cores, 32 GB), macOS 27.2.1, built-in 120 Hz display, Google Chrome 159.0.8154.59 driven headed by Playwright 1.65.2. This is a developer laptop, **not the reference corporate laptop** named in §5. The build was production-like, served by Vite preview. Each scenario ran 3 times and the tables use the median. Gates and budgets are decided at 1×; the 4× CPU throttle run is context only. **The 4× throttle does not reach the React Flow layout worker** (M layout compute: 214 → 180 ms), so 4× layout times favour React Flow and are not comparable.
 
-**Session variance.** The figures come from two measurement sessions: a main run, and a control run for culling, label LOD and memory. The same React Flow configuration (default culling, M, 1×) measured 24.0 fps in one session and 30.3 fps in the other, a 26% difference. React Flow L memory measured 610 MB and 622 MB. Treat React Flow session-to-session variance as roughly that large. No hard-gate fps verdict is close enough to its threshold to flip within that variance. Absolute numbers will differ on the reference laptop: a 60 Hz display caps fps at 60, and the CPU is slower.
+**Session variance.** The figures come from two measurement sessions: a main run, and a control run for culling, label LOD and memory. The same React Flow configuration (default culling, M, 1×) measured 24.0 fps in one session and 30.3 fps in the other, a 26% difference. React Flow L memory measured 610 MB and 622 MB. Treat React Flow session-to-session variance as roughly that large. **The M gate fails robustly:** React Flow measured 31.7 fps against ≥ 50, so it would need +58%. Even the 26% session variance only lifts it to about 40 fps. **The S verdict is within the observed session variance:** React Flow measured 51.4 fps against ≥ 60, so it needs +17%. A different session could plausibly pass S. The decision therefore rests on the M gate alone. Absolute numbers will differ on the reference laptop: a 60 Hz display caps fps at 60, and the CPU is slower.
 
 ## Hard gates (1×)
 
@@ -26,7 +26,11 @@ React Flow is shown in its best configuration (`cull=0`, control run). The adapt
 | Incremental add: displacement of existing nodes | 0 px | PASS (0.00 px, 6 datasets) | PASS (0.00 px) |
 | Keyboard navigation and a11y overlay feasibility | Feasible | PASS: feasible. The library-agnostic keyboard model and live region live in `GraphCanvas`, and the canvas adds no roles | PASS: feasible with a workaround. The library's a11y is suppressed and its hard-coded `role="application"` is overridden after render, which is fragile across upgrades |
 
-**React Flow fails both fps gates, so under the §5 rule it is ineligible whatever its weighted score.** Cytoscape.js passes every gate.
+**React Flow fails both fps gates, so under the §5 rule it is ineligible whatever its weighted score.** The S failure is within session variance (see Context); the M failure alone is enough to rule React Flow out. Cytoscape.js passes every gate.
+
+**Cytoscape fps and the texture cache.** Cytoscape's 119.7 fps relies on its layered texture cache during motion: the node and edge layers move as bitmaps and are redrawn at full quality when motion stops. That is the library's normal behaviour, but visual quality during motion was not judged here. It is part of the M1.5 human review.
+
+**React Flow label LOD.** With the default label LOD (labels hidden below zoom 0.4), React Flow's labels toggle on and off during the zoom window, restyling each time, because its fit zoom straddles 0.4. The `lod=0` control (labels always on, like-for-like) did not help it: 29.3 fps at M and 49.5 at S.
 
 ## Weighted score
 
@@ -56,17 +60,22 @@ The measured subtotal is Cytoscape 45.00 and React Flow 25.71 out of 45. The pro
 - React Flow with a perfect 5 on every subjective criterion would reach 80.71, still below Cytoscape's 84.00.
 
 ## Decision
-**Cytoscape.js is confirmed as the graph library behind `GraphCanvas`.** It passes all hard gates and has the highest weighted score (84.00 vs 66.71). React Flow fails the M and S fps gates (31.7 vs ≥ 50; 51.4 vs ≥ 60), so it is ineligible under UI_DESIGN §5 whatever its score. The "If React Flow wins" follow-up plan in §5 does not apply.
+**Cytoscape.js is confirmed as the graph library behind `GraphCanvas`.** It passes all hard gates and has the highest weighted score (84.00 vs 66.71). React Flow fails the M and S fps gates (31.7 vs ≥ 50; 51.4 vs ≥ 60), so it is ineligible under UI_DESIGN §5 whatever its score. The M failure is robust to session variance; the S failure is not, so the decision rests on M. The "If React Flow wins" follow-up plan in §5 does not apply.
 
 ## Consequences
 
 **Cytoscape follow-ups to carry into M1.5 (graph canvas):**
 - **Tuned fcose profile.** The layout budget is met only with the tuned profile (`fcoseProfile("fast", n)` in `graph/cytoscape/layoutProfiles.ts`: spectral start, low incremental energy, seeded `Math.random` during `run()`). With the current production settings, M takes about 3.9 s against the 2 s budget. Adopt the tuned profile in production, or plan it as a CP-level follow-up before M1.5 closes. Its quality cost: label-aware node sizing (`nodeDimensionsIncludeLabels`) is dropped above 500 nodes, and node-centre overlaps rise (M about 1,250 vs 996). The temporary `Math.random` swap is module-global, so it needs a guard test.
-- **Main-thread layout.** fcose runs on the main thread. During an M layout the UI freezes for about 1.8 s (Task 4 measurement; 1.0–1.2 s layout compute in the Task 5 bench; 3.7–4.0 s with production settings). A headless fcose run in a Web Worker is a candidate follow-up. It does not shorten the wall time, but it keeps input responsive. It needs node sizes supplied without the stylesheet.
+- **Main-thread layout (worker: candidate, decide in M1.5).** fcose runs on the main thread. During an M layout the UI freezes for about 1.8 s (Task 4 measurement; 1.0–1.2 s layout compute in the Task 5 bench; 3.7–4.0 s with production settings). At 4× CPU throttle, Cytoscape's M layout takes **4.74 s with the tuned profile** and **16.2 s with production settings**. On a slower reference laptop, the 2 s layout budget will therefore likely be missed and the freeze will last longer. This strengthens the case for running fcose headless in a Web Worker. That does not shorten the wall time, but it keeps input responsive. It needs node sizes supplied without the stylesheet.
 - **RTL ellipsis bug.** The canvas truncates RTL labels at the logical end but draws the ellipsis on the visual right, with no bidi isolation, and "Pending ·" is prefix text rather than a tag. Fix it, add a regression test, and keep full labels in the hover card and the entity list.
 - **Testability limits.** Rendered state (dimming, active edge, path highlight) lives only on the canvas. It cannot be asserted from the DOM, so tests need screenshots, a fake `cy`, hand-written extension typings (`augment.d.ts`, `vendor.d.ts`) and casts. Expose adapter-level state hooks for Playwright, and keep the accessible list and live region as the DOM source of truth.
 - **`<style>` injection under strict `style-src`.** On mount, Cytoscape injects `<style id="__________cytoscape_stylesheet">`. Under `style-src 'self'` without `'unsafe-inline'`, it is blocked. Rendering still works because the adapter's container is already positioned. If the §4.9 policy drops `'unsafe-inline'`, pre-empt the injection with a same-origin `<link id="__________cytoscape_stylesheet">`, and add a CSP test.
-- Not yet verified for either library: human team review of the five UX tasks, a screen-reader run, dark-mode contrast at 100% zoom, and connect at 50% and 150% zoom. Close these gaps in M1.5 acceptance.
+- **Not verified for either library:** human team review of the five UX tasks (including Cytoscape's visual quality during motion), a screen-reader run, dark-mode contrast at 100% zoom, and connect at 50% and 150% zoom.
+- **Not verified for one library:**
+  - React Flow's hover connect handle was never browser-tested.
+  - Stray Cytoscape tab stops were not checked.
+  - React Flow's `cull=0` displacement check covered only 3 datasets (S, M, L), not all 6.
+- Close these gaps in M1.5 acceptance.
 
 **React Flow strengths noted by the reviewer** (to inform any revisit):
 - DOM testability: `data-*` state on nodes and edges, real renders in jsdom, DevTools-debuggable.
