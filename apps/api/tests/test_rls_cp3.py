@@ -286,6 +286,42 @@ async def test_delete_function_rejects_non_member_context(owner_db: OwnerDB) -> 
     assert await _graph_counts(owner_db, seed) == before == (2, 1)
 
 
+async def _add_member(owner_db: OwnerDB, seed: Seed, email: str, role: str) -> uuid.UUID:
+    user = await owner_db.insert_user(email)
+    async with owner_db.connect(seed.ws, seed.user) as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO membership (workspace_id, user_id, role, added_by) "
+                "VALUES (:ws, :u, :r, :by)"
+            ),
+            {"ws": seed.ws, "u": user, "r": role, "by": seed.user},
+        )
+    return user
+
+
+async def test_delete_function_rejects_viewer_member(owner_db: OwnerDB) -> None:
+    """Defence in depth (0013): a viewer's own app-role session cannot hard-delete directly."""
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    viewer = await _add_member(owner_db, seed, "viewer@synthetic.test", "viewer")
+    before = await _graph_counts(owner_db, seed)
+    with pytest.raises(DBAPIError, match="editor role required") as raised:
+        async with workspace_session(seed.ws, viewer) as s:
+            await s.execute(text("SELECT octopus_delete_node(:n)"), {"n": seed.node_a})
+    assert getattr(raised.value.orig, "sqlstate", None) == "42501"  # insufficient_privilege
+    assert await _graph_counts(owner_db, seed) == before == (2, 1)
+
+
+async def test_delete_function_allows_editor_member(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    editor = await _add_member(owner_db, seed, "editor@synthetic.test", "editor")
+    async with workspace_session(seed.ws, editor) as s:
+        deleted = (
+            await s.execute(text("SELECT octopus_delete_node(:n)"), {"n": seed.node_a})
+        ).scalar_one()
+    assert deleted == [seed.relationship]
+    assert await _graph_counts(owner_db, seed) == (1, 0)
+
+
 async def test_delete_function_ignores_foreign_node(owner_db: OwnerDB) -> None:
     a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
     b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
