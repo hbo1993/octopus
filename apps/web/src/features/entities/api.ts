@@ -22,6 +22,35 @@ export const entityKeys = {
   list: (workspaceId: string, filters: EntityFilters) => [...entityKeys.all(workspaceId), "list", filters] as const,
   detail: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "detail", nodeId] as const,
   impact: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "impact", nodeId] as const,
+  duplicates: (workspaceId: string, terms: DuplicateTerms) => [...entityKeys.all(workspaceId), "duplicates", terms] as const,
+}
+
+export interface DuplicateTerms {
+  type: string
+  name: string
+  aliases: string[]
+}
+
+/**
+ * Active entities of the same type whose name or an alias matches `name` or one of `aliases` (case and
+ * spacing ignored, decided by the server). An empty list means no match was found, not that the name is unique.
+ */
+export function usePossibleDuplicates(workspaceId: string, terms: DuplicateTerms, { enabled }: { enabled: boolean }) {
+  return useQuery({
+    enabled,
+    queryKey: entityKeys.duplicates(workspaceId, terms),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/nodes/possible-duplicates", {
+          params: {
+            path: { workspace_id: workspaceId },
+            query: { type: terms.type, name: terms.name, ...(terms.aliases.length ? { alias: terms.aliases } : {}) },
+          },
+        }),
+      ),
+    staleTime: 0,
+    retry: false,
+  })
 }
 
 export function useNodes(workspaceId: string, filters: EntityFilters, options: { enabled?: boolean } = {}) {
@@ -77,11 +106,17 @@ function useAfterWrite(workspaceId: string, { related = false }: { related?: boo
   }
 }
 
+/**
+ * `acknowledge_duplicates` defaults to false on the server (not required in the OpenAPI schema); it is sent
+ * only for "Create anyway". The generated type marks defaulted fields as required, hence the cast below.
+ */
+export type NodeCreateBody = Omit<NodeCreate, "acknowledge_duplicates"> & { acknowledge_duplicates?: boolean }
+
 export function useCreateNode(workspaceId: string) {
   const after = useAfterWrite(workspaceId)
   return useMutation({
-    mutationFn: (body: NodeCreate) =>
-      unwrap(api.POST("/api/v1/workspaces/{workspace_id}/nodes", { params: { path: { workspace_id: workspaceId } }, body })),
+    mutationFn: (body: NodeCreateBody) =>
+      unwrap(api.POST("/api/v1/workspaces/{workspace_id}/nodes", { params: { path: { workspace_id: workspaceId } }, body: body as NodeCreate })),
     onSuccess: after,
   })
 }
@@ -162,6 +197,8 @@ export function useDeleteNode(workspaceId: string) {
 export interface MappedFieldErrors {
   displayName?: string
   properties: Record<string, string>
+  /** Errors located at ["aliases", i], by alias position. */
+  aliases: Record<number, string>
   /** Errors located elsewhere (e.g. node_type_key); shown as a general message. */
   other: string[]
 }
@@ -176,6 +213,7 @@ const CODE_COPY: Record<string, string> = {
   invalid_url: "Enter a web address starting with http:// or https://.",
   required: "This field is required.",
   unknown_property: "This property is not defined for this type.",
+  duplicate_alias: "This alias repeats the name or another alias.",
 }
 
 /** `invalid_format` depends on the datatype; other datatypes keep the server message. */
@@ -187,18 +225,20 @@ const INVALID_FORMAT_COPY: Partial<Record<PropertyDef["datatype"], string>> = {
 }
 
 /**
- * Map server 422 `loc`s onto form fields: ["properties", key, ...] and ["display_name"]. `defs` (the
+ * Map server 422 `loc`s onto form fields: ["properties", key, ...], ["display_name"] and ["aliases", i]. `defs` (the
  * type's property definitions) make datatype-dependent copy possible; without them the server `msg` is used.
  */
 export function mapFieldErrors(error: unknown, defs: readonly Pick<PropertyDef, "key" | "datatype">[] = []): MappedFieldErrors {
-  const mapped: MappedFieldErrors = { properties: {}, other: [] }
+  const mapped: MappedFieldErrors = { properties: {}, aliases: {}, other: [] }
   if (!isApiError(error, "validation_failed")) return mapped
   for (const { loc, code, msg } of error.fieldErrors) {
     const path = loc[0] === "body" ? loc.slice(1) : loc
     const datatype = path[0] === "properties" ? defs.find((d) => d.key === path[1])?.datatype : undefined
     const copy = code === "invalid_format" ? (datatype && INVALID_FORMAT_COPY[datatype]) : CODE_COPY[code]
     const message = copy || msg || "This isn't valid."
+    const aliasIndex = path[0] === "aliases" && path.length === 2 && /^\d+$/.test(String(path[1])) ? Number(path[1]) : null
     if (path[0] === "display_name") mapped.displayName ??= message
+    else if (aliasIndex !== null) mapped.aliases[aliasIndex] ??= message
     else if (path[0] === "properties" && typeof path[1] === "string") mapped.properties[path[1]] ??= message
     else mapped.other.push(message)
   }

@@ -32,6 +32,7 @@ from octopus.modules.graph.schemas import (
     CreateRelationshipIn,
     DeletedNodeOut,
     DeleteNodeIn,
+    DuplicateCandidates,
     GraphEdges,
     Neighbourhood,
     NodeImpact,
@@ -67,6 +68,19 @@ async def list_nodes(
     )
 
 
+# Declared before /nodes/{node_id} so the literal segment is never parsed as a node ID.
+@router.get("/nodes/possible-duplicates")
+async def get_possible_duplicates(
+    ctx: Member,
+    type: Annotated[str, Query(max_length=63), NoControl],
+    name: Annotated[str, Query(max_length=1000)],
+    alias: Annotated[list[str] | None, Query(description="Repeatable, at most 20.")] = None,
+) -> DuplicateCandidates:
+    """Active entities of the type whose name or an alias has the same name key (case and
+    spacing ignored) as `name` or an `alias`. An empty list means no match was found."""
+    return await queries.possible_duplicates(ctx, type, name, alias or [])
+
+
 @router.get("/nodes/{node_id}", response_model_exclude_none=True)
 async def get_node(node_id: UUID, ctx: Member) -> NodeOut:
     return await queries.get_node(ctx, node_id)
@@ -81,6 +95,8 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         display_name=body.display_name,
         properties=body.properties,
         mode=body.mode,
+        aliases=body.aliases,
+        acknowledge_duplicates=body.acknowledge_duplicates,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_create_node)).value
     return out
@@ -94,6 +110,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         display_name=body.display_name,
         properties=body.properties,
         mode=body.mode,
+        aliases=body.aliases,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_update_node)).value
     return out

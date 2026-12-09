@@ -29,6 +29,7 @@ import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
 import { useWorkspace } from "@/features/workspaces/api"
 
+import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useNode, useNodeImpact, useSetNodeArchived, useUpdateNode } from "./api"
 import { DISPLAY_NAME_MAX } from "./CreateEntityDialog"
 import { DeleteEntityDialog } from "./DeleteEntityDialog"
@@ -97,6 +98,8 @@ function EntityView({
   /** Only fields the user changed; everything else keeps tracking the latest server value. */
   const [edits, setEdits] = useState<Record<string, Draft>>({})
   const [nameEdit, setNameEdit] = useState<string | null>(null)
+  /** null = not edited; the list replaces the stored aliases when it differs. */
+  const [aliasEdit, setAliasEdit] = useState<string[] | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -124,6 +127,7 @@ function EntityView({
     ...mapped,
     displayName: touched.has("name") ? undefined : mapped.displayName,
     properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
+    aliases: touched.has("aliases") ? {} : mapped.aliases,
   }
 
   const draftFor = (def: PropertyDef): Draft => (def.key in edits ? edits[def.key] : draftFromServer(node.properties[def.key]))
@@ -136,6 +140,7 @@ function EntityView({
     setEditing(false)
     setEdits({})
     setNameEdit(null)
+    setAliasEdit(null)
     setSubmitted(false)
     setTouched(new Set())
     update.reset()
@@ -152,6 +157,7 @@ function EntityView({
     if (changed.some((d) => validateDraft(d, edits[d.key], node.properties[d.key], memberIds))) return
     const body: NodeUpdate = { mode }
     if (trimmedName !== node.display_name) body.display_name = trimmedName
+    if (aliasEdit !== null && !sameList(aliasEdit, node.aliases)) body.aliases = aliasEdit
     if (changed.length) {
       const properties: Record<string, PropertyInput | null> = {}
       for (const d of changed) properties[d.key] = edits[d.key]
@@ -159,7 +165,7 @@ function EntityView({
     }
     // Nothing to send unless the save changes the record's draft state (e.g. Save promotes a draft).
     const modeChanges = mode === "active" ? node.is_draft : !node.saved_as_draft
-    if (body.display_name === undefined && body.properties === undefined && !modeChanges) return stopEditing()
+    if (body.display_name === undefined && body.properties === undefined && body.aliases === undefined && !modeChanges) return stopEditing()
     setPendingMode(mode)
     update.mutate(
       { node, body },
@@ -185,7 +191,7 @@ function EntityView({
     )
   }
 
-  const dirty = nameEdit !== null || Object.keys(edits).length > 0
+  const dirty = nameEdit !== null || aliasEdit !== null || Object.keys(edits).length > 0
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
@@ -209,6 +215,11 @@ function EntityView({
             {archived ? <Badge variant="outline">Archived</Badge> : null}
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
+          {node.aliases.length > 0 ? (
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">Also known as</span> <span>{node.aliases.join(", ")}</span>
+            </p>
+          ) : null}
         </div>
         {!editing ? (
           <div className="flex shrink-0 gap-2">
@@ -283,6 +294,15 @@ function EntityView({
               </p>
             ) : null}
           </div>
+
+          <AliasesField
+            value={aliasEdit ?? node.aliases}
+            onChange={(next) => {
+              touch("aliases")
+              setAliasEdit(next)
+            }}
+            errors={server.aliases}
+          />
 
           <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
             {defs.map((def) => {
@@ -386,6 +406,10 @@ function EntityView({
       {canEdit ? <DeleteEntityDialog workspaceId={workspaceId} node={node} open={deleting} onOpenChange={setDeleting} /> : null}
     </div>
   )
+}
+
+function sameList(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((x, i) => x === b[i])
 }
 
 function ReadRow({ def, value, members }: { def: PropertyDef; value: Node["properties"][string] | undefined; members?: readonly Member[] }) {

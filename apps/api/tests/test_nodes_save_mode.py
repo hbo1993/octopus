@@ -308,7 +308,8 @@ async def test_save_mode_parity_ai_category_unchanged(
         assert exc.value.extra["errors"][0]["code"] == "missing_required"
         out = await dispatch(
             ctx,
-            CreateNode(node_type_key=project["key"], display_name="S", mode="draft"),
+            # A distinct name per origin: a second "S" would be a possible duplicate (G11).
+            CreateNode(node_type_key=project["key"], display_name=f"S {origin}", mode="draft"),
             handle_create_node,
         )
         assert out.value.is_draft is True

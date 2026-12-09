@@ -2,7 +2,8 @@ import { useNavigate } from "@tanstack/react-router"
 import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 
-import type { NodeCreate, NodeType, PropertyDef, PropertyInput } from "@/api/types"
+import { isApiError } from "@/api/problem"
+import type { Node, NodeType, PropertyDef, PropertyInput } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -12,7 +13,9 @@ import { useMembers } from "@/features/admin/api"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 
-import { mapFieldErrors, useCreateNode } from "./api"
+import { AliasesField } from "./AliasesField"
+import { mapFieldErrors, useCreateNode, usePossibleDuplicates, type NodeCreateBody } from "./api"
+import { DuplicateWarning } from "./DuplicateWarning"
 import { validateDraft, type Draft, type SaveMode } from "./draft"
 import { PropertyField } from "./PropertyField"
 
@@ -44,6 +47,9 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const create = useCreateNode(workspaceId)
   const [typeKey, setTypeKey] = useState<string | null>(defaultTypeKey)
   const [displayName, setDisplayName] = useState("")
+  const [aliases, setAliases] = useState<string[]>([])
+  /** The last body sent; "Create anyway" re-sends exactly it with acknowledge_duplicates. */
+  const [lastBody, setLastBody] = useState<NodeCreateBody | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [submitted, setSubmitted] = useState(false)
   const typeId = useId()
@@ -69,7 +75,20 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     ...mapped,
     displayName: touched.has("name") ? undefined : mapped.displayName,
     properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
+    aliases: touched.has("aliases") ? {} : mapped.aliases,
   }
+  // The server found active entities sharing a name key; the warning stays until the name or aliases change.
+  const duplicate =
+    lastBody !== null &&
+    isApiError(create.error, "confirmation_required") &&
+    create.error.code === "possible_duplicate" &&
+    !touched.has("name") &&
+    !touched.has("aliases")
+  const candidates = usePossibleDuplicates(
+    workspaceId,
+    { type: lastBody?.node_type_key ?? "", name: lastBody?.display_name ?? "", aliases: lastBody?.aliases ?? [] },
+    { enabled: duplicate },
+  )
 
   const trimmed = displayName.trim()
   const nameError =
@@ -96,10 +115,15 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       const draft = draftFor(def)
       if (draft !== null) properties[def.key] = draft
     }
-    const body: NodeCreate = { node_type_key: nodeType.key, display_name: trimmed, properties, mode }
-    setPendingMode(mode)
+    const body: NodeCreateBody = { node_type_key: nodeType.key, display_name: trimmed, properties, mode, ...(aliases.length ? { aliases } : {}) }
+    send(body)
+  }
+
+  const send = (body: NodeCreateBody) => {
+    setLastBody(body)
+    setPendingMode(body.mode)
     create.mutate(body, {
-      onSuccess: (node) => {
+      onSuccess: (node: Node) => {
         toast.success(node.saved_as_draft ? `Saved ${node.display_name} as draft` : `Created ${node.display_name}`, {
           description: node.saved_as_draft ? "You can complete it later and choose Save to make it active." : undefined,
         })
@@ -202,6 +226,14 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
               </div>
             )
           ) : null}
+          <AliasesField
+            value={aliases}
+            onChange={(next) => {
+              touch("aliases")
+              setAliases(next)
+            }}
+            errors={server.aliases}
+          />
           {required.length > 0 ? (
             <p className="text-xs text-muted-foreground">
               Required for an active record: {required.map((d) => d.label).join(", ")}. Without them, use Save as draft.
@@ -210,7 +242,17 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
         </>
       )}
 
-      <MutationAlert error={create.error} onReload={() => void types.refetch()} />
+      {duplicate && lastBody ? (
+        <DuplicateWarning
+          workspaceId={workspaceId}
+          candidates={candidates.data?.items}
+          loadError={Boolean(candidates.error)}
+          pending={create.isPending}
+          onCreateAnyway={() => send({ ...lastBody, acknowledge_duplicates: true })}
+        />
+      ) : isApiError(create.error, "confirmation_required") && create.error.code === "possible_duplicate" ? null : (
+        <MutationAlert error={create.error} onReload={() => void types.refetch()} />
+      )}
       {server.other.length ? (
         <p role="alert" className="text-sm text-destructive">
           {server.other.join(" ")}

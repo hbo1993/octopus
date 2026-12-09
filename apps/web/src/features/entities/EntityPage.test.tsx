@@ -84,6 +84,7 @@ function node(overrides: Partial<Node> = {}): Node {
     },
     missing_required: [],
     saved_as_draft: false,
+    aliases: [],
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
     ...overrides,
@@ -278,6 +279,45 @@ describe("EntityPage", () => {
     expect(screen.queryByRole("button", { name: /^edit$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /set unknown|options/i })).not.toBeInTheDocument()
+  })
+
+  it("shows aliases as also known as", async () => {
+    setup("viewer", undefined, node({ aliases: ["S. Org", "Synth Org"] }))
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("heading", { name: "Synthetic Org" })
+    expect(screen.getByText("Also known as")).toBeInTheDocument()
+    expect(screen.getByText("S. Org, Synth Org")).toBeInTheDocument()
+  })
+
+  it("edits aliases and maps duplicate_alias to the alias field", async () => {
+    const user = userEvent.setup()
+    const DUP = "This alias repeats the name or another alias."
+    const fetchMock = setup(
+      "editor",
+      (request) => {
+        if (request.method === "PATCH")
+          return jsonResponse(
+            { type: "validation_failed", title: "Validation failed", status: 422, errors: [{ loc: ["aliases", 1], code: "duplicate_alias", msg: DUP }] },
+            422,
+          )
+      },
+      node({ aliases: ["S. Org"] }),
+    )
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+
+    await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+    expect(screen.getByRole("button", { name: "Remove alias S. Org" })).toBeInTheDocument()
+    await user.type(screen.getByRole("textbox", { name: /add alias/i }), "synthetic   org{Enter}")
+    await user.click(screen.getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+    const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
+    expect(await patch.clone().json()).toEqual({ mode: "active", aliases: ["S. Org", "synthetic   org"] })
+    const item = await screen.findByRole("listitem", { name: "synthetic org" }) // accessible names collapse spaces
+    await waitFor(() => expect(item).toHaveAccessibleDescription(DUP))
+    // Removing the offending alias clears the stale server error.
+    await user.click(screen.getByRole("button", { name: "Remove alias synthetic org" }))
+    expect(screen.queryByText(DUP)).not.toBeInTheDocument()
   })
 
   it("server field errors map onto fields", async () => {

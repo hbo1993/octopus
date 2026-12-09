@@ -67,7 +67,7 @@ KEY_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 # Audit field_keys mix property keys with these node-level names; reserve them so they stay
 # unambiguous.
 RESERVED_PROPERTY_KEYS: Final = frozenset(
-    {"display_name", "lifecycle", "is_draft", "saved_as_draft"}
+    {"display_name", "lifecycle", "is_draft", "saved_as_draft", "aliases"}
 )
 _SELECTS: Final = ("single_select", "multi_select")
 

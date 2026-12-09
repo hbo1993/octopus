@@ -14,6 +14,15 @@ from octopus.platform.text import NoControl
 DisplayName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300), NoControl
 ]
+Alias = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300), NoControl
+]
+MAX_ALIASES = 20
+Aliases = Annotated[list[Alias], Field(max_length=MAX_ALIASES)]
+ALIASES_DOC = (
+    "Other names this entity is known by (at most 20). Two aliases with the same name key "
+    "(case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`."
+)
 Lifecycle = Literal["active", "archived"]
 SaveMode = Annotated[
     Literal["active", "draft"],
@@ -42,6 +51,15 @@ class CreateNodeIn(_In):
         default_factory=lambda: dict[str, PropertyInput](), description=PROPERTIES_DOC
     )
     mode: SaveMode = "active"
+    aliases: Aliases = Field(default_factory=lambda: list[str](), description=ALIASES_DOC)
+    acknowledge_duplicates: bool = Field(
+        default=False,
+        description=(
+            "Create even though active entities of the same type share a name key with the name "
+            "or an alias. Without it such a create is 409 `confirmation_required`, code "
+            "`possible_duplicate`, with the candidates in `conflicting_ids`."
+        ),
+    )
 
 
 class UpdateNodeIn(_In):
@@ -52,6 +70,9 @@ class UpdateNodeIn(_In):
         default_factory=lambda: dict[str, PropertyInput | None](), description=PROPERTIES_DOC
     )
     mode: SaveMode = "active"
+    aliases: Aliases | None = Field(
+        default=None, description=f"Replaces the whole list; omitted keeps it. {ALIASES_DOC}"
+    )
 
 
 class TypeRef(BaseModel):
@@ -123,7 +144,24 @@ class NodeOut(NodeSummary):
             "the record is complete."
         )
     )
+    aliases: list[str] = Field(description="Aliases in `lower(alias)` order.")
     created_at: datetime
+
+
+class DuplicateCandidate(BaseModel):
+    """An active entity of the same type whose name or alias has the same name key."""
+
+    id: UUID
+    display_name: str
+    type: TypeRef
+    matched_on: Literal["display_name", "alias"]
+    matched_term: str = Field(description="The existing display name or alias that matched.")
+
+
+class DuplicateCandidates(BaseModel):
+    """Possible duplicates. An empty list means no match was found, not that the name is unique."""
+
+    items: list[DuplicateCandidate]
 
 
 # --- Relationships -------------------------------------------------------------------------

@@ -6,9 +6,12 @@ import base64
 import binascii
 import hashlib
 import json
+from collections.abc import Sequence
 from typing import Any, cast
 from uuid import UUID
 
+from pydantic import TypeAdapter
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.schemas import (
     IMPACT_RELATIONSHIP_LIMIT,
+    MAX_ALIASES,
+    Alias,
     ClaimOut,
+    DisplayName,
+    DuplicateCandidate,
+    DuplicateCandidates,
     EndpointRef,
     GraphEdges,
     Neighbourhood,
@@ -139,8 +147,18 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
             {"ws": workspace_id, "nt": row["type_id"]},
         )
     ).scalars()
+    aliases = (
+        await session.execute(
+            text(
+                "SELECT alias FROM node_alias WHERE workspace_id = :ws AND node_id = :id "
+                "ORDER BY lower(alias), id"
+            ),
+            {"ws": workspace_id, "id": node_id},
+        )
+    ).scalars()
     return NodeOut(
         **_summary(row).model_dump(),
+        aliases=list(aliases),
         claim=ClaimOut(
             claim_type=row["claim_type"],
             origin=row["origin"],
@@ -231,6 +249,126 @@ async def list_nodes(
         items=[_summary(r) for r in page],
         next_cursor=encode_cursor(page[-1]["sort_key"], page[-1]["id"]) if more else None,
     )
+
+
+# --- Possible duplicates (G11) -------------------------------------------------------------
+
+DUPLICATE_LIMIT = 10
+
+# Name keys come from octopus_name_key only (plan M1.3 decision 4). A node matching on both its
+# name and an alias is reported once, preferring the display-name match.
+_DUPLICATES_SQL = text(
+    "WITH t AS (SELECT DISTINCT octopus_name_key(x) AS k "
+    "FROM unnest(CAST(:terms AS text[])) AS x), "
+    "m AS ("
+    "SELECT n.id, 'display_name' AS matched_on, n.display_name AS matched_term, 0 AS pref "
+    "FROM node n JOIN t ON octopus_name_key(n.display_name) = t.k "
+    "WHERE n.workspace_id = :ws AND n.node_type_id = :nt AND n.lifecycle = 'active' "
+    "UNION ALL "
+    "SELECT n.id, 'alias', a.alias, 1 FROM node_alias a "
+    "JOIN t ON octopus_name_key(a.alias) = t.k "
+    "JOIN node n ON n.workspace_id = a.workspace_id AND n.id = a.node_id "
+    "WHERE a.workspace_id = :ws AND n.node_type_id = :nt AND n.lifecycle = 'active'), "
+    "best AS (SELECT DISTINCT ON (id) id, matched_on, matched_term FROM m "
+    "ORDER BY id, pref, lower(matched_term)) "
+    "SELECT n.id, n.display_name, nt.id AS type_id, nt.key AS type_key, "
+    "nt.label AS type_label, b.matched_on, b.matched_term "
+    "FROM best b JOIN node n ON n.workspace_id = :ws AND n.id = b.id "
+    "JOIN node_type nt ON nt.workspace_id = n.workspace_id AND nt.id = n.node_type_id "
+    "ORDER BY lower(n.display_name), n.id LIMIT :lim"
+)
+
+
+async def find_possible_duplicates(
+    session: AsyncSession,
+    ws: UUID,
+    node_type_id: UUID,
+    terms: Sequence[str],
+    *,
+    limit: int = DUPLICATE_LIMIT,
+) -> list[DuplicateCandidate]:
+    """Active nodes of ``node_type_id`` whose display name or an alias has the same name key as
+    one of ``terms``. One query; scoped to ``ws`` explicitly (RLS is the backstop).
+
+    Shared by ``graph.create_node`` and the read endpoint, and meant for a later AI "search
+    before create" tool: callers validate ``terms`` themselves. An empty result means "no match
+    found", never "unique"."""
+    wanted = [t for t in terms if t.strip()]
+    if not wanted:
+        return []
+    rows = (
+        (
+            await session.execute(
+                _DUPLICATES_SQL, {"ws": ws, "nt": node_type_id, "terms": wanted, "lim": limit}
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [
+        DuplicateCandidate(
+            id=r["id"],
+            display_name=r["display_name"],
+            type=TypeRef(id=r["type_id"], key=r["type_key"], label=r["type_label"]),
+            matched_on=r["matched_on"],
+            matched_term=r["matched_term"],
+        )
+        for r in rows
+    ]
+
+
+_NAME: TypeAdapter[str] = TypeAdapter(DisplayName)
+_ALIAS: TypeAdapter[str] = TypeAdapter(Alias)
+
+
+def _query_error(loc: list[str | int], exc: PydanticValidationError) -> dict[str, Any]:
+    kind = exc.errors()[0]["type"]
+    code = {
+        "string_too_short": "too_short",
+        "string_too_long": "too_long",
+        "invalid_characters": "invalid_characters",
+    }.get(kind, "invalid_value")
+    return {"loc": loc, "code": code}
+
+
+async def possible_duplicates(
+    ctx: WorkspaceContext, type_key: str, name: str, aliases: list[str]
+) -> DuplicateCandidates:
+    """Read query behind ``GET …/nodes/possible-duplicates``: validates the candidate name and
+    aliases with the create rules, resolves the type, then runs ``find_possible_duplicates``."""
+    errors: list[dict[str, Any]] = []
+    terms: list[str] = []
+    try:
+        terms.append(_NAME.validate_python(name))
+    except PydanticValidationError as exc:
+        errors.append(_query_error(["query", "name"], exc))
+    if len(aliases) > MAX_ALIASES:
+        errors.append({"loc": ["query", "alias"], "code": "too_many_items"})
+    else:
+        for i, alias in enumerate(aliases):
+            try:
+                terms.append(_ALIAS.validate_python(alias))
+            except PydanticValidationError as exc:
+                errors.append(_query_error(["query", "alias", i], exc))
+    if errors:
+        raise ValidationFailed(errors=errors)
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+        assert ctx.workspace_id is not None
+        type_id = (
+            await s.execute(
+                text("SELECT id FROM node_type WHERE workspace_id = :ws AND key = :k"),
+                {"ws": ctx.workspace_id, "k": type_key},
+            )
+        ).scalar_one_or_none()
+        if type_id is None:  # unknown is not zero: never an empty "no duplicates" answer
+            raise ValidationFailed(
+                "Unknown node type",
+                code="unknown_node_type",
+                errors=[{"loc": ["query", "type"], "code": "unknown_node_type"}],
+            )
+        return DuplicateCandidates(
+            items=await find_possible_duplicates(s, ctx.workspace_id, type_id, terms)
+        )
 
 
 # --- Relationships -------------------------------------------------------------------------

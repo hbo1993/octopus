@@ -321,6 +321,23 @@
       "CreateNodeIn": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_duplicates": {
+            "default": false,
+            "description": "Create even though active entities of the same type share a name key with the name or an alias. Without it such a create is 409 `confirmation_required`, code `possible_duplicate`, with the candidates in `conflicting_ids`.",
+            "title": "Acknowledge Duplicates",
+            "type": "boolean"
+          },
+          "aliases": {
+            "description": "Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.",
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Aliases",
+            "type": "array"
+          },
           "display_name": {
             "maxLength": 300,
             "minLength": 1,
@@ -687,6 +704,62 @@
         "title": "DeletedNodeOut",
         "type": "object"
       },
+      "DuplicateCandidate": {
+        "description": "An active entity of the same type whose name or alias has the same name key.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "matched_on": {
+            "enum": [
+              "display_name",
+              "alias"
+            ],
+            "title": "Matched On",
+            "type": "string"
+          },
+          "matched_term": {
+            "description": "The existing display name or alias that matched.",
+            "title": "Matched Term",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TypeRef"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "type",
+          "matched_on",
+          "matched_term"
+        ],
+        "title": "DuplicateCandidate",
+        "type": "object"
+      },
+      "DuplicateCandidates": {
+        "description": "Possible duplicates. An empty list means no match was found, not that the name is unique.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCandidate"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DuplicateCandidates",
+        "type": "object"
+      },
       "EmptyInput": {
         "additionalProperties": false,
         "properties": {
@@ -1033,6 +1106,14 @@
       },
       "NodeOut": {
         "properties": {
+          "aliases": {
+            "description": "Aliases in `lower(alias)` order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
           "claim": {
             "$ref": "#/components/schemas/ClaimOut"
           },
@@ -1103,6 +1184,7 @@
           "claim",
           "properties",
           "missing_required",
+          "aliases",
           "created_at"
         ],
         "title": "NodeOut",
@@ -1928,6 +2010,24 @@
         "additionalProperties": false,
         "description": "Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep.",
         "properties": {
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 300,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the whole list; omitted keeps it. Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.",
+            "title": "Aliases"
+          },
           "display_name": {
             "anyOf": [
               {
@@ -3691,6 +3791,91 @@
           }
         },
         "summary": "Create Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes/possible-duplicates": {
+      "get": {
+        "description": "Active entities of the type whose name or an alias has the same name key (case and\nspacing ignored) as `name` or an `alias`. An empty list means no match was found.",
+        "operationId": "get_possible_duplicates_api_v1_workspaces__workspace_id__nodes_possible_duplicates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 1000,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable, at most 20.",
+            "in": "query",
+            "name": "alias",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeatable, at most 20.",
+              "title": "Alias"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateCandidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Possible Duplicates",
         "tags": [
           "graph"
         ]

@@ -15,6 +15,13 @@ validator, authorization from the command bus. Rules:
   ``draft`` is always accepted. Every write stores the intent ``saved_as_draft = mode == "draft"``
   and derives ``is_draft = saved_as_draft or not complete`` (the ontology recompute uses the same
   formula).
+* Aliases (plan M1.3 decisions 3 and 4) are validated by name key (``octopus_name_key``, one SQL
+  round trip): a repeated key, or one equal to the display name's, is ``duplicate_alias`` at the
+  later ``["aliases", i]``. ``UpdateNode.aliases`` replaces the list (delete-all + insert) only when
+  the key multiset changed. Audit records the field key ``aliases``, never alias text.
+* ``graph.create_node`` runs ``find_possible_duplicates`` after validation and before any insert;
+  candidates without ``acknowledge_duplicates`` are 409 ``confirmation_required``, code
+  ``possible_duplicate``, with their IDs in ``conflicting_ids``.
 * New rows are stamped with the definitions' distribution defaults (ADR-0002): a node with its
   type's default, a value with the most restrictive of its property's and its node type's
   default, a relationship with its type's default. A superseding value never becomes less
@@ -35,8 +42,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
-from octopus.modules.graph.queries import fetch_node, fetch_relationship, impact_fingerprint
+from octopus.modules.graph.queries import (
+    fetch_node,
+    fetch_relationship,
+    find_possible_duplicates,
+    impact_fingerprint,
+)
 from octopus.modules.graph.schemas import (
+    Aliases,
     DeletedNodeOut,
     DisplayName,
     Fingerprint,
@@ -66,6 +79,8 @@ class CreateNode(Command):
     display_name: DisplayName
     properties: PropertyInputs = Field(default_factory=lambda: dict[str, PropertyInput]())
     mode: SaveMode = "active"
+    aliases: Aliases = Field(default_factory=lambda: list[str]())
+    acknowledge_duplicates: bool = False
 
 
 class UpdateNode(Command):
@@ -77,6 +92,7 @@ class UpdateNode(Command):
     display_name: DisplayName | None = None
     properties: PropertyPatches = Field(default_factory=lambda: dict[str, PropertyInput | None]())
     mode: SaveMode = "active"
+    aliases: Aliases | None = None  # None keeps the list; a list replaces it
 
 
 class ArchiveNode(Command):
@@ -200,6 +216,55 @@ async def _insert_value(
     return new_id
 
 
+async def _name_keys(
+    session: AsyncSession, display_name: str, aliases: list[str]
+) -> tuple[str, list[str]]:
+    """The display name's and each alias's name key, in input order (one round trip)."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT octopus_name_key(:name), ARRAY(SELECT octopus_name_key(u.x) "
+                "FROM unnest(CAST(:aliases AS text[])) WITH ORDINALITY AS u(x, i) ORDER BY u.i)"
+            ),
+            {"name": display_name, "aliases": aliases},
+        )
+    ).one()
+    return row[0], list(row[1])
+
+
+def _check_alias_keys(name_key: str, alias_keys: list[str]) -> None:
+    """A key repeating the display name's or an earlier alias's is ``duplicate_alias`` at the
+    later index. Nothing is dropped silently; call before any write."""
+    seen = {name_key}
+    errors: list[dict[str, Any]] = []
+    for i, key in enumerate(alias_keys):
+        if key in seen:
+            errors.append(
+                {
+                    "loc": ["aliases", i],
+                    "code": "duplicate_alias",
+                    "msg": "This alias repeats the name or another alias.",
+                }
+            )
+        seen.add(key)
+    if errors:
+        raise ValidationFailed(errors=errors)
+
+
+async def _insert_aliases(
+    session: AsyncSession, ctx: WorkspaceContext, node_id: UUID, aliases: list[str]
+) -> None:
+    if not aliases:
+        return
+    await session.execute(
+        text(
+            "INSERT INTO node_alias (workspace_id, node_id, alias, created_by) "
+            "SELECT :ws, :n, a, :uid FROM unnest(CAST(:aliases AS text[])) AS a"
+        ),
+        {"ws": _ws(ctx), "n": node_id, "aliases": aliases, "uid": ctx.user_id},
+    )
+
+
 async def handle_create_node(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateNode
 ) -> CommandResult:
@@ -226,7 +291,18 @@ async def handle_create_node(
         _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
     )
     _check_save_mode(compiled, cmd.mode, parsed)
+    _check_alias_keys(*await _name_keys(session, cmd.display_name, cmd.aliases))
     defs = await _defs(session, ws, nt["id"])
+    if not cmd.acknowledge_duplicates and (
+        candidates := await find_possible_duplicates(
+            session, ws, nt["id"], [cmd.display_name, *cmd.aliases]
+        )
+    ):
+        raise ConfirmationRequired(
+            "Possible duplicate: review the existing entities or create anyway",
+            code="possible_duplicate",
+            conflicting_ids=[str(c.id) for c in candidates],
+        )
 
     node_id = uuid4()
     await session.execute(
@@ -250,10 +326,11 @@ async def handle_create_node(
     for key, value in sorted(parsed.items()):
         assert value is not None  # create inputs cannot be None
         await _insert_value(session, ctx, node_id, nt["id"], defs[key], value.model_dump())
+    await _insert_aliases(session, ctx, node_id, cmd.aliases)
     return CommandResult(
         value=await fetch_node(session, ws, node_id),
         target_ids=[node_id],
-        field_keys=["display_name", *sorted(parsed)],
+        field_keys=["display_name", *(["aliases"] if cmd.aliases else []), *sorted(parsed)],
     )
 
 
@@ -385,6 +462,37 @@ async def handle_update_node(
         if value is None:
             answered.pop(key)
     _check_save_mode(compiled, cmd.mode, answered)
+    new_name: str = node["display_name"] if cmd.display_name is None else cmd.display_name
+    renamed = new_name != node["display_name"]
+    aliases_changed = False
+    if cmd.aliases is not None or renamed:
+        current = list(
+            (
+                await session.execute(
+                    text(
+                        "SELECT octopus_name_key(alias) FROM node_alias "
+                        "WHERE workspace_id = :ws AND node_id = :n"
+                    ),
+                    {"ws": ws, "n": cmd.node_id},
+                )
+            ).scalars()
+        )
+        if cmd.aliases is not None:
+            name_key, keys = await _name_keys(session, new_name, cmd.aliases)
+            _check_alias_keys(name_key, keys)
+            aliases_changed = sorted(keys) != sorted(current)
+        else:
+            name_key, _ = await _name_keys(session, new_name, [])
+            if name_key in current:  # a rename onto a kept alias would duplicate it
+                raise ValidationFailed(
+                    errors=[
+                        {
+                            "loc": ["display_name"],
+                            "code": "duplicate_alias",
+                            "msg": "This name is already one of the aliases.",
+                        }
+                    ]
+                )
     defs = await _defs(session, ws, node["node_type_id"])
 
     changed: list[str] = []
@@ -406,12 +514,18 @@ async def handle_update_node(
                 active.pop(key)
             else:
                 active[key] = {**wanted, "value_state": wanted["state"]}
-    renamed = cmd.display_name is not None and cmd.display_name != node["display_name"]
+    if aliases_changed:
+        assert cmd.aliases is not None
+        await session.execute(
+            text("DELETE FROM node_alias WHERE workspace_id = :ws AND node_id = :n"),
+            {"ws": ws, "n": cmd.node_id},
+        )
+        await _insert_aliases(session, ctx, cmd.node_id, cmd.aliases)
     saved = cmd.mode == "draft"
     draft = saved or not compiled.is_complete(active)
     redrafted = draft != node["is_draft"]
     intent = saved != node["saved_as_draft"]
-    if not changed and not renamed and not redrafted and not intent:
+    if not changed and not renamed and not redrafted and not intent and not aliases_changed:
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
         )
@@ -422,7 +536,7 @@ async def handle_update_node(
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
-            "name": cmd.display_name if renamed else node["display_name"],
+            "name": new_name,
             "draft": draft,
             "saved": saved,
             "uid": ctx.user_id,
@@ -434,6 +548,7 @@ async def handle_update_node(
         value=await fetch_node(session, ws, cmd.node_id),
         target_ids=[cmd.node_id],
         field_keys=(["display_name"] if renamed else [])
+        + (["aliases"] if aliases_changed else [])
         + changed
         + (["is_draft"] if redrafted else [])
         + (["saved_as_draft"] if intent else []),

@@ -284,6 +284,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/nodes/possible-duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Possible Duplicates
+         * @description Active entities of the type whose name or an alias has the same name key (case and
+         *     spacing ignored) as `name` or an `alias`. An empty list means no match was found.
+         */
+        get: operations["get_possible_duplicates_api_v1_workspaces__workspace_id__nodes_possible_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}": {
         parameters: {
             query?: never;
@@ -705,6 +726,17 @@ export interface components {
         };
         /** CreateNodeIn */
         CreateNodeIn: {
+            /**
+             * Acknowledge Duplicates
+             * @description Create even though active entities of the same type share a name key with the name or an alias. Without it such a create is 409 `confirmation_required`, code `possible_duplicate`, with the candidates in `conflicting_ids`.
+             * @default false
+             */
+            acknowledge_duplicates: boolean;
+            /**
+             * Aliases
+             * @description Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.
+             */
+            aliases?: string[];
             /** Display Name */
             display_name: string;
             /**
@@ -820,6 +852,38 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /**
+         * DuplicateCandidate
+         * @description An active entity of the same type whose name or alias has the same name key.
+         */
+        DuplicateCandidate: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Matched On
+             * @enum {string}
+             */
+            matched_on: "display_name" | "alias";
+            /**
+             * Matched Term
+             * @description The existing display name or alias that matched.
+             */
+            matched_term: string;
+            type: components["schemas"]["TypeRef"];
+        };
+        /**
+         * DuplicateCandidates
+         * @description Possible duplicates. An empty list means no match was found, not that the name is unique.
+         */
+        DuplicateCandidates: {
+            /** Items */
+            items: components["schemas"]["DuplicateCandidate"][];
         };
         /** EmptyInput */
         EmptyInput: {
@@ -1003,6 +1067,11 @@ export interface components {
         };
         /** NodeOut */
         NodeOut: {
+            /**
+             * Aliases
+             * @description Aliases in `lower(alias)` order.
+             */
+            aliases: string[];
             claim: components["schemas"]["ClaimOut"];
             /**
              * Created At
@@ -1354,6 +1423,11 @@ export interface components {
          * @description Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep.
          */
         UpdateNodeIn: {
+            /**
+             * Aliases
+             * @description Replaces the whole list; omitted keeps it. Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.
+             */
+            aliases?: string[] | null;
             /** Display Name */
             display_name?: string | null;
             /**
@@ -2208,6 +2282,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_possible_duplicates_api_v1_workspaces__workspace_id__nodes_possible_duplicates_get: {
+        parameters: {
+            query: {
+                type: string;
+                name: string;
+                /** @description Repeatable, at most 20. */
+                alias?: string[] | null;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCandidates"];
                 };
             };
             /** @description Validation Error */

@@ -306,6 +306,88 @@ describe("EntitiesPage", () => {
     expect(await second.clone().json()).toEqual({ node_type_key: "organisation", display_name: "Synthetic Org New", properties: {}, mode: "draft" })
   })
 
+  it("create sends aliases", async () => {
+    const user = userEvent.setup()
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (r) =>
+      r.method === "POST"
+        ? jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "Synthetic Person" }, 201)
+        : inner(r),
+    )
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Person" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Person")
+    await user.type(within(dialog).getByRole("textbox", { name: /add alias/i }), "S. Person{Enter}")
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
+    expect(await post.clone().json()).toEqual({
+      node_type_key: "person",
+      display_name: "Synthetic Person",
+      properties: {},
+      mode: "active",
+      aliases: ["S. Person"],
+    })
+  })
+
+  it("create shows possible duplicates with links and creates anyway", async () => {
+    const user = userEvent.setup()
+    const EXISTING = "44444444-4444-4444-8444-444444444444"
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = fetchMock.getMockImplementation()!
+    const posts: Record<string, unknown>[] = []
+    fetchMock.mockImplementation(async (r) => {
+      const url = new URL(r.url)
+      if (r.method === "POST") {
+        const body = (await r.clone().json()) as Record<string, unknown>
+        posts.push(body)
+        if (!body.acknowledge_duplicates)
+          return jsonResponse(
+            { type: "confirmation_required", title: "Confirmation required", status: 409, code: "possible_duplicate", conflicting_ids: [EXISTING] },
+            409,
+          )
+        return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "demo pm" }, 201)
+      }
+      if (url.pathname.endsWith("/nodes/possible-duplicates"))
+        return jsonResponse({
+          items: [
+            { id: EXISTING, display_name: "Demo PM", type: { id: person.id, key: "person", label: "Person" }, matched_on: "display_name", matched_term: "Demo PM" },
+          ],
+        })
+      return inner(r)
+    })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Person" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "demo pm")
+    await user.type(within(dialog).getByRole("textbox", { name: /add alias/i }), "D. PM{Enter}")
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+
+    expect(await within(dialog).findByText("Possible duplicate")).toBeInTheDocument()
+    const link = await within(dialog).findByRole("link", { name: "Demo PM" })
+    expect(link).toHaveAttribute("href", `/w/${WS}/entities/${EXISTING}`)
+    const check = fetchMock.mock.calls.map(([r]) => new URL(r.url)).find((u) => u.pathname.endsWith("/nodes/possible-duplicates"))!
+    expect(check.searchParams.get("type")).toBe("person")
+    expect(check.searchParams.get("name")).toBe("demo pm")
+    expect(check.searchParams.getAll("alias")).toEqual(["D. PM"])
+    // The input is kept while the warning is shown.
+    expect(within(dialog).getByRole("textbox", { name: /display name/i })).toHaveValue("demo pm")
+    expect(within(dialog).getByRole("button", { name: "Remove alias D. PM" })).toBeInTheDocument()
+    expect(posts).toHaveLength(1)
+
+    await user.click(within(dialog).getByRole("button", { name: /create anyway/i }))
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1]).toEqual({ ...posts[0], acknowledge_duplicates: true })
+    expect(posts[0]).not.toHaveProperty("acknowledge_duplicates")
+  })
+
   describe("page states", () => {
     it("shows permission denied on 403", async () => {
       const m = setup("editor", () => ({ items: [], next_cursor: null }))

@@ -317,3 +317,71 @@ async def test_member_cannot_move_row_to_another_workspace(owner_db: OwnerDB, ta
     with pytest.raises(DBAPIError, match="row-level security"):
         async with workspace_session(a.ws, a.user) as s:
             await s.execute(text(f"UPDATE {table} SET workspace_id = :b"), {"b": b.ws})
+
+
+# --- node_alias (M1.3): SELECT/INSERT/DELETE only, so not part of the shared TABLES cases ---
+
+
+async def _seed_alias(owner_db: OwnerDB, seed: Seed, alias: str) -> uuid.UUID:
+    alias_id = uuid.uuid4()
+    async with owner_db.connect(seed.ws, seed.user) as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO node_alias (workspace_id, id, node_id, alias, created_by) "
+                "VALUES (:ws, :id, :nd, :a, :u)"
+            ),
+            {"ws": seed.ws, "id": alias_id, "nd": seed.node, "a": alias, "u": seed.user},
+        )
+    return alias_id
+
+
+async def test_node_alias_invisible_to_non_member(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    await _seed_alias(owner_db, seed, "Ada S.")
+    outsider = await owner_db.insert_user("mallory@synthetic.test")
+    async with forged_context(seed.ws, outsider) as s:
+        assert (await s.execute(text("SELECT count(*) FROM node_alias"))).scalar_one() == 0
+        deleted = await s.execute(text("DELETE FROM node_alias"))
+        assert deleted.rowcount == 0
+    with pytest.raises(DBAPIError, match="row-level security"):
+        async with forged_context(seed.ws, outsider) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO node_alias (workspace_id, node_id, alias, created_by) "
+                    "VALUES (:ws, :nd, 'Forged', :u)"
+                ),
+                {"ws": seed.ws, "nd": seed.node, "u": outsider},
+            )
+    rows = await owner_db.fetch("SELECT alias FROM node_alias", None, seed.ws, seed.user)
+    assert [r["alias"] for r in rows] == ["Ada S."]
+    with pytest.raises(DBAPIError, match="permission denied"):
+        async with workspace_session(seed.ws, seed.user) as s:
+            await s.execute(text("UPDATE node_alias SET alias = 'Changed'"))
+
+
+async def test_node_alias_cross_workspace_isolated(owner_db: OwnerDB) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    mine = await _seed_alias(owner_db, a, "Ada S.")
+    theirs = await _seed_alias(owner_db, b, "Ada S.")
+    async with workspace_session(a.ws, a.user) as s:
+        rows = (await s.execute(text("SELECT id FROM node_alias"))).scalars().all()
+        foreign = (
+            await s.execute(text("SELECT id FROM node_alias WHERE id = :i"), {"i": theirs})
+        ).all()
+        # Matches nothing (checked below: B's alias is still there).
+        await s.execute(text("DELETE FROM node_alias WHERE id = :i"), {"i": theirs})
+    assert rows == [mine]
+    assert foreign == []
+    # Composite FK: an alias in A cannot point at B's node.
+    with pytest.raises(IntegrityError, match="foreign key"):
+        async with owner_db.connect(a.ws, a.user) as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO node_alias (workspace_id, node_id, alias, created_by) "
+                    "VALUES (:ws, :nd, 'X', :u)"
+                ),
+                {"ws": a.ws, "nd": b.node, "u": a.user},
+            )
+    rows_b = await owner_db.fetch("SELECT id FROM node_alias", None, b.ws, b.user)
+    assert [r["id"] for r in rows_b] == [theirs]
