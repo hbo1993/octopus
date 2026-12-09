@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { isApiError } from "@/api/problem"
@@ -34,6 +34,10 @@ export function EndRelationshipDialog({
   const end = useEndRelationship(workspaceId)
   const [value, setValue] = useState<DateValue>({ date: todayIso(), precision: "day" })
   const missing = !value.date
+  const uid = useId()
+  const hintId = `${uid}-hint`
+  const errorId = `${uid}-error`
+  const describedBy = missing ? `${hintId} ${errorId}` : hintId
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -71,12 +75,20 @@ export function EndRelationshipDialog({
                   setValue(next)
                   end.reset()
                 }}
-                dateProps={{ "aria-label": "End date", "aria-invalid": missing || undefined }}
+                dateProps={{ "aria-label": "End date", "aria-invalid": missing || undefined, "aria-describedby": describedBy }}
                 precisionLabel="End precision"
+                describedBy={describedBy}
               />
             </div>
-            <p className="text-xs text-muted-foreground">Use a month, quarter or year when you don't know the exact day.</p>
-            {missing ? <p className="text-xs text-destructive">Enter the date it ended.</p> : null}
+            <p id={hintId} className="text-xs text-muted-foreground">
+              The last day it was true (UTC): it counts as ended from the next day. Use a month, quarter or year when you don't
+              know the exact day.
+            </p>
+            {missing ? (
+              <p id={errorId} className="text-xs text-destructive">
+                Enter the date it ended.
+              </p>
+            ) : null}
           </fieldset>
           {inline && !isApiError(end.error, "unauthenticated") ? (
             <Alert variant="destructive" role="alert">

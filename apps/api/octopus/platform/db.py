@@ -18,9 +18,12 @@ from octopus.platform.errors import NotFound
 
 _engine: AsyncEngine | None = None
 
+# Every transaction also pins TimeZone to UTC, so current_date (business validity "ended", plan
+# M1.4 decision 5) and any timestamp formatting agree whatever the server or role default is.
 _SET_CONTEXT = text(
     "SELECT set_config('app.workspace_id', :workspace_id, true), "
-    "set_config('app.user_id', :user_id, true)"
+    "set_config('app.user_id', :user_id, true), "
+    "set_config('TimeZone', 'UTC', true)"
 )
 _IS_MEMBER = text("SELECT octopus_is_member(CAST(:workspace_id AS uuid), CAST(:user_id AS uuid))")
 _SET_WORKSPACE = text("SELECT set_config('app.workspace_id', :workspace_id, true)")

@@ -415,6 +415,7 @@ describe("RelationshipsSection", () => {
       expect(end).toHaveValue("open")
       expect(within(start).getAllByRole("option").map((o) => o.textContent)).toEqual(["Date", "Unknown"])
       expect(within(end).getAllByRole("option").map((o) => o.textContent)).toEqual(["Date", "Open-ended", "Unknown"])
+      expect(start).toHaveAccessibleDescription("Start Unknown with End Open-ended means it holds now and its start is not known.")
       await user.selectOptions(start, "date")
       fireEvent.change(screen.getByLabelText("Start date of Validity"), { target: { value: "2026-03-17" } })
       await user.selectOptions(screen.getByRole("combobox", { name: "Start precision of Validity" }), "month")
@@ -464,7 +465,14 @@ describe("RelationshipsSection", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument() // not the archive confirmation
       expect(dialog).toHaveTextContent("It stopped being true. It stays in history and in as-of views.")
       expect(dialog).toHaveTextContent("Demo PM leads Education Ontology")
-      expect(within(dialog).getByLabelText("End date")).toHaveValue(todayIso())
+      const endDate = within(dialog).getByLabelText("End date")
+      expect(endDate).toHaveValue(new Date().toISOString().slice(0, 10)) // the UTC date, like the server
+      expect(endDate).toHaveAccessibleDescription(/counts as ended from the next day/)
+      expect(within(dialog).getByRole("combobox", { name: "End precision" })).toHaveAccessibleDescription(/last day it was true/)
+      await user.clear(endDate)
+      expect(endDate).toHaveAccessibleDescription(/Enter the date it ended/)
+      expect(within(dialog).getByRole("button", { name: "End relationship" })).toBeDisabled()
+      fireEvent.change(endDate, { target: { value: todayIso() } })
       expect(within(dialog).getByRole("combobox", { name: "End precision" })).toHaveValue("day")
       await user.click(within(dialog).getByRole("button", { name: "End relationship" }))
       await waitFor(() => expect(ends).toHaveLength(1))
@@ -490,7 +498,7 @@ describe("RelationshipsSection", () => {
       expect(await within(dialog).findByText(/can't end before it started/i)).toBeInTheDocument()
     })
 
-    it("as-of shows a banner and marks unknown dates", async () => {
+    it("as-of shows a banner and marks uncertain rows", async () => {
       const definite = row({
         id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd4",
         other: { id: FDE_ID, display_name: "Demo FDE A", type: { ...PERSON, color: null } },
@@ -516,8 +524,10 @@ describe("RelationshipsSection", () => {
       const items = within(screen.getByRole("group", { name: "leads" })).getAllByRole("listitem")
       const possibleItem = items.find((li) => li.id === `relationship-${REL_ID}`)!
       const definiteItem = items.find((li) => li.id === `relationship-${definite.id}`)!
-      expect(within(possibleItem).getByText("Unknown dates")).toBeInTheDocument()
-      expect(within(definiteItem).queryByText("Unknown dates")).not.toBeInTheDocument()
+      expect(within(possibleItem).getByText("Uncertain on this day")).toBeInTheDocument()
+      // The explanation is text (not a title), so keyboard and screen-reader users get it too.
+      expect(within(possibleItem).getByText(/dates are unknown or too coarse/)).toBeInTheDocument()
+      expect(within(definiteItem).queryByText("Uncertain on this day")).not.toBeInTheDocument()
       // Archived rows cannot be combined with an as-of view.
       expect(screen.queryByRole("checkbox", { name: /show archived/i })).not.toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "Clear" }))

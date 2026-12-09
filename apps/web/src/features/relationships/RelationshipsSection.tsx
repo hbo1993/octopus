@@ -198,9 +198,10 @@ export function RelationshipsSection({
                     {r.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
                     <ValidityText validity={r.validity} ended={r.ended} />
                     {r.as_of_certainty === "possible" ? (
-                      <Badge variant="outline" title="Its dates are unknown or too coarse to tell whether it held that day.">
-                        Unknown dates
-                      </Badge>
+                      <>
+                        <Badge variant="outline">Uncertain on this day</Badge>
+                        <span className="sr-only">Its dates are unknown or too coarse to tell whether it held on this day.</span>
+                      </>
                     ) : null}
                     <span className="ml-auto flex items-center gap-1">
                       <Link

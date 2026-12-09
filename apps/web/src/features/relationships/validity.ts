@@ -47,10 +47,9 @@ export function periodEnd(date: string, precision: string): string {
   return `${y}-${String(month).padStart(2, "0")}-${String(last).padStart(2, "0")}`
 }
 
-/** Today's local date as YYYY-MM-DD (the default end of "End relationship"). */
+/** Today's UTC date as YYYY-MM-DD: the server decides "ended" on the UTC date, so the default end agrees. */
 export function todayIso(now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return now.toISOString().slice(0, 10)
 }
 
 export const VALIDITY_CODE_COPY: Record<string, string> = {

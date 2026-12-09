@@ -111,3 +111,24 @@ def test_as_of_precision_boundaries() -> None:
     year = _cols({"from": {"status": "unknown"}, "to": {"date": "2025-01-01", "precision": "year"}})
     assert as_of_certainty(year, date(2025, 12, 31)) == "possible"
     assert as_of_certainty(year, date(2026, 1, 1)) is None
+
+
+def test_as_of_quarter_and_year_start_boundaries() -> None:
+    q2 = _cols({"from": {"date": "2026-04-01", "precision": "quarter"}, "to": {"status": "open"}})
+    assert as_of_certainty(q2, date(2026, 3, 31)) is None
+    assert as_of_certainty(q2, date(2026, 4, 1)) == "possible"
+    assert as_of_certainty(q2, date(2026, 6, 30)) == "possible"
+    assert as_of_certainty(q2, date(2026, 7, 1)) == "definite"
+    y = _cols({"from": {"date": "2026-01-01", "precision": "year"}, "to": {"status": "open"}})
+    assert as_of_certainty(y, date(2025, 12, 31)) is None
+    assert as_of_certainty(y, date(2026, 1, 1)) == "possible"
+    assert as_of_certainty(y, date(2026, 12, 31)) == "possible"
+    assert as_of_certainty(y, date(2027, 1, 1)) == "definite"
+
+
+def test_period_start_never_raises_on_a_malformed_quarter_end() -> None:
+    from octopus.modules.graph.validity import period_start
+
+    assert period_start(date(2026, 6, 30), "quarter") == date(2026, 4, 1)
+    assert period_start(date(2026, 2, 28), "quarter") == date(2026, 1, 1)  # stray month: no raise
+    assert period_start(date(2026, 12, 31), "year") == date(2026, 1, 1)

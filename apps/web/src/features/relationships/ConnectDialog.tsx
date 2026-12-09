@@ -279,7 +279,7 @@ function ConnectForm({
             create.reset()
           }}
           error={submitted ? validityProblem(validity) : undefined}
-          hint="When it was true. Unknown and Open-ended mean it holds now and its start is not known."
+          hint="Start Unknown with End Open-ended means it holds now and its start is not known."
         />
       ) : null}
 

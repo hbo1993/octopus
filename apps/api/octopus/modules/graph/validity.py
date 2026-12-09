@@ -191,8 +191,8 @@ def period_start(end: dt.date, precision: str) -> dt.date:
         return end
     if precision == "month":
         return end.replace(day=1)
-    if precision == "quarter":
-        return dt.date(end.year, end.month - 2, 1)
+    if precision == "quarter":  # the quarter containing ``end``; never raises on a stray month
+        return dt.date(end.year, (end.month - 1) // 3 * 3 + 1, 1)
     return dt.date(end.year, 1, 1)
 
 

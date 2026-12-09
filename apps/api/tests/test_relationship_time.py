@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event, text
 
 from tests.conftest import create_test_session
 from tests.helpers import Env, OwnerDB
@@ -286,3 +289,103 @@ async def test_editor_and_admin_can_end(env: Env, who: str) -> None:
     rel = (await _create(env, rt["key"], a["id"], b["id"])).json()
     r = await _end(env, rel, {"date": "2026-06-30", "precision": "day"}, who=who)
     assert r.status_code == 200, r.text
+
+
+async def test_concurrent_double_end_exactly_one_wins(env: Env) -> None:
+    person = await env.node_type("Person")
+    a, b = await env.node(person["key"], "Demo PM"), await env.node(person["key"], "Demo FDE A")
+    rt = await env.rel_type()
+    rel = (await _create(env, rt["key"], a["id"], b["id"])).json()
+    results = await asyncio.gather(
+        _end(env, rel, {"date": "2026-06-30", "precision": "day"}),
+        _end(env, rel, {"date": "2026-07-31", "precision": "day"}, who="admin"),
+    )
+    codes = sorted(r.status_code for r in results)
+    assert codes[0] == 200 and codes[1] in (409, 422), [r.text for r in results]
+    loser = next(r for r in results if r.status_code != 200)
+    assert loser.json()["type"] == "version_conflict" or (
+        loser.json()["code"] == "relationship_already_ended"
+    )
+    got = await env.client.get(f"{env.root}/relationships/{rel['id']}", headers=env.viewer.cookies)
+    assert got.json()["version"] == rel["version"] + 1
+
+
+async def test_end_from_unknown_end_is_allowed(env: Env) -> None:
+    person = await env.node_type("Person")
+    a, b = await env.node(person["key"], "Demo PM"), await env.node(person["key"], "Demo FDE A")
+    rt = await env.rel_type()
+    unknown_end = {"from": {"status": "unknown"}, "to": {"status": "unknown"}}
+    rel = (await _create(env, rt["key"], a["id"], b["id"], unknown_end)).json()
+    assert rel["validity"] == unknown_end
+    r = await _end(env, rel, {"date": "2026-06-01", "precision": "month"})
+    assert r.status_code == 200, r.text
+    assert r.json()["validity"]["to"] == {"date": "2026-06-01", "precision": "month"}
+
+
+async def test_as_of_with_foreign_node_404(client: AsyncClient, env: Env) -> None:
+    person = await env.node_type("Person")
+    a = await env.node(person["key"], "Demo PM")
+    outsider = await create_test_session("outsider@synthetic.test")
+    other_ws = await create_ws(client, outsider)
+    foreign = await client.get(
+        f"/api/v1/workspaces/{other_ws}/nodes/{a['id']}/relationships",
+        params={"as_of": "2026-04-15"},
+        headers=outsider.cookies,
+    )
+    missing = await client.get(
+        f"/api/v1/workspaces/{other_ws}/nodes/{uuid.uuid4()}/relationships",
+        params={"as_of": "2026-04-15"},
+        headers=outsider.cookies,
+    )
+    assert foreign.status_code == missing.status_code == 404
+    assert foreign.json() == missing.json()
+
+
+async def test_ended_follows_the_utc_date_whatever_the_session_timezone(env: Env) -> None:
+    """A far-east connection default (UTC+14) must not move "today": workspace_session pins UTC."""
+    from octopus.platform.db import app_engine
+
+    person = await env.node_type("Person")
+    a, b = await env.node(person["key"], "Demo PM"), await env.node(person["key"], "Demo FDE A")
+    c = await env.node(person["key"], "Demo SME")
+    rt = await env.rel_type()
+    utc_today = datetime.now(UTC).date().isoformat()
+    today_rel = (await _create(env, rt["key"], a["id"], b["id"])).json()
+    today_rel = (await _end(env, today_rel, {"date": utc_today, "precision": "day"})).json()
+    yesterday = (await _create(env, rt["key"], a["id"], c["id"])).json()
+    past = {"date": "2020-01-01", "precision": "day"}
+    yesterday = (await _end(env, yesterday, past)).json()
+
+    engine = app_engine()
+
+    def far_east(dbapi_connection: Any, _record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("SET TIME ZONE 'Pacific/Kiritimati'")
+        cursor.close()
+
+    await engine.dispose()
+    event.listen(engine.sync_engine, "connect", far_east)
+    try:
+        async with engine.connect() as raw:  # the connection default really is UTC+14
+            zone = (await raw.execute(text("SHOW TIME ZONE"))).scalar_one()
+            assert zone == "Pacific/Kiritimati"
+        got = await env.client.get(
+            f"{env.root}/relationships/{today_rel['id']}", headers=env.viewer.cookies
+        )
+        assert got.json()["ended"] is False  # the end day itself is still valid (inclusive)
+        listed = {x["id"]: x["ended"] for x in await env.node_rels(a["id"])}
+        assert listed == {today_rel["id"]: False, yesterday["id"]: True}
+        r = await env.client.get(
+            f"{env.root}/graph/edges",
+            params={"ids": ",".join([a["id"], b["id"], c["id"]])},
+            headers=env.viewer.cookies,
+        )
+        assert {e["id"] for e in r.json()["edges"]} == {today_rel["id"]}
+        from octopus.platform.db import workspace_session
+
+        async with workspace_session(uuid.UUID(env.ws), env.admin.user_id) as s:
+            row = (await s.execute(text("SELECT current_setting('TimeZone'), current_date"))).one()
+        assert row[0] == "UTC" and row[1].isoformat() == utc_today
+    finally:
+        event.remove(engine.sync_engine, "connect", far_east)
+        await engine.dispose()
