@@ -1,0 +1,83 @@
+"""Ontology tables (SQLAlchemy Core descriptions of migration 0003; DDL lives in Alembic).
+
+Used for column references in typed queries; all access is RLS-scoped via ``workspace_session``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+
+metadata: Final = MetaData()
+
+DATATYPES: Final = (
+    "short_text",
+    "long_text",
+    "number",
+    "percentage",
+    "money",
+    "boolean",
+    "date",
+    "date_range",
+    "single_select",
+    "multi_select",
+    "url",
+    "user_ref",
+)
+
+
+def _shared() -> list[Column[Any]]:
+    return [
+        Column("workspace_id", UUID(as_uuid=True), primary_key=True),
+        Column("id", UUID(as_uuid=True), primary_key=True),
+        Column("created_at", DateTime(timezone=True), nullable=False),
+        Column("created_by", UUID(as_uuid=True), nullable=False),
+        Column("updated_at", DateTime(timezone=True), nullable=False),
+        Column("updated_by", UUID(as_uuid=True), nullable=False),
+    ]
+
+
+node_type = Table(
+    "node_type",
+    metadata,
+    *_shared(),
+    Column("key", Text, nullable=False),
+    Column("label", Text, nullable=False),
+    Column("description", Text),
+    Column("icon", Text),
+    Column("color", Text),
+    Column("version", Integer, nullable=False),
+    Column("archived_at", DateTime(timezone=True)),
+    Column("distribution_default", Text, nullable=False),
+    UniqueConstraint("workspace_id", "key"),
+)
+
+property_def = Table(
+    "property_def",
+    metadata,
+    *_shared(),
+    Column("node_type_id", UUID(as_uuid=True), nullable=False),
+    Column("key", Text, nullable=False),
+    Column("label", Text, nullable=False),
+    Column("description", Text),
+    Column("datatype", Text, nullable=False),
+    Column("required_for_complete", Boolean, nullable=False),
+    Column("options", JSONB),
+    Column("constraints", JSONB, nullable=False),
+    Column("is_personal_data", Boolean, nullable=False),
+    Column("display_order", Integer),
+    Column("version", Integer, nullable=False),
+    Column("deprecated_at", DateTime(timezone=True)),
+    UniqueConstraint("workspace_id", "node_type_id", "key"),
+)

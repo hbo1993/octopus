@@ -1,0 +1,61 @@
+"""Graph instance tables (SQLAlchemy Core descriptions of migration 0003; DDL lives in Alembic)."""
+
+from __future__ import annotations
+
+from typing import Any, Final
+
+from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, Table, Text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+
+metadata: Final = MetaData()
+
+
+def _shared() -> list[Column[Any]]:
+    return [
+        Column("workspace_id", UUID(as_uuid=True), primary_key=True),
+        Column("id", UUID(as_uuid=True), primary_key=True),
+        Column("created_at", DateTime(timezone=True), nullable=False),
+        Column("created_by", UUID(as_uuid=True), nullable=False),
+        Column("updated_at", DateTime(timezone=True), nullable=False),
+        Column("updated_by", UUID(as_uuid=True), nullable=False),
+    ]
+
+
+def _claim() -> list[Column[Any]]:
+    """Minimal claim columns (DATA_MODEL §5.1). Enum columns are read as text."""
+    return [
+        Column("claim_type", Text, nullable=False),
+        Column("origin", Text, nullable=False),
+        Column("verification", Text, nullable=False),
+        Column("lifecycle", Text, nullable=False),
+        Column("distribution", Text, nullable=False),
+        Column("asserted_by", UUID(as_uuid=True), nullable=False),
+        Column("recorded_at", DateTime(timezone=True), nullable=False),
+        Column("superseded_by_id", UUID(as_uuid=True)),
+        Column("version", Integer, nullable=False),
+        Column("conformance", Text, nullable=False),
+        Column("conformance_issues", JSONB, nullable=False),
+    ]
+
+
+node = Table(
+    "node",
+    metadata,
+    *_shared(),
+    Column("node_type_id", UUID(as_uuid=True), nullable=False),
+    Column("display_name", Text, nullable=False),
+    Column("is_draft", Boolean, nullable=False),
+    Column("archived_at", DateTime(timezone=True)),
+    *_claim(),
+)
+
+property_value = Table(
+    "property_value",
+    metadata,
+    *_shared(),
+    Column("property_def_id", UUID(as_uuid=True), nullable=False),
+    Column("node_id", UUID(as_uuid=True), nullable=False),
+    Column("value_state", Text, nullable=False),
+    Column("value", JSONB),
+    *_claim(),
+)
