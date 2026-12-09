@@ -372,9 +372,13 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
             elevateNodesOnSelect={false}
             elevateEdgesOnSelect={false}
             onMove={(_, vp) => applyLod(vp.zoom)}
+            // React Flow's default attribution is a focusable link inside the aria-hidden wrapper; hide it (MIT
+            // licence allows it) and credit the library as plain, non-focusable text below instead.
+            proOptions={{ hideAttribution: true }}
           />
         </EdgeGlyphClickContext>
       </NodeInteractionContext>
+      <span className="oc-flow-credit">Graph rendering: React Flow</span>
     </div>
   )
 }

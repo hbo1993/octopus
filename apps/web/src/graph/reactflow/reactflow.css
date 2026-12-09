@@ -23,12 +23,18 @@
 .oc-flow .react-flow__nodesselection {
   display: none;
 }
-.oc-flow .react-flow__attribution {
+/* Library credit (plain text, outside the aria-hidden React Flow subtree; React Flow's linked panel is hidden). */
+.oc-flow-credit {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  z-index: 5;
+  padding: 0 3px;
   font-size: 9px;
-  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
-}
-.oc-flow .react-flow__attribution a {
   color: var(--fg-muted);
+  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+  pointer-events: none;
+  user-select: none;
 }
 
 /* ---------- Nodes ---------- */

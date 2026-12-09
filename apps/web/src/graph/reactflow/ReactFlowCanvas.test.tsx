@@ -233,5 +233,12 @@ describe("ReactFlowCanvas", () => {
     const descs = Array.from(surface.querySelectorAll('[id^="react-flow__node-desc"], [id^="react-flow__edge-desc"]'))
     descs.forEach((desc) => expect(desc).toHaveTextContent(/^$/))
     expect(surface.querySelector(".react-flow")).toHaveAttribute("aria-hidden", "true")
+    // Nothing focusable may sit inside the aria-hidden subtree (e.g. React Flow's attribution link).
+    expect(surface.querySelector('[aria-hidden="true"]')!.querySelector('a, button, input, [tabindex]:not([tabindex="-1"])')).toBeNull()
+    // The library credit stays visible as plain text outside the hidden subtree.
+    const credit = screen.getByText("Graph rendering: React Flow")
+    expect(credit.closest('[aria-hidden="true"]')).toBeNull()
+    expect(credit.closest("a, button")).toBeNull()
+    expect(credit).not.toHaveAttribute("tabindex")
   })
 })
