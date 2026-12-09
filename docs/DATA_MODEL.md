@@ -329,6 +329,7 @@ Each definition row has `version` for optimistic concurrency. Every committed de
 | zod schema | frontend compiler from the same `property_def` JSON | Form UX only. The backend stays authoritative |
 
 - **Two modes per type:** `draft` (all optional) and `complete` (required properties enforced). A node or association is `is_draft=true` when it was saved in draft mode or fails `complete` (L2, accepted). Draft nodes are visible and usable. They are flagged "incomplete".
+- **Save mode (M1.2, provisional decision 1).** `graph.create_node` / `graph.update_node` take `mode: "active" | "draft"` (default `active`). An active save that would leave a required property unknown is rejected before any write with `422 validation_failed`, one error per key: `loc ["properties", <key>]`, code `missing_required`, message `"<Label> is required for an active record. Fill it in or save as draft."`. A draft save is always accepted. Stored `is_draft = (mode == "draft") OR NOT complete`; a complete record saved as a draft stays a draft until it is saved active (an active save with no other change clears the flag, audited as field key `is_draft`). Node responses carry `missing_required` (unanswered required keys in display order). Ontology changes only ever set `is_draft`; making a property optional never clears it.
 - **Per-datatype value encoding** (`property_value.value`, JSONB):
 
 | Datatype | Canonical JSON | Validation notes |
@@ -336,14 +337,14 @@ Each definition row has `version` for optimistic concurrency. Every committed de
 | short_text / long_text | `"text"` | max length; long_text marked for the personal-data reminder in UI |
 | number | `"12.5"` (decimal string) | min/max/step; no implicit 0 |
 | percentage | `"50"` (decimal string, 0–100) | |
-| money | `{"amount":"1250000.00","currency":"CHF"}` | ISO 4217 active code (`fixtures/validation/currencies.json`), optional `currencies` allowlist; amount is a decimal string stored canonical like `number`, with at most the currency's minor units; optional min/max |
+| money | `{"amount":"1250000","currency":"CHF"}` (stored canonical; input `"1250000.00"` is accepted and stored as `"1250000"`) | ISO 4217 active code (`fixtures/validation/currencies.json`), optional `currencies` allowlist; amount is a decimal string stored canonical like `number`, with at most the currency's minor units; optional min/max |
 | boolean | `true` | |
 | date | `{"date":"2026-03-01","precision":"month"}` | precision ∈ day, month, quarter, year |
 | date_range | `{"from":{date,precision}\|{"status":"unknown"}, "to":{…}\|{"status":"open"\|"unknown"}}` | from ≤ to, comparing the first day of `from`'s precision period with the last day of `to`'s (`range_order`); `open` only on `to` (`invalid_bound`) |
 | single_select | `"fde"` (option key) | key must exist; deprecated keys accepted on read and flagged, rejected on new write |
 | multi_select | `["fde","pm"]` | distinct keys |
 | url | `"https://…"` | http/https only, no rendering of remote content |
-| user_ref | `"<user uuid>"` | canonical lowercase UUID; member at write time (`not_a_member`); former members retained (an unchanged value passes) |
+| user_ref | `"<user uuid>"` | canonical lowercase UUID (uppercase is `invalid_format`); member at write time (`not_a_member`); former members retained (an unchanged value passes) and flagged `former_member: true` on read (membership of the active workspace only; no other user data is added) |
 
 - **Write hygiene (CP2 review).** `number`/`percentage` strings are stored canonical (no leading zeros, no trailing fractional zeros, `-0` becomes `0`), so `"1.0"` and `"1"` are the same value. A `value` state with `""`/whitespace-only text, an empty URL or `[]` is rejected with `use_empty_state` (send `empty`). Text values and labels reject C0 control characters and lone surrogates (`invalid_characters`); only `long_text` values and descriptions allow TAB, LF and CR. URLs with userinfo (`user:pass@`) are rejected.
 - **Unknown, empty and explicit none** (`property_value.value_state`):
@@ -730,7 +731,7 @@ All ontology changes are commands. Safe changes apply directly (admin). Migratio
 | Change | Mechanics |
 |---|---|
 | Add optional property, rename label, add option, widen endpoints | Update definition + revision; no data touched |
-| Make required | Preview the count of non-draft nodes missing the value; on apply those nodes become `is_draft=true` with issue `missing_required:<key>`. Nothing is rejected retroactively |
+| Make required | Preview the count of non-draft nodes missing the value; on apply those nodes become `is_draft=true` with issue `missing_required:<key>`. Nothing is rejected retroactively. Making a property optional again never clears `is_draft` (only an active save does) |
 | Change datatype | Preview runs the coercion per value: convertible values are superseded with the coerced value (the original stays in the superseded row), and the rest stay as they are, `non_conforming:datatype_mismatch` |
 | Narrow endpoints or cardinality | Violating relationships listed and kept, flagged `non_conforming:endpoint` / `cardinality` |
 | Remove option or property in use | `deprecated=true` / `deprecated_at`; values readable and flagged `deprecated_option`; new writes rejected |

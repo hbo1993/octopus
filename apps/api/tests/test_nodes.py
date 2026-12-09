@@ -21,10 +21,19 @@ NONE = {"state": "none"}
 
 
 class Env:
-    def __init__(self, client: AsyncClient, admin: SignedInUser, editor: SignedInUser, ws: str):
+    def __init__(
+        self,
+        client: AsyncClient,
+        admin: SignedInUser,
+        editor: SignedInUser,
+        ws: str,
+        mode: str | None = None,
+    ):
         self.client, self.admin, self.editor, self.ws = client, admin, editor, ws
         self.root = f"/api/v1/workspaces/{ws}"
         self.types: dict[str, str] = {}
+        # Save mode sent on node create/update; None sends nothing (the API default, active).
+        self.mode = mode
 
     async def admin_post(self, path: str, json: Any = None, version: int | None = None) -> Any:
         h = dict(self.admin.headers)
@@ -48,20 +57,34 @@ class Env:
         ).json()[-1] | {"id": nt["id"], "key": nt["key"]}
 
     async def create(
-        self, type_key: str, name: str, props: dict[str, Any] | None = None, who: str = "editor"
+        self,
+        type_key: str,
+        name: str,
+        props: dict[str, Any] | None = None,
+        who: str = "editor",
+        mode: str | None = None,
     ) -> Any:
         user = self.editor if who == "editor" else self.admin
-        return await self.client.post(
-            f"{self.root}/nodes",
-            json={"node_type_key": type_key, "display_name": name, "properties": props or {}},
-            headers=user.headers,
-        )
+        body: dict[str, Any] = {"node_type_key": type_key, "display_name": name}
+        body["properties"] = props or {}
+        if (mode := mode or self.mode) is not None:
+            body["mode"] = mode
+        return await self.client.post(f"{self.root}/nodes", json=body, headers=user.headers)
 
-    async def patch(self, node_id: str, body: Any, version: int | None, who: str = "editor") -> Any:
+    async def patch(
+        self,
+        node_id: str,
+        body: Any,
+        version: int | None,
+        who: str = "editor",
+        mode: str | None = None,
+    ) -> Any:
         user = self.editor if who == "editor" else self.admin
         h = dict(user.headers)
         if version is not None:
             h["If-Match"] = f'"{version}"'
+        if (mode := mode or self.mode) is not None and isinstance(body, dict):
+            body = {**body, "mode": mode}  # pyright: ignore[reportUnknownVariableType]
         return await self.client.patch(f"{self.root}/nodes/{node_id}", json=body, headers=h)
 
     async def act(self, node_id: str, action: str, version: int) -> Any:
@@ -88,7 +111,10 @@ async def env(client: AsyncClient) -> Env:
         headers=admin.headers,
     )
     assert r.status_code == 201, r.text
-    return Env(client, admin, editor, ws)
+    # The CP2 suites below exercise validation, concurrency and audit on a type with a required
+    # property, mostly on incomplete records, so they save as drafts (the CP2 lenient save).
+    # Active-save rejection is covered in test_nodes_save_mode.py.
+    return Env(client, admin, editor, ws, mode="draft")
 
 
 STAKEHOLDER_PROPS: list[dict[str, Any]] = [
@@ -163,7 +189,9 @@ async def test_draft_when_required_missing_and_complete_when_filled(
 ) -> None:
     node = (await env.create(stake["key"], "Draftee")).json()
     assert node["is_draft"] is True
-    r = await env.patch(node["id"], {"properties": {"title": val("Lead")}}, node["version"])
+    r = await env.patch(
+        node["id"], {"properties": {"title": val("Lead")}}, node["version"], mode="active"
+    )
     assert r.status_code == 200, r.text
     assert r.json()["is_draft"] is False
     assert r.json()["version"] == 2
@@ -514,7 +542,7 @@ async def test_create_rolls_back_atomically(
 
 
 async def test_required_flag_recomputes_draft(env: Env, stake: dict[str, Any]) -> None:
-    node = (await env.create(stake["key"], "Flag", {"title": val("t")})).json()
+    node = (await env.create(stake["key"], "Flag", {"title": val("t")}, mode="active")).json()
     assert node["is_draft"] is False
     budget = next(p for p in stake["properties"] if p["key"] == "budget")
     r = await env.admin_patch(
@@ -532,7 +560,10 @@ async def test_required_flag_recomputes_draft(env: Env, stake: dict[str, Any]) -
         {"required_for_complete": False},
         r.json()["version"],
     )
-    assert (await env.get(node["id"])).json()["is_draft"] is False
+    # M1.2 decision 1: loosening never clears a draft; only an active save does.
+    assert (await env.get(node["id"])).json()["is_draft"] is True
+    r = await env.patch(node["id"], {}, 1, mode="active")
+    assert r.status_code == 200 and r.json()["is_draft"] is False
 
 
 async def test_display_name_validation(env: Env, stake: dict[str, Any]) -> None:

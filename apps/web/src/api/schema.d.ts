@@ -666,9 +666,19 @@ export interface components {
         CreateNodeIn: {
             /** Display Name */
             display_name: string;
+            /**
+             * Mode
+             * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
+             * @default active
+             * @enum {string}
+             */
+            mode: "active" | "draft";
             /** Node Type Key */
             node_type_key: string;
-            /** Properties */
+            /**
+             * Properties
+             * @description Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.
+             */
             properties?: {
                 [key: string]: components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"];
             };
@@ -913,6 +923,11 @@ export interface components {
             is_draft: boolean;
             /** Lifecycle */
             lifecycle: string;
+            /**
+             * Missing Required
+             * @description Required property keys without an answer (unknown), in display order; empty when the record is complete.
+             */
+            missing_required: string[];
             /** Properties */
             properties: {
                 [key: string]: components["schemas"]["PropertyValueOut"];
@@ -1088,6 +1103,11 @@ export interface components {
             /** Deprecated Option */
             deprecated_option?: boolean | null;
             /**
+             * Former Member
+             * @description Present (true) only on a `user_ref` value whose user is no longer a member of this workspace. The value is retained; writing that user anew is `not_a_member`.
+             */
+            former_member?: boolean | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -1097,7 +1117,10 @@ export interface components {
              * @enum {string}
              */
             state: "value" | "empty" | "none";
-            /** Value */
+            /**
+             * Value
+             * @description Present only when state is `value`. A `user_ref` value is a lowercase UUID string (uppercase input is rejected with `invalid_format`).
+             */
             value?: unknown;
             /** Version */
             version: number;
@@ -1226,7 +1249,17 @@ export interface components {
         UpdateNodeIn: {
             /** Display Name */
             display_name?: string | null;
-            /** Properties */
+            /**
+             * Mode
+             * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
+             * @default active
+             * @enum {string}
+             */
+            mode: "active" | "draft";
+            /**
+             * Properties
+             * @description Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.
+             */
             properties?: {
                 [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };

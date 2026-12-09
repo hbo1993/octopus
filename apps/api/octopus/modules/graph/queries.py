@@ -106,7 +106,12 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
             await session.execute(
                 text(
                     "SELECT pv.id, pv.value_state, pv.value, pv.version, pv.conformance, "
-                    "pd.key, pd.datatype, pd.options FROM property_value pv "
+                    "pd.key, pd.datatype, pd.options, "
+                    # user_ref: is the stored user still a member of *this* workspace?
+                    "(pd.datatype = 'user_ref' AND pv.value_state = 'value' AND NOT EXISTS ("
+                    "SELECT 1 FROM membership m WHERE m.workspace_id = pv.workspace_id "
+                    "AND m.user_id::text = pv.value #>> '{}')) AS former_member "
+                    "FROM property_value pv "
                     "JOIN property_def pd ON pd.workspace_id = pv.workspace_id "
                     "AND pd.id = pv.property_def_id "
                     "WHERE pv.workspace_id = :ws AND pv.node_id = :id "
@@ -119,6 +124,16 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         .all()
     )
     props = {v["key"]: _property_out(v) for v in values}
+    required = (
+        await session.execute(
+            text(
+                "SELECT key FROM property_def WHERE workspace_id = :ws AND node_type_id = :nt "
+                "AND required_for_complete AND deprecated_at IS NULL "
+                "ORDER BY display_order ASC NULLS LAST, key"
+            ),
+            {"ws": workspace_id, "nt": row["type_id"]},
+        )
+    ).scalars()
     return NodeOut(
         **_summary(row).model_dump(),
         claim=ClaimOut(
@@ -131,6 +146,7 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
             recorded_at=row["recorded_at"],
         ),
         properties=props,
+        missing_required=[k for k in required if k not in props],
         created_at=row["created_at"],
     )
 
@@ -149,6 +165,7 @@ def _property_out(v: Any) -> PropertyValueOut:
         version=v["version"],
         conformance=v["conformance"],
         deprecated_option=deprecated,
+        former_member=True if v["former_member"] else None,
     )
 
 

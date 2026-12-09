@@ -636,11 +636,16 @@ async def handle_add_property_def(
 
 
 async def _recompute_drafts(session: AsyncSession, ws: UUID, node_type_id: UUID) -> None:
-    """is_draft = some required property has no active value row (unknown is not an answer)."""
+    """Mark nodes that are now incomplete as drafts (unknown is not an answer).
+
+    Monotone: it never clears ``is_draft``. A draft leaves draft only through an active save
+    (M1.2 decision 1), so loosening a requirement cannot silently publish a record its author
+    saved as a draft.
+    """
     required = sorted((await build_compiled(session, ws, node_type_id)).required_keys)
     await session.execute(
         text(
-            "UPDATE node n SET is_draft = (cardinality(CAST(:keys AS text[])) > ("
+            "UPDATE node n SET is_draft = n.is_draft OR (cardinality(CAST(:keys AS text[])) > ("
             "  SELECT count(*) FROM property_value pv "
             "  JOIN property_def pd ON pd.workspace_id = pv.workspace_id "
             "   AND pd.id = pv.property_def_id "

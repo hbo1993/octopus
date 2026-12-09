@@ -648,6 +648,25 @@ class CompiledType:
         """
         return all(key in active for key in self.required_keys)
 
+    def missing_required(self, active: Mapping[str, Any]) -> list[str]:
+        """Required keys without an active answer, in the definitions' display order."""
+        return [k for k, d in self._defs.items() if d.required_for_complete and k not in active]
+
+    def missing_required_errors(self, active: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """One ``missing_required`` error per unanswered required key (active save, decision 1).
+
+        The message names the definition's label (ontology configuration, not a record value).
+        """
+        return [
+            {
+                "loc": ["properties", key],
+                "code": "missing_required",
+                "msg": f"{self._defs[key].label} is required for an active record. "
+                "Fill it in or save as draft.",
+            }
+            for key in self.missing_required(active)
+        ]
+
 
 def _translate(exc: ValidationError) -> list[dict[str, Any]]:
     """Reduce pydantic errors to loc/code/msg. Never copies ``input`` or ``ctx``."""

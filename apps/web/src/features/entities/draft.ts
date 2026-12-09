@@ -47,6 +47,15 @@ export function missingRequired(defs: PropertyDef[], properties: Record<string, 
   })
 }
 
+/**
+ * Save mode that keeps today's (CP2) behaviour until the explicit draft/active choice lands in the
+ * UI (M1.2 Task 5): save active when every required property is answered after the save, else
+ * as a draft. The server rejects an active save that leaves a required property unknown.
+ */
+export function implicitSaveMode(defs: PropertyDef[], draftFor: (def: PropertyDef) => Draft): "active" | "draft" {
+  return defs.every((d) => !d.required_for_complete || draftFor(d) !== null) ? "active" : "draft"
+}
+
 const QUARTER_STARTS = ["01", "04", "07", "10"]
 
 /** Snap an ISO date to the first day of its period so the value is canonical for the precision. */

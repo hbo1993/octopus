@@ -75,6 +75,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         node_type_key=body.node_type_key,
         display_name=body.display_name,
         properties=body.properties,
+        mode=body.mode,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_create_node)).value
     return out
@@ -87,6 +88,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         expected_version=parse_if_match(request),
         display_name=body.display_name,
         properties=body.properties,
+        mode=body.mode,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_update_node)).value
     return out

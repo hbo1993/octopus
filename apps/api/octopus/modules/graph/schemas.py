@@ -15,6 +15,20 @@ DisplayName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300), NoControl
 ]
 Lifecycle = Literal["active", "archived"]
+SaveMode = Annotated[
+    Literal["active", "draft"],
+    Field(
+        description=(
+            "Save mode. `active` (default) rejects the write with one `missing_required` error "
+            "per required property left unanswered (unknown); `draft` is always accepted. A "
+            "record saved as a draft stays a draft until it is saved active."
+        )
+    ),
+]
+PROPERTIES_DOC = (
+    "Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase "
+    "hyphenated UUID; an uppercase UUID is rejected with `invalid_format`."
+)
 
 
 class _In(BaseModel):
@@ -24,14 +38,20 @@ class _In(BaseModel):
 class CreateNodeIn(_In):
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName
-    properties: PropertyInputs = Field(default_factory=lambda: dict[str, PropertyInput]())
+    properties: PropertyInputs = Field(
+        default_factory=lambda: dict[str, PropertyInput](), description=PROPERTIES_DOC
+    )
+    mode: SaveMode = "active"
 
 
 class UpdateNodeIn(_In):
     """Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep."""
 
     display_name: DisplayName | None = None
-    properties: PropertyPatches = Field(default_factory=lambda: dict[str, PropertyInput | None]())
+    properties: PropertyPatches = Field(
+        default_factory=lambda: dict[str, PropertyInput | None](), description=PROPERTIES_DOC
+    )
+    mode: SaveMode = "active"
 
 
 class TypeRef(BaseModel):
@@ -53,10 +73,23 @@ class ClaimOut(BaseModel):
 class PropertyValueOut(BaseModel):
     id: UUID
     state: Literal["value", "empty", "none"]
-    value: Any = None  # present only when state == "value"
+    value: Any = Field(
+        default=None,
+        description=(
+            "Present only when state is `value`. A `user_ref` value is a lowercase UUID string "
+            "(uppercase input is rejected with `invalid_format`)."
+        ),
+    )
     version: int
     conformance: str
     deprecated_option: bool | None = None  # present (true) only for a deprecated select option
+    former_member: bool | None = Field(
+        default=None,
+        description=(
+            "Present (true) only on a `user_ref` value whose user is no longer a member of this "
+            "workspace. The value is retained; writing that user anew is `not_a_member`."
+        ),
+    )
 
 
 class NodeSummary(BaseModel):
@@ -77,6 +110,12 @@ class NodePage(BaseModel):
 class NodeOut(NodeSummary):
     claim: ClaimOut
     properties: dict[str, PropertyValueOut]
+    missing_required: list[str] = Field(
+        description=(
+            "Required property keys without an answer (unknown), in display order; empty when "
+            "the record is complete."
+        )
+    )
     created_at: datetime
 
 

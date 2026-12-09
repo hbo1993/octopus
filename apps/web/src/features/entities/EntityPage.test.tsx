@@ -79,6 +79,7 @@ function node(overrides: Partial<Node> = {}): Node {
       delta: { id: "a3", state: "value", value: "12.5", version: 1, conformance: "ok" },
       sector: { id: "a4", state: "value", value: "legacy", version: 1, conformance: "ok", deprecated_option: true },
     },
+    missing_required: [],
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
     ...overrides,
@@ -179,7 +180,7 @@ describe("EntityPage", () => {
     const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
     expect(patch.headers.get("If-Match")).toBe('"4"')
     // only changed properties are sent; the untouched deprecated option is not re-submitted
-    expect(await patch.clone().json()).toEqual({ properties: { alpha: { state: "value", value: "My unsaved note" } } })
+    expect(await patch.clone().json()).toEqual({ properties: { alpha: { state: "value", value: "My unsaved note" } } , mode: "active" })
     expect(screen.getByRole("textbox", { name: "Alpha" })).toHaveValue("My unsaved note")
 
     reloaded = true
@@ -195,7 +196,7 @@ describe("EntityPage", () => {
     await waitFor(() => expect(patches).toBe(2))
     const second = fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")[1][0]
     expect(second.headers.get("If-Match")).toBe('"5"')
-    expect(await second.clone().json()).toEqual({ properties: { alpha: { state: "value", value: "My unsaved note" } } })
+    expect(await second.clone().json()).toEqual({ properties: { alpha: { state: "value", value: "My unsaved note" } } , mode: "active" })
   })
 
   it("shows the personal-data reminder on a personal long_text field", async () => {
@@ -327,7 +328,7 @@ describe("EntityPage", () => {
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
     const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
-    expect(await patch.clone().json()).toEqual({ properties: { alpha: { state: "none" } } })
+    expect(await patch.clone().json()).toEqual({ properties: { alpha: { state: "none" } } , mode: "active" })
   })
 
   it("saves a multi-select that keeps a stored deprecated option while adding a new one", async () => {
@@ -360,7 +361,7 @@ describe("EntityPage", () => {
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
     const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
-    expect(await patch.clone().json()).toEqual({ properties: { tags: { state: "value", value: ["legacy", "energy"] } } })
+    expect(await patch.clone().json()).toEqual({ properties: { tags: { state: "value", value: ["legacy", "energy"] } } , mode: "active" })
   })
 
   it("archived entity is read-only until restored", async () => {

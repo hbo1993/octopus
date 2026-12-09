@@ -8,7 +8,11 @@ validator, authorization from the command bus. Rules:
 * Overwrite = supersede: a new active row is inserted and the old row becomes ``superseded``
   (``superseded_by_id``). Clear = the old row becomes ``archived``; unknown has no row.
 * Unchanged values are no-ops. If nothing changes there is no version bump and no audit event.
-* Audit ``field_keys`` hold property keys (and ``display_name`` / ``lifecycle``), never values.
+* Audit ``field_keys`` hold property keys (and ``display_name`` / ``lifecycle`` / ``is_draft``),
+  never values.
+* Save mode (plan M1.2 decision 1): ``active`` (default) rejects a write that would leave a
+  required property unanswered with one ``missing_required`` error per key, before any write;
+  ``draft`` is always accepted. Stored ``is_draft = mode == "draft" or not complete``.
 * New rows are stamped with the definitions' distribution defaults (ADR-0002): a node with its
   type's default, a value with the most restrictive of its property's and its node type's
   default, a relationship with its type's default. A superseding value never becomes less
@@ -19,7 +23,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 from uuid import UUID, uuid4
 
 from pydantic import Field
@@ -40,6 +44,7 @@ from octopus.modules.ontology.compiler import (
 from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 
 type Parsed = dict[str, Any]  # {"state": ..., "value": ...} as validated by the compiler
+type SaveMode = Literal["active", "draft"]
 
 
 class CreateNode(Command):
@@ -47,6 +52,7 @@ class CreateNode(Command):
     node_type_key: str
     display_name: DisplayName
     properties: PropertyInputs = Field(default_factory=lambda: dict[str, PropertyInput]())
+    mode: SaveMode = "active"
 
 
 class UpdateNode(Command):
@@ -57,6 +63,7 @@ class UpdateNode(Command):
     expected_version: int
     display_name: DisplayName | None = None
     properties: PropertyPatches = Field(default_factory=lambda: dict[str, PropertyInput | None]())
+    mode: SaveMode = "active"
 
 
 class ArchiveNode(Command):
@@ -87,6 +94,13 @@ def _same(state: str, old: Any, new: Any) -> bool:
     if isinstance(old, list) and isinstance(new, list):  # multi_select: order is not meaning
         return sorted(old) == sorted(new)  # pyright: ignore[reportUnknownArgumentType]
     return bool(old == new)
+
+
+def _check_save_mode(compiled: CompiledType, mode: SaveMode, answered: dict[str, Any]) -> None:
+    """Active save: every required key must be answered (value, empty or none). Call before any
+    write so a rejected save leaves nothing behind."""
+    if mode == "active" and (errors := compiled.missing_required_errors(answered)):
+        raise ValidationFailed(errors=errors)
 
 
 async def _member_ids(session: AsyncSession, ws: UUID, compiled: CompiledType) -> frozenset[UUID]:
@@ -189,6 +203,7 @@ async def handle_create_node(
     parsed = compiled.validate_inputs(
         _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
     )
+    _check_save_mode(compiled, cmd.mode, parsed)
     defs = await _defs(session, ws, nt["id"])
 
     node_id = uuid4()
@@ -204,7 +219,7 @@ async def handle_create_node(
             "id": node_id,
             "nt": nt["id"],
             "name": cmd.display_name,
-            "draft": not compiled.is_complete({k: True for k in parsed}),
+            "draft": cmd.mode == "draft" or not compiled.is_complete(parsed),
             "dist": nt["distribution"],
             "uid": ctx.user_id,
         },
@@ -341,6 +356,11 @@ async def handle_update_node(
         mode="draft",
         member_ids=await _member_ids(session, ws, compiled),
     )
+    answered: dict[str, Any] = {**active, **parsed}
+    for key, value in parsed.items():
+        if value is None:
+            answered.pop(key)
+    _check_save_mode(compiled, cmd.mode, answered)
     defs = await _defs(session, ws, node["node_type_id"])
 
     changed: list[str] = []
@@ -363,7 +383,9 @@ async def handle_update_node(
             else:
                 active[key] = {**wanted, "value_state": wanted["state"]}
     renamed = cmd.display_name is not None and cmd.display_name != node["display_name"]
-    if not changed and not renamed:
+    draft = cmd.mode == "draft" or not compiled.is_complete(active)
+    redrafted = draft != node["is_draft"]
+    if not changed and not renamed and not redrafted:
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
         )
@@ -374,7 +396,7 @@ async def handle_update_node(
         ),
         {
             "name": cmd.display_name if renamed else node["display_name"],
-            "draft": not compiled.is_complete(active),
+            "draft": draft,
             "uid": ctx.user_id,
             "ws": ws,
             "id": cmd.node_id,
@@ -383,7 +405,9 @@ async def handle_update_node(
     return CommandResult(
         value=await fetch_node(session, ws, cmd.node_id),
         target_ids=[cmd.node_id],
-        field_keys=(["display_name"] if renamed else []) + changed,
+        field_keys=(["display_name"] if renamed else [])
+        + changed
+        + (["is_draft"] if redrafted else []),
     )
 
 

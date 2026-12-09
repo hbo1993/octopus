@@ -12,7 +12,7 @@ import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 
 import { mapFieldErrors, useCreateNode } from "./api"
-import { validateDraft, type Draft } from "./draft"
+import { implicitSaveMode, validateDraft, type Draft } from "./draft"
 import { PropertyField } from "./PropertyField"
 
 export const DISPLAY_NAME_MAX = 300
@@ -89,7 +89,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       const draft = drafts[def.key] ?? null
       if (draft !== null) properties[def.key] = draft
     }
-    const body: NodeCreate = { node_type_key: nodeType.key, display_name: trimmed, properties }
+    const mode = implicitSaveMode(defs, (d) => drafts[d.key] ?? null)
+    const body: NodeCreate = { node_type_key: nodeType.key, display_name: trimmed, properties, mode }
     create.mutate(body, {
       onSuccess: (node) => {
         toast.success(node.is_draft ? `Saved ${node.display_name} as incomplete` : `Created ${node.display_name}`, {

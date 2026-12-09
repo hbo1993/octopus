@@ -497,7 +497,14 @@ async def test_required_flag_recomputes_draft(env: Env, owner_db: OwnerDB) -> No
         {"required_for_complete": False},
         r.json()["version"],
     )
-    assert not any((await drafts()).values())
+    # M1.2 decision 1: loosening a requirement never clears a draft (only an active save does).
+    assert await drafts() == {
+        "filled": False,
+        "none": False,
+        "empty_state": False,
+        "unknown": True,
+        "superseded": True,
+    }
     # Adding a new required property makes every node incomplete.
     r = await env.add_prop(nt["id"], "Must", "boolean", required_for_complete=True)
     assert r.status_code == 201

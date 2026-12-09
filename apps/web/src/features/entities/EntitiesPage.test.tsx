@@ -136,7 +136,7 @@ describe("EntitiesPage", () => {
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
     const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
-    expect(await post.clone().json()).toEqual({ node_type_key: "organisation", display_name: "Synthetic Org New", properties: { region: { state: "value", value: "Nordics" } } })
+    expect(await post.clone().json()).toEqual({ node_type_key: "organisation", display_name: "Synthetic Org New", properties: { region: { state: "value", value: "Nordics" } }, mode: "active" })
   })
 
   it("does not offer archived types in the filter or the New entity picker", async () => {

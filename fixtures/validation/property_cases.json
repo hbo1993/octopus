@@ -2688,6 +2688,61 @@
   "code": "invalid_type"
  },
  {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2028-02-29",
+     "precision": "day"
+    },
+    "to": {
+     "date": "2028-02-01",
+     "precision": "month"
+    }
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2027-02-29",
+     "precision": "day"
+    },
+    "to": {
+     "status": "open"
+    }
+   }
+  },
+  "valid": false,
+  "code": "invalid_bound"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2028-03-01",
+     "precision": "day"
+    },
+    "to": {
+     "date": "2028-02-01",
+     "precision": "month"
+    }
+   }
+  },
+  "valid": false,
+  "code": "range_order"
+ },
+ {
   "datatype": "user_ref",
   "constraints": {},
   "input": {

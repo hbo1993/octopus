@@ -29,7 +29,7 @@ import { useWorkspace } from "@/features/workspaces/api"
 
 import { mapFieldErrors, useNode, useSetNodeArchived, useUpdateNode } from "./api"
 import { DISPLAY_NAME_MAX } from "./CreateEntityDialog"
-import { draftFromServer, missingRequired, sameDraft, validateDraft, type Draft } from "./draft"
+import { draftFromServer, implicitSaveMode, missingRequired, sameDraft, validateDraft, type Draft } from "./draft"
 import { PropertyField } from "./PropertyField"
 import { PropertyValueView } from "./PropertyValueView"
 
@@ -135,14 +135,14 @@ function EntityView({
       return
     }
     if (changed.some((d) => validateDraft(d, edits[d.key], node.properties[d.key]))) return
-    const body: NodeUpdate = {}
+    const body: NodeUpdate = { mode: implicitSaveMode(defs, draftFor) }
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (changed.length) {
       const properties: Record<string, PropertyInput | null> = {}
       for (const d of changed) properties[d.key] = edits[d.key]
       body.properties = properties
     }
-    if (Object.keys(body).length === 0) return stopEditing()
+    if (body.display_name === undefined && body.properties === undefined) return stopEditing()
     update.mutate(
       { node, body },
       {
