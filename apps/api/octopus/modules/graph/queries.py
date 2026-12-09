@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 from typing import Any, cast
 from uuid import UUID
@@ -14,12 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.schemas import (
+    IMPACT_RELATIONSHIP_LIMIT,
     ClaimOut,
     EndpointRef,
     GraphEdges,
     Neighbourhood,
     NeighbourhoodEdge,
     NeighbourhoodNode,
+    NodeImpact,
     NodeOut,
     NodePage,
     NodeRelationshipOut,
@@ -335,34 +338,44 @@ async def _list_node_relationships(
         ).scalar_one_or_none()
         if exists is None:
             raise NotFound()
-        rows = (
-            (
-                await s.execute(
-                    text(
-                        "SELECT r.id, r.source_id, r.lifecycle, r.version, rt.id AS rt_id, "
-                        "rt.key AS rt_key, rt.is_symmetric, rt.forward_label, rt.inverse_label, "
-                        "o.id AS o_id, o.display_name AS o_name, "
-                        "ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
-                        "ot.color AS ot_color "
-                        "FROM relationship r "
-                        "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
-                        "AND rt.id = r.relationship_type_id "
-                        "JOIN node me ON me.workspace_id = r.workspace_id AND me.id = :n "
-                        "JOIN node o ON o.workspace_id = r.workspace_id "
-                        "AND o.id = CASE WHEN r.source_id = :n THEN r.target_id "
-                        "ELSE r.source_id END "
-                        "JOIN node_type ot ON ot.workspace_id = o.workspace_id "
-                        "AND ot.id = o.node_type_id "
-                        "WHERE r.workspace_id = :ws AND (r.source_id = :n OR r.target_id = :n) "
-                        "AND (:inc OR (r.lifecycle = 'active' AND me.lifecycle = 'active' "
-                        "AND o.lifecycle = 'active'))"
-                    ),
-                    {"ws": ws, "n": node_id, "inc": include_archived},
-                )
+        return await _incident_relationships(s, ws, node_id, include_archived=include_archived)
+
+
+async def _incident_relationships(
+    s: AsyncSession, ws: UUID, node_id: UUID, *, include_archived: bool
+) -> list[NodeRelationshipOut]:
+    """The node's relationships from its point of view, sorted by label, other name, id.
+
+    ``include_archived=False`` keeps only active relationships between two active nodes; with
+    ``True`` every lifecycle is returned (the impact preview relies on that)."""
+    rows = (
+        (
+            await s.execute(
+                text(
+                    "SELECT r.id, r.source_id, r.lifecycle, r.version, rt.id AS rt_id, "
+                    "rt.key AS rt_key, rt.is_symmetric, rt.forward_label, rt.inverse_label, "
+                    "o.id AS o_id, o.display_name AS o_name, "
+                    "ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
+                    "ot.color AS ot_color "
+                    "FROM relationship r "
+                    "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
+                    "AND rt.id = r.relationship_type_id "
+                    "JOIN node me ON me.workspace_id = r.workspace_id AND me.id = :n "
+                    "JOIN node o ON o.workspace_id = r.workspace_id "
+                    "AND o.id = CASE WHEN r.source_id = :n THEN r.target_id "
+                    "ELSE r.source_id END "
+                    "JOIN node_type ot ON ot.workspace_id = o.workspace_id "
+                    "AND ot.id = o.node_type_id "
+                    "WHERE r.workspace_id = :ws AND (r.source_id = :n OR r.target_id = :n) "
+                    "AND (:inc OR (r.lifecycle = 'active' AND me.lifecycle = 'active' "
+                    "AND o.lifecycle = 'active'))"
+                ),
+                {"ws": ws, "n": node_id, "inc": include_archived},
             )
-            .mappings()
-            .all()
         )
+        .mappings()
+        .all()
+    )
     out: list[NodeRelationshipOut] = []
     for r in rows:
         if r["is_symmetric"]:
@@ -390,6 +403,55 @@ async def _list_node_relationships(
         )
     out.sort(key=lambda x: (x.label.lower(), x.other.display_name.lower(), str(x.id)))
     return out
+
+
+# --- Archive / delete impact (G01) ----------------------------------------------------------
+
+
+def impact_fingerprint(node_id: UUID, node_version: int, rels: list[tuple[UUID, int]]) -> str:
+    """SHA-256 hex over the node, its version and the sorted (relationship id, version) pairs.
+
+    The delete command recomputes it under the node's row lock; any difference means the user
+    confirmed a different set of rows than the one that would be deleted (``preview_stale``)."""
+    lines = [f"{node_id}:{node_version}", *(f"{r}:{v}" for r, v in sorted(rels, key=_pair_key))]
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def _pair_key(pair: tuple[UUID, int]) -> str:
+    return str(pair[0])
+
+
+async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: UUID) -> NodeImpact:
+    version = (
+        await session.execute(
+            text("SELECT version FROM node WHERE workspace_id = :ws AND id = :n"),
+            {"ws": workspace_id, "n": node_id},
+        )
+    ).scalar_one_or_none()
+    if version is None:
+        raise NotFound()
+    rels = await _incident_relationships(session, workspace_id, node_id, include_archived=True)
+    return NodeImpact(
+        node_id=node_id,
+        version=version,
+        relationship_count=len(rels),
+        active_relationship_count=sum(1 for r in rels if r.lifecycle == "active"),
+        relationships=rels[:IMPACT_RELATIONSHIP_LIMIT],
+        evidence_count=0,  # evidence arrives with M1.6
+        fingerprint=impact_fingerprint(node_id, version, [(r.id, r.version) for r in rels]),
+    )
+
+
+async def node_impact(ctx: WorkspaceContext, node_id: UUID) -> NodeImpact:
+    try:
+        async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+            assert ctx.workspace_id is not None
+            await s.execute(text(TIMEOUT_SQL))
+            return await fetch_node_impact(s, ctx.workspace_id, node_id)
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
+            raise TraversalTimeout() from None
+        raise
 
 
 # --- Neighbourhood -------------------------------------------------------------------------

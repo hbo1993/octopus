@@ -21,6 +21,7 @@ export const entityKeys = {
   all: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "nodes"] as const,
   list: (workspaceId: string, filters: EntityFilters) => [...entityKeys.all(workspaceId), "list", filters] as const,
   detail: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "detail", nodeId] as const,
+  impact: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "impact", nodeId] as const,
 }
 
 export function useNodes(workspaceId: string, filters: EntityFilters, options: { enabled?: boolean } = {}) {
@@ -113,6 +114,48 @@ export function useSetNodeArchived(workspaceId: string) {
       )
     },
     onSuccess: after,
+  })
+}
+
+/**
+ * Archive/delete preview: incident relationships (all lifecycles, capped server-side), counts and the
+ * fingerprint the delete must echo. Always fetched fresh when a dialog opens; the server decides the
+ * cascade, the UI only renders it.
+ */
+export function useNodeImpact(workspaceId: string, nodeId: string, { enabled }: { enabled: boolean }) {
+  return useQuery({
+    enabled,
+    queryKey: entityKeys.impact(workspaceId, nodeId),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/impact", {
+          params: { path: { workspace_id: workspaceId, node_id: nodeId } },
+        }),
+      ),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** Hard delete with the confirmed preview's fingerprint. `node.version` should be the preview's version. */
+export function useDeleteNode(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ node, fingerprint }: { node: Pick<Node, "id" | "version">; fingerprint: string }) =>
+      unwrap(
+        api.POST("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/delete", {
+          params: { path: { workspace_id: workspaceId, node_id: node.id } },
+          headers: ifMatch(node.version),
+          body: { confirm_fingerprint: fingerprint },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [...entityKeys.all(workspaceId), "list"] })
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: relationshipKeys.all(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+    },
   })
 }
 

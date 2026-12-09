@@ -14,6 +14,7 @@ from octopus.modules.graph.commands import (
     ArchiveRelationship,
     CreateNode,
     CreateRelationship,
+    DeleteNode,
     RestoreNode,
     RestoreRelationship,
     UpdateNode,
@@ -21,6 +22,7 @@ from octopus.modules.graph.commands import (
     handle_archive_relationship,
     handle_create_node,
     handle_create_relationship,
+    handle_delete_node,
     handle_restore_node,
     handle_restore_relationship,
     handle_update_node,
@@ -28,8 +30,11 @@ from octopus.modules.graph.commands import (
 from octopus.modules.graph.schemas import (
     CreateNodeIn,
     CreateRelationshipIn,
+    DeletedNodeOut,
+    DeleteNodeIn,
     GraphEdges,
     Neighbourhood,
+    NodeImpact,
     NodeOut,
     NodePage,
     NodeRelationshipOut,
@@ -109,6 +114,27 @@ async def archive_node(node_id: UUID, request: Request, ctx: Member) -> NodeOut:
 async def restore_node(node_id: UUID, request: Request, ctx: Member) -> NodeOut:
     cmd = RestoreNode(node_id=node_id, expected_version=parse_if_match(request))
     out: NodeOut = (await dispatch(ctx, cmd, handle_restore_node)).value
+    return out
+
+
+@router.get("/nodes/{node_id}/impact")
+async def get_node_impact(node_id: UUID, ctx: Member) -> NodeImpact:
+    """Delete/archive preview: incident relationships, counts and the confirmation fingerprint."""
+    return await queries.node_impact(ctx, node_id)
+
+
+@router.post("/nodes/{node_id}/delete", dependencies=[CsrfProtected])
+async def delete_node(
+    node_id: UUID, request: Request, ctx: Member, body: DeleteNodeIn | None = None
+) -> DeletedNodeOut:
+    """Hard delete. Without `confirm_fingerprint`: 409 `confirmation_required`, code
+    `preview_required`; with a fingerprint that no longer matches: code `preview_stale`."""
+    cmd = DeleteNode(
+        node_id=node_id,
+        expected_version=parse_if_match(request),
+        confirm_fingerprint=body.confirm_fingerprint if body else None,
+    )
+    out: DeletedNodeOut = (await dispatch(ctx, cmd, handle_delete_node)).value
     return out
 
 

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { Archive, ArrowLeft, Network, Pencil, RotateCcw } from "lucide-react"
+import { Archive, ArrowLeft, Network, Pencil, RotateCcw, Trash2 } from "lucide-react"
 import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -29,8 +29,9 @@ import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
 import { useWorkspace } from "@/features/workspaces/api"
 
-import { mapFieldErrors, useNode, useSetNodeArchived, useUpdateNode } from "./api"
+import { mapFieldErrors, useNode, useNodeImpact, useSetNodeArchived, useUpdateNode } from "./api"
 import { DISPLAY_NAME_MAX } from "./CreateEntityDialog"
+import { DeleteEntityDialog } from "./DeleteEntityDialog"
 import { draftFromServer, entityStatus, sameDraft, validateDraft, type Draft, type SaveMode } from "./draft"
 import { PropertyField } from "./PropertyField"
 import { PropertyValueView } from "./PropertyValueView"
@@ -98,6 +99,7 @@ function EntityView({
   const [nameEdit, setNameEdit] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const nameId = useId()
   const nameErrorId = useId()
   const reload = () => {
@@ -105,6 +107,9 @@ function EntityView({
     refetch()
   }
   const archived = node.lifecycle === "archived"
+  // The archive preview: how many active relationships the server will archive with the node.
+  const impact = useNodeImpact(workspaceId, node.id, { enabled: confirming && !archived })
+  const cascade = impact.data?.active_relationship_count ?? 0
   const status = useMemo(() => entityStatus(node, defs), [node, defs])
   const hasUserRefs = defs.some((d) => d.datatype === "user_ref")
   const membersQuery = useMembers(workspaceId, { enabled: hasUserRefs })
@@ -224,6 +229,11 @@ function EntityView({
                 {archived ? <RotateCcw aria-hidden /> : <Archive aria-hidden />} {archived ? "Restore" : "Archive"}
               </Button>
             ) : null}
+            {canEdit ? (
+              <Button size="sm" variant="outline" onClick={() => setDeleting(true)}>
+                <Trash2 aria-hidden /> Delete
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </header>
@@ -341,18 +351,27 @@ function EntityView({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {archived ? "Restore" : "Archive"} {node.display_name}?
+              {archived
+                ? `Restore ${node.display_name}?`
+                : cascade > 0
+                  ? `Archive ${node.display_name} and its ${cascade} relationship${cascade === 1 ? "" : "s"}?`
+                  : `Archive ${node.display_name}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {archived
-                ? "It will appear in lists again and can be edited."
-                : "It is hidden from lists by default and becomes read-only. Nothing is deleted, and you can restore it later."}
+                ? "It will appear in lists again and can be edited. Relationships archived with it come back too, once the entity at their other end is active."
+                : "It is hidden from lists by default and becomes read-only, and its active relationships are archived with it. Nothing is deleted, and restoring it brings them back."}
             </AlertDialogDescription>
+            {!archived && impact.error ? (
+              <p role="alert" className="text-sm text-destructive">
+                Couldn't count its relationships. {errorMessage(impact.error)}
+              </p>
+            ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              disabled={archive.isPending}
+              disabled={archive.isPending || (!archived && impact.isPending && !impact.error)}
               onClick={(event) => {
                 event.preventDefault()
                 confirmArchive()
@@ -363,6 +382,8 @@ function EntityView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {canEdit ? <DeleteEntityDialog workspaceId={workspaceId} node={node} open={deleting} onOpenChange={setDeleting} /> : null}
     </div>
   )
 }

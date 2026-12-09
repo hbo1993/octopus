@@ -8,6 +8,9 @@ import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test
 
 import { EntityPage } from "./EntityPage"
 
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock("sonner", () => ({ toast: toastMock }))
+
 const WS = "33333333-3333-4333-8333-333333333333"
 const NODE_ID = "99999999-9999-4999-8999-999999999999"
 const TYPE_ID = "66666666-6666-4666-8666-666666666666"
@@ -387,6 +390,138 @@ describe("EntityPage", () => {
     })
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument()
+  })
+  describe("M1.3 archive cascade and delete with preview", () => {
+    const FP1 = "a".repeat(64)
+    const FP2 = "b".repeat(64)
+
+    function rel(id: string, label: string, other: string, lifecycle = "active") {
+      return {
+        id,
+        relationship_type: { id: "rt-1", key: "works_with" },
+        label,
+        direction: "outgoing" as const,
+        other: { id: `o-${id}`, display_name: other, type: { id: TYPE_ID, key: "organisation", label: "Organisation", color: null } },
+        lifecycle,
+        version: 1,
+      }
+    }
+
+    function impact(overrides: Record<string, unknown> = {}) {
+      return {
+        node_id: NODE_ID,
+        version: 4,
+        relationship_count: 3,
+        active_relationship_count: 2,
+        evidence_count: 0,
+        fingerprint: FP1,
+        relationships: [
+          rel("r1", "works with", "Synthetic Alpha"),
+          rel("r2", "reports to", "Synthetic Beta"),
+          rel("r3", "advises", "Synthetic Gamma", "archived"),
+        ],
+        ...overrides,
+      }
+    }
+
+    const impactPath = `/nodes/${NODE_ID}/impact`
+
+    it("archive dialog states the cascade count", async () => {
+      setup(
+        "editor",
+        (request) => (new URL(request.url).pathname.endsWith(impactPath) ? jsonResponse(impact()) : undefined),
+        node({ display_name: "Demo PM" }),
+      )
+      const user = userEvent.setup()
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^archive$/i }))
+      const dialog = await screen.findByRole("alertdialog")
+      expect(await within(dialog).findByRole("heading", { name: "Archive Demo PM and its 2 relationships?" })).toBeInTheDocument()
+    })
+
+    it("delete dialog lists incident relationships and sends the fingerprint", async () => {
+      const fetchMock = setup("editor", (request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith(impactPath)) return jsonResponse(impact())
+        if (path.endsWith(`/nodes/${NODE_ID}/delete`))
+          return jsonResponse({ id: NODE_ID, deleted_relationship_ids: ["r1", "r2", "r3"] })
+      })
+      const user = userEvent.setup()
+      const { router } = await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, {
+        queryClient: createTestQueryClient(),
+      })
+      await user.click(await screen.findByRole("button", { name: /^delete$/i }))
+      const dialog = await screen.findByRole("alertdialog")
+      expect(await within(dialog).findByText("works with Synthetic Alpha")).toBeInTheDocument()
+      expect(within(dialog).getByText("reports to Synthetic Beta")).toBeInTheDocument()
+      expect(within(dialog).getByText("advises Synthetic Gamma")).toBeInTheDocument()
+      expect(within(dialog).getByText("Evidence: none recorded")).toBeInTheDocument()
+      const confirm = within(dialog).getByRole("button", { name: "Delete entity and 3 relationships" })
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus()
+
+      await user.click(confirm)
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/w/${WS}/entities`))
+      const post = fetchMock.mock.calls.find(([r]) => r.method === "POST" && r.url.endsWith("/delete"))![0]
+      expect(await post.clone().json()).toEqual({ confirm_fingerprint: FP1 })
+      expect(post.headers.get("if-match")).toBe('"4"')
+      expect(toastMock.success).toHaveBeenCalledWith("Synthetic Org deleted")
+    })
+
+    it("refreshes the preview on preview_stale", async () => {
+      let impactCalls = 0
+      const fetchMock = setup("editor", (request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith(impactPath)) {
+          impactCalls += 1
+          return jsonResponse(
+            impactCalls === 1
+              ? impact()
+              : impact({ fingerprint: FP2, relationship_count: 4, relationships: [...impact().relationships, rel("r4", "funds", "Synthetic Delta")] }),
+          )
+        }
+        if (path.endsWith(`/nodes/${NODE_ID}/delete`))
+          return jsonResponse({ type: "confirmation_required", title: "Confirmation required", status: 409, code: "preview_stale" }, 409)
+      })
+      const user = userEvent.setup()
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^delete$/i }))
+      const dialog = await screen.findByRole("alertdialog")
+      await user.click(await within(dialog).findByRole("button", { name: "Delete entity and 3 relationships" }))
+
+      expect(await within(dialog).findByText("This entity changed since the preview. Review the updated list.")).toBeInTheDocument()
+      expect(await within(dialog).findByText("funds Synthetic Delta")).toBeInTheDocument()
+      expect(within(dialog).getByRole("button", { name: "Delete entity and 4 relationships" })).toBeInTheDocument()
+      expect(impactCalls).toBe(2)
+      expect(fetchMock.mock.calls.filter(([r]) => r.url.endsWith("/delete"))).toHaveLength(1)
+    })
+
+    it("delete dialog shows an empty list and an error state", async () => {
+      let fail = true
+      setup("editor", (request) => {
+        if (new URL(request.url).pathname.endsWith(impactPath)) {
+          if (fail) return jsonResponse({ type: "about:blank", title: "Boom", status: 500 }, 500)
+          return jsonResponse(impact({ relationship_count: 0, active_relationship_count: 0, relationships: [] }))
+        }
+      })
+      const user = userEvent.setup()
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^delete$/i }))
+      const dialog = await screen.findByRole("alertdialog")
+      expect(await within(dialog).findByRole("alert")).toBeInTheDocument()
+      expect(within(dialog).queryByRole("button", { name: /^delete entity/i })).not.toBeInTheDocument()
+      fail = false
+      await user.click(within(dialog).getByRole("button", { name: /try again/i }))
+      expect(await within(dialog).findByText("No relationships.")).toBeInTheDocument()
+      expect(within(dialog).getByRole("button", { name: "Delete entity" })).toBeInTheDocument()
+    })
+
+    it("viewer sees no delete or archive action", async () => {
+      setup("viewer")
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      expect(await screen.findByRole("heading", { name: "Synthetic Org" })).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /archive|restore/i })).not.toBeInTheDocument()
+    })
   })
   describe("M1.2 datatypes and save modes", () => {
     const budgetType: NodeType = {

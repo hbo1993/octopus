@@ -1,4 +1,4 @@
-"""Graph instance tables (Core descriptions of migrations 0003 and 0006; DDL lives in Alembic)."""
+"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011; DDL in Alembic)."""
 
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ node = Table(
     Column("is_draft", Boolean, nullable=False),
     Column("saved_as_draft", Boolean, nullable=False),
     Column("archived_at", DateTime(timezone=True)),
+    Column("archive_batch_id", UUID(as_uuid=True)),
     *_claim(),
 )
 
@@ -70,5 +71,6 @@ relationship = Table(
     Column("source_id", UUID(as_uuid=True), nullable=False),
     Column("target_id", UUID(as_uuid=True), nullable=False),
     Column("archived_at", DateTime(timezone=True)),
+    Column("archive_batch_id", UUID(as_uuid=True)),
     *_claim(),
 )

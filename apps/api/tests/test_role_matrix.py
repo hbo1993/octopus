@@ -230,6 +230,15 @@ async def test_graph_role_matrix_api_cells(
         r = await client.post(
             f"{root}/nodes/{node['id']}/archive", headers={**actor.headers, **if_match}
         )
+    elif command == "graph.delete_node":
+        # The preview is taken by the admin; the actor confirms with its fingerprint.
+        r = await client.get(f"{root}/nodes/{node['id']}/impact", headers=admin.cookies)
+        assert r.status_code == 200, r.text
+        r = await client.post(
+            f"{root}/nodes/{node['id']}/delete",
+            json={"confirm_fingerprint": r.json()["fingerprint"]},
+            headers={**actor.headers, **if_match},
+        )
     else:
         assert command == "graph.restore_node"
         r = await client.post(

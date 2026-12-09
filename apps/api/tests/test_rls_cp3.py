@@ -261,3 +261,48 @@ async def test_relationship_type_symmetry_cannot_be_toggled(owner_db: OwnerDB) -
                     "forward_label = 'x', inverse_label = 'x'"
                 )
             )
+
+
+# --- octopus_delete_node (0011): the only hard-delete path for graph instance rows ----------
+
+
+async def _graph_counts(owner_db: OwnerDB, seed: Seed) -> tuple[int, int]:
+    [row] = await owner_db.fetch(
+        "SELECT (SELECT count(*) FROM node) AS nodes, (SELECT count(*) FROM relationship) AS rels",
+        None,
+        seed.ws,
+        seed.user,
+    )
+    return int(row["nodes"]), int(row["rels"])
+
+
+async def test_delete_function_rejects_non_member_context(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    outsider = await owner_db.insert_user("mallory@synthetic.test")
+    before = await _graph_counts(owner_db, seed)
+    with pytest.raises(DBAPIError, match="not a member"):
+        async with forged_context(seed.ws, outsider) as s:
+            await s.execute(text("SELECT octopus_delete_node(:n)"), {"n": seed.node_a})
+    assert await _graph_counts(owner_db, seed) == before == (2, 1)
+
+
+async def test_delete_function_ignores_foreign_node(owner_db: OwnerDB) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    async with workspace_session(a.ws, a.user) as s:
+        deleted = (
+            await s.execute(text("SELECT octopus_delete_node(:n)"), {"n": b.node_a})
+        ).scalar_one()
+    assert deleted == []
+    assert await _graph_counts(owner_db, a) == (2, 1)
+    assert await _graph_counts(owner_db, b) == (2, 1)
+
+
+async def test_delete_function_deletes_node_and_incident_relationships(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    async with workspace_session(seed.ws, seed.user) as s:
+        deleted = (
+            await s.execute(text("SELECT octopus_delete_node(:n)"), {"n": seed.node_b})
+        ).scalar_one()
+    assert deleted == [seed.relationship]
+    assert await _graph_counts(owner_db, seed) == (1, 0)

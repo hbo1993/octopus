@@ -23,6 +23,7 @@ validator, authorization from the command bus. Rules:
 
 from __future__ import annotations
 
+import hmac
 import json
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
@@ -34,8 +35,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
-from octopus.modules.graph.queries import fetch_node, fetch_relationship
-from octopus.modules.graph.schemas import DisplayName, RelationshipTypeKeyStr
+from octopus.modules.graph.queries import fetch_node, fetch_relationship, impact_fingerprint
+from octopus.modules.graph.schemas import (
+    DeletedNodeOut,
+    DisplayName,
+    Fingerprint,
+    RelationshipTypeKeyStr,
+)
 from octopus.modules.ontology.compiler import (
     CompiledType,
     PropertyInput,
@@ -43,7 +49,12 @@ from octopus.modules.ontology.compiler import (
     PropertyPatches,
     get_compiled,
 )
-from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
+from octopus.platform.errors import (
+    ConfirmationRequired,
+    NotFound,
+    ValidationFailed,
+    VersionConflict,
+)
 
 type Parsed = dict[str, Any]  # {"state": ..., "value": ...} as validated by the compiler
 type SaveMode = Literal["active", "draft"]
@@ -78,6 +89,15 @@ class RestoreNode(Command):
     name: ClassVar[str] = "graph.restore_node"
     node_id: UUID
     expected_version: int
+
+
+class DeleteNode(Command):
+    """Hard delete for error correction (spec 5.9). Requires the impact preview's fingerprint."""
+
+    name: ClassVar[str] = "graph.delete_node"
+    node_id: UUID
+    expected_version: int
+    confirm_fingerprint: Fingerprint | None = None  # lowercase SHA-256 hex (ASCII by construction)
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -245,7 +265,8 @@ async def _locked_node(
             await session.execute(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
-                    "saved_as_draft FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                    "saved_as_draft, archive_batch_id "
+                    "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
             )
@@ -422,6 +443,18 @@ async def handle_update_node(
 async def _set_archived(
     session: AsyncSession, ctx: WorkspaceContext, node_id: UUID, expected: int, archive: bool
 ) -> CommandResult:
+    """Archive cascade and restore by batch (plan M1.3 decision 1).
+
+    Archive: one fresh batch ID for the node and every *active* incident relationship.
+    Restore: the node, then each relationship of its batch: back to active when the other
+    endpoint is active, otherwise moved into the other endpoint's batch so it returns when that
+    node is restored. Relationships archived on their own (no batch) stay archived. A
+    relationship type archived meanwhile does not block the restore (no new instance is made).
+
+    Lock order: the node ``FOR UPDATE``, then its incident relationships ``FOR UPDATE`` in ``id``
+    order, then (restore only) the other endpoints ``FOR SHARE`` in ``id`` order, so a concurrent
+    archive of a neighbour is either fully seen or fully waited for.
+    """
     ws = _ws(ctx)
     node = await _locked_node(session, ws, node_id, expected)
     if (node["lifecycle"] == "archived") == archive:
@@ -429,22 +462,116 @@ async def _set_archived(
             "Node is already archived" if archive else "Node is not archived",
             code="node_archived" if archive else "node_not_archived",
         )
+    params = {"uid": ctx.user_id, "ws": ws, "n": node_id}
+    changed: list[UUID] = []
+    if archive:
+        batch = uuid4()
+        await session.execute(
+            text(
+                "UPDATE node SET lifecycle = 'archived', archived_at = now(), "
+                "archive_batch_id = :b, version = version + 1, updated_at = now(), "
+                "updated_by = :uid WHERE workspace_id = :ws AND id = :n"
+            ),
+            params | {"b": batch},
+        )
+        rels = await _incident_for_update(session, ws, node_id, "r.lifecycle = 'active'", {})
+        changed = [r["id"] for r in rels]
+        await _rels_set(session, ctx, changed, "archived", batch)
+    else:
+        batch = node["archive_batch_id"]
+        await session.execute(
+            text(
+                "UPDATE node SET lifecycle = 'active', archived_at = NULL, "
+                "archive_batch_id = NULL, version = version + 1, updated_at = now(), "
+                "updated_by = :uid WHERE workspace_id = :ws AND id = :n"
+            ),
+            params,
+        )
+        rels = (
+            []
+            if batch is None
+            else await _incident_for_update(
+                session, ws, node_id, "r.archive_batch_id = :b", {"b": batch}
+            )
+        )
+        others = {r["other_id"] for r in rels if r["other_id"] != node_id}
+        ends = {
+            row[0]: (row[1], row[2])
+            for row in (
+                await session.execute(
+                    text(
+                        "SELECT id, lifecycle, archive_batch_id FROM node "
+                        "WHERE workspace_id = :ws AND id = ANY(:ids) ORDER BY id FOR SHARE"
+                    ),
+                    {"ws": ws, "ids": sorted(others, key=str)},
+                )
+            ).all()
+        }
+        moved: dict[UUID, list[UUID]] = {}
+        for r in rels:
+            if r["other_id"] == node_id or ends[r["other_id"]][0] == "active":
+                changed.append(r["id"])
+            else:
+                moved.setdefault(ends[r["other_id"]][1], []).append(r["id"])
+        await _rels_set(session, ctx, changed, "active", None)
+        for other_batch, ids in moved.items():
+            # Bookkeeping only (lifecycle unchanged): no version bump and not audited.
+            await session.execute(
+                text(
+                    "UPDATE relationship SET archive_batch_id = :b "
+                    "WHERE workspace_id = :ws AND id = ANY(:ids)"
+                ),
+                {"b": other_batch, "ws": ws, "ids": ids},
+            )
+    return CommandResult(
+        value=await fetch_node(session, ws, node_id),
+        target_ids=[node_id, *changed],
+        field_keys=["lifecycle"],
+    )
+
+
+async def _incident_for_update(
+    session: AsyncSession, ws: UUID, node_id: UUID, where: str, extra: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Incident relationships matching ``where`` (a fixed literal), locked in ``id`` order."""
+    rows = (
+        await session.execute(
+            text(
+                "SELECT r.id, r.version, CASE WHEN r.source_id = :n THEN r.target_id "  # noqa: S608
+                "ELSE r.source_id END AS other_id FROM relationship r "
+                "WHERE r.workspace_id = :ws AND (r.source_id = :n OR r.target_id = :n) "
+                f"AND {where} ORDER BY r.id FOR UPDATE"
+            ),
+            {"ws": ws, "n": node_id, **extra},
+        )
+    ).mappings()
+    return [dict(r) for r in rows.all()]
+
+
+async def _rels_set(
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    ids: list[UUID],
+    lifecycle: Literal["active", "archived"],
+    batch: UUID | None,
+) -> None:
+    if not ids:
+        return
     await session.execute(
         text(
-            "UPDATE node SET lifecycle = CAST(:lc AS claim_lifecycle), "
-            "archived_at = CASE WHEN :archive THEN now() END, version = version + 1, "
-            "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+            "UPDATE relationship SET lifecycle = CAST(:lc AS claim_lifecycle), "
+            "archived_at = CASE WHEN :archive THEN now() END, archive_batch_id = :b, "
+            "version = version + 1, updated_at = now(), updated_by = :uid "
+            "WHERE workspace_id = :ws AND id = ANY(:ids)"
         ),
         {
-            "lc": "archived" if archive else "active",
-            "archive": archive,
+            "lc": lifecycle,
+            "archive": lifecycle == "archived",
+            "b": batch,
             "uid": ctx.user_id,
-            "ws": ws,
-            "id": node_id,
+            "ws": _ws(ctx),
+            "ids": ids,
         },
-    )
-    return CommandResult(
-        value=await fetch_node(session, ws, node_id), target_ids=[node_id], field_keys=["lifecycle"]
     )
 
 
@@ -458,6 +585,40 @@ async def handle_restore_node(
     session: AsyncSession, ctx: WorkspaceContext, cmd: RestoreNode
 ) -> CommandResult:
     return await _set_archived(session, ctx, cmd.node_id, cmd.expected_version, False)
+
+
+async def handle_delete_node(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: DeleteNode
+) -> CommandResult:
+    """Delete a node, its values and every incident relationship (any lifecycle).
+
+    Under the node's ``FOR UPDATE`` lock (which blocks new relationships to it) and with the
+    incident relationships locked in ``id`` order, the impact fingerprint is recomputed; only an
+    exact match with the confirmed preview deletes, through ``octopus_delete_node`` (the app role
+    has no DELETE grant). Audit: the node and relationship IDs, no field keys.
+    """
+    ws = _ws(ctx)
+    node = await _locked_node(session, ws, cmd.node_id, cmd.expected_version)
+    if cmd.confirm_fingerprint is None:
+        raise ConfirmationRequired(
+            "Review the impact preview before deleting", code="preview_required"
+        )
+    rels = await _incident_for_update(session, ws, cmd.node_id, "TRUE", {})
+    current = impact_fingerprint(
+        cmd.node_id, node["version"], [(r["id"], r["version"]) for r in rels]
+    )
+    if not hmac.compare_digest(current, cmd.confirm_fingerprint):
+        raise ConfirmationRequired("The entity changed since the preview", code="preview_stale")
+    deleted: list[UUID] = (
+        await session.execute(text("SELECT octopus_delete_node(:n)"), {"n": cmd.node_id})
+    ).scalar_one()
+    if sorted(deleted, key=str) != sorted((r["id"] for r in rels), key=str):
+        raise RuntimeError("delete removed a different relationship set than was locked")
+    return CommandResult(
+        value=DeletedNodeOut(id=cmd.node_id, deleted_relationship_ids=deleted),
+        target_ids=[cmd.node_id, *deleted],
+        field_keys=[],
+    )
 
 
 # --- Relationships -------------------------------------------------------------------------
@@ -711,8 +872,10 @@ async def _set_relationship_archived(
             raise _duplicate_error(duplicates)
     await _write_unique(
         session,
+        # Individual commands never carry a batch: restore clears it, archive sets none.
         "UPDATE relationship SET lifecycle = CAST(:lc AS claim_lifecycle), "
-        "archived_at = CASE WHEN :archive THEN now() END, version = version + 1, "
+        "archived_at = CASE WHEN :archive THEN now() END, archive_batch_id = NULL, "
+        "version = version + 1, "
         "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id",
         {
             "lc": "archived" if archive else "active",

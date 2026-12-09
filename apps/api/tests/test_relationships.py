@@ -242,17 +242,18 @@ async def test_archived_node_hides_relationships(env: Env) -> None:
     assert await env.node_rels(a["id"]) == []
     assert await edge_count() == 0
     assert len(await env.node_rels(a["id"], include_archived=True)) == 1
+    # M1.3: archiving the node cascaded to the relationship (same batch)
+    got = await env.client.get(f"{env.root}/relationships/{rel['id']}", headers=env.admin.cookies)
+    assert got.json()["lifecycle"] == "archived"
     # new relationships to an archived node, and restoring the relationship, are refused
     assert (await env.create(rt["key"], a["id"], b["id"])).json()["code"] == "node_archived"
-    r = await env.act((await env.act(rel, "archive")).json(), "restore")
+    r = await env.act(got.json(), "restore")
     assert r.status_code == 422 and r.json()["code"] == "node_archived"
     r = await env.client.post(
         f"{env.root}/nodes/{b['id']}/restore", headers={**env.editor.headers, "If-Match": '"2"'}
     )
     assert r.status_code == 200
-    assert await env.node_rels(a["id"]) == []  # the relationship itself is archived now
-    got = await env.client.get(f"{env.root}/relationships/{rel['id']}", headers=env.admin.cookies)
-    assert (await env.act(got.json(), "restore")).status_code == 200
+    assert [x["id"] for x in await env.node_rels(a["id"])] == [rel["id"]]  # back with its node
     assert len(await env.node_rels(a["id"])) == 1
     assert await edge_count() == 1
 

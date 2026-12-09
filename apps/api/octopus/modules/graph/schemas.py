@@ -227,3 +227,47 @@ class Neighbourhood(BaseModel):
     edges: list[NeighbourhoodEdge]
     truncated: bool
     total_nodes: int
+
+
+# --- Archive / delete (G01) ----------------------------------------------------------------
+
+IMPACT_RELATIONSHIP_LIMIT = 100
+
+Fingerprint = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class NodeImpact(BaseModel):
+    """What deleting (or archiving) a node touches. A read: AI tools may call it freely."""
+
+    node_id: UUID
+    version: int
+    relationship_count: int = Field(description="Incident relationships, every lifecycle.")
+    active_relationship_count: int = Field(
+        description="Incident relationships an archive would cascade to (lifecycle active)."
+    )
+    relationships: list[NodeRelationshipOut] = Field(
+        description=(
+            f"Incident relationships of every lifecycle, at most {IMPACT_RELATIONSHIP_LIMIT}, "
+            "in the order of the node's relationship list."
+        )
+    )
+    evidence_count: int = Field(description="Linked evidence; always 0 until evidence exists.")
+    fingerprint: str = Field(
+        description=(
+            "SHA-256 hex over the node ID, its version and every incident relationship's "
+            "(ID, version). `graph.delete_node` must echo it; any change in between is "
+            "`preview_stale`."
+        )
+    )
+
+
+class DeleteNodeIn(_In):
+    confirm_fingerprint: Fingerprint | None = Field(
+        default=None,
+        description="The `fingerprint` of the impact preview the user confirmed.",
+    )
+
+
+class DeletedNodeOut(BaseModel):
+    id: UUID
+    deleted_relationship_ids: list[UUID]

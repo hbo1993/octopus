@@ -319,6 +319,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Node
+         * @description Hard delete. Without `confirm_fingerprint`: 409 `confirmation_required`, code
+         *     `preview_required`; with a fingerprint that no longer matches: code `preview_stale`.
+         */
+        post: operations["delete_node_api_v1_workspaces__workspace_id__nodes__node_id__delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Node Impact
+         * @description Delete/archive preview: incident relationships, counts and the confirmation fingerprint.
+         */
+        get: operations["get_node_impact_api_v1_workspaces__workspace_id__nodes__node_id__impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/relationships": {
         parameters: {
             query?: never;
@@ -762,6 +803,24 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** DeleteNodeIn */
+        DeleteNodeIn: {
+            /**
+             * Confirm Fingerprint
+             * @description The `fingerprint` of the impact preview the user confirmed.
+             */
+            confirm_fingerprint?: string | null;
+        };
+        /** DeletedNodeOut */
+        DeletedNodeOut: {
+            /** Deleted Relationship Ids */
+            deleted_relationship_ids: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** EmptyInput */
         EmptyInput: {
             /**
@@ -903,6 +962,44 @@ export interface components {
             /** Is Draft */
             is_draft: boolean;
             type: components["schemas"]["StyledTypeRef"];
+        };
+        /**
+         * NodeImpact
+         * @description What deleting (or archiving) a node touches. A read: AI tools may call it freely.
+         */
+        NodeImpact: {
+            /**
+             * Active Relationship Count
+             * @description Incident relationships an archive would cascade to (lifecycle active).
+             */
+            active_relationship_count: number;
+            /**
+             * Evidence Count
+             * @description Linked evidence; always 0 until evidence exists.
+             */
+            evidence_count: number;
+            /**
+             * Fingerprint
+             * @description SHA-256 hex over the node ID, its version and every incident relationship's (ID, version). `graph.delete_node` must echo it; any change in between is `preview_stale`.
+             */
+            fingerprint: string;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /**
+             * Relationship Count
+             * @description Incident relationships, every lifecycle.
+             */
+            relationship_count: number;
+            /**
+             * Relationships
+             * @description Incident relationships of every lifecycle, at most 100, in the order of the node's relationship list.
+             */
+            relationships: components["schemas"]["NodeRelationshipOut"][];
+            /** Version */
+            version: number;
         };
         /** NodeOut */
         NodeOut: {
@@ -2211,6 +2308,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_node_api_v1_workspaces__workspace_id__nodes__node_id__delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DeleteNodeIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedNodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_node_impact_api_v1_workspaces__workspace_id__nodes__node_id__impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeImpact"];
                 };
             };
             /** @description Validation Error */

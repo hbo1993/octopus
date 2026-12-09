@@ -525,6 +525,14 @@ Dimension-only changes are in place with a snapshot:
 
 End relationship = set `valid_to` in place with snapshot (`reason='end'`). Delete = hard delete + tombstone (§13).
 
+**Archive cascade and node delete (M1.3, migration 0011).**
+- Archive: `graph.archive_node` gives the node a fresh `archive_batch_id` and archives every *active* incident relationship into it.
+- Restore: `graph.restore_node` reactivates the batch's relationships whose other endpoint is active. A relationship whose other endpoint is still archived moves to that node's batch, so it returns exactly when both ends are active.
+- Relationships archived individually carry no batch and stay archived. A CHECK allows a batch only on archived rows.
+- Delete: `graph.delete_node` needs the `node_impact` preview `fingerprint`. Without it the command answers `409 confirmation_required`, code `preview_required`; with a fingerprint that no longer matches, code `preview_stale`.
+- The hard delete runs through `octopus_delete_node(uuid)`, a `SECURITY DEFINER` function that requires membership of the active workspace context. `octopus_app` has EXECUTE on it but still no DELETE grant.
+- Until the tombstone arrives (M3.4), the `graph.delete_node` audit event (IDs only) is the deletion record.
+
 Relationship `source_id`, `target_id` and type are immutable. To retarget, use delete (error) or end + create.
 
 ---

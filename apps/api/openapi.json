@@ -644,6 +644,49 @@
         "title": "CreateWorkspaceIn",
         "type": "object"
       },
+      "DeleteNodeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_fingerprint": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `fingerprint` of the impact preview the user confirmed.",
+            "title": "Confirm Fingerprint"
+          }
+        },
+        "title": "DeleteNodeIn",
+        "type": "object"
+      },
+      "DeletedNodeOut": {
+        "properties": {
+          "deleted_relationship_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Deleted Relationship Ids",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "deleted_relationship_ids"
+        ],
+        "title": "DeletedNodeOut",
+        "type": "object"
+      },
       "EmptyInput": {
         "additionalProperties": false,
         "properties": {
@@ -933,6 +976,59 @@
           "expandable"
         ],
         "title": "NeighbourhoodNode",
+        "type": "object"
+      },
+      "NodeImpact": {
+        "description": "What deleting (or archiving) a node touches. A read: AI tools may call it freely.",
+        "properties": {
+          "active_relationship_count": {
+            "description": "Incident relationships an archive would cascade to (lifecycle active).",
+            "title": "Active Relationship Count",
+            "type": "integer"
+          },
+          "evidence_count": {
+            "description": "Linked evidence; always 0 until evidence exists.",
+            "title": "Evidence Count",
+            "type": "integer"
+          },
+          "fingerprint": {
+            "description": "SHA-256 hex over the node ID, its version and every incident relationship's (ID, version). `graph.delete_node` must echo it; any change in between is `preview_stale`.",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "relationship_count": {
+            "description": "Incident relationships, every lifecycle.",
+            "title": "Relationship Count",
+            "type": "integer"
+          },
+          "relationships": {
+            "description": "Incident relationships of every lifecycle, at most 100, in the order of the node's relationship list.",
+            "items": {
+              "$ref": "#/components/schemas/NodeRelationshipOut"
+            },
+            "title": "Relationships",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node_id",
+          "version",
+          "relationship_count",
+          "active_relationship_count",
+          "relationships",
+          "evidence_count",
+          "fingerprint"
+        ],
+        "title": "NodeImpact",
         "type": "object"
       },
       "NodeOut": {
@@ -3762,6 +3858,131 @@
           }
         },
         "summary": "Archive Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/delete": {
+      "post": {
+        "description": "Hard delete. Without `confirm_fingerprint`: 409 `confirmation_required`, code\n`preview_required`; with a fingerprint that no longer matches: code `preview_stale`.",
+        "operationId": "delete_node_api_v1_workspaces__workspace_id__nodes__node_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DeleteNodeIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedNodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/impact": {
+      "get": {
+        "description": "Delete/archive preview: incident relationships, counts and the confirmation fingerprint.",
+        "operationId": "get_node_impact_api_v1_workspaces__workspace_id__nodes__node_id__impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeImpact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Node Impact",
         "tags": [
           "graph"
         ]

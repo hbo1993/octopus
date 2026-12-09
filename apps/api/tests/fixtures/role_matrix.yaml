@@ -4,7 +4,9 @@
 # only). Product-owner reviewed source. The ontology.* rows (admin only, ai: confirmation, i.e.
 # AI may only act behind explicit preview and confirmation) were confirmed by the product owner,
 # as were the graph.* rows (create/update: editor, direct_eligible; archive/restore: editor,
-# confirmation).
+# confirmation). graph.delete_node (editor, confirmation) is transcribed from §4.2 "Delete
+# (error correction)" in M1.3 and accepted under the product owner's standing authorization;
+# the PO must still review that row.
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -115,6 +117,12 @@ commands:
     editor: allow
     admin: allow
   graph.restore_node:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.delete_node:
     requires: workspace_role
     ai: confirmation
     viewer: deny
