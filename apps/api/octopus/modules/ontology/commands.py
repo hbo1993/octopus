@@ -727,6 +727,11 @@ async def handle_update_relationship_type(
     session: AsyncSession, ctx: WorkspaceContext, cmd: UpdateRelationshipType
 ) -> CommandResult:
     ws = _ws(ctx)
+    # Bump first, even if the update turns out to be a no-op: the workspace UPDATE is the
+    # serialisation lock for ontology commands (and against graph writes, lock="share"), and it
+    # must be held before the row is read. A no-op therefore still bumps ontology_revision by
+    # exactly one (a harmless compiled-validator cache miss) but writes no audit event and
+    # leaves the type's version unchanged.
     await _bump_revision(session, ws)
     row = await _relationship_type_row(session, ws, cmd.relationship_type_id, cmd.expected_version)
     fs = cmd.model_fields_set

@@ -212,20 +212,27 @@ async def test_relationship_other_columns_remain_updatable(owner_db: OwnerDB) ->
         assert len(rows.all()) == 1
 
 
+# is_symmetric is immutable after creation (0007 trigger), so the symmetric CHECKs are
+# exercised on INSERT.
+_RT_INSERT = (
+    "INSERT INTO relationship_type (workspace_id, id, key, label, forward_label, "
+    "inverse_label, is_symmetric, source_types, target_types, created_by, updated_by) "
+    "VALUES (:ws, gen_random_uuid(), 'peer', 'Peer', {fwd}, {inv}, true, {src}, {tgt}, :u, :u)"
+)
+
+
 @pytest.mark.parametrize(
-    "extra",
+    "values",
     [
-        "is_symmetric = true, forward_label = 'a', inverse_label = 'b'",
-        "is_symmetric = true, source_types = ARRAY[gen_random_uuid()]::uuid[]",
+        {"fwd": "'a'", "inv": "'b'", "src": "NULL", "tgt": "NULL"},
+        {"fwd": "'a'", "inv": "'a'", "src": "ARRAY[gen_random_uuid()]::uuid[]", "tgt": "NULL"},
     ],
 )
-async def test_symmetric_type_checks(owner_db: OwnerDB, extra: str) -> None:
+async def test_symmetric_type_checks(owner_db: OwnerDB, values: dict[str, str]) -> None:
     seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
     with pytest.raises(IntegrityError, match="check constraint"):
         async with owner_db.connect(seed.ws, seed.user) as conn:
-            await conn.execute(
-                text(f"UPDATE relationship_type SET {extra}"),
-            )
+            await conn.execute(text(_RT_INSERT.format(**values)), _params(seed))
 
 
 async def test_symmetric_type_with_equal_sets_is_accepted(owner_db: OwnerDB) -> None:
@@ -233,9 +240,24 @@ async def test_symmetric_type_with_equal_sets_is_accepted(owner_db: OwnerDB) -> 
     async with owner_db.connect(seed.ws, seed.user) as conn:
         await conn.execute(
             text(
-                "UPDATE relationship_type SET is_symmetric = true, forward_label = 'works with', "
-                "inverse_label = 'works with', source_types = ARRAY[:nt]::uuid[], "
-                "target_types = ARRAY[:nt]::uuid[]"
+                _RT_INSERT.format(
+                    fwd="'works with'",
+                    inv="'works with'",
+                    src="ARRAY[:nt]::uuid[]",
+                    tgt="ARRAY[:nt]::uuid[]",
+                )
             ),
-            {"nt": seed.node_type},
+            {**_params(seed), "nt": seed.node_type},
         )
+
+
+async def test_relationship_type_symmetry_cannot_be_toggled(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    with pytest.raises(IntegrityError, match="immutable"):
+        async with owner_db.connect(seed.ws, seed.user) as conn:
+            await conn.execute(
+                text(
+                    "UPDATE relationship_type SET is_symmetric = true, "
+                    "forward_label = 'x', inverse_label = 'x'"
+                )
+            )

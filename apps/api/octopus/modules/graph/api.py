@@ -28,6 +28,7 @@ from octopus.modules.graph.commands import (
 from octopus.modules.graph.schemas import (
     CreateNodeIn,
     CreateRelationshipIn,
+    GraphEdges,
     Neighbourhood,
     NodeOut,
     NodePage,
@@ -37,6 +38,7 @@ from octopus.modules.graph.schemas import (
 )
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
+from octopus.platform.errors import ValidationFailed
 from octopus.platform.http import parse_if_match
 from octopus.platform.text import NoControl
 
@@ -163,3 +165,19 @@ async def get_neighbourhood(
 ) -> Neighbourhood:
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
     return await queries.get_neighbourhood(ctx, focus, depth=depth, type_keys=keys, limit=limit)
+
+
+@router.get("/graph/edges")
+async def get_graph_edges(
+    ctx: Member,
+    ids: Annotated[str, Query(min_length=1, max_length=300 * 37), NoControl],
+) -> GraphEdges:
+    """Active relationships among the given node IDs (comma-separated, 1-300)."""
+    parts = [p.strip() for p in ids.split(",") if p.strip()]
+    try:
+        node_ids = [UUID(p) for p in parts]
+    except ValueError:
+        raise ValidationFailed(
+            errors=[{"loc": ["query", "ids"], "code": "invalid_format"}]
+        ) from None
+    return await queries.get_graph_edges(ctx, node_ids)

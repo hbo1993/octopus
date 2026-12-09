@@ -393,6 +393,7 @@
         "properties": {
           "relationship_type_key": {
             "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
             "title": "Relationship Type Key",
             "type": "string"
           },
@@ -614,6 +615,23 @@
           "label"
         ],
         "title": "EndpointTypeOut",
+        "type": "object"
+      },
+      "GraphEdges": {
+        "description": "Active relationships whose both endpoints are among the requested (active) node IDs.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourhoodEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          }
+        },
+        "required": [
+          "edges"
+        ],
+        "title": "GraphEdges",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2265,6 +2283,61 @@
         "summary": "List Audit",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/graph/edges": {
+      "get": {
+        "description": "Active relationships among the given node IDs (comma-separated, 1-300).",
+        "operationId": "get_graph_edges_api_v1_workspaces__workspace_id__graph_edges_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "maxLength": 11100,
+              "minLength": 1,
+              "title": "Ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphEdges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Graph Edges",
+        "tags": [
+          "graph"
         ]
       }
     },

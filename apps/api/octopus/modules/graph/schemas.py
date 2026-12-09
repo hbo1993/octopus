@@ -83,8 +83,14 @@ class NodeOut(NodeSummary):
 # --- Relationships -------------------------------------------------------------------------
 
 
+# Same shape as relationship_type.key (DB CHECK); enforced on the HTTP model and the command.
+RelationshipTypeKeyStr = Annotated[
+    str, StringConstraints(max_length=63, pattern=r"^[a-z][a-z0-9_]{0,62}$")
+]
+
+
 class CreateRelationshipIn(_In):
-    relationship_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
+    relationship_type_key: RelationshipTypeKeyStr
     source_id: UUID
     target_id: UUID
 
@@ -161,6 +167,12 @@ class NeighbourhoodEdge(BaseModel):
     label: str
     inverse_label: str
     is_symmetric: bool
+
+
+class GraphEdges(BaseModel):
+    """Active relationships whose both endpoints are among the requested (active) node IDs."""
+
+    edges: list[NeighbourhoodEdge]
 
 
 class Neighbourhood(BaseModel):

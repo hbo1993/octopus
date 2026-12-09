@@ -449,7 +449,8 @@ async def test_noop_update_changes_nothing(env: Env, owner_db: OwnerDB) -> None:
         assert r.status_code == 200, r.text
         assert r.json() == current
     assert await audits() == 0
-    assert await revision(owner_db, env.ws) >= before
+    # Bump-first is the serialisation lock: each no-op still bumps the revision exactly once.
+    assert await revision(owner_db, env.ws) == before + 3
     # A real change alongside an unchanged one lists only the changed field.
     r = await env.patch(
         f"/{rt['id']}", {"label": rt["label"], "forward_label": "new fwd"}, rt["version"]

@@ -19,11 +19,12 @@ from uuid import UUID, uuid4
 
 from pydantic import Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.queries import fetch_node, fetch_relationship
-from octopus.modules.graph.schemas import DisplayName
+from octopus.modules.graph.schemas import DisplayName, RelationshipTypeKeyStr
 from octopus.modules.ontology.compiler import (
     CompiledType,
     PropertyInput,
@@ -396,7 +397,7 @@ async def handle_restore_node(
 
 class CreateRelationship(Command):
     name: ClassVar[str] = "graph.create_relationship"
-    relationship_type_key: str
+    relationship_type_key: RelationshipTypeKeyStr
     source_id: UUID
     target_id: UUID
 
@@ -463,6 +464,33 @@ def _duplicate_error(ids: list[UUID]) -> ValidationFailed:
     )
 
 
+ACTIVE_UNIQUE_INDEX = "relationship_active_unique_idx"
+
+
+async def _write_unique(
+    session: AsyncSession,
+    sql: str,
+    params: dict[str, Any],
+    pair: tuple[UUID, UUID, UUID, UUID | None],
+) -> None:
+    """Run an INSERT/UPDATE that may activate a relationship. The advisory lock + check above
+    normally reject duplicates first; the partial unique index (0007) is the backstop. A
+    violation is reported exactly like the checked case (422 duplicate_relationship)."""
+    try:
+        async with session.begin_nested():
+            await session.execute(text(sql), params)
+    except IntegrityError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "23505" or ACTIVE_UNIQUE_INDEX not in str(
+            exc.orig
+        ):
+            raise
+        rel_type, source, target, exclude = pair
+        ws = params["ws"]
+        raise _duplicate_error(
+            await _active_duplicate(session, ws, rel_type, source, target, exclude=exclude)
+        ) from None
+
+
 async def handle_create_relationship(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateRelationship
 ) -> CommandResult:
@@ -522,13 +550,13 @@ async def handle_create_relationship(
     if duplicates:
         raise _duplicate_error(duplicates)
     rel_id = uuid4()
-    await session.execute(
-        text(
-            "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "
-            "target_id, created_by, updated_by, asserted_by) "
-            "VALUES (:ws, :id, :rt, :s, :t, :uid, :uid, :uid)"
-        ),
+    await _write_unique(
+        session,
+        "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "
+        "target_id, created_by, updated_by, asserted_by) "
+        "VALUES (:ws, :id, :rt, :s, :t, :uid, :uid, :uid)",
         {"ws": ws, "id": rel_id, "rt": rt["id"], "s": source, "t": target, "uid": ctx.user_id},
+        (rt["id"], source, target, None),
     )
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),
@@ -605,12 +633,11 @@ async def _set_relationship_archived(
         )
         if duplicates:
             raise _duplicate_error(duplicates)
-    await session.execute(
-        text(
-            "UPDATE relationship SET lifecycle = CAST(:lc AS claim_lifecycle), "
-            "archived_at = CASE WHEN :archive THEN now() END, version = version + 1, "
-            "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
-        ),
+    await _write_unique(
+        session,
+        "UPDATE relationship SET lifecycle = CAST(:lc AS claim_lifecycle), "
+        "archived_at = CASE WHEN :archive THEN now() END, version = version + 1, "
+        "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id",
         {
             "lc": "archived" if archive else "active",
             "archive": archive,
@@ -618,6 +645,7 @@ async def _set_relationship_archived(
             "ws": ws,
             "id": relationship_id,
         },
+        (row["relationship_type_id"], row["source_id"], row["target_id"], relationship_id),
     )
     return CommandResult(
         value=await fetch_relationship(session, ws, relationship_id),

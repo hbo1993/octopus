@@ -16,6 +16,7 @@ from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.schemas import (
     ClaimOut,
     EndpointRef,
+    GraphEdges,
     Neighbourhood,
     NeighbourhoodEdge,
     NeighbourhoodNode,
@@ -212,6 +213,14 @@ async def list_nodes(
 
 # --- Relationships -------------------------------------------------------------------------
 
+TIMEOUT_SQL = "SET LOCAL statement_timeout = '2s'"
+
+
+class TraversalTimeout(DomainError):
+    type_ = "traversal_timeout"
+    status = 503
+    title = "Traversal too expensive"
+
 
 async def fetch_relationship(
     session: AsyncSession, workspace_id: UUID, relationship_id: UUID
@@ -283,9 +292,22 @@ async def get_relationship(ctx: WorkspaceContext, relationship_id: UUID) -> Rela
 async def list_node_relationships(
     ctx: WorkspaceContext, node_id: UUID, *, include_archived: bool
 ) -> list[NodeRelationshipOut]:
+    # Unpaged in CP3 (paging deferred to CP4): bounded by a statement timeout instead.
+    try:
+        return await _list_node_relationships(ctx, node_id, include_archived=include_archived)
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
+            raise TraversalTimeout() from None
+        raise
+
+
+async def _list_node_relationships(
+    ctx: WorkspaceContext, node_id: UUID, *, include_archived: bool
+) -> list[NodeRelationshipOut]:
     async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
         assert ctx.workspace_id is not None
         ws = ctx.workspace_id
+        await s.execute(text(TIMEOUT_SQL))
         exists = (
             await s.execute(
                 text("SELECT 1 FROM node WHERE workspace_id = :ws AND id = :n"),
@@ -354,15 +376,11 @@ async def list_node_relationships(
 # --- Neighbourhood -------------------------------------------------------------------------
 
 HUB_LIMIT = 200
-TIMEOUT_SQL = "SET LOCAL statement_timeout = '2s'"
 TOTAL_NODES_BOUND = 2000
 MAX_TYPE_FILTERS = 50
-
-
-class TraversalTimeout(DomainError):
-    type_ = "traversal_timeout"
-    status = 503
-    title = "Traversal too expensive"
+MAX_DEPTH = 2
+MAX_NODES = 300  # neighbourhood ``limit`` and edges ``ids`` upper bound
+MAX_EDGES = 5000  # hard bound on edges returned among at most MAX_NODES nodes
 
 
 _EDGES_OF = (
@@ -436,6 +454,17 @@ async def get_neighbourhood(
     type_keys: list[str] | None,
     limit: int,
 ) -> Neighbourhood:
+    # Bounds are enforced here too, not only by the HTTP layer: every caller shares them.
+    if depth < 1 or depth > MAX_DEPTH:
+        raise ValidationFailed(
+            "Depth must be 1 or 2",
+            errors=[{"loc": ["query", "depth"], "code": "out_of_range"}],
+        )
+    if limit < 1 or limit > MAX_NODES:
+        raise ValidationFailed(
+            f"Limit must be between 1 and {MAX_NODES}",
+            errors=[{"loc": ["query", "limit"], "code": "out_of_range"}],
+        )
     if type_keys is not None and len(type_keys) > MAX_TYPE_FILTERS:
         raise ValidationFailed(
             "Too many relationship type filters",
@@ -509,9 +538,9 @@ async def get_neighbourhood(
                             "AND r.source_id = ANY(:ids) AND r.target_id = ANY(:ids) "
                             "AND (CAST(:types AS uuid[]) IS NULL "
                             "OR r.relationship_type_id = ANY(CAST(:types AS uuid[]))) "
-                            "ORDER BY r.id"
+                            "ORDER BY r.id LIMIT :lim"
                         ),
-                        {"ws": ws, "ids": kept, "types": types},
+                        {"ws": ws, "ids": kept, "types": types, "lim": MAX_EDGES},
                     )
                 )
                 .mappings()
@@ -540,18 +569,66 @@ async def get_neighbourhood(
     return Neighbourhood(
         focus_id=focus,
         nodes=nodes,
-        edges=[
-            NeighbourhoodEdge(
-                id=e["id"],
-                type_key=e["key"],
-                source_id=e["source_id"],
-                target_id=e["target_id"],
-                label=e["forward_label"],
-                inverse_label=e["inverse_label"],
-                is_symmetric=e["is_symmetric"],
-            )
-            for e in edge_rows
-        ],
+        edges=[_edge(e) for e in edge_rows],
         truncated=truncated,
         total_nodes=min(len(ordered), TOTAL_NODES_BOUND),
     )
+
+
+def _edge(e: Any) -> NeighbourhoodEdge:
+    return NeighbourhoodEdge(
+        id=e["id"],
+        type_key=e["key"],
+        source_id=e["source_id"],
+        target_id=e["target_id"],
+        label=e["forward_label"],
+        inverse_label=e["inverse_label"],
+        is_symmetric=e["is_symmetric"],
+    )
+
+
+async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphEdges:
+    """Active relationships among ``node_ids`` (both endpoints listed and active).
+
+    The graph view calls this with every node it shows, so links between nodes that arrived
+    from different neighbourhood responses are not lost. Unknown and foreign IDs simply match
+    nothing (no existence oracle); the workspace filter and RLS scope every row.
+    """
+    ids = list(dict.fromkeys(node_ids))
+    if not 1 <= len(ids) <= MAX_NODES:
+        raise ValidationFailed(
+            f"Between 1 and {MAX_NODES} node IDs are required",
+            errors=[{"loc": ["query", "ids"], "code": "too_many_items" if ids else "required"}],
+        )
+    try:
+        async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+            assert ctx.workspace_id is not None
+            await s.execute(text(TIMEOUT_SQL))
+            rows = (
+                (
+                    await s.execute(
+                        text(
+                            "SELECT r.id, r.source_id, r.target_id, rt.key, rt.forward_label, "
+                            "rt.inverse_label, rt.is_symmetric FROM relationship r "
+                            "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
+                            "AND rt.id = r.relationship_type_id "
+                            "JOIN node sn ON sn.workspace_id = r.workspace_id "
+                            "AND sn.id = r.source_id AND sn.lifecycle = 'active' "
+                            "JOIN node tn ON tn.workspace_id = r.workspace_id "
+                            "AND tn.id = r.target_id AND tn.lifecycle = 'active' "
+                            "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+                            "AND r.source_id = ANY(CAST(:ids AS uuid[])) "
+                            "AND r.target_id = ANY(CAST(:ids AS uuid[])) "
+                            "ORDER BY r.id LIMIT :lim"
+                        ),
+                        {"ws": ctx.workspace_id, "ids": ids, "lim": MAX_EDGES},
+                    )
+                )
+                .mappings()
+                .all()
+            )
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
+            raise TraversalTimeout() from None
+        raise
+    return GraphEdges(edges=[_edge(e) for e in rows])
