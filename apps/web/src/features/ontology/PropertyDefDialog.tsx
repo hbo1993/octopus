@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { sameDraft, validateDraft, type Draft } from "@/features/entities/draft"
 
-import { CONFIRM_DOWNGRADE_MESSAGE, ontologyFieldErrors, ontologyKeys, useAddPropertyDef, useUpdatePropertyDef } from "./api"
+import { CONFIRM_DOWNGRADE_MESSAGE, hasFieldErrors, ontologyFieldErrors, ontologyKeys, useAddPropertyDef, useUpdatePropertyDef } from "./api"
 import { buildConstraints, constraintDraftFrom, emptyConstraintDraft, sameConstraints, type ConstraintDraft } from "./constraints"
 import { ConstraintsEditor } from "./ConstraintsEditor"
 import {
@@ -114,10 +114,10 @@ function PropertyForm({
   const key = customKey ?? deriveKey(label)
   const selectType = isSelectType(datatype)
   const activeSaved = property?.options.filter((o) => !o.deprecated && !deprecateKeys.includes(o.key)).length ?? 0
-  const server = ontologyFieldErrors(mutation.error)
   const built = buildConstraints(datatype, constraintDraft)
-  const constraintErrors = { ...built.errors, ...server.constraints }
   const downgrade = isDowngrade(property?.distribution_default, distribution)
+  const server = ontologyFieldErrors(mutation.error, downgrade)
+  const constraintErrors = { ...built.errors, ...server.constraints }
   // The definition as edited, so the default is entered and checked against the new constraints.
   const editedDef: PropertyDef = {
     id: property?.id ?? "new",
@@ -382,7 +382,7 @@ function PropertyForm({
         confirmInputId={ids.confirm}
       />
 
-      <MutationAlert error={mutation.error} onReload={reload} />
+      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

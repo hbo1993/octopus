@@ -206,7 +206,7 @@ describe("RelationshipTypesPage", () => {
     expect(await patch.clone().json()).toMatchObject({ distribution_default: "standard", confirm: true })
   })
 
-  it("shows a server confirmation_required on the distribution field", async () => {
+  it("an unexpected confirmation_required offers a reload instead of a missing checkbox", async () => {
     const user = userEvent.setup()
     setCsrfToken("csrf-synthetic-token")
     vi.stubGlobal(
@@ -222,8 +222,14 @@ describe("RelationshipTypesPage", () => {
     const dialog = await screen.findByRole("dialog")
     await user.type(within(dialog).getByLabelText(/^label/i), " more")
     await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-    expect(await within(dialog).findByText(/tick the confirmation/i)).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText("These settings changed since you opened them. Reload to see the current values."),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/tick the confirmation/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole("checkbox", { name: /confirm the change/i })).not.toBeInTheDocument()
     expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Leads more")
+    await user.click(within(dialog).getByRole("button", { name: /reload latest/i }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
   })
 
   it.each([

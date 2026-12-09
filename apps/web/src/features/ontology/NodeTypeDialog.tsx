@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
-import { CONFIRM_DOWNGRADE_MESSAGE, ontologyFieldErrors, ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
+import { CONFIRM_DOWNGRADE_MESSAGE, hasFieldErrors, ontologyFieldErrors, ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
 import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
 import { isDowngrade, type Distribution } from "./distribution"
 import { DistributionDefaultField } from "./DistributionDefaultField"
@@ -89,8 +89,8 @@ function NodeTypeForm({
     iconError: useId(),
     confirm: useId(),
   }
-  const server = ontologyFieldErrors(mutation.error)
   const downgrade = isDowngrade(nodeType?.distribution_default, distribution)
+  const server = ontologyFieldErrors(mutation.error, downgrade)
 
   const derived = deriveKey(label)
   const key = customKey ?? derived
@@ -245,15 +245,14 @@ function NodeTypeForm({
       </fieldset>
 
       <div className="flex flex-col gap-1.5">
-        <span id={ids.icon} className="text-sm font-medium leading-none">
-          Icon
-        </span>
+        <Label htmlFor={ids.icon}>Icon</Label>
         {editing && nodeType.icon_unrecognised && !iconTouched ? (
           <Alert id={ids.iconNotice}>
             <AlertDescription>{ICON_UNRECOGNISED_NOTICE}</AlertDescription>
           </Alert>
         ) : null}
         <IconPicker
+          id={ids.icon}
           value={icon}
           onChange={(next) => {
             setIcon(next)
@@ -291,7 +290,7 @@ function NodeTypeForm({
         confirmInputId={ids.confirm}
       />
 
-      <MutationAlert error={mutation.error} onReload={reload} />
+      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

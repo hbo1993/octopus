@@ -110,8 +110,6 @@ describe("NodeTypesPage", () => {
     expect(screen.queryByRole("button", { name: /edit/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /add property/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /icon/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("radio")).not.toBeInTheDocument()
   })
 
   it("select property requires at least one option", async () => {
@@ -276,10 +274,19 @@ describe("NodeTypesPage", () => {
       await user.keyboard("user")
       const listbox = within(dialog).getByRole("listbox", { name: /icons/i })
       expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["User", "Users"])
-      await user.keyboard("{ArrowDown}{ArrowRight}")
-      expect(search).toHaveAttribute("aria-activedescendant", within(listbox).getByRole("option", { name: "Users" }).id)
+      const user1 = within(listbox).getByRole("option", { name: "User" }).id
+      const users = within(listbox).getByRole("option", { name: "Users" }).id
+      await user.keyboard("{ArrowDown}{ArrowDown}")
+      expect(search).toHaveAttribute("aria-activedescendant", users)
+      await user.keyboard("{Home}")
+      expect(search).toHaveAttribute("aria-activedescendant", user1)
+      await user.keyboard("{End}")
+      expect(search).toHaveAttribute("aria-activedescendant", users)
+      // Left/Right belong to the caret while there is search text.
       await user.keyboard("{ArrowLeft}")
-      expect(search).toHaveAttribute("aria-activedescendant", within(listbox).getByRole("option", { name: "User" }).id)
+      expect(search).toHaveAttribute("aria-activedescendant", users)
+      await user.keyboard("{ArrowUp}")
+      expect(search).toHaveAttribute("aria-activedescendant", user1)
       await user.keyboard("{Enter}")
       expect(within(dialog).getByRole("button", { name: /icon: user/i })).toHaveFocus()
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
@@ -506,8 +513,133 @@ describe("NodeTypesPage", () => {
       await user.type(maxLength, "100")
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
       await waitFor(() => expect(maxLength).toHaveAttribute("aria-invalid", "true"))
-      expect(within(dialog).getAllByText(/can only be loosened/i).length).toBeGreaterThan(0)
+      // The located message is on the field; the alert keeps a generic summary (no duplicate).
+      expect(within(dialog).getByText("Constraint is not valid.")).toBeInTheDocument()
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(/check the highlighted fields/i)
+      expect(within(dialog).getByRole("alert")).not.toHaveTextContent(/constraint is not valid/i)
       expect((await patchBodies(fetchMock))[0]).toEqual({ constraints: { max_length: 100 }, confirm: false })
+    })
+    it("Escape closes only the icon picker and keeps the dialog edits", async () => {
+      const user = userEvent.setup()
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      await user.type(within(dialog).getByLabelText(/^label/i), " Group")
+      await user.click(within(dialog).getByRole("button", { name: /icon: no icon/i }))
+      expect(within(dialog).getByRole("combobox", { name: /search icons/i })).toHaveFocus()
+      await user.keyboard("{Escape}")
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+      expect(within(dialog).queryByRole("combobox", { name: /search icons/i })).not.toBeInTheDocument()
+      expect(within(dialog).getByRole("button", { name: /icon: no icon/i })).toHaveFocus()
+      expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Organisation Group")
+      // The visible "Icon" label points at the trigger.
+      expect(within(dialog).getByText("Icon", { selector: "label" })).toHaveAttribute(
+        "for",
+        within(dialog).getByRole("button", { name: /icon: no icon/i }).id,
+      )
+      // With the picker closed, Escape closes the dialog as usual.
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    })
+
+    it("shows a server unknown_icon error on the icon field and clears it on change", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH"
+          ? jsonResponse(
+              {
+                type: "validation_failed",
+                title: "Validation failed",
+                status: 422,
+                errors: [{ loc: ["body", "icon"], code: "unknown_icon", msg: "Icon is not in the curated icon set." }],
+              },
+              422,
+            )
+          : jsonResponse([nodeType]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      await user.click(within(dialog).getByRole("button", { name: /icon: no icon/i }))
+      await user.click(within(dialog).getByRole("option", { name: "Flag" }))
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+
+      const message = await within(dialog).findByText("Icon is not in the curated icon set.")
+      const trigger = within(dialog).getByRole("button", { name: /icon: flag/i })
+      expect(trigger).toHaveAttribute("aria-invalid", "true")
+      expect(trigger.getAttribute("aria-describedby")).toContain(message.id)
+
+      await user.click(trigger)
+      await user.click(within(dialog).getByRole("option", { name: "Tag" }))
+      expect(within(dialog).queryByText("Icon is not in the curated icon set.")).not.toBeInTheDocument()
+      expect(within(dialog).getByRole("button", { name: /icon: tag/i })).not.toHaveAttribute("aria-invalid")
+    })
+
+    it("shows a server invalid_default error on the default field and clears it on change", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "POST"
+          ? jsonResponse(
+              {
+                type: "validation_failed",
+                title: "Validation failed",
+                status: 422,
+                detail: "Default value does not conform to the property definition",
+                code: "invalid_default",
+                errors: [{ loc: ["body", "default_value"], code: "invalid_default", msg: "Default value does not conform to the property definition." }],
+              },
+              422,
+            )
+          : jsonResponse([nodeType]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openAddProperty(user, "Number")
+      const field = within(dialog).getByRole("group", { name: /default value/i })
+      const input = within(field).getByLabelText(/^default value/i)
+      await user.type(input, "3")
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+
+      expect(await within(field).findByText("Default value does not conform to the property definition.")).toBeInTheDocument()
+      expect(input).toHaveAttribute("aria-invalid", "true")
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(/check the highlighted fields/i)
+
+      await user.type(input, "0")
+      expect(within(field).queryByText(/does not conform/i)).not.toBeInTheDocument()
+      expect(input).not.toHaveAttribute("aria-invalid")
+    })
+
+    it("confirms an internal only downgrade on a property definition", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const internalProp: PropertyDef = { ...nodeType.properties[0], distribution_default: "internal_only" }
+      const withProp = { ...nodeType, properties: [internalProp] }
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...internalProp, distribution_default: "standard", version: 2 }) : jsonResponse([withProp]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withProp]) })
+      await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
+      await user.click(await screen.findByRole("button", { name: /edit property sector/i }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByRole("radio", { name: "Internal Only" })).toBeChecked()
+      await user.click(within(dialog).getByRole("radio", { name: "Standard" }))
+      expect(
+        within(dialog).getByText("New records will no longer default to Internal Only. Existing records keep their classification."),
+      ).toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      expect(await within(dialog).findByText(/tick the confirmation/i)).toBeInTheDocument()
+      expect(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i })).toHaveFocus()
+      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
+
+      await user.click(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i }))
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toEqual({ distribution_default: "standard", confirm: true })
     })
   })
 })

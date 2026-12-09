@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils"
 
 import {
   CONFIRM_DOWNGRADE_MESSAGE,
+  hasFieldErrors,
   ontologyFieldErrors,
   ontologyKeys,
   useCreateRelationshipType,
@@ -120,8 +121,8 @@ function RelationshipTypeForm({
   }
 
   const key = customKey ?? deriveKey(label)
-  const server = ontologyFieldErrors(mutation.error)
   const downgrade = isDowngrade(relationshipType?.distribution_default, distribution)
+  const server = ontologyFieldErrors(mutation.error, downgrade)
   // Symmetric: the inverse is the forward label and the target mirrors the source.
   const effectiveInverse = symmetric ? forward : inverse
   const effectiveTarget = symmetric ? source : target
@@ -432,7 +433,7 @@ function RelationshipTypeForm({
         confirmInputId={ids.confirm}
       />
 
-      <MutationAlert error={mutation.error} onReload={reload} />
+      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

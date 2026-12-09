@@ -1,5 +1,5 @@
 import { Ban, ChevronDown } from "lucide-react"
-import { useId, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 
 import { TypeIcon } from "@/components/TypeIcon"
 import { iconLabel, isKnownIcon } from "@/lib/iconLabels"
@@ -7,22 +7,26 @@ import { Input } from "@/components/ui/input"
 import { GRAPH_ICON_KEYS } from "@/graph/iconSet"
 import { cn } from "@/lib/utils"
 
-const COLUMNS = 4
 const NO_ICON_LABEL = "No icon"
 
 type Choice = string | null
 
 /**
- * Searchable grid of the curated icon keys plus "No icon". The search box keeps focus and drives
- * the grid with `aria-activedescendant`: Arrow Down/Up move by row (Down from the box enters the
- * grid), Arrow Left/Right move within the grid, Enter chooses. Every icon shows its name.
+ * Searchable list of the curated icon keys plus "No icon", laid out as a grid (combobox + listbox).
+ * The search box keeps focus and drives the list with `aria-activedescendant`: Arrow Down/Up move
+ * to the next/previous icon (Down from the box enters the list), Home/End jump to the first/last
+ * once an icon is active, Arrow Left/Right also move while the search text is empty (never while
+ * the caret is in typed text), Enter chooses, Escape closes the picker only. Every icon shows its name.
  */
 export function IconPicker({
+  id,
   value,
   onChange,
   describedBy,
   invalid,
 }: {
+  /** Id of the trigger button, so a visible label can point at it. */
+  id?: string
   value: string | null
   onChange: (value: string | null) => void
   describedBy?: string
@@ -30,6 +34,7 @@ export function IconPicker({
 }) {
   const uid = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(-1)
@@ -57,6 +62,23 @@ export function IconPicker({
     triggerRef.current?.focus()
   }
 
+  // Escape closes only the picker. Radix Dialog listens for Escape on the document in the capture
+  // phase, so a React handler is too late: intercept on window (capture) first while open.
+  useEffect(() => {
+    if (!open) return
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      const target = event.target as Node | null
+      if (!target || !(panelRef.current?.contains(target) || triggerRef.current?.contains(target))) return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+    window.addEventListener("keydown", onEscape, { capture: true })
+    return () => window.removeEventListener("keydown", onEscape, { capture: true })
+  }, [open])
+
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const last = choices.length - 1
     const move = (next: number) => {
@@ -65,14 +87,20 @@ export function IconPicker({
     }
     switch (event.key) {
       case "ArrowDown":
-        return move(active < 0 ? 0 : active + COLUMNS > last ? active : active + COLUMNS)
+        return move(active + 1)
       case "ArrowUp":
-        return move(active - COLUMNS < 0 ? active : active - COLUMNS)
+        return move(active - 1)
+      case "Home":
+        if (active >= 0) move(0)
+        return
+      case "End":
+        if (active >= 0) move(last)
+        return
       case "ArrowRight":
-        if (active >= 0) move(active + 1)
+        if (query === "") move(active + 1)
         return
       case "ArrowLeft":
-        if (active >= 0) move(active - 1)
+        if (query === "") move(active - 1)
         return
       case "Enter":
         event.preventDefault() // never submit the surrounding form from the search box
@@ -85,6 +113,7 @@ export function IconPicker({
     <div className="flex flex-col gap-2">
       <button
         ref={triggerRef}
+        id={id}
         type="button"
         aria-label={`Icon: ${current ? iconLabel(current) : NO_ICON_LABEL}`}
         aria-expanded={open}
@@ -103,7 +132,7 @@ export function IconPicker({
       </button>
 
       {open ? (
-        <div id={`${uid}-panel`} className="flex flex-col gap-2 rounded-lg border bg-surface-1 p-2">
+        <div ref={panelRef} id={`${uid}-panel`} className="flex flex-col gap-2 rounded-lg border bg-surface-1 p-2">
           <label htmlFor={searchId} className="sr-only">
             Search icons
           </label>
@@ -111,7 +140,7 @@ export function IconPicker({
             id={searchId}
             role="combobox"
             aria-expanded
-            aria-controls={listId}
+            aria-controls={choices.length > 0 ? listId : undefined}
             aria-autocomplete="list"
             aria-activedescendant={active >= 0 && choices[active] !== undefined ? optionId(choices[active]) : undefined}
             placeholder="Search icons"

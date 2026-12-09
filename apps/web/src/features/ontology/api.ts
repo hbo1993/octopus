@@ -229,21 +229,31 @@ const CONSTRAINT_NAMES = new Set(["max_length", "min", "max", "step", "currencie
 
 /**
  * Map a 422 `loc` (["body", field, ...]) or a 409 confirmation_required onto dialog fields. The
- * server `detail` is fixed copy (never submitted values), so it is shown as the field message.
+ * per-field `msg` is preferred; the server `detail` (fixed copy, never submitted values) is the
+ * fallback. A confirmation_required maps to the distribution field only while the downgrade
+ * confirmation is on screen (`downgradeShown`); otherwise it means the stored values changed and
+ * the dialog offers a reload instead (MutationAlert `staleConfirmation`).
  */
-export function ontologyFieldErrors(error: unknown): OntologyFieldErrors {
+export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): OntologyFieldErrors {
   const out: OntologyFieldErrors = { constraints: {} }
-  if (isApiError(error, "confirmation_required")) out.distribution_default = CONFIRM_DOWNGRADE_MESSAGE
+  if (isApiError(error, "confirmation_required") && downgradeShown) out.distribution_default = CONFIRM_DOWNGRADE_MESSAGE
   if (!isApiError(error, "validation_failed")) return out
   for (const fe of error.fieldErrors) {
     const loc = fe.loc[0] === "body" ? fe.loc.slice(1) : fe.loc
-    const message = error.detail ?? (fe.msg || "This value isn't valid.")
+    const message = fe.msg || error.detail || "This value isn't valid."
     if (loc[0] === "constraints") {
       const name = typeof loc[1] === "string" && CONSTRAINT_NAMES.has(loc[1]) ? (loc[1] as keyof ConstraintErrors) : "_"
       out.constraints[name] ??= message
     } else if (loc[0] === "default_value") out.default_value ??= message
-    else if (loc[0] === "icon") out.icon ??= error.detail ?? "Choose an icon from the list."
+    else if (loc[0] === "icon") out.icon ??= message
     else if (loc[0] === "distribution_default") out.distribution_default ??= message
   }
   return out
+}
+
+/** True when any message of `errors` is shown on a field. */
+export function hasFieldErrors(errors: OntologyFieldErrors): boolean {
+  return Boolean(
+    Object.keys(errors.constraints).length || errors.default_value || errors.icon || errors.distribution_default,
+  )
 }
