@@ -21,6 +21,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from octopus.modules.ontology.compiler import PropertyInput
+from octopus.modules.workspaces.schemas import Reason
 from octopus.platform.icons import ICON_KEYS, ICON_KEYS_ORDERED
 from octopus.platform.text import NoControl, NoControlMultiline
 
@@ -87,7 +88,7 @@ class OptionIn(_In):
 
 
 def _require_set(model: BaseModel, non_null: tuple[str, ...]) -> None:
-    if not model.model_fields_set - {"confirm"}:
+    if not model.model_fields_set - {"confirm", "reason"}:
         raise ValueError("at least one field is required")
     for name in non_null:
         if name in model.model_fields_set and getattr(model, name) is None:
@@ -105,7 +106,10 @@ class CreateNodeTypeIn(_In):
 
 class UpdateNodeTypeIn(_In):
     """``confirm`` must be true to change ``distribution_default`` from internal_only to
-    standard (409 confirmation_required otherwise); it is not a field and is not audited."""
+    standard (409 confirmation_required otherwise) and ``reason`` must be given (422
+    ``required`` at ``["body", "reason"]`` otherwise). Neither is a field: ``confirm`` is not
+    audited, and the reason is stored as a governance record and audited as the key ``reason``
+    only (never its text). Admins are notified. ``reason`` is ignored for any other change."""
 
     label: Label | None = None
     description: Description | None = None
@@ -113,6 +117,7 @@ class UpdateNodeTypeIn(_In):
     color: Color | None = None
     distribution_default: Distribution | None = None
     confirm: bool = False
+    reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
@@ -149,6 +154,7 @@ class UpdatePropertyDefIn(_In):
     distribution_default: Distribution | None = None
     default_value: PropertyInput | None = None
     confirm: bool = False
+    reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdatePropertyDefIn:
@@ -242,6 +248,7 @@ class UpdateRelationshipTypeIn(_In):
     target_any: bool = False
     distribution_default: Distribution | None = None
     confirm: bool = False
+    reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateRelationshipTypeIn:

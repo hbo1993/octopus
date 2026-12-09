@@ -89,7 +89,7 @@ async def _lock_workspace(session: AsyncSession, workspace_id: UUID) -> None:
         raise NotFound()
 
 
-async def _admin_ids(session: AsyncSession, workspace_id: UUID) -> list[UUID]:
+async def admin_ids(session: AsyncSession, workspace_id: UUID) -> list[UUID]:
     rows = await session.execute(
         text("SELECT user_id FROM membership WHERE workspace_id = :ws AND role = 'admin'"),
         {"ws": workspace_id},
@@ -152,7 +152,7 @@ async def handle_add_member(
     if exists is not None:
         raise ValidationFailed("User is already a member of this workspace")
 
-    admins = await _admin_ids(session, ws)
+    admins = await admin_ids(session, ws)
     await session.execute(
         text(
             "INSERT INTO membership (workspace_id, user_id, role, added_by) "
@@ -179,7 +179,7 @@ async def handle_change_member_role(
     ws = _ws(ctx)
     await _lock_workspace(session, ws)
     current = await _current_role(session, ws, cmd.user_id)
-    if current == "admin" and cmd.role != "admin" and len(await _admin_ids(session, ws)) <= 1:
+    if current == "admin" and cmd.role != "admin" and len(await admin_ids(session, ws)) <= 1:
         raise ForbiddenAction("The last administrator cannot be demoted")
     if current != cmd.role:
         await session.execute(
@@ -200,7 +200,7 @@ async def handle_remove_member(
     ws = _ws(ctx)
     await _lock_workspace(session, ws)
     current = await _current_role(session, ws, cmd.user_id)
-    if current == "admin" and len(await _admin_ids(session, ws)) <= 1:
+    if current == "admin" and len(await admin_ids(session, ws)) <= 1:
         raise ForbiddenAction("The last administrator cannot be removed")
     # Record first: RLS only lets current members write governance records (an administrator
     # removing themselves is no longer a member after the DELETE).

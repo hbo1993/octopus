@@ -47,6 +47,8 @@ from octopus.modules.ontology.schemas import (
     Label,
     OptionIn,
 )
+from octopus.modules.workspaces.commands import admin_ids
+from octopus.modules.workspaces.schemas import Reason
 from octopus.platform.currencies import ISO_4217
 from octopus.platform.errors import (
     ConfirmationRequired,
@@ -87,7 +89,8 @@ class CreateNodeType(Command):
 class UpdateNodeType(Command):
     """Only fields in ``model_fields_set`` change (so description/icon/color can be cleared).
 
-    ``confirm`` is required to downgrade ``distribution_default`` from internal_only."""
+    ``confirm`` and a ``reason`` are required to downgrade ``distribution_default`` from
+    internal_only (the reason is stored as a governance record, never in the audit log)."""
 
     name: ClassVar[str] = "ontology.update_node_type"
     node_type_id: UUID
@@ -98,6 +101,7 @@ class UpdateNodeType(Command):
     color: Color | None = None
     distribution_default: Distribution | None = None
     confirm: bool = False
+    reason: Reason | None = None
 
 
 class ArchiveNodeType(Command):
@@ -143,6 +147,7 @@ class UpdatePropertyDef(Command):
     distribution_default: Distribution | None = None
     default_value: PropertyInput | None = None
     confirm: bool = False
+    reason: Reason | None = None
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -329,12 +334,18 @@ def _checked_default(spec: PropertyDefSpec, default: dict[str, Any] | None) -> s
         raise _default_error() from None
 
 
+NOTIFICATION_DISTRIBUTION_DOWNGRADED: Final = "ontology.distribution_downgraded"
+
+
 def _check_downgrade(
-    ctx: WorkspaceContext, current: str, wanted: str | None, confirm: bool
-) -> None:
-    """Internal Only -> Standard is manual only (ADR-0006): never via AI, even with confirm."""
+    ctx: WorkspaceContext, current: str, wanted: str | None, confirm: bool, reason: str | None
+) -> bool:
+    """Internal Only -> Standard is manual only (ADR-0006): never via AI, even with confirm.
+
+    A downgrade also needs ``confirm: true`` (409 otherwise) and a ``reason`` (422 otherwise),
+    as SEC04 / ADR-0002 require. Returns True when the change is a downgrade."""
     if current != "internal_only" or wanted != "standard":
-        return
+        return False
     if ctx.origin != "manual":
         raise ForbiddenAction("Downgrading an Internal Only default is a manual-only action")
     if not confirm:
@@ -342,6 +353,42 @@ def _check_downgrade(
             "Changing the distribution default from Internal Only to Standard needs confirm: "
             "true. New records will no longer default to Internal Only; existing records keep "
             "their classification."
+        )
+    if reason is None:
+        raise ValidationFailed(
+            "A reason is required to change the distribution default from Internal Only to "
+            "Standard",
+            errors=[{"loc": ["body", "reason"], "code": "required", "msg": "Field is required."}],
+        )
+    return True
+
+
+async def _record_downgrade(
+    session: AsyncSession, ctx: WorkspaceContext, kind: str, definition_id: UUID, reason: str
+) -> None:
+    """Governance record (reason kept out of the audit log) and a notification to every admin,
+    the same pattern as ``membership.add`` (membership_change + notification)."""
+    ws = _ws(ctx)
+    await session.execute(
+        text(
+            "INSERT INTO distribution_default_downgrade "
+            "(workspace_id, definition_kind, definition_id, reason, actor_id) "
+            "VALUES (:ws, :kind, :did, :reason, :actor)"
+        ),
+        {"ws": ws, "kind": kind, "did": definition_id, "reason": reason, "actor": ctx.user_id},
+    )
+    for admin_id in await admin_ids(session, ws):
+        await session.execute(
+            text(
+                "INSERT INTO notification (workspace_id, recipient_id, kind, subject_id) "
+                "VALUES (:ws, :rid, :kind, :sid)"
+            ),
+            {
+                "ws": ws,
+                "rid": admin_id,
+                "kind": NOTIFICATION_DISTRIBUTION_DOWNGRADED,
+                "sid": definition_id,
+            },
         )
 
 
@@ -462,8 +509,11 @@ async def handle_update_node_type(
     for f in ("label", "distribution_default"):
         if f in changed and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
+    downgrade = False
     if "distribution_default" in changed:
-        _check_downgrade(ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm)
+        downgrade = _check_downgrade(
+            ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm, cmd.reason
+        )
     sets = ", ".join(_set_sql(f) for f in changed)
     await session.execute(
         text(
@@ -477,6 +527,9 @@ async def handle_update_node_type(
             "id": cmd.node_type_id,
         },
     )
+    if downgrade:
+        await _record_downgrade(session, ctx, "node_type", cmd.node_type_id, cast(str, cmd.reason))
+        changed.append("reason")
     return CommandResult(
         value=await fetch_node_type(session, ws, cmd.node_type_id),
         target_ids=[cmd.node_type_id],
@@ -691,8 +744,11 @@ async def handle_update_property_def(
     touches_options = bool(cmd.add_options or cmd.deprecate_option_keys)
     if not scalar and not touches_options and "constraints" not in fs and "default_value" not in fs:
         raise ValidationFailed("At least one field is required")
+    downgrade = False
     if "distribution_default" in scalar:
-        _check_downgrade(ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm)
+        downgrade = _check_downgrade(
+            ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm, cmd.reason
+        )
 
     params: dict[str, Any] = {f: getattr(cmd, f) for f in scalar}
     sets = [_set_sql(f) for f in scalar]
@@ -759,6 +815,11 @@ async def handle_update_property_def(
         and cmd.required_for_complete != row["required_for_complete"]
     ):
         await _recompute_drafts(session, ws, cmd.node_type_id)
+    if downgrade:
+        await _record_downgrade(
+            session, ctx, "property_def", cmd.property_def_id, cast(str, cmd.reason)
+        )
+        changed.append("reason")
     return CommandResult(
         value=await fetch_property_def(session, ws, cmd.node_type_id, cmd.property_def_id),
         target_ids=[cmd.node_type_id, cmd.property_def_id],
@@ -807,6 +868,7 @@ class UpdateRelationshipType(Command):
     target_any: bool = False
     distribution_default: Distribution | None = None
     confirm: bool = False
+    reason: Reason | None = None
 
 
 class ArchiveRelationshipType(Command):
@@ -989,8 +1051,11 @@ async def handle_update_relationship_type(
     for f in ("label", "forward_label", "inverse_label", "distribution_default"):
         if f in simple and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
+    downgrade = False
     if "distribution_default" in simple:
-        _check_downgrade(ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm)
+        downgrade = _check_downgrade(
+            ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm, cmd.reason
+        )
     values: dict[str, Any] = {f: getattr(cmd, f) for f in simple}
     symmetric: bool = row["is_symmetric"]
     if symmetric:
@@ -1033,6 +1098,11 @@ async def handle_update_relationship_type(
             ),
             {**params, "uid": ctx.user_id, "ws": ws, "id": cmd.relationship_type_id},
         )
+    if downgrade:  # a downgrade always changes distribution_default, so this is not a no-op
+        await _record_downgrade(
+            session, ctx, "relationship_type", cmd.relationship_type_id, cast(str, cmd.reason)
+        )
+        changed.append("reason")
     return CommandResult(
         value=await fetch_relationship_type(session, ws, cmd.relationship_type_id),
         target_ids=[cmd.relationship_type_id],

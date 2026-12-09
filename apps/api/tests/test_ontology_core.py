@@ -48,6 +48,9 @@ async def _audit(owner_db: OwnerDB, env: Env, command: str) -> list[dict[str, An
     )
 
 
+REASON = "Synthetic reason: the type no longer holds client-sensitive notes"
+
+
 def _codes(r: Any) -> list[str]:
     return [e["code"] for e in r.json().get("errors", [])]
 
@@ -108,12 +111,12 @@ async def test_distribution_default_downgrade_requires_confirmation(
         "distribution_default"
     ] == "internal_only"
     r = await env.admin_patch(
-        path, {"distribution_default": "standard", "confirm": True}, nt["version"]
+        path, {"distribution_default": "standard", "confirm": True, "reason": REASON}, nt["version"]
     )
     assert r.status_code == 200, r.text
     assert r.json()["distribution_default"] == "standard"
     events = await _audit(owner_db, env, "ontology.update_node_type")
-    assert [e["field_keys"] for e in events] == [["distribution_default"]]
+    assert [e["field_keys"] for e in events] == [["distribution_default", "reason"]]
     node, _ = await _distributions(owner_db, env, existing.json()["id"])
     assert node == "internal_only"  # existing records keep their classification
     fresh = await env.create(nt["key"], "Synthetic Fresh")
@@ -130,11 +133,13 @@ async def test_distribution_default_downgrade_requires_confirmation(
     r = await env.admin_patch(ppath, {"distribution_default": "standard"}, prop["version"])
     assert r.status_code == 409 and r.json()["type"] == "confirmation_required"
     r = await env.admin_patch(
-        ppath, {"distribution_default": "standard", "confirm": True}, prop["version"]
+        ppath,
+        {"distribution_default": "standard", "confirm": True, "reason": REASON},
+        prop["version"],
     )
     assert r.status_code == 200, r.text
     events = await _audit(owner_db, env, "ontology.update_property_def")
-    assert [e["field_keys"] for e in events] == [["distribution_default"]]
+    assert [e["field_keys"] for e in events] == [["distribution_default", "reason"]]
 
     rt = (
         await env.admin_post(
@@ -151,12 +156,122 @@ async def test_distribution_default_downgrade_requires_confirmation(
     r = await env.admin_patch(rpath, {"distribution_default": "standard"}, rt["version"])
     assert r.status_code == 409 and r.json()["type"] == "confirmation_required"
     r = await env.admin_patch(
-        rpath, {"distribution_default": "standard", "confirm": True}, rt["version"]
+        rpath,
+        {"distribution_default": "standard", "confirm": True, "reason": REASON},
+        rt["version"],
     )
     assert r.status_code == 200, r.text
     assert r.json()["distribution_default"] == "standard"
     events = await _audit(owner_db, env, "ontology.update_relationship_type")
-    assert [e["field_keys"] for e in events] == [["distribution_default"]]
+    assert [e["field_keys"] for e in events] == [["distribution_default", "reason"]]
+
+
+async def test_downgrade_requires_reason_notifies_admins_and_keeps_reason_out_of_audit(
+    client: AsyncClient, env: Env, owner_db: OwnerDB
+) -> None:
+    """SEC04 / ADR-0002: a definition-default downgrade needs a reason and notifies every admin.
+    The reason lives in the governance record only; the audit event names the key, not the text."""
+    second_admin = await create_test_session("admin2@synthetic.test")
+    r = await client.post(
+        f"{env.root}/members",
+        json={"email": second_admin.email, "role": "admin", "reason": "Synthetic setup"},
+        headers=env.admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    nt = await _node_type(env, distribution_default="internal_only")
+    prop = (
+        await _prop(
+            env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
+        )
+    ).json()
+    rt = (
+        await env.admin_post(
+            "/relationship-types",
+            {
+                "label": "Advises",
+                "forward_label": "advises",
+                "inverse_label": "advised by",
+                "distribution_default": "internal_only",
+            },
+        )
+    ).json()
+    targets = [
+        ("node_type", nt["id"], f"/node-types/{nt['id']}", nt["version"]),
+        (
+            "property_def",
+            prop["id"],
+            f"/node-types/{nt['id']}/properties/{prop['id']}",
+            prop["version"],
+        ),
+        ("relationship_type", rt["id"], f"/relationship-types/{rt['id']}", rt["version"]),
+    ]
+    ws = uuid.UUID(env.ws)
+    for _, _, path, version in targets:
+        for bad in ({}, {"reason": ""}, {"reason": "   "}):
+            r = await env.admin_patch(
+                path, {"distribution_default": "standard", "confirm": True, **bad}, version
+            )
+            assert r.status_code == 422, r.text
+            assert r.json()["type"] == "validation_failed"
+            assert [(e["loc"], e["code"]) for e in r.json()["errors"]] == [
+                (["body", "reason"], "required" if not bad else "too_short")
+            ]
+    # Nothing was changed, recorded or notified by the rejected attempts.
+    assert (
+        await owner_db.fetch("SELECT id FROM distribution_default_downgrade", workspace_id=ws) == []
+    )
+    listed = (await client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
+    assert listed[0]["distribution_default"] == "internal_only"
+
+    for _, _, path, version in targets:
+        r = await env.admin_patch(
+            path, {"distribution_default": "standard", "confirm": True, "reason": REASON}, version
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["distribution_default"] == "standard"
+
+    records = await owner_db.fetch(
+        "SELECT definition_kind, definition_id, reason, actor_id FROM "
+        "distribution_default_downgrade ORDER BY at",
+        workspace_id=ws,
+    )
+    assert [(r["definition_kind"], str(r["definition_id"])) for r in records] == [
+        (kind, def_id) for kind, def_id, _, _ in targets
+    ]
+    assert all(r["reason"] == REASON and r["actor_id"] == env.admin.user_id for r in records)
+
+    defs = sorted(uuid.UUID(def_id) for _, def_id, _, _ in targets)
+    for admin in (env.admin.user_id, second_admin.user_id):
+        notes = await owner_db.fetch(
+            "SELECT kind, subject_id FROM notification WHERE kind LIKE 'ontology.%'",
+            None,
+            ws,
+            admin,
+        )
+        assert {n["kind"] for n in notes} == {"ontology.distribution_downgraded"}
+        assert sorted(n["subject_id"] for n in notes) == defs
+    editor_notes = await owner_db.fetch("SELECT id FROM notification", None, ws, env.editor.user_id)
+    assert editor_notes == []
+
+    audit = await owner_db.fetch(
+        "SELECT to_jsonb(a) AS row, field_keys FROM audit_event a WHERE command IN "
+        "('ontology.update_node_type', 'ontology.update_property_def', "
+        "'ontology.update_relationship_type')",
+        workspace_id=ws,
+    )
+    assert [a["field_keys"] for a in audit] == [["distribution_default", "reason"]] * 3
+    assert all(REASON not in str(a["row"]) for a in audit)
+
+    # A reason sent with any other change is ignored: not stored, not audited.
+    nt2 = await _node_type(env, label="Plain")
+    r = await env.admin_patch(f"/node-types/{nt2['id']}", {"label": "Plainer", "reason": REASON}, 1)
+    assert r.status_code == 200, r.text
+    events = await _audit(owner_db, env, "ontology.update_node_type")
+    assert events[-1]["field_keys"] == ["label"]
+    assert (
+        len(await owner_db.fetch("SELECT id FROM distribution_default_downgrade", workspace_id=ws))
+        == 3
+    )
 
 
 async def _distributions(owner_db: OwnerDB, env: Env, node_id: str) -> tuple[str, dict[str, str]]:
@@ -203,7 +318,7 @@ async def test_new_node_and_values_stamp_distribution_defaults(env: Env, owner_d
     # Downgrading the default affects new records only; a superseding write keeps internal_only.
     r = await env.admin_patch(
         f"/node-types/{plain['id']}/properties/{notes['id']}",
-        {"distribution_default": "standard", "confirm": True},
+        {"distribution_default": "standard", "confirm": True, "reason": REASON},
         notes["version"],
     )
     assert r.status_code == 200, r.text
@@ -522,6 +637,7 @@ async def test_ai_origin_cannot_downgrade_internal_only_default(
                 expected_version=nt["version"],
                 distribution_default="standard",
                 confirm=True,
+                reason=REASON,
             ),
             handle_update_node_type,
         )
@@ -534,6 +650,7 @@ async def test_ai_origin_cannot_downgrade_internal_only_default(
                 expected_version=prop["version"],
                 distribution_default="standard",
                 confirm=True,
+                reason=REASON,
             ),
             handle_update_property_def,
         )
@@ -545,6 +662,7 @@ async def test_ai_origin_cannot_downgrade_internal_only_default(
                 expected_version=rt["version"],
                 distribution_default="standard",
                 confirm=True,
+                reason=REASON,
             ),
             handle_update_relationship_type,
         )
