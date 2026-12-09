@@ -12,6 +12,14 @@ Configurable, graph-first engagement intelligence workspace for consulting teams
 
 ## Run locally
 
+One command does everything (starts Docker/Colima, installs dependencies, starts Postgres and the mock login server, migrates, runs API and web, opens the browser):
+
+```bash
+./start_octopus.sh            # add --no-open to skip opening the browser
+```
+
+Or step by step:
+
 ```bash
 colima start            # if using Colima
 make setup              # .env from .env.example, API + web dependencies
