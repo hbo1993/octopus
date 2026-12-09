@@ -29,7 +29,6 @@ from octopus.modules.ontology.compiler import (
     PropertyInput,
     build_compiled,
     normalize_default,
-    validate_default,
 )
 from octopus.modules.ontology.queries import (
     fetch_node_type,
@@ -50,6 +49,7 @@ from octopus.modules.ontology.schemas import (
 )
 from octopus.platform.errors import (
     ConfirmationRequired,
+    ForbiddenAction,
     NotFound,
     ValidationFailed,
     VersionConflict,
@@ -298,13 +298,21 @@ def _checked_default(spec: PropertyDefSpec, default: dict[str, Any] | None) -> s
     """JSON to store for a default (canonical), or None for no default; 422 if it does not fit."""
     if default is None:
         return None
-    if validate_default(spec, default) is not None:
-        raise _default_error()
-    return to_jsonb(normalize_default(spec, default))
+    try:
+        return to_jsonb(normalize_default(spec, default))  # one parse: validates and normalizes
+    except ValueError:
+        raise _default_error() from None
 
 
-def _check_downgrade(current: str, wanted: str | None, confirm: bool) -> None:
-    if current == "internal_only" and wanted == "standard" and not confirm:
+def _check_downgrade(
+    ctx: WorkspaceContext, current: str, wanted: str | None, confirm: bool
+) -> None:
+    """Internal Only -> Standard is manual only (ADR-0006): never via AI, even with confirm."""
+    if current != "internal_only" or wanted != "standard":
+        return
+    if ctx.origin != "manual":
+        raise ForbiddenAction("Downgrading an Internal Only default is a manual-only action")
+    if not confirm:
         raise ConfirmationRequired(
             "Changing the distribution default from Internal Only to Standard needs confirm: "
             "true. New records will no longer default to Internal Only; existing records keep "
@@ -430,7 +438,7 @@ async def handle_update_node_type(
         if f in changed and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
     if "distribution_default" in changed:
-        _check_downgrade(row["distribution_default"], cmd.distribution_default, cmd.confirm)
+        _check_downgrade(ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm)
     sets = ", ".join(_set_sql(f) for f in changed)
     await session.execute(
         text(
@@ -653,7 +661,7 @@ async def handle_update_property_def(
     if not scalar and not touches_options and "constraints" not in fs and "default_value" not in fs:
         raise ValidationFailed("At least one field is required")
     if "distribution_default" in scalar:
-        _check_downgrade(row["distribution_default"], cmd.distribution_default, cmd.confirm)
+        _check_downgrade(ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm)
 
     params: dict[str, Any] = {f: getattr(cmd, f) for f in scalar}
     sets = [_set_sql(f) for f in scalar]
@@ -951,7 +959,7 @@ async def handle_update_relationship_type(
         if f in simple and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
     if "distribution_default" in simple:
-        _check_downgrade(row["distribution_default"], cmd.distribution_default, cmd.confirm)
+        _check_downgrade(ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm)
     values: dict[str, Any] = {f: getattr(cmd, f) for f in simple}
     symmetric: bool = row["is_symmetric"]
     if symmetric:

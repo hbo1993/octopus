@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -38,6 +38,10 @@ class WorkspaceContext(BaseModel):
     user_id: UUID
     role: Role | None = None
     request_id: str
+    # Who initiated the command. Set only by server code (HTTP routes build manual contexts; the
+    # AI runtime will build "ai" ones), never from request input. Manual-only actions such as an
+    # Internal Only downgrade check it in the handler (ADR-0006).
+    origin: Literal["manual", "ai"] = "manual"
 
 
 class Command(BaseModel):
@@ -135,5 +139,7 @@ async def dispatch[C: Command](ctx: WorkspaceContext, cmd: C, handler: Handler[C
                 cmd.name,
                 result.target_ids,
                 result.field_keys,
+                actor_kind="ai_for_user" if ctx.origin == "ai" else "user",
+                source=ctx.origin,
             )
         return result

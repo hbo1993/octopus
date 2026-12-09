@@ -28,3 +28,6 @@ Octopus AI acts as the requesting user, with that user's role, inside the active
 - **+** Fast for explicit commands; safe for inferred ones.
 - **−** "Unambiguous" and "low-risk" need precise, tested definitions; the exact command list is an open M2 decision.
 - **−** Parity is intentionally incomplete for security operations (asserted by test).
+
+## Implementation notes
+- **Ontology distribution default downgrade (M1.2).** `ontology.update_node_type`, `ontology.update_relationship_type` and `ontology.update_property_def` are otherwise `confirmation` commands for AI. Changing a `distribution_default` from `internal_only` to `standard` is enforced as manual only in the handler: a command context with `origin="ai"` gets `403 forbidden_action`, even with `confirm: true`. `WorkspaceContext.origin` is set only by server code, never from request input.

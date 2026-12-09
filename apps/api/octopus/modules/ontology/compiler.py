@@ -57,7 +57,6 @@ MAX_PROPERTIES: Final = 100  # property keys per node write (and property defini
 DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 _DATE_RE: Final = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 PRECISIONS: Final = ("day", "month", "quarter", "year")
-_PRECISIONS: Final = PRECISIONS
 _QUARTER_MONTHS: Final = (1, 4, 7, 10)
 
 
@@ -177,6 +176,7 @@ def _check_number(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | 
     low, high = _bound(constraints, "min"), _bound(constraints, "max")
     if (low is not None and number < low) or (high is not None and number > high):
         return "out_of_range"
+    # The step is counted from zero, independent of min (min "0.1", step "0.5": 0.5 ok, 0.6 not).
     step = _bound(constraints, "step")
     if step is not None and step > 0 and number % step != 0:  # multiples of step from zero
         return "step_mismatch"
@@ -203,7 +203,7 @@ def _check_date(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | No
     if set(parts) != {"date", "precision"}:
         return "invalid_date"
     raw, precision = parts["date"], parts["precision"]
-    if not isinstance(raw, str) or not _DATE_RE.fullmatch(raw) or precision not in _PRECISIONS:
+    if not isinstance(raw, str) or not _DATE_RE.fullmatch(raw) or precision not in PRECISIONS:
         return "invalid_date"
     try:
         parsed = date.fromisoformat(raw)
@@ -338,7 +338,7 @@ def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
             "type": "object",
             "properties": {
                 "date": {"type": "string", "pattern": _DATE_RE.pattern},
-                "precision": {"enum": list(allowed) if allowed else list(_PRECISIONS)},
+                "precision": {"enum": list(allowed) if allowed else list(PRECISIONS)},
             },
             "required": ["date", "precision"],
             "additionalProperties": False,
@@ -378,7 +378,10 @@ def validate_default(spec: PropertyDefSpec, default: dict[str, Any]) -> str | No
 
 
 def normalize_default(spec: PropertyDefSpec, default: dict[str, Any]) -> dict[str, Any]:
-    """Canonical stored form of a valid default (for example ``"12.50"`` becomes ``"12.5"``)."""
+    """Canonical stored form of a default (for example ``"12.50"`` becomes ``"12.5"``).
+
+    Raises ValueError when the default does not conform (see ``validate_default`` for the code).
+    """
     parsed, code = _check_default(spec, default)
     if parsed is None or code is not None:
         raise ValueError("default does not conform")

@@ -98,6 +98,8 @@ async def test_distribution_default_downgrade_requires_confirmation(
     env: Env, owner_db: OwnerDB
 ) -> None:
     nt = await _node_type(env, distribution_default="internal_only")
+    existing = await env.create(nt["key"], "Synthetic Existing")
+    assert existing.status_code == 201, existing.text
     path = f"/node-types/{nt['id']}"
     r = await env.admin_patch(path, {"distribution_default": "standard"}, nt["version"])
     assert r.status_code == 409, r.text
@@ -112,6 +114,11 @@ async def test_distribution_default_downgrade_requires_confirmation(
     assert r.json()["distribution_default"] == "standard"
     events = await _audit(owner_db, env, "ontology.update_node_type")
     assert [e["field_keys"] for e in events] == [["distribution_default"]]
+    node, _ = await _distributions(owner_db, env, existing.json()["id"])
+    assert node == "internal_only"  # existing records keep their classification
+    fresh = await env.create(nt["key"], "Synthetic Fresh")
+    assert fresh.status_code == 201, fresh.text
+    assert fresh.json()["claim"]["distribution"] == "standard"
 
     # The same rule applies to property definitions and relationship types.
     prop = (
@@ -205,6 +212,7 @@ async def test_new_node_and_values_stamp_distribution_defaults(env: Env, owner_d
     _, values = await _distributions(owner_db, env, created["id"])
     assert values["notes"] == "internal_only"
     r = await env.create(plain["key"], "Synthetic C", {"notes": val("D")})
+    assert r.status_code == 201, r.text
     _, values = await _distributions(owner_db, env, r.json()["id"])
     assert values == {"notes": "standard"}
 
@@ -469,3 +477,135 @@ def test_validate_default_is_pure_and_returns_codes() -> None:
         validate_default(when, val({"date": "2026-01-01", "precision": "day"}))
         == "precision_not_allowed"
     )
+
+
+async def test_ai_origin_cannot_downgrade_internal_only_default(
+    env: Env, owner_db: OwnerDB
+) -> None:
+    from octopus.modules.commands.bus import WorkspaceContext, dispatch
+    from octopus.modules.ontology.commands import (
+        UpdateNodeType,
+        UpdatePropertyDef,
+        UpdateRelationshipType,
+        handle_update_node_type,
+        handle_update_property_def,
+        handle_update_relationship_type,
+    )
+    from octopus.platform.errors import ForbiddenAction
+
+    nt = await _node_type(env, distribution_default="internal_only")
+    prop = (
+        await _prop(
+            env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
+        )
+    ).json()
+    rt = (
+        await env.admin_post(
+            "/relationship-types",
+            {
+                "label": "Advises",
+                "forward_label": "advises",
+                "inverse_label": "advised by",
+                "distribution_default": "internal_only",
+            },
+        )
+    ).json()
+    ai = WorkspaceContext(
+        workspace_id=uuid.UUID(env.ws), user_id=env.admin.user_id, request_id="r-ai", origin="ai"
+    )
+    nt_id = uuid.UUID(nt["id"])
+    with pytest.raises(ForbiddenAction):
+        await dispatch(
+            ai,
+            UpdateNodeType(
+                node_type_id=nt_id,
+                expected_version=nt["version"],
+                distribution_default="standard",
+                confirm=True,
+            ),
+            handle_update_node_type,
+        )
+    with pytest.raises(ForbiddenAction):
+        await dispatch(
+            ai,
+            UpdatePropertyDef(
+                node_type_id=nt_id,
+                property_def_id=uuid.UUID(prop["id"]),
+                expected_version=prop["version"],
+                distribution_default="standard",
+                confirm=True,
+            ),
+            handle_update_property_def,
+        )
+    with pytest.raises(ForbiddenAction):
+        await dispatch(
+            ai,
+            UpdateRelationshipType(
+                relationship_type_id=uuid.UUID(rt["id"]),
+                expected_version=rt["version"],
+                distribution_default="standard",
+                confirm=True,
+            ),
+            handle_update_relationship_type,
+        )
+    listed = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
+    assert listed[0]["distribution_default"] == "internal_only"
+    assert listed[0]["properties"][0]["distribution_default"] == "internal_only"
+    # Other edits from AI stay governed by the existing policy; they are audited as AI.
+    out = await dispatch(
+        ai,
+        UpdateNodeType(node_type_id=nt_id, expected_version=nt["version"], label="Renamed"),
+        handle_update_node_type,
+    )
+    assert out.value.label == "Renamed"
+    rows = await owner_db.fetch(
+        "SELECT actor_kind, source FROM audit_event WHERE command = 'ontology.update_node_type'",
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert rows == [{"actor_kind": "ai_for_user", "source": "ai"}]
+
+
+async def test_downgrade_needs_admin_and_same_workspace(client: AsyncClient, env: Env) -> None:
+    nt = await _node_type(env, distribution_default="internal_only")
+    viewer = await create_test_session("viewer@synthetic.test")
+    r = await client.post(
+        f"{env.root}/members",
+        json={"email": viewer.email, "role": "viewer", "reason": "Synthetic setup"},
+        headers=env.admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    body = {"distribution_default": "standard", "confirm": True}
+    for user in (env.editor, viewer):
+        r = await client.patch(
+            f"{env.root}/node-types/{nt['id']}",
+            json=body,
+            headers={**user.headers, "If-Match": f'"{nt["version"]}"'},
+        )
+        assert r.status_code == 403, r.text
+        assert r.json()["type"] == "forbidden_action"
+    # An admin of another workspace cannot see the type at all.
+    other = await create_test_session("other-admin@synthetic.test")
+    other_ws = await create_ws(client, other, "Other Synthetic WS")
+    r = await client.patch(
+        f"/api/v1/workspaces/{other_ws}/node-types/{nt['id']}",
+        json=body,
+        headers={**other.headers, "If-Match": f'"{nt["version"]}"'},
+    )
+    assert r.status_code == 404, r.text
+    assert r.json()["type"] == "not_found"
+    listed = (await client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
+    assert listed[0]["distribution_default"] == "internal_only"
+
+
+async def test_step_counts_from_zero_not_min(env: Env) -> None:
+    nt = await _node_type(env)
+    r = await _prop(
+        env, nt["id"], label="Amount", datatype="number", constraints={"min": "0.1", "step": "0.5"}
+    )
+    assert r.status_code == 201, r.text
+    assert (await env.create(nt["key"], "S", {"amount": val("0.5")})).status_code == 201
+    r = await env.create(nt["key"], "S", {"amount": val("0.6")})
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "step_mismatch"
+    r = await env.create(nt["key"], "S", {"amount": val("0")})
+    # Below min uses the existing range code (the compiler has no separate below_min code).
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "out_of_range"
