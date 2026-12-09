@@ -1,0 +1,37 @@
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { afterAll, describe, expect, it } from "vitest"
+
+const webRoot = path.resolve(import.meta.dirname, "..")
+const outDir = mkdtempSync(path.join(tmpdir(), "octopus-prod-build-"))
+
+afterAll(() => rmSync(outDir, { recursive: true, force: true }))
+
+function files(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? files(path.join(dir, d.name)) : [path.join(dir, d.name)]))
+}
+
+describe("production build", () => {
+  it("bench route absent in production: no bench code, hooks or fixtures in dist", { timeout: 120_000 }, () => {
+    // A real `vite build` with NODE_ENV=production (vitest itself runs with NODE_ENV=test, which
+    // would make import.meta.env.DEV true and hide a leak).
+    const result = spawnSync(process.execPath, [path.join(webRoot, "node_modules/vite/bin/vite.js"), "build", "--outDir", outDir, "--emptyOutDir", "--logLevel", "error"], {
+      cwd: webRoot,
+      env: { ...process.env, NODE_ENV: "production" },
+      encoding: "utf8",
+    })
+    expect(result.status, result.stderr).toBe(0)
+
+    const all = files(outDir)
+    expect(all.some((f) => /GraphPage-.*\.js$/.test(f))).toBe(true)
+    expect(all.filter((f) => /\.json$/.test(f))).toEqual([])
+    for (const file of all.filter((f) => /\.(js|css|html|map)$/.test(f))) {
+      const text = readFileSync(file, "utf8")
+      for (const needle of ["__octopusBench", "__bench", "graph-bench", "BenchPage", "Demo Org 0"]) {
+        expect(text.includes(needle), `${path.basename(file)} contains ${needle}`).toBe(false)
+      }
+    }
+  })
+})

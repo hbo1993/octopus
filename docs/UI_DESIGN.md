@@ -454,6 +454,7 @@ interface GraphCanvasProps {
 - The adapter diffs `elements` and patches the library in place (add, remove, data update). It never re-runs layout implicitly. `incremental` places only elements without positions, around their positioned neighbours, with everything else fixed.
 - React overlays (hover card, context menu, connect type picker, a11y live region) are positioned with `screenPositionOf`.
 - Keyboard navigation (spatial nearest, edge cycling) is implemented in the adapter with library-agnostic geometry, so it survives a library switch.
+- **M1.1 spike additions (optional, no feature code uses them yet):** `CanvasNode.shape/iconKey/badges/claim/association`, `overlays`, `interaction.lasso` and `lod` exist in `src/graph/types.ts`. The Cytoscape implementation draws shapes, up to two badge glyphs and the compact claim mark ahead of the label, collapsed associations as an undirected edge with a ⬡ glyph (its id is the association node id), overlays (25% dim plus dotted pattern, halos as underlays), lasso as a ⇧-drag rectangle, and the label zoom threshold via `min-zoomed-font-size`. It does not draw `iconKey`: in Cytoscape that needs image sources, and `data:` images are not in the §4.9 baseline CSP. The dev-only bench is at `/__bench` (§5).
 
 ### 4.3 State boundaries
 | State | Owner | Notes |

@@ -27,8 +27,11 @@ export interface BenchClaim {
   verification: "unverified" | "verified" | "disputed"
 }
 
-/** CanvasNode plus the display fields the benchmark needs (shape, icon, badges, claim, association). */
-export interface BenchNode extends CanvasNode {
+/**
+ * CanvasNode base fields plus the raw ontology-level display data (shape, icon, badge keys, claim
+ * dimensions, association participants). `src/bench/styleMap.ts` maps these onto the canvas contract.
+ */
+export interface BenchNode extends Omit<CanvasNode, "shape" | "iconKey" | "badges" | "claim" | "association"> {
   shape: string
   iconKey: string
   badges: string[]
@@ -40,7 +43,7 @@ export interface BenchDataset {
   name: BenchDatasetName
   seed: number
   ontology: { nodeTypes: BenchNodeType[]; relationshipTypes: BenchRelationshipType[] }
-  /** Structurally a GraphElements (BenchNode extends CanvasNode). */
+  /** Raw nodes; convert with `toCanvasElements` before handing them to GraphCanvas. */
   elements: { nodes: BenchNode[]; edges: CanvasEdge[] }
   focusId: string
 }

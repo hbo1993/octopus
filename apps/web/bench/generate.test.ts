@@ -53,7 +53,13 @@ describe("graph bench datasets", () => {
     expect(labels.filter((l) => /[À-ɏ]/.test(l)).length).toBeGreaterThanOrEqual(10)
     expect(labels.filter((l) => /\p{Script=Arabic}/u.test(l)).length).toBeGreaterThanOrEqual(10)
     expect(labels.filter((l) => /\p{Script=Han}/u.test(l)).length).toBeGreaterThanOrEqual(10)
-    expect(labels.some((l) => l.length >= 80)).toBe(true)
+    // Review Focus 5: long labels in every script, not just Latin.
+    const long = labels.filter((l) => l.length >= 80)
+    const arabic = /\p{Script=Arabic}/u
+    const han = /\p{Script=Han}/u
+    expect(long.filter((l) => !arabic.test(l) && !han.test(l)).length).toBeGreaterThanOrEqual(3)
+    expect(long.filter((l) => arabic.test(l)).length).toBeGreaterThanOrEqual(3)
+    expect(long.filter((l) => han.test(l)).length).toBeGreaterThanOrEqual(3)
   })
 
   it("ontology has 10 node types (2 association) and 12 relationship types", () => {

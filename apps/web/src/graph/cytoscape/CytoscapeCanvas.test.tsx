@@ -28,6 +28,7 @@ const fake = vi.hoisted(() => {
     destroyed: boolean
     layouts: FakeLayout[]
     records: Map<string, Rec>
+    emit?: (event: string, payload?: unknown) => void
   }
   const instances: FakeCore[] = []
 
@@ -41,7 +42,8 @@ const fake = vi.hoisted(() => {
         nonempty: () => Boolean(rec),
         empty: () => !rec,
         hasClass: (c: string) => rec?.classes.has(c) ?? false,
-        data: (d?: Record<string, unknown>) => (d ? (Object.assign(rec!.data, d), w) : rec?.data),
+        data: (d?: Record<string, unknown> | string) =>
+          typeof d === "string" ? rec?.data[d] : d ? (Object.assign(rec!.data, d), w) : rec?.data,
         removeData: (k: string) => delete rec?.data[k],
         position: (p?: Pos) => (p ? ((rec!.pos = { ...p }), w) : { ...rec!.pos }),
         renderedPosition: () => ({ ...rec!.pos }),
@@ -57,12 +59,19 @@ const fake = vi.hoisted(() => {
       const items = [...records.values()].filter((r) => !group || r.group === group).map(wrap)
       return Object.assign(items, { length: items.length })
     }
+    const handlers: Record<string, ((event: unknown) => void)[]> = {}
     const cy = {
-      on: () => cy,
+      handlers,
+      on: (event: string, selectorOrFn: unknown, maybeFn?: (event: unknown) => void) => {
+        const fn = (typeof selectorOrFn === "function" ? selectorOrFn : maybeFn) as (event: unknown) => void
+        ;(handlers[event] ??= []).push(fn)
+        return cy
+      },
       one: () => cy,
       style: () => cy,
       resize: () => cy,
       autoungrabify: () => cy,
+      boxSelectionEnabled: () => cy,
       batch: (fn: () => void) => fn(),
       destroy: () => {
         state.destroyed = true
@@ -101,6 +110,7 @@ const fake = vi.hoisted(() => {
       },
       edgehandles: () => ({ enableDrawMode() {}, disableDrawMode() {}, destroy() {} }),
     }
+    state.emit = (event, payload) => handlers[event]?.forEach((fn) => fn(payload))
     instances.push(state)
     return cy
   }
@@ -191,5 +201,69 @@ describe("CytoscapeCanvas", () => {
     expect(live.records.get("n2")!.pos).toEqual({ x: 150, y: 0 })
     const delta = vi.mocked(p.on.positionsChanged).mock.calls.at(-1)![0]
     expect(Object.keys(delta)).toEqual(["n3"])
+  })
+
+  it("collapses association nodes into an edge with the node's id and skips its participant edges", () => {
+    fake.instances.length = 0
+    const p = props({
+      positions: { n1: { x: 0, y: 0 }, n2: { x: 150, y: 0 } },
+      layout: { strategy: "incremental" },
+      elements: {
+        nodes: [
+          { id: "n1", label: "Demo PM", typeKey: "person", color: null, isDraft: false },
+          { id: "n2", label: "Education Ontology", typeKey: "project", color: null, isDraft: false },
+          { id: "as1", label: "Demo Assignment", typeKey: "assignment", color: "#db2777", isDraft: false, association: { sourceId: "n1", targetId: "n2" } },
+        ],
+        edges: [
+          { id: "p1", source: "as1", target: "n1", label: "has participant", symmetric: false },
+          { id: "p2", source: "as1", target: "n2", label: "has participant", symmetric: false },
+        ],
+      },
+    })
+    const { rerender } = render(<CytoscapeCanvas {...p} />)
+    const live = fake.instances.at(-1)!
+    expect(live.records.get("as1")).toMatchObject({ group: "edges", data: { source: "n1", target: "n2", association: true, glyph: "⬡" } })
+    expect(live.records.has("p1")).toBe(false)
+    expect(live.records.has("p2")).toBe(false)
+
+    // "Expand associations": the same id without `association` becomes a node again.
+    rerender(<CytoscapeCanvas {...p} elements={{ ...p.elements, nodes: p.elements.nodes.map((n) => ({ ...n, association: undefined })) }} />)
+    expect(live.records.get("as1")?.group).toBe("nodes")
+    expect(live.records.has("p1")).toBe(true)
+  })
+
+  it("lod.maxVisible caps rendered nodes in element order", () => {
+    fake.instances.length = 0
+    render(<CytoscapeCanvas {...props({ lod: { labelZoomThreshold: 0.5, maxVisible: 1 } })} />)
+    const live = fake.instances.at(-1)!
+    expect([...live.records.values()].filter((r) => r.group === "nodes").map((r) => r.id)).toEqual(["n1"])
+    expect(live.records.has("e1")).toBe(false)
+  })
+
+  it("applies overlay classes and clears them when overlays go away", () => {
+    fake.instances.length = 0
+    const p = props({ positions: { n1: { x: 0, y: 0 }, n2: { x: 150, y: 0 } }, layout: { strategy: "incremental" } })
+    const { rerender } = render(<CytoscapeCanvas {...p} overlays={{ paths: [["n1", "n2"]], dimOthers: true, halos: ["n2"] }} />)
+    const live = fake.instances.at(-1)!
+    expect(live.records.get("e1")!.classes.has("ov-path")).toBe(true)
+    expect(live.records.get("n2")!.classes.has("ov-halo")).toBe(true)
+    rerender(<CytoscapeCanvas {...p} overlays={{ highlight: ["n1"], dimOthers: true }} />)
+    expect(live.records.get("n2")!.classes.has("ov-dim")).toBe(true)
+    expect(live.records.get("e1")!.classes.has("ov-path")).toBe(false)
+    rerender(<CytoscapeCanvas {...p} />)
+    expect([...live.records.values()].some((r) => [...r.classes].some((c) => c.startsWith("ov-")))).toBe(false)
+  })
+
+  it("lasso adds the boxed nodes to the selection", async () => {
+    fake.instances.length = 0
+    const p = props({ selection: ["n2"], interaction: { connect: false, dragPin: true, lasso: true } })
+    render(<CytoscapeCanvas {...p} />)
+    const live = fake.instances.at(-1)!
+    const target = (id: string) => ({ target: { id: () => id, hasClass: () => false } })
+    live.emit!("boxstart")
+    live.emit!("boxend")
+    live.emit!("box", target("n1"))
+    await Promise.resolve()
+    expect(p.on.select).toHaveBeenCalledWith(["n2", "n1"])
   })
 })

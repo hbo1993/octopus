@@ -8,8 +8,19 @@ export interface CanvasTheme {
   border: string
   accent: string
   focus: string
+  /** Disputed claim outline (semantic warning token, AA in both themes). */
+  warn: string
   font: string
 }
+
+/** Optional stylesheet inputs from the adapter props. */
+export interface StyleOptions {
+  /** lod.labelZoomThreshold: labels hide below this zoom level. */
+  labelZoomThreshold?: number
+}
+
+const NODE_FONT_SIZE = 12
+const EDGE_FONT_SIZE = 11
 
 const FALLBACK: CanvasTheme = {
   fg: "#0a0a0a",
@@ -18,6 +29,7 @@ const FALLBACK: CanvasTheme = {
   border: "#b5b5b5",
   accent: "#1343f0",
   focus: "#1343f0",
+  warn: "#9a5b00",
   font: "Inter Variable, ui-sans-serif, system-ui, sans-serif",
 }
 
@@ -31,6 +43,7 @@ export function readCanvasTheme(root: HTMLElement = document.documentElement): C
     border: token("--border-strong", FALLBACK.border),
     accent: token("--ink", FALLBACK.accent),
     focus: token("--focus-ring", FALLBACK.focus),
+    warn: token("--warn", FALLBACK.warn),
     font: FALLBACK.font,
   }
 }
@@ -40,7 +53,15 @@ export function readCanvasTheme(root: HTMLElement = document.documentElement): C
  * contrast never depends on the type colour. Draft nodes: dashed outline. Edges: arrowheads except
  * symmetric types; labels on hover, selection or keyboard focus.
  */
-export function buildStylesheet(theme: CanvasTheme): StylesheetJson {
+export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}): StylesheetJson {
+  // Cytoscape hides a label once its rendered size (font × zoom) drops below this, so a zoom
+  // threshold costs no zoom listener or per-element class toggling.
+  const lod = options.labelZoomThreshold
+    ? [
+        { selector: "node", style: { "min-zoomed-font-size": NODE_FONT_SIZE * options.labelZoomThreshold } },
+        { selector: "edge", style: { "min-zoomed-font-size": EDGE_FONT_SIZE * options.labelZoomThreshold } },
+      ]
+    : []
   return [
     {
       selector: "node",
@@ -51,7 +72,7 @@ export function buildStylesheet(theme: CanvasTheme): StylesheetJson {
         label: "data(label)",
         color: theme.fg,
         "font-family": theme.font,
-        "font-size": 12,
+        "font-size": NODE_FONT_SIZE,
         "text-valign": "bottom",
         "text-halign": "center",
         "text-margin-y": 6,
@@ -68,6 +89,11 @@ export function buildStylesheet(theme: CanvasTheme): StylesheetJson {
     { selector: "node[color]", style: { "background-color": "data(color)" } },
     { selector: "node[?draft]", style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: "node.pinned", style: { "border-color": theme.fg } },
+    // Ontology encodings (optional CanvasNode fields; absent on CP3 production nodes).
+    // cytoscape typings omit data() mappers for `shape`; the runtime supports them.
+    { selector: "node[shape]", style: { shape: "data(shape)" as never } },
+    { selector: 'node[claim = "pending"]', style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
+    { selector: 'node[claim = "disputed"]', style: { "border-color": theme.warn, "border-width": 3 } },
     {
       selector: "edge",
       style: {
@@ -79,7 +105,7 @@ export function buildStylesheet(theme: CanvasTheme): StylesheetJson {
         "arrow-scale": 0.9,
         "curve-style": "bezier",
         "font-family": theme.font,
-        "font-size": 11,
+        "font-size": EDGE_FONT_SIZE,
         color: theme.fg,
         "text-background-color": theme.surface,
         "text-background-opacity": 0.9,
@@ -88,7 +114,21 @@ export function buildStylesheet(theme: CanvasTheme): StylesheetJson {
       },
     },
     { selector: "edge[?symmetric]", style: { "target-arrow-shape": "none" } },
+    // Collapsed association node: an undirected edge in the type colour with a ⬡ midpoint glyph.
+    {
+      selector: "edge[?association]",
+      style: { label: "data(glyph)", "font-size": 16, width: 2, "line-style": "solid", "text-rotation": "none" },
+    },
+    { selector: "edge[?association][color]", style: { "line-color": "data(color)" } },
+    { selector: 'edge[?association][claim = "pending"]', style: { "line-style": "dashed" } },
     { selector: "edge.hover, edge.is-selected, edge.is-active", style: { label: "data(label)" } },
+    // Overlays (visual only). Highlight and path use the focus colour plus extra width, not colour alone.
+    { selector: "node.ov-highlight, node.ov-path", style: { "border-width": 3, "border-color": theme.focus, "border-style": "solid" } },
+    {
+      selector: "edge.ov-highlight, edge.ov-path",
+      style: { "line-color": theme.focus, "target-arrow-color": theme.focus, width: 3.5, label: "data(label)" },
+    },
+    { selector: ".ov-halo", style: { "underlay-color": theme.focus, "underlay-opacity": 0.3, "underlay-padding": 8 } },
     {
       selector: "node.is-selected",
       style: { "border-width": 3, "border-color": theme.focus, "border-style": "solid" },
@@ -107,5 +147,9 @@ export function buildStylesheet(theme: CanvasTheme): StylesheetJson {
     { selector: ".eh-hover, .eh-target", style: { "border-width": 3, "border-color": theme.focus } },
     { selector: ".eh-preview, .eh-ghost-edge", style: { "line-color": theme.focus, "target-arrow-color": theme.focus, "line-style": "dashed" } },
     { selector: ".eh-ghost-node", style: { opacity: 0, width: 1, height: 1, label: "" } },
+    // Path view dimming: 25% plus a dotted pattern so the cue does not rely on contrast alone.
+    { selector: "node.ov-dim", style: { opacity: 0.25, "border-style": "dotted" } },
+    { selector: "edge.ov-dim", style: { opacity: 0.25, "line-style": "dotted" } },
+    ...lod,
   ]
 }

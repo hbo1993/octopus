@@ -13,7 +13,7 @@ A test fails if these files drift from the generator.
 | L.json | 5000 | 12000 | stress (compact JSON) |
 | hub.json | 500 | 1000 | one node with exactly 150 neighbours (`focusId`) |
 | parallel.json | 150 | 300 | 40 edges between one pair of people (`focusId` is one end) |
-| labels.json | 300 | 600 | 15 accented Latin, 15 Arabic, 15 CJK, 5 labels of 80+ characters |
+| labels.json | 300 | 600 | 15 accented Latin, 15 Arabic, 15 CJK short labels, plus labels of 80+ characters: 5 Latin, 4 Arabic, 4 CJK |
 
 Shape: `{ name, seed, ontology: { nodeTypes (10, 2 association), relationshipTypes (12) }, elements: { nodes, edges }, focusId }`.
 Nodes extend the canvas node with `shape`, `iconKey`, `badges`, `claim` and `association` (two participants).

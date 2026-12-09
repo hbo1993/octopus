@@ -228,6 +228,12 @@ const CJK = "演示节点"
 const LATIN = ["Démo Élément Zürich", "Démo Société Genève", "Demo Ünternehmen Köln", "Demo Équipe Málaga"]
 const LONG_TAIL =
   "extended synthetic label used to exercise truncation wrapping and overlap handling in graph node rendering"
+/** Long right-to-left labels (≥ 80 characters with the prefix) for RTL truncation and announcement checks. */
+const ARABIC_LONG_TAIL =
+  "تسمية تجريبية طويلة جدا تستخدم لاختبار الاقتطاع والالتفاف ومعالجة التداخل عند عرض عقد الرسم البياني"
+/** Long CJK labels (≥ 80 characters with the prefix): wide glyphs without spaces to break on. */
+const CJK_LONG_TAIL =
+  "这是一个用于测试图形节点渲染中截断换行与重叠处理的超长合成标签名称其中不包含任何真实数据仅供基准测试使用以及键盘朗读检查和布局稳定性验证同时覆盖宽字符的测量与省略号显示效果"
 
 function applyLabels(r: Rand, nodes: BenchNode[]) {
   const order = nodes.map((_, i) => i)
@@ -242,6 +248,8 @@ function applyLabels(r: Rand, nodes: BenchNode[]) {
     else if (rank < 30) node.label = `${ARABIC} ${num}`
     else if (rank < 45) node.label = `${CJK} ${num}`
     else if (rank < 50) node.label = `Demo Long Label ${num}: ${LONG_TAIL}`
+    else if (rank < 54) node.label = `${ARABIC} ${num}: ${ARABIC_LONG_TAIL}`
+    else if (rank < 58) node.label = `${CJK} ${num}：${CJK_LONG_TAIL}`
   })
 }
 

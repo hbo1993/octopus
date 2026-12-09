@@ -185,7 +185,23 @@ const relationshipTypesRoute = createRoute({
   },
 })
 
+/**
+ * Dev-only graph benchmark (UI_DESIGN §5). `import.meta.env.DEV` is statically false in production
+ * builds, so the route, the lazy BenchPage chunk and the fixtures are tree-shaken (tested in
+ * bench/productionBuild.test.ts).
+ */
+const benchRoutes = import.meta.env.DEV
+  ? [
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/__bench",
+        component: lazyRouteComponent(() => import("@/bench/BenchPage"), "BenchPage"),
+      }),
+    ]
+  : []
+
 export const routeTree = rootRoute.addChildren([
+  ...benchRoutes,
   indexRoute,
   workspacesRoute,
   workspaceRoute.addChildren([

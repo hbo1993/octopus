@@ -2,6 +2,15 @@ import type { Point } from "./geometry"
 import type { KeyCommand } from "./keyboard"
 import type { StoredPosition } from "./positions"
 
+/** Library-neutral node shapes an ontology node type can map to (UI_DESIGN §3b encodings). */
+export type CanvasNodeShape = "ellipse" | "rectangle" | "round-rectangle" | "diamond" | "triangle" | "hexagon" | "octagon"
+
+/**
+ * Compact claim mark drawn on the node (UI_DESIGN §1.3): pending = dashed outline + "Pending" text,
+ * disputed = warning outline + ⚠, internal = ⊘ (distribution, never a padlock).
+ */
+export type CanvasClaimMark = "pending" | "disputed" | "internal"
+
 /** Display-only element data; ids are domain ids. Never carries layout. */
 export interface CanvasNode {
   id: string
@@ -10,6 +19,18 @@ export interface CanvasNode {
   /** Node type colour from the ontology; null falls back to the Unit8 accent. */
   color: string | null
   isDraft: boolean
+  /** Ontology icon key. Implementations without a CSP-safe icon renderer may ignore it. */
+  iconKey?: string
+  /** Shape from the node type; absent = the default circle. */
+  shape?: CanvasNodeShape
+  /** Badge glyphs (already resolved from badge definitions); at most two are drawn. */
+  badges?: string[]
+  claim?: CanvasClaimMark
+  /**
+   * Present = an association node rendered collapsed as an edge between its two participants with a
+   * ⬡ midpoint glyph. Selecting the glyph selects this node's id. Omit to show the association as a node.
+   */
+  association?: { sourceId: string; targetId: string }
 }
 
 export interface CanvasEdge {
@@ -61,8 +82,24 @@ export interface GraphCanvasProps {
     connectMode?: boolean
     /** Optional validity predicate used to refuse invalid targets while dragging. */
     canConnect?(sourceId: string, targetId: string): boolean
+    /** ⇧-drag on empty canvas selects the enclosed nodes (added to the selection). */
+    lasso?: boolean
   }
+  /** Visual emphasis only; never changes elements or layout. */
+  overlays?: GraphOverlays
+  /** Level of detail: hide labels below a zoom level; render at most `maxVisible` nodes (in element order). */
+  lod?: { labelZoomThreshold: number; maxVisible: number }
   on: GraphCanvasCallbacks
+}
+
+export interface GraphOverlays {
+  highlight?: string[]
+  /** With highlight or paths set, everything else dims to 25% (plus a dotted, non-colour cue on edges). */
+  dimOthers?: boolean
+  /** Each path lists element ids; consecutive node ids also highlight the edges between them. */
+  paths?: string[][]
+  /** Halo around recently changed elements (e.g. remote live updates). */
+  halos?: string[]
 }
 
 /** Imperative handle shared by the adapter and its library implementation. */

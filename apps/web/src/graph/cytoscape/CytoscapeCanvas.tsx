@@ -7,7 +7,9 @@ import type { Point } from "../geometry"
 import { placeIncremental } from "../incremental"
 import { seededPositions } from "../seed"
 import type { StoredPosition } from "../positions"
-import type { CanvasEdge, CanvasNode, GraphCanvasHandle, GraphCanvasProps } from "../types"
+import type { CanvasNode, GraphCanvasHandle, GraphCanvasProps } from "../types"
+import { associationEdgeData, edgeData, nodeData, sameData, staleKeys } from "./elements"
+import { applyOverlays } from "./overlays"
 import { buildStylesheet, readCanvasTheme } from "./style"
 
 let registered = false
@@ -21,16 +23,10 @@ function register() {
 /** Generous padding so labels (drawn below nodes) stay inside the canvas after fit. */
 const FIT_PADDING = 72
 
-function nodeData(n: CanvasNode) {
-  return { id: n.id, label: n.label, typeKey: n.typeKey, draft: n.isDraft, ...(n.color ? { color: n.color } : {}) }
-}
+type AssociationNode = CanvasNode & { association: NonNullable<CanvasNode["association"]> }
 
-function edgeData(e: CanvasEdge) {
-  return { id: e.id, source: e.source, target: e.target, label: e.label, symmetric: e.symmetric }
-}
-
-function sameData(current: Record<string, unknown>, next: Record<string, unknown>) {
-  return Object.entries(next).every(([k, v]) => current[k] === v) && (next.color !== undefined || current.color === undefined)
+function stylesheet(props: Pick<GraphCanvasProps, "lod">) {
+  return buildStylesheet(readCanvasTheme(), { labelZoomThreshold: props.lod?.labelZoomThreshold })
 }
 
 function roundPos(p: Point) {
@@ -62,7 +58,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     const cy = cytoscape({
       container: el,
       elements: [],
-      style: buildStylesheet(readCanvasTheme()),
+      style: stylesheet(latest.current),
       minZoom: 0.15,
       maxZoom: 3,
       boxSelectionEnabled: false,
@@ -91,6 +87,24 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       node.addClass("pinned")
       latest.current.on.positionsChanged({ [node.id()]: { ...roundPos(node.position()), pinned: true } })
     })
+    // Lasso (⇧-drag box): Cytoscape emits `boxend`, then `box` on each enclosed element, synchronously.
+    // Element selection stays off (autounselectify), so collect ids and report them once.
+    let boxed: string[] | null = null
+    cy.on("boxstart", () => {
+      boxed = []
+    })
+    cy.on("box", "node", (event) => {
+      if (!event.target.hasClass("eh-ghost-node")) boxed?.push(event.target.id())
+    })
+    cy.on("boxend", () => {
+      queueMicrotask(() => {
+        const ids = boxed
+        boxed = null
+        if (!ids?.length) return
+        const { selection, on } = latest.current
+        on.select([...new Set([...selection, ...ids])])
+      })
+    })
     // Drag-to-connect: never keep the library's edge — the page opens the choice picker and the server decides.
     cy.on("ehcomplete", (_event, ...args: unknown[]) => {
       const [source, target, added] = args as [NodeSingular, NodeSingular, { remove(): void }]
@@ -99,7 +113,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     })
 
     // Theme: restyle (no re-layout) when the root's class/style changes.
-    const observer = new MutationObserver(() => cy.style(buildStylesheet(readCanvasTheme())))
+    const observer = new MutationObserver(() => cy.style(stylesheet(latest.current)))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] })
     // Keep the viewport centre fixed when panels open/close, so the user's context doesn't slide off-canvas.
     let size = { w: el.clientWidth, h: el.clientHeight }
@@ -127,11 +141,12 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   }, [])
 
   // Interaction: drag-pin and drag-to-connect.
-  const { connect, connectMode, dragPin } = props.interaction
+  const { connect, connectMode, dragPin, lasso } = props.interaction
   useEffect(() => {
     const cy = cyRef.current
     if (!cy) return
     cy.autoungrabify(!dragPin)
+    cy.boxSelectionEnabled(Boolean(lasso))
     if (connect && !ehRef.current) {
       ehRef.current = cy.edgehandles({
         canConnect: (source, target) => latest.current.interaction.canConnect?.(source.id(), target.id()) ?? true,
@@ -149,7 +164,18 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       if (connectMode) ehRef.current.enableDrawMode()
       else ehRef.current.disableDrawMode()
     }
-  }, [connect, connectMode, dragPin])
+  }, [connect, connectMode, dragPin, lasso])
+
+  // Level of detail: the label threshold is a stylesheet rule (restyle only, no re-layout).
+  const labelZoomThreshold = props.lod?.labelZoomThreshold
+  const maxVisible = props.lod?.maxVisible
+  const styledThreshold = useRef(labelZoomThreshold)
+  useEffect(() => {
+    const cy = cyRef.current
+    if (!cy || styledThreshold.current === labelZoomThreshold) return
+    styledThreshold.current = labelZoomThreshold
+    cy.style(stylesheet(latest.current))
+  }, [labelZoomThreshold])
 
   // Elements diff + layout.
   const { elements, layout } = props
@@ -157,23 +183,44 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     const cy = cyRef.current
     if (!cy) return
     const { positions, on } = latest.current
-    const wantNodes = new Map(elements.nodes.map((n) => [n.id, n]))
+    // Collapsed associations render as edges; lod.maxVisible caps the rendered nodes in element order.
+    const plainNodes = elements.nodes.filter((n) => !n.association)
+    const wantNodes = new Map(plainNodes.slice(0, maxVisible ?? plainNodes.length).map((n) => [n.id, n]))
+    const wantAssoc = new Map(
+      elements.nodes
+        .filter((n): n is AssociationNode => Boolean(n.association))
+        .filter((n) => wantNodes.has(n.association.sourceId) && wantNodes.has(n.association.targetId))
+        .map((n) => [n.id, n]),
+    )
     const wantEdges = new Map(elements.edges.map((e) => [e.id, e]))
     const added: string[] = []
+
+    const patch = (existing: ReturnType<Core["getElementById"]>, data: Record<string, unknown>) => {
+      const current = existing.data() as Record<string, unknown>
+      if (!sameData(current, data)) existing.data(data)
+      for (const key of staleKeys(current, data)) existing.removeData(key)
+    }
 
     cy.batch(() => {
       cy.elements().forEach((ele) => {
         const id = ele.id()
         if (ele.hasClass("eh-preview") || ele.hasClass("eh-ghost")) return
-        if (ele.isNode() ? !wantNodes.has(id) : !wantEdges.has(id)) cy.remove(ele)
+        const data = ele.data() as Record<string, unknown>
+        const assoc = wantAssoc.get(id)
+        const keep = ele.isNode()
+          ? wantNodes.has(id)
+          : data.association
+            ? // A changed participant means a different edge: remove and re-add.
+              assoc !== undefined && data.source === assoc.association.sourceId && data.target === assoc.association.targetId
+            : wantEdges.has(id)
+        if (!keep) cy.remove(ele)
       })
       const toAdd: ElementDefinition[] = []
-      for (const n of elements.nodes) {
+      for (const n of wantNodes.values()) {
         const existing = cy.getElementById(n.id)
         const data = nodeData(n)
         if (existing.nonempty()) {
-          if (!sameData(existing.data(), data)) existing.data(data)
-          if (!n.color) existing.removeData("color")
+          patch(existing, data)
           continue
         }
         const pos = positions[n.id]
@@ -185,7 +232,16 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         const existing = cy.getElementById(e.id)
         const data = edgeData(e)
         if (existing.nonempty()) {
-          if (!sameData(existing.data(), data)) existing.data(data)
+          patch(existing, data)
+          continue
+        }
+        toAdd.push({ group: "edges", data })
+      }
+      for (const n of wantAssoc.values()) {
+        const existing = cy.getElementById(n.id)
+        const data = associationEdgeData(n)
+        if (existing.nonempty()) {
+          patch(existing, data)
           continue
         }
         toAdd.push({ group: "edges", data })
@@ -261,7 +317,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       if (Object.keys(delta).length) on.positionsChanged(delta)
     }
-  }, [elements, layout.runToken, layout.strategy, layout.seed])
+  }, [elements, layout.runToken, layout.strategy, layout.seed, maxVisible])
 
   // Positions pushed from outside (e.g. restored session); only moves nodes whose stored position differs.
   const { positions } = props
@@ -291,7 +347,18 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         ele.toggleClass("is-active", ele.id() === activeId)
       })
     })
-  }, [selection, activeId, elements])
+  }, [selection, activeId, elements, maxVisible])
+
+  // Overlays: highlight, path dimming and halos (visual only). Views that never set overlays
+  // (the CP3 graph page) skip the per-element pass entirely.
+  const { overlays } = props
+  const overlaysApplied = useRef(false)
+  useEffect(() => {
+    const cy = cyRef.current
+    if (!cy || (!overlays && !overlaysApplied.current)) return
+    applyOverlays(cy, overlays)
+    overlaysApplied.current = Boolean(overlays)
+  }, [overlays, elements, maxVisible])
 
   useImperativeHandle(
     ref,
