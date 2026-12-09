@@ -110,8 +110,10 @@ const fake = vi.hoisted(() => {
             layout.randomInRun = Math.random()
             if (flags.syncStop) layout.handlers.layoutstop?.()
           },
+          // Like fcose: stopping a run emits its layoutstop.
           stop: () => {
             layout.stopped = true
+            layout.handlers.layoutstop?.()
           },
         }
       },
@@ -293,6 +295,25 @@ describe("CytoscapeCanvas", () => {
     expect(emptyDone).toHaveBeenCalledWith({ runToken: 7 })
   })
 
+  it("a superseded run reports nothing when stopped (fcose emits layoutstop on stop); only the new run reports", () => {
+    fake.instances.length = 0
+    const layoutDone = vi.fn()
+    const p = props({ layout: { strategy: "organic", runToken: 1, seed: 5 } })
+    const { rerender } = render(<CytoscapeCanvas {...p} on={{ ...p.on, layoutDone }} />)
+    const live = fake.instances.at(-1)!
+    expect(live.layouts).toHaveLength(1)
+    rerender(<CytoscapeCanvas {...p} layout={{ ...p.layout, runToken: 2 }} on={{ ...p.on, layoutDone }} />)
+    expect(live.layouts).toHaveLength(2)
+    // The fake stop() emitted the superseded run's layoutstop synchronously.
+    expect(live.layouts[0].stopped).toBe(true)
+    expect(p.on.positionsChanged).not.toHaveBeenCalled()
+    expect(layoutDone).not.toHaveBeenCalled()
+    live.layouts[1].handlers.layoutstop()
+    expect(p.on.positionsChanged).toHaveBeenCalledTimes(1)
+    expect(layoutDone).toHaveBeenCalledTimes(1)
+    expect(layoutDone.mock.calls[0][0]).toMatchObject({ runToken: 2 })
+  })
+
   it("fast profile: spectral start with Math.random seeded for the run (reproducible), restored afterwards", () => {
     fake.instances.length = 0
     const original = Math.random
@@ -375,6 +396,22 @@ describe("CytoscapeCanvas", () => {
     expect(live.records.get("n3")!.classes.has("connect-invalid")).toBe(false)
     expect(live.records.get("n1")!.classes.has("connect-invalid")).toBe(false)
     live.emitArgs!("ehstop", {})
+    expect([...live.records.values()].some((r) => r.classes.has("connect-invalid"))).toBe(false)
+  })
+
+  it("clears invalid-target dimming when connect is turned off mid-drag (edgehandles destroyed)", () => {
+    fake.instances.length = 0
+    const p = props({
+      positions: { n1: { x: 0, y: 0 }, n2: { x: 150, y: 0 } },
+      layout: { strategy: "incremental" },
+      interaction: { connect: true, connectMode: true, dragPin: true, canConnect: () => false },
+    })
+    const { rerender } = render(<CytoscapeCanvas {...p} />)
+    const live = fake.instances.at(-1)!
+    live.emitArgs!("ehstart", {}, { id: () => "n1" })
+    expect(live.records.get("n2")!.classes.has("connect-invalid")).toBe(true)
+    // No ehstop/ehcancel: connect is revoked while the drag is in progress.
+    rerender(<CytoscapeCanvas {...p} interaction={{ ...p.interaction, connect: false, connectMode: false }} />)
     expect([...live.records.values()].some((r) => r.classes.has("connect-invalid"))).toBe(false)
   })
 

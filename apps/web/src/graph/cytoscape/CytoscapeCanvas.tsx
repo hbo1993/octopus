@@ -179,6 +179,8 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     if (!connect && ehRef.current) {
       ehRef.current.destroy()
       ehRef.current = null
+      // Connect toggled off mid-drag: don't rely on ehstop/ehcancel firing on destroy; clear the dimming here.
+      cy.batch(() => cy.nodes(".connect-invalid").forEach((node) => void node.removeClass("connect-invalid")))
     }
     if (ehRef.current) {
       if (connectMode) ehRef.current.enableDrawMode()
