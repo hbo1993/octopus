@@ -57,8 +57,30 @@ function validDate(iso: string, precision: string): boolean {
   return true
 }
 
+// C0 controls and lone surrogates are never valid in text; long_text may keep \t \n \r.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f]/
+// eslint-disable-next-line no-control-regex
+const CONTROL_MULTILINE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+const EMPTY_STATE_MESSAGE = "Leave this blank, or set it to Empty from the field menu."
+
+function hasInvalidCharacters(value: string, multiline: boolean): boolean {
+  return (multiline ? CONTROL_MULTILINE : CONTROL).test(value) || LONE_SURROGATE.test(value)
+}
+
+/** Text checks in server order: invalid_characters, use_empty_state, too_long. */
+function textIssues(value: string, ctx: z.RefinementCtx, opts: { multiline: boolean; max: number }) {
+  if (hasInvalidCharacters(value, opts.multiline))
+    return ctx.addIssue({ code: "custom", message: "Remove control or unsupported characters.", params: { code: "invalid_characters" } })
+  if (value.trim() === "") return ctx.addIssue({ code: "custom", message: EMPTY_STATE_MESSAGE, params: { code: "use_empty_state" } })
+  if (lengthOf(value) > opts.max)
+    ctx.addIssue({ code: "custom", message: `Use at most ${opts.max} characters.`, params: { code: "too_long" } })
+}
+
 function validUrl(value: string): boolean {
   if (lengthOf(value) > URL_MAX_CHARS || /\s/.test(value) || !/^https?:\/\//i.test(value)) return false
+  if (/^https?:\/\/[^/?#]*@/i.test(value)) return false // userinfo is never accepted
   try {
     const url = new URL(value)
     return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== ""
@@ -79,7 +101,7 @@ function valueSchema(def: PropertyDef): z.ZodType {
     case "short_text":
     case "long_text": {
       const max = maxLength(def)
-      return z.string().refine((v) => lengthOf(v) <= max, { message: `Use at most ${max} characters.`, params: { code: "too_long" } })
+      return z.string().superRefine((v, ctx) => textIssues(v, ctx, { multiline: def.datatype === "long_text", max }))
     }
     case "number":
     case "percentage": {
@@ -109,11 +131,16 @@ function valueSchema(def: PropertyDef): z.ZodType {
       return z.string().superRefine((v, ctx) => selectIssue(def, v, ctx))
     case "multi_select":
       return z.array(z.string()).superRefine((keys, ctx) => {
+        if (keys.length === 0) return ctx.addIssue({ code: "custom", message: EMPTY_STATE_MESSAGE, params: { code: "use_empty_state" } })
         if (new Set(keys).size !== keys.length) ctx.addIssue({ code: "custom", message: "Each option can be chosen once.", params: { code: "duplicate_option" } })
         for (const key of keys) selectIssue(def, key, ctx)
       })
     case "url":
-      return z.string().refine(validUrl, { message: "Enter a web address starting with http:// or https://.", params: { code: "invalid_url" } })
+      return z.string().superRefine((v, ctx) => {
+        if (hasInvalidCharacters(v, false) && !/\s/.test(v)) return ctx.addIssue({ code: "custom", message: "Remove control or unsupported characters.", params: { code: "invalid_characters" } })
+        if (v.trim() === "") return ctx.addIssue({ code: "custom", message: EMPTY_STATE_MESSAGE, params: { code: "use_empty_state" } })
+        if (!validUrl(v)) ctx.addIssue({ code: "custom", message: "Enter a web address starting with http:// or https://, without a username or password.", params: { code: "invalid_url" } })
+      })
     default:
       return z.never({ message: "This field type isn't supported yet." })
   }
