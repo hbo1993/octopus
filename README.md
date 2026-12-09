@@ -44,6 +44,11 @@ Stop with `Ctrl-C` and `make down`. `make reset-db` deletes the local database v
 
 After changing API schemas: `make openapi && pnpm --dir apps/web gen:api`.
 
+## What works
+
+- **CP1:** sign in via mock OIDC, create and switch workspaces (synthetic flag), member list and role management.
+- **CP2 (node types and entities):** administrators define node types and their properties (text, number, percentage, yes/no, date, single/multi select, URL; required-for-complete, personal-data flag, options can be added or deprecated). Editors create, edit and archive/restore entities from a list with type filter and search. Each property can be a value or one of the explicit states Unknown, Empty or Not applicable. Entities missing a required property are flagged Incomplete and can still be saved. Viewers read only; other workspaces' entities behave as non-existent.
+
 ## Layout
 
 ```
