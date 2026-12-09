@@ -8,7 +8,7 @@ Configurable, graph-first engagement intelligence workspace for consulting teams
 
 - Docker with Compose (e.g. Colima on macOS: `brew install colima docker docker-compose && colima start`)
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.13 automatically)
-- Node 22+ and pnpm
+- Node 22.18+ and pnpm (the `node bench/*.ts` scripts rely on unflagged TypeScript type stripping, added in 22.18)
 
 ## Run locally
 
