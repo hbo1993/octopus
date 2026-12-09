@@ -90,6 +90,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/graph/neighbourhood": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Neighbourhood */
+        get: operations["get_neighbourhood_api_v1_workspaces__workspace_id__graph_neighbourhood_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/members": {
         parameters: {
             query?: never;
@@ -282,6 +299,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/relationships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Node Relationships */
+        get: operations["list_node_relationships_api_v1_workspaces__workspace_id__nodes__node_id__relationships_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/restore": {
         parameters: {
             query?: never;
@@ -362,6 +396,74 @@ export interface paths {
         put?: never;
         /** Restore Relationship Type */
         post: operations["restore_relationship_type_api_v1_workspaces__workspace_id__relationship_types__relationship_type_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/relationships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Relationship */
+        post: operations["create_relationship_api_v1_workspaces__workspace_id__relationships_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Relationship */
+        get: operations["get_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Relationship */
+        post: operations["archive_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Relationship */
+        post: operations["restore_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -556,6 +658,21 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** CreateRelationshipIn */
+        CreateRelationshipIn: {
+            /** Relationship Type Key */
+            relationship_type_key: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+        };
         /** CreateRelationshipTypeIn */
         CreateRelationshipTypeIn: {
             /**
@@ -602,6 +719,18 @@ export interface components {
              * @enum {string}
              */
             state: "empty";
+        };
+        /** EndpointRef */
+        EndpointRef: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Type Key */
+            type_key: string;
         };
         /** EndpointTypeOut */
         EndpointTypeOut: {
@@ -658,6 +787,65 @@ export interface components {
              */
             user_id: string;
         };
+        /** Neighbourhood */
+        Neighbourhood: {
+            /** Edges */
+            edges: components["schemas"]["NeighbourhoodEdge"][];
+            /**
+             * Focus Id
+             * Format: uuid
+             */
+            focus_id: string;
+            /** Nodes */
+            nodes: components["schemas"]["NeighbourhoodNode"][];
+            /** Total Nodes */
+            total_nodes: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /** NeighbourhoodEdge */
+        NeighbourhoodEdge: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Inverse Label */
+            inverse_label: string;
+            /** Is Symmetric */
+            is_symmetric: boolean;
+            /** Label */
+            label: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            /** Type Key */
+            type_key: string;
+        };
+        /** NeighbourhoodNode */
+        NeighbourhoodNode: {
+            /** Depth */
+            depth: number;
+            /** Display Name */
+            display_name: string;
+            /** Expandable */
+            expandable: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            type: components["schemas"]["StyledTypeRef"];
+        };
         /** NodeOut */
         NodeOut: {
             claim: components["schemas"]["ClaimOut"];
@@ -696,6 +884,27 @@ export interface components {
             items: components["schemas"]["NodeSummary"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** NodeRelationshipOut */
+        NodeRelationshipOut: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming" | "symmetric";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Lifecycle */
+            lifecycle: string;
+            other: components["schemas"]["OtherNodeRef"];
+            relationship_type: components["schemas"]["RelationshipTypeKey"];
+            /** Version */
+            version: number;
         };
         /** NodeSummary */
         NodeSummary: {
@@ -769,6 +978,17 @@ export interface components {
             /** Order */
             order: number;
         };
+        /** OtherNodeRef */
+        OtherNodeRef: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            type: components["schemas"]["StyledTypeRef"];
+        };
         /** PropertyDefOut */
         PropertyDefOut: {
             /** Constraints */
@@ -820,6 +1040,46 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RelationshipOut */
+        RelationshipOut: {
+            claim: components["schemas"]["ClaimOut"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label From Source */
+            label_from_source: string;
+            /** Label From Target */
+            label_from_target: string;
+            /** Lifecycle */
+            lifecycle: string;
+            source: components["schemas"]["EndpointRef"];
+            target: components["schemas"]["EndpointRef"];
+            type: components["schemas"]["RelationshipTypeRef"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** RelationshipTypeKey */
+        RelationshipTypeKey: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+        };
         /** RelationshipTypeOut */
         RelationshipTypeOut: {
             /** Allow Self Loop */
@@ -851,6 +1111,34 @@ export interface components {
             target_types: components["schemas"]["EndpointTypeOut"][] | null;
             /** Version */
             version: number;
+        };
+        /** RelationshipTypeRef */
+        RelationshipTypeRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Symmetric */
+            is_symmetric: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** StyledTypeRef */
+        StyledTypeRef: {
+            /** Color */
+            color?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
         };
         /** TypeRef */
         TypeRef: {
@@ -1155,6 +1443,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_neighbourhood_api_v1_workspaces__workspace_id__graph_neighbourhood_get: {
+        parameters: {
+            query: {
+                focus: string;
+                depth?: number;
+                types?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Neighbourhood"];
                 };
             };
             /** @description Validation Error */
@@ -1713,6 +2037,40 @@ export interface operations {
             };
         };
     };
+    list_node_relationships_api_v1_workspaces__workspace_id__nodes__node_id__relationships_get: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRelationshipOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     restore_node_api_v1_workspaces__workspace_id__nodes__node_id__restore_post: {
         parameters: {
             query?: never;
@@ -1900,6 +2258,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationshipTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_relationship_api_v1_workspaces__workspace_id__relationships_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRelationshipIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipOut"];
                 };
             };
             /** @description Validation Error */

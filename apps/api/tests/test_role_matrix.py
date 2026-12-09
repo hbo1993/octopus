@@ -143,6 +143,50 @@ async def test_ontology_role_matrix_api_cells(
         assert r.json()["type"] == "forbidden_action"
 
 
+async def _relationship_cell(
+    client: AsyncClient,
+    command: str,
+    root: str,
+    node_type_key: str,
+    node_id: str,
+    admin: SignedInUser,
+    actor: SignedInUser,
+) -> Any:
+    r = await client.post(
+        f"{root}/relationship-types",
+        json={"label": "Fixture Rel", "forward_label": "rel", "inverse_label": "ler"},
+        headers=admin.headers,
+    )
+    rel_type = r.json()
+    r = await client.post(
+        f"{root}/nodes",
+        json={"node_type_key": node_type_key, "display_name": "Fixture Two"},
+        headers=admin.headers,
+    )
+    other = r.json()
+    body = {
+        "relationship_type_key": rel_type["key"],
+        "source_id": node_id,
+        "target_id": other["id"],
+    }
+    if command == "graph.create_relationship":
+        return await client.post(f"{root}/relationships", json=body, headers=actor.headers)
+    r = await client.post(f"{root}/relationships", json=body, headers=admin.headers)
+    rel = r.json()
+    if command == "graph.restore_relationship":
+        r = await client.post(
+            f"{root}/relationships/{rel['id']}/archive",
+            headers={**admin.headers, "If-Match": '"1"'},
+        )
+        assert r.status_code == 200, r.text
+        rel = r.json()
+    action = "archive" if command == "graph.archive_relationship" else "restore"
+    return await client.post(
+        f"{root}/relationships/{rel['id']}/{action}",
+        headers={**actor.headers, "If-Match": f'"{rel["version"]}"'},
+    )
+
+
 GRAPH_COMMANDS = sorted(c for c in load_matrix() if c.startswith("graph."))
 
 
@@ -168,7 +212,9 @@ async def test_graph_role_matrix_api_cells(
     )
     node = r.json()
     if_match = {"If-Match": '"1"'}
-    if command == "graph.create_node":
+    if command.endswith("_relationship"):
+        r = await _relationship_cell(client, command, root, nt["key"], node["id"], admin, actor)
+    elif command == "graph.create_node":
         r = await client.post(
             f"{root}/nodes",
             json={"node_type_key": nt["key"], "display_name": "Other"},

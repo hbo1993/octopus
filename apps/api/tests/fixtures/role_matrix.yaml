@@ -120,3 +120,21 @@ commands:
     viewer: deny
     editor: allow
     admin: allow
+  graph.create_relationship:
+    requires: workspace_role
+    ai: direct_eligible
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.archive_relationship:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.restore_relationship:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow

@@ -63,6 +63,15 @@ POLICY: Final[dict[str, Policy]] = {
     ),
     "graph.archive_node": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.restore_node": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    "graph.create_relationship": Policy(
+        required_role="editor", ai_exposure="direct_eligible", lock="share"
+    ),
+    "graph.archive_relationship": Policy(
+        required_role="editor", ai_exposure="confirmation", lock="share"
+    ),
+    "graph.restore_relationship": Policy(
+        required_role="editor", ai_exposure="confirmation", lock="share"
+    ),
 }
 
 

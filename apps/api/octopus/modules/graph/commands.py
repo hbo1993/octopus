@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
-from octopus.modules.graph.queries import fetch_node
+from octopus.modules.graph.queries import fetch_node, fetch_relationship
 from octopus.modules.graph.schemas import DisplayName
 from octopus.modules.ontology.compiler import (
     CompiledType,
@@ -389,3 +389,241 @@ async def handle_restore_node(
     session: AsyncSession, ctx: WorkspaceContext, cmd: RestoreNode
 ) -> CommandResult:
     return await _set_archived(session, ctx, cmd.node_id, cmd.expected_version, False)
+
+
+# --- Relationships -------------------------------------------------------------------------
+
+
+class CreateRelationship(Command):
+    name: ClassVar[str] = "graph.create_relationship"
+    relationship_type_key: str
+    source_id: UUID
+    target_id: UUID
+
+
+class ArchiveRelationship(Command):
+    name: ClassVar[str] = "graph.archive_relationship"
+    relationship_id: UUID
+    expected_version: int
+
+
+class RestoreRelationship(Command):
+    name: ClassVar[str] = "graph.restore_relationship"
+    relationship_id: UUID
+    expected_version: int
+
+
+def _endpoint_error(field: str) -> ValidationFailed:
+    return ValidationFailed(
+        "Node type is not allowed for this relationship type",
+        code="endpoint_not_allowed",
+        errors=[{"loc": ["body", field], "code": "endpoint_not_allowed"}],
+    )
+
+
+async def _lock_pair(
+    session: AsyncSession, ws: UUID, rel_type: UUID, source: UUID, target: UUID
+) -> None:
+    """Serialize concurrent creates/restores of the same pair (either direction)."""
+    low, high = sorted((str(source), str(target)))
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"{ws}:{rel_type}:{low}:{high}"},
+    )
+
+
+async def _active_duplicate(
+    session: AsyncSession,
+    ws: UUID,
+    rel_type: UUID,
+    source: UUID,
+    target: UUID,
+    *,
+    exclude: UUID | None = None,
+) -> list[UUID]:
+    rows = (
+        await session.execute(
+            text(
+                "SELECT id FROM relationship WHERE workspace_id = :ws "
+                "AND relationship_type_id = :rt AND source_id = :s AND target_id = :t "
+                "AND lifecycle = 'active' AND (CAST(:ex AS uuid) IS NULL OR id <> :ex) "
+                "ORDER BY id"
+            ),
+            {"ws": ws, "rt": rel_type, "s": source, "t": target, "ex": exclude},
+        )
+    ).all()
+    return [r[0] for r in rows]
+
+
+def _duplicate_error(ids: list[UUID]) -> ValidationFailed:
+    return ValidationFailed(
+        "An active relationship of this type already exists between these nodes",
+        code="duplicate_relationship",
+        conflicting_ids=[str(i) for i in ids],
+    )
+
+
+async def handle_create_relationship(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: CreateRelationship
+) -> CommandResult:
+    ws = _ws(ctx)
+    rt = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, is_symmetric, source_types, target_types, allow_self_loop, "
+                    "archived_at FROM relationship_type WHERE workspace_id = :ws AND key = :k "
+                    "FOR SHARE"
+                ),
+                {"ws": ws, "k": cmd.relationship_type_key},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if rt is None:
+        raise NotFound()
+    wanted = sorted({cmd.source_id, cmd.target_id}, key=str)
+    nodes = {
+        r["id"]: r
+        for r in (
+            await session.execute(
+                text(
+                    "SELECT id, node_type_id, lifecycle FROM node "
+                    "WHERE workspace_id = :ws AND id = ANY(:ids) ORDER BY id FOR SHARE"
+                ),
+                {"ws": ws, "ids": wanted},
+            )
+        )
+        .mappings()
+        .all()
+    }
+    if set(nodes) != set(wanted):  # missing and foreign ids are indistinguishable
+        raise NotFound()
+    if rt["archived_at"] is not None:
+        raise ValidationFailed("Relationship type is archived", code="relationship_type_archived")
+    if any(n["lifecycle"] != "active" for n in nodes.values()):
+        raise ValidationFailed("Node is archived", code="node_archived")
+    src_types, tgt_types = rt["source_types"], rt["target_types"]
+    if src_types is not None and nodes[cmd.source_id]["node_type_id"] not in src_types:
+        raise _endpoint_error("source_id")
+    if tgt_types is not None and nodes[cmd.target_id]["node_type_id"] not in tgt_types:
+        raise _endpoint_error("target_id")
+    if cmd.source_id == cmd.target_id and not rt["allow_self_loop"]:
+        raise ValidationFailed(
+            "This relationship type does not allow self-loops", code="self_loop_not_allowed"
+        )
+    source, target = cmd.source_id, cmd.target_id
+    if rt["is_symmetric"] and str(source) > str(target):
+        source, target = target, source
+
+    await _lock_pair(session, ws, rt["id"], source, target)
+    duplicates = await _active_duplicate(session, ws, rt["id"], source, target)
+    if duplicates:
+        raise _duplicate_error(duplicates)
+    rel_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "
+            "target_id, created_by, updated_by, asserted_by) "
+            "VALUES (:ws, :id, :rt, :s, :t, :uid, :uid, :uid)"
+        ),
+        {"ws": ws, "id": rel_id, "rt": rt["id"], "s": source, "t": target, "uid": ctx.user_id},
+    )
+    return CommandResult(
+        value=await fetch_relationship(session, ws, rel_id),
+        target_ids=[rel_id],
+        field_keys=[],
+    )
+
+
+async def _set_relationship_archived(
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    relationship_id: UUID,
+    expected: int,
+    archive: bool,
+) -> CommandResult:
+    ws = _ws(ctx)
+    row = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, relationship_type_id, source_id, target_id, lifecycle, version "
+                    "FROM relationship WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                ),
+                {"ws": ws, "id": relationship_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    if row["version"] != expected:
+        raise VersionConflict(current_version=row["version"])
+    if (row["lifecycle"] == "archived") == archive:
+        raise ValidationFailed(
+            "Relationship is already archived" if archive else "Relationship is not archived",
+            code="relationship_archived" if archive else "relationship_not_archived",
+        )
+    if not archive:
+        ends = (
+            await session.execute(
+                text(
+                    "SELECT lifecycle FROM node WHERE workspace_id = :ws "
+                    "AND id = ANY(:ids) ORDER BY id FOR SHARE"
+                ),
+                {"ws": ws, "ids": [row["source_id"], row["target_id"]]},
+            )
+        ).all()
+        if any(e[0] != "active" for e in ends):
+            raise ValidationFailed("Node is archived", code="node_archived")
+        await _lock_pair(
+            session, ws, row["relationship_type_id"], row["source_id"], row["target_id"]
+        )
+        duplicates = await _active_duplicate(
+            session,
+            ws,
+            row["relationship_type_id"],
+            row["source_id"],
+            row["target_id"],
+            exclude=relationship_id,
+        )
+        if duplicates:
+            raise _duplicate_error(duplicates)
+    await session.execute(
+        text(
+            "UPDATE relationship SET lifecycle = CAST(:lc AS claim_lifecycle), "
+            "archived_at = CASE WHEN :archive THEN now() END, version = version + 1, "
+            "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+        ),
+        {
+            "lc": "archived" if archive else "active",
+            "archive": archive,
+            "uid": ctx.user_id,
+            "ws": ws,
+            "id": relationship_id,
+        },
+    )
+    return CommandResult(
+        value=await fetch_relationship(session, ws, relationship_id),
+        target_ids=[relationship_id],
+        field_keys=["lifecycle"],
+    )
+
+
+async def handle_archive_relationship(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ArchiveRelationship
+) -> CommandResult:
+    return await _set_relationship_archived(
+        session, ctx, cmd.relationship_id, cmd.expected_version, True
+    )
+
+
+async def handle_restore_relationship(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: RestoreRelationship
+) -> CommandResult:
+    return await _set_relationship_archived(
+        session, ctx, cmd.relationship_id, cmd.expected_version, False
+    )

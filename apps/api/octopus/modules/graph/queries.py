@@ -9,19 +9,30 @@ from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.schemas import (
     ClaimOut,
+    EndpointRef,
+    Neighbourhood,
+    NeighbourhoodEdge,
+    NeighbourhoodNode,
     NodeOut,
     NodePage,
+    NodeRelationshipOut,
     NodeSummary,
+    OtherNodeRef,
     PropertyValueOut,
+    RelationshipOut,
+    RelationshipTypeKey,
+    RelationshipTypeRef,
+    StyledTypeRef,
     TypeRef,
 )
 from octopus.platform.db import workspace_session
-from octopus.platform.errors import NotFound, ValidationFailed
+from octopus.platform.errors import DomainError, NotFound, ValidationFailed
 from octopus.platform.text import has_invalid_characters
 
 MAX_QUERY_LENGTH = 200
@@ -196,4 +207,341 @@ async def list_nodes(
     return NodePage(
         items=[_summary(r) for r in page],
         next_cursor=encode_cursor(page[-1]["sort_key"], page[-1]["id"]) if more else None,
+    )
+
+
+# --- Relationships -------------------------------------------------------------------------
+
+
+async def fetch_relationship(
+    session: AsyncSession, workspace_id: UUID, relationship_id: UUID
+) -> RelationshipOut:
+    row = (
+        (
+            await session.execute(
+                text(
+                    "SELECT r.id, r.source_id, r.target_id, r.lifecycle, r.version, "
+                    "r.claim_type, r.origin, r.verification, r.distribution, r.asserted_by, "
+                    "r.recorded_at, r.created_at, r.updated_at, "
+                    "rt.id AS rt_id, rt.key AS rt_key, rt.label AS rt_label, "
+                    "rt.is_symmetric, rt.forward_label, rt.inverse_label, "
+                    "s.display_name AS s_name, st.key AS s_type, "
+                    "t.display_name AS t_name, tt.key AS t_type "
+                    "FROM relationship r "
+                    "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
+                    "AND rt.id = r.relationship_type_id "
+                    "JOIN node s ON s.workspace_id = r.workspace_id AND s.id = r.source_id "
+                    "JOIN node_type st ON st.workspace_id = s.workspace_id "
+                    "AND st.id = s.node_type_id "
+                    "JOIN node t ON t.workspace_id = r.workspace_id AND t.id = r.target_id "
+                    "JOIN node_type tt ON tt.workspace_id = t.workspace_id "
+                    "AND tt.id = t.node_type_id "
+                    "WHERE r.workspace_id = :ws AND r.id = :id"
+                ),
+                {"ws": workspace_id, "id": relationship_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    return RelationshipOut(
+        id=row["id"],
+        type=RelationshipTypeRef(
+            id=row["rt_id"],
+            key=row["rt_key"],
+            label=row["rt_label"],
+            is_symmetric=row["is_symmetric"],
+        ),
+        source=EndpointRef(id=row["source_id"], display_name=row["s_name"], type_key=row["s_type"]),
+        target=EndpointRef(id=row["target_id"], display_name=row["t_name"], type_key=row["t_type"]),
+        label_from_source=row["forward_label"],
+        label_from_target=row["inverse_label"],
+        lifecycle=row["lifecycle"],
+        version=row["version"],
+        claim=ClaimOut(
+            claim_type=row["claim_type"],
+            origin=row["origin"],
+            verification=row["verification"],
+            lifecycle=row["lifecycle"],
+            distribution=row["distribution"],
+            asserted_by=row["asserted_by"],
+            recorded_at=row["recorded_at"],
+        ),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+async def get_relationship(ctx: WorkspaceContext, relationship_id: UUID) -> RelationshipOut:
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+        assert ctx.workspace_id is not None
+        return await fetch_relationship(s, ctx.workspace_id, relationship_id)
+
+
+async def list_node_relationships(
+    ctx: WorkspaceContext, node_id: UUID, *, include_archived: bool
+) -> list[NodeRelationshipOut]:
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+        assert ctx.workspace_id is not None
+        ws = ctx.workspace_id
+        exists = (
+            await s.execute(
+                text("SELECT 1 FROM node WHERE workspace_id = :ws AND id = :n"),
+                {"ws": ws, "n": node_id},
+            )
+        ).scalar_one_or_none()
+        if exists is None:
+            raise NotFound()
+        rows = (
+            (
+                await s.execute(
+                    text(
+                        "SELECT r.id, r.source_id, r.lifecycle, r.version, rt.id AS rt_id, "
+                        "rt.key AS rt_key, rt.is_symmetric, rt.forward_label, rt.inverse_label, "
+                        "o.id AS o_id, o.display_name AS o_name, "
+                        "ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
+                        "ot.color AS ot_color "
+                        "FROM relationship r "
+                        "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
+                        "AND rt.id = r.relationship_type_id "
+                        "JOIN node me ON me.workspace_id = r.workspace_id AND me.id = :n "
+                        "JOIN node o ON o.workspace_id = r.workspace_id "
+                        "AND o.id = CASE WHEN r.source_id = :n THEN r.target_id "
+                        "ELSE r.source_id END "
+                        "JOIN node_type ot ON ot.workspace_id = o.workspace_id "
+                        "AND ot.id = o.node_type_id "
+                        "WHERE r.workspace_id = :ws AND (r.source_id = :n OR r.target_id = :n) "
+                        "AND (:inc OR (r.lifecycle = 'active' AND me.lifecycle = 'active' "
+                        "AND o.lifecycle = 'active'))"
+                    ),
+                    {"ws": ws, "n": node_id, "inc": include_archived},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    out: list[NodeRelationshipOut] = []
+    for r in rows:
+        if r["is_symmetric"]:
+            direction, label = "symmetric", r["forward_label"]
+        elif r["source_id"] == node_id:  # a self-loop reads as outgoing
+            direction, label = "outgoing", r["forward_label"]
+        else:
+            direction, label = "incoming", r["inverse_label"]
+        out.append(
+            NodeRelationshipOut(
+                id=r["id"],
+                relationship_type=RelationshipTypeKey(id=r["rt_id"], key=r["rt_key"]),
+                label=label,
+                direction=direction,  # pyright: ignore[reportArgumentType]
+                other=OtherNodeRef(
+                    id=r["o_id"],
+                    display_name=r["o_name"],
+                    type=StyledTypeRef(
+                        id=r["ot_id"], key=r["ot_key"], label=r["ot_label"], color=r["ot_color"]
+                    ),
+                ),
+                lifecycle=r["lifecycle"],
+                version=r["version"],
+            )
+        )
+    out.sort(key=lambda x: (x.label.lower(), x.other.display_name.lower(), str(x.id)))
+    return out
+
+
+# --- Neighbourhood -------------------------------------------------------------------------
+
+HUB_LIMIT = 200
+TOTAL_NODES_BOUND = 2000
+MAX_TYPE_FILTERS = 50
+
+
+class TraversalTimeout(DomainError):
+    type_ = "traversal_timeout"
+    status = 503
+    title = "Traversal too expensive"
+
+
+_EDGES_OF = (
+    "SELECT r.source_id AS n, r.target_id AS o, r.relationship_type_id AS t FROM relationship r "
+    "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.target_id "
+    "AND x.lifecycle = 'active' "
+    "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+    "AND r.source_id = ANY(CAST(:ids AS uuid[])) "
+    "UNION ALL "
+    "SELECT r.target_id, r.source_id, r.relationship_type_id FROM relationship r "
+    "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.source_id "
+    "AND x.lifecycle = 'active' "
+    "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+    "AND r.target_id = ANY(CAST(:ids AS uuid[]))"
+)
+_TYPE_FILTER = "(CAST(:types AS uuid[]) IS NULL OR e.t = ANY(CAST(:types AS uuid[])))"
+
+
+async def _traverse(
+    s: AsyncSession, ws: UUID, focus: UUID, depth: int, types: list[UUID] | None
+) -> dict[UUID, int]:
+    """Breadth-first, one indexed query per level. Hubs (degree > HUB_LIMIT) are not expanded."""
+    seen: dict[UUID, int] = {focus: 0}
+    frontier: list[UUID] = [focus]
+    for level in range(1, depth + 1):
+        if level > 1:
+            deg = await _degrees(s, ws, frontier, types)
+            frontier = [n for n in frontier if deg.get(n, (0, 0))[0] <= HUB_LIMIT]
+        if not frontier:
+            break
+        rows = (
+            await s.execute(
+                text(
+                    f"SELECT DISTINCT e.o FROM ({_EDGES_OF}) e WHERE {_TYPE_FILTER}"  # noqa: S608
+                ),
+                {"ws": ws, "ids": frontier, "types": types},
+            )
+        ).all()
+        frontier = list[UUID]()
+        for (other,) in sorted(rows, key=lambda r: str(r[0])):
+            if other not in seen and len(seen) <= TOTAL_NODES_BOUND:
+                seen[other] = level
+                frontier.append(other)
+    return seen
+
+
+async def _degrees(
+    s: AsyncSession, ws: UUID, ids: list[UUID], types: list[UUID] | None
+) -> dict[UUID, tuple[int, int]]:
+    """(unfiltered active degree, filtered neighbours outside ``ids``) per node."""
+    rows = (
+        await s.execute(
+            text(
+                "SELECT e.n, count(*) AS deg, "  # noqa: S608 - fixed literals
+                f"count(DISTINCT e.o) FILTER (WHERE {_TYPE_FILTER} "
+                "AND e.o <> ALL(CAST(:ids AS uuid[]))) AS outside "
+                f"FROM ({_EDGES_OF}) e GROUP BY e.n"
+            ),
+            {"ws": ws, "ids": ids, "types": types},
+        )
+    ).all()
+    return {r[0]: (int(r[1]), int(r[2])) for r in rows}
+
+
+async def get_neighbourhood(
+    ctx: WorkspaceContext,
+    focus: UUID,
+    *,
+    depth: int,
+    type_keys: list[str] | None,
+    limit: int,
+) -> Neighbourhood:
+    if type_keys is not None and len(type_keys) > MAX_TYPE_FILTERS:
+        raise ValidationFailed("Too many relationship type filters")
+    try:
+        async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+            assert ctx.workspace_id is not None
+            ws = ctx.workspace_id
+            await s.execute(text("SET LOCAL statement_timeout = '2s'"))
+            lifecycle = (
+                await s.execute(
+                    text("SELECT lifecycle FROM node WHERE workspace_id = :ws AND id = :id"),
+                    {"ws": ws, "id": focus},
+                )
+            ).scalar_one_or_none()
+            if lifecycle is None:
+                raise NotFound()
+            if lifecycle != "active":
+                raise ValidationFailed("Node is archived", code="node_archived")
+            types: list[UUID] | None = None
+            if type_keys is not None:
+                types = [
+                    r[0]
+                    for r in (
+                        await s.execute(
+                            text(
+                                "SELECT id FROM relationship_type "
+                                "WHERE workspace_id = :ws AND key = ANY(:keys)"
+                            ),
+                            {"ws": ws, "keys": type_keys},
+                        )
+                    ).all()
+                ]
+            reached = await _traverse(s, ws, focus, depth, types)
+            ordered = sorted(reached, key=lambda n: (reached[n], str(n)))
+            kept = ordered[:limit]
+            truncated = len(ordered) > limit
+            info = {
+                r["id"]: r
+                for r in (
+                    await s.execute(
+                        text(
+                            "SELECT n.id, n.display_name, n.is_draft, nt.id AS t_id, "
+                            "nt.key AS t_key, nt.label AS t_label, nt.color AS t_color "
+                            "FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id "
+                            "AND nt.id = n.node_type_id "
+                            "WHERE n.workspace_id = :ws AND n.id = ANY(:ids)"
+                        ),
+                        {"ws": ws, "ids": kept},
+                    )
+                )
+                .mappings()
+                .all()
+            }
+            deg = await _degrees(s, ws, kept, types)
+            edge_rows = (
+                (
+                    await s.execute(
+                        text(
+                            "SELECT r.id, r.source_id, r.target_id, rt.key, rt.forward_label, "
+                            "rt.inverse_label, rt.is_symmetric FROM relationship r "
+                            "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
+                            "AND rt.id = r.relationship_type_id "
+                            "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+                            "AND r.source_id = ANY(:ids) AND r.target_id = ANY(:ids) "
+                            "AND (CAST(:types AS uuid[]) IS NULL "
+                            "OR r.relationship_type_id = ANY(CAST(:types AS uuid[]))) "
+                            "ORDER BY r.id"
+                        ),
+                        {"ws": ws, "ids": kept, "types": types},
+                    )
+                )
+                .mappings()
+                .all()
+            )
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
+            raise TraversalTimeout() from None
+        raise
+    nodes: list[NeighbourhoodNode] = []
+    for n in kept:
+        i = info[n]
+        degree, outside = deg.get(n, (0, 0))
+        nodes.append(
+            NeighbourhoodNode(
+                id=n,
+                display_name=i["display_name"],
+                type=StyledTypeRef(
+                    id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]
+                ),
+                is_draft=i["is_draft"],
+                depth=reached[n],
+                expandable=outside > 0 or (n != focus and degree > HUB_LIMIT),
+            )
+        )
+    return Neighbourhood(
+        focus_id=focus,
+        nodes=nodes,
+        edges=[
+            NeighbourhoodEdge(
+                id=e["id"],
+                type_key=e["key"],
+                source_id=e["source_id"],
+                target_id=e["target_id"],
+                label=e["forward_label"],
+                inverse_label=e["inverse_label"],
+                is_symmetric=e["is_symmetric"],
+            )
+            for e in edge_rows
+        ],
+        truncated=truncated,
+        total_nodes=min(len(ordered), TOTAL_NODES_BOUND),
     )

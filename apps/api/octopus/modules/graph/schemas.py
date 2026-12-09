@@ -78,3 +78,94 @@ class NodeOut(NodeSummary):
     claim: ClaimOut
     properties: dict[str, PropertyValueOut]
     created_at: datetime
+
+
+# --- Relationships -------------------------------------------------------------------------
+
+
+class CreateRelationshipIn(_In):
+    relationship_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
+    source_id: UUID
+    target_id: UUID
+
+
+class RelationshipTypeRef(BaseModel):
+    id: UUID
+    key: str
+    label: str
+    is_symmetric: bool
+
+
+class EndpointRef(BaseModel):
+    id: UUID
+    display_name: str
+    type_key: str
+
+
+class RelationshipOut(BaseModel):
+    id: UUID
+    type: RelationshipTypeRef
+    source: EndpointRef
+    target: EndpointRef
+    label_from_source: str
+    label_from_target: str
+    lifecycle: str
+    version: int
+    claim: ClaimOut
+    created_at: datetime
+    updated_at: datetime
+
+
+class StyledTypeRef(BaseModel):
+    id: UUID
+    key: str
+    label: str
+    color: str | None = None
+
+
+class RelationshipTypeKey(BaseModel):
+    id: UUID
+    key: str
+
+
+class OtherNodeRef(BaseModel):
+    id: UUID
+    display_name: str
+    type: StyledTypeRef
+
+
+class NodeRelationshipOut(BaseModel):
+    id: UUID
+    relationship_type: RelationshipTypeKey
+    label: str  # from this node's point of view
+    direction: Literal["outgoing", "incoming", "symmetric"]
+    other: OtherNodeRef
+    lifecycle: str
+    version: int
+
+
+class NeighbourhoodNode(BaseModel):
+    id: UUID
+    display_name: str
+    type: StyledTypeRef
+    is_draft: bool
+    depth: int
+    expandable: bool
+
+
+class NeighbourhoodEdge(BaseModel):
+    id: UUID
+    type_key: str
+    source_id: UUID
+    target_id: UUID
+    label: str
+    inverse_label: str
+    is_symmetric: bool
+
+
+class Neighbourhood(BaseModel):
+    focus_id: UUID
+    nodes: list[NeighbourhoodNode]
+    edges: list[NeighbourhoodEdge]
+    truncated: bool
+    total_nodes: int

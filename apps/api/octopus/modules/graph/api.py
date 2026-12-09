@@ -11,15 +11,30 @@ from octopus.modules.commands.bus import dispatch
 from octopus.modules.graph import queries
 from octopus.modules.graph.commands import (
     ArchiveNode,
+    ArchiveRelationship,
     CreateNode,
+    CreateRelationship,
     RestoreNode,
+    RestoreRelationship,
     UpdateNode,
     handle_archive_node,
+    handle_archive_relationship,
     handle_create_node,
+    handle_create_relationship,
     handle_restore_node,
+    handle_restore_relationship,
     handle_update_node,
 )
-from octopus.modules.graph.schemas import CreateNodeIn, NodeOut, NodePage, UpdateNodeIn
+from octopus.modules.graph.schemas import (
+    CreateNodeIn,
+    CreateRelationshipIn,
+    Neighbourhood,
+    NodeOut,
+    NodePage,
+    NodeRelationshipOut,
+    RelationshipOut,
+    UpdateNodeIn,
+)
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
 from octopus.platform.http import parse_if_match
@@ -91,3 +106,60 @@ async def restore_node(node_id: UUID, request: Request, ctx: Member) -> NodeOut:
     cmd = RestoreNode(node_id=node_id, expected_version=parse_if_match(request))
     out: NodeOut = (await dispatch(ctx, cmd, handle_restore_node)).value
     return out
+
+
+@router.get("/relationships/{relationship_id}")
+async def get_relationship(relationship_id: UUID, ctx: Member) -> RelationshipOut:
+    return await queries.get_relationship(ctx, relationship_id)
+
+
+@router.post("/relationships", status_code=201, dependencies=[CsrfProtected])
+async def create_relationship(body: CreateRelationshipIn, ctx: Member) -> RelationshipOut:
+    cmd = CreateRelationship(
+        relationship_type_key=body.relationship_type_key,
+        source_id=body.source_id,
+        target_id=body.target_id,
+    )
+    out: RelationshipOut = (await dispatch(ctx, cmd, handle_create_relationship)).value
+    return out
+
+
+@router.post("/relationships/{relationship_id}/archive", dependencies=[CsrfProtected])
+async def archive_relationship(
+    relationship_id: UUID, request: Request, ctx: Member
+) -> RelationshipOut:
+    cmd = ArchiveRelationship(
+        relationship_id=relationship_id, expected_version=parse_if_match(request)
+    )
+    out: RelationshipOut = (await dispatch(ctx, cmd, handle_archive_relationship)).value
+    return out
+
+
+@router.post("/relationships/{relationship_id}/restore", dependencies=[CsrfProtected])
+async def restore_relationship(
+    relationship_id: UUID, request: Request, ctx: Member
+) -> RelationshipOut:
+    cmd = RestoreRelationship(
+        relationship_id=relationship_id, expected_version=parse_if_match(request)
+    )
+    out: RelationshipOut = (await dispatch(ctx, cmd, handle_restore_relationship)).value
+    return out
+
+
+@router.get("/nodes/{node_id}/relationships")
+async def list_node_relationships(
+    node_id: UUID, ctx: Member, include_archived: Annotated[bool, Query()] = False
+) -> list[NodeRelationshipOut]:
+    return await queries.list_node_relationships(ctx, node_id, include_archived=include_archived)
+
+
+@router.get("/graph/neighbourhood")
+async def get_neighbourhood(
+    ctx: Member,
+    focus: UUID,
+    depth: Annotated[int, Query(ge=1, le=2)] = 1,
+    types: Annotated[str | None, Query(max_length=3200), NoControl] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 300,
+) -> Neighbourhood:
+    keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
+    return await queries.get_neighbourhood(ctx, focus, depth=depth, type_keys=keys, limit=limit)

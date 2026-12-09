@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+
+from tests.conftest import SignedInUser, create_test_session
+from tests.helpers import OwnerDB
+from tests.test_workspaces import create_ws
+
+
+class Env:
+    def __init__(
+        self, client: AsyncClient, admin: SignedInUser, ws: str, owner_db: OwnerDB
+    ) -> None:
+        self.client, self.admin, self.ws, self.owner_db = client, admin, ws, owner_db
+        self.root = f"/api/v1/workspaces/{ws}"
+        self.person: dict[str, Any] = {}
+        self.types: dict[str, dict[str, Any]] = {}
+
+    async def post(self, path: str, body: Any = None, version: int | None = None) -> Any:
+        h = dict(self.admin.headers)
+        if version is not None:
+            h["If-Match"] = f'"{version}"'
+        return await self.client.post(f"{self.root}{path}", json=body, headers=h)
+
+    async def node(self, name: str) -> str:
+        r = await self.post("/nodes", {"node_type_key": self.person["key"], "display_name": name})
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    async def rel_type(self, label: str) -> dict[str, Any]:
+        r = await self.post(
+            "/relationship-types",
+            {"label": label, "forward_label": f"{label} to", "inverse_label": f"{label} from"},
+        )
+        assert r.status_code == 201, r.text
+        self.types[label] = r.json()
+        return r.json()
+
+    async def link(self, type_key: str, s: str, t: str) -> str:
+        r = await self.post(
+            "/relationships", {"relationship_type_key": type_key, "source_id": s, "target_id": t}
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    async def bulk(self, rt_id: str, source: str, count: int, prefix: str) -> list[uuid.UUID]:
+        """Insert ``count`` neighbours of ``source`` directly (owner connection, synthetic)."""
+        ws, user = uuid.UUID(self.ws), self.admin.user_id
+        async with self.owner_db.connect(ws, user) as conn:
+            ids = [
+                r[0]
+                for r in (
+                    await conn.execute(
+                        text(
+                            "INSERT INTO node (workspace_id, node_type_id, display_name, "
+                            "is_draft, created_by, updated_by, asserted_by) "
+                            "SELECT :ws, :nt, :p || g, false, :u, :u, :u "
+                            "FROM generate_series(1, :n) g RETURNING id"
+                        ),
+                        {"ws": ws, "nt": self.person["id"], "p": prefix, "n": count, "u": user},
+                    )
+                ).all()
+            ]
+            await conn.execute(
+                text(
+                    "INSERT INTO relationship (workspace_id, relationship_type_id, source_id, "
+                    "target_id, created_by, updated_by, asserted_by) "
+                    "SELECT :ws, :rt, :src, x, :u, :u, :u FROM unnest(CAST(:ids AS uuid[])) x"
+                ),
+                {"ws": ws, "rt": uuid.UUID(rt_id), "src": uuid.UUID(source), "ids": ids, "u": user},
+            )
+        return ids
+
+    async def nb(self, focus: str, who: SignedInUser | None = None, **params: Any) -> Any:
+        return await self.client.get(
+            f"{self.root}/graph/neighbourhood",
+            params={"focus": focus, **params},
+            headers=(who or self.admin).cookies,
+        )
+
+
+@pytest.fixture
+async def env(client: AsyncClient, owner_db: OwnerDB) -> Env:
+    admin = await create_test_session("admin@synthetic.test")
+    e = Env(client, admin, await create_ws(client, admin), owner_db)
+    r = await e.post("/node-types", {"label": "Person"})
+    e.person = r.json()
+    return e
+
+
+def ids(body: dict[str, Any]) -> set[str]:
+    return {n["id"] for n in body["nodes"]}
+
+
+async def test_depth_1_and_2(env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, b, c, d = [await env.node(n) for n in ("A", "B", "C", "D")]
+    await env.link(rt["key"], a, b)
+    await env.link(rt["key"], c, b)  # incoming to b
+    await env.link(rt["key"], c, d)
+    r = await env.nb(a)  # default depth 1
+    body = r.json()
+    assert r.status_code == 200 and body["focus_id"] == a
+    assert ids(body) == {a, b} and body["truncated"] is False and body["total_nodes"] == 2
+    by_id = {n["id"]: n for n in body["nodes"]}
+    assert by_id[a]["depth"] == 0 and by_id[b]["depth"] == 1
+    assert by_id[b]["expandable"] is True  # has a neighbour (c) beyond the frontier
+    assert by_id[a]["expandable"] is False
+    assert by_id[a]["type"]["key"] == "person" and "color" in by_id[a]["type"]
+    edge = body["edges"][0]
+    assert (edge["source_id"], edge["target_id"], edge["type_key"]) == (a, b, "knows")
+    assert (edge["label"], edge["inverse_label"], edge["is_symmetric"]) == (
+        "Knows to",
+        "Knows from",
+        False,
+    )
+    body = (await env.nb(a, depth=2)).json()
+    assert ids(body) == {a, b, c}  # d is at depth 3
+    assert {n["id"]: n["depth"] for n in body["nodes"]}[c] == 2
+    assert len(body["edges"]) == 2
+    assert (await env.nb(a, depth=3)).status_code == 422
+    assert (await env.nb(a, limit=0)).status_code == 422
+
+
+async def test_type_filter(env: Env) -> None:
+    knows, works = await env.rel_type("Knows"), await env.rel_type("Works")
+    a, b, c = [await env.node(n) for n in ("A", "B", "C")]
+    await env.link(knows["key"], a, b)
+    await env.link(works["key"], a, c)
+    assert ids((await env.nb(a, types="knows")).json()) == {a, b}
+    assert ids((await env.nb(a, types="knows,works")).json()) == {a, b, c}
+    assert ids((await env.nb(a, types="nonexistent")).json()) == {a}
+    body = (await env.nb(a, types="works")).json()
+    assert [e["type_key"] for e in body["edges"]] == ["works"]
+
+
+async def test_neighbourhood_caps_and_hub_guard(env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    focus = await env.node("Focus")
+    await env.bulk(rt["id"], focus, 350, "N")
+    body = (await env.nb(focus)).json()
+    assert len(body["nodes"]) == 300 and body["truncated"] is True
+    assert body["total_nodes"] == 351
+    assert body["nodes"][0]["id"] == focus
+    assert all(e["source_id"] in ids(body) and e["target_id"] in ids(body) for e in body["edges"])
+    assert len(body["edges"]) == 299
+    assert next(n for n in body["nodes"] if n["id"] == focus)["expandable"] is True
+
+    # hub: 210 relationships; its own neighbours must not be expanded at depth 2
+    root = await env.node("Root")
+    hub = await env.node("Hub")
+    await env.link(rt["key"], root, hub)
+    leaves = await env.bulk(rt["id"], hub, 209, "H")  # 210 relationships in total
+    body = (await env.nb(root, depth=2)).json()
+    assert ids(body) == {root, hub}  # hub's neighbours are not expanded
+    assert next(n for n in body["nodes"] if n["id"] == hub)["expandable"] is True
+    # a node beyond the hub's neighbours is not reached either
+    far = await env.node("Far")
+    await env.link(rt["key"], str(leaves[0]), far)
+    assert far not in ids((await env.nb(root, depth=2)).json())
+    # but focusing the hub itself expands it (depth 1), truncated by the default cap
+    body = (await env.nb(hub)).json()
+    assert len(body["nodes"]) == 211 and body["truncated"] is False
+
+
+async def test_excludes_archived_nodes_and_relationships(env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, b, c = [await env.node(n) for n in ("A", "B", "C")]
+    await env.link(rt["key"], a, b)
+    rel_ac = await env.link(rt["key"], a, c)
+    assert ids((await env.nb(a)).json()) == {a, b, c}
+    r = await env.post(f"/relationships/{rel_ac}/archive", version=1)
+    assert r.status_code == 200
+    assert ids((await env.nb(a)).json()) == {a, b}
+    r = await env.post(f"/nodes/{b}/archive", version=1)
+    assert r.status_code == 200
+    body = (await env.nb(a)).json()
+    assert ids(body) == {a} and body["edges"] == []
+    assert next(iter(body["nodes"]))["expandable"] is False  # archived neighbour is not "more"
+    r = await env.nb(b)  # archived focus
+    assert r.status_code == 422 and r.json()["code"] == "node_archived"
+
+
+async def test_edges_only_among_returned_nodes(env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, b, c = [await env.node(n) for n in ("A", "B", "C")]
+    await env.link(rt["key"], a, b)
+    await env.link(rt["key"], b, c)
+    await env.link(rt["key"], a, c)
+    body = (await env.nb(a)).json()
+    assert len(body["edges"]) == 3  # b-c is among returned nodes
+    body = (await env.nb(a, types="knows", limit=2)).json()
+    assert len(body["nodes"]) == 2 and body["truncated"] is True
+    returned = ids(body)
+    assert all(e["source_id"] in returned and e["target_id"] in returned for e in body["edges"])
+    assert len(body["edges"]) == 1
+
+
+async def test_cross_workspace_never_traversed(client: AsyncClient, env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, b = await env.node("A"), await env.node("B")
+    await env.link(rt["key"], a, b)
+    other = await create_test_session("other@synthetic.test")
+    ws_b = await create_ws(client, other)
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/node-types", json={"label": "Person"}, headers=other.headers
+    )
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/nodes",
+        json={"node_type_key": r.json()["key"], "display_name": "Foreign"},
+        headers=other.headers,
+    )
+    foreign = r.json()["id"]
+    body = (await env.nb(a, depth=2)).json()
+    assert foreign not in ids(body)
+    r = await env.nb(foreign)  # foreign focus through my workspace route
+    assert r.status_code == 404
+    r = await client.get(
+        f"/api/v1/workspaces/{ws_b}/graph/neighbourhood",
+        params={"focus": a},
+        headers=other.cookies,
+    )
+    assert r.status_code == 404
+    r = await client.get(
+        f"/api/v1/workspaces/{ws_b}/graph/neighbourhood",
+        params={"focus": a},
+        headers=env.admin.cookies,
+    )
+    assert r.status_code == 404  # non-member of B
+
+
+async def test_viewer_can_read_neighbourhood(client: AsyncClient, env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, b = await env.node("A"), await env.node("B")
+    await env.link(rt["key"], a, b)
+    viewer = await create_test_session("viewer@synthetic.test")
+    r = await client.post(
+        f"{env.root}/members",
+        json={"email": viewer.email, "role": "viewer", "reason": "Synthetic setup"},
+        headers=env.admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    r = await env.nb(a, who=viewer)
+    assert r.status_code == 200 and ids(r.json()) == {a, b}

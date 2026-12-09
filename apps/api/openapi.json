@@ -388,6 +388,33 @@
         "title": "CreateNodeTypeIn",
         "type": "object"
       },
+      "CreateRelationshipIn": {
+        "additionalProperties": false,
+        "properties": {
+          "relationship_type_key": {
+            "maxLength": 63,
+            "title": "Relationship Type Key",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relationship_type_key",
+          "source_id",
+          "target_id"
+        ],
+        "title": "CreateRelationshipIn",
+        "type": "object"
+      },
       "CreateRelationshipTypeIn": {
         "additionalProperties": false,
         "properties": {
@@ -541,6 +568,30 @@
         "title": "EmptyInput",
         "type": "object"
       },
+      "EndpointRef": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "type_key": {
+            "title": "Type Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "type_key"
+        ],
+        "title": "EndpointRef",
+        "type": "object"
+      },
       "EndpointTypeOut": {
         "properties": {
           "id": {
@@ -652,6 +703,130 @@
         "title": "MemberOut",
         "type": "object"
       },
+      "Neighbourhood": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourhoodEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "focus_id": {
+            "format": "uuid",
+            "title": "Focus Id",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourhoodNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "total_nodes": {
+            "title": "Total Nodes",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "focus_id",
+          "nodes",
+          "edges",
+          "truncated",
+          "total_nodes"
+        ],
+        "title": "Neighbourhood",
+        "type": "object"
+      },
+      "NeighbourhoodEdge": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inverse_label": {
+            "title": "Inverse Label",
+            "type": "string"
+          },
+          "is_symmetric": {
+            "title": "Is Symmetric",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "type_key": {
+            "title": "Type Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type_key",
+          "source_id",
+          "target_id",
+          "label",
+          "inverse_label",
+          "is_symmetric"
+        ],
+        "title": "NeighbourhoodEdge",
+        "type": "object"
+      },
+      "NeighbourhoodNode": {
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "expandable": {
+            "title": "Expandable",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_draft": {
+            "title": "Is Draft",
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/StyledTypeRef"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "type",
+          "is_draft",
+          "depth",
+          "expandable"
+        ],
+        "title": "NeighbourhoodNode",
+        "type": "object"
+      },
       "NodeOut": {
         "properties": {
           "claim": {
@@ -740,6 +915,53 @@
           "next_cursor"
         ],
         "title": "NodePage",
+        "type": "object"
+      },
+      "NodeRelationshipOut": {
+        "properties": {
+          "direction": {
+            "enum": [
+              "outgoing",
+              "incoming",
+              "symmetric"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lifecycle": {
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "other": {
+            "$ref": "#/components/schemas/OtherNodeRef"
+          },
+          "relationship_type": {
+            "$ref": "#/components/schemas/RelationshipTypeKey"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "relationship_type",
+          "label",
+          "direction",
+          "other",
+          "lifecycle",
+          "version"
+        ],
+        "title": "NodeRelationshipOut",
         "type": "object"
       },
       "NodeSummary": {
@@ -943,6 +1165,29 @@
         "title": "OptionOut",
         "type": "object"
       },
+      "OtherNodeRef": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/StyledTypeRef"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "type"
+        ],
+        "title": "OtherNodeRef",
+        "type": "object"
+      },
       "PropertyDefOut": {
         "properties": {
           "constraints": {
@@ -1073,6 +1318,87 @@
         "title": "PropertyValueOut",
         "type": "object"
       },
+      "RelationshipOut": {
+        "properties": {
+          "claim": {
+            "$ref": "#/components/schemas/ClaimOut"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_from_source": {
+            "title": "Label From Source",
+            "type": "string"
+          },
+          "label_from_target": {
+            "title": "Label From Target",
+            "type": "string"
+          },
+          "lifecycle": {
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EndpointRef"
+          },
+          "target": {
+            "$ref": "#/components/schemas/EndpointRef"
+          },
+          "type": {
+            "$ref": "#/components/schemas/RelationshipTypeRef"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "source",
+          "target",
+          "label_from_source",
+          "label_from_target",
+          "lifecycle",
+          "version",
+          "claim",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RelationshipOut",
+        "type": "object"
+      },
+      "RelationshipTypeKey": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key"
+        ],
+        "title": "RelationshipTypeKey",
+        "type": "object"
+      },
       "RelationshipTypeOut": {
         "properties": {
           "allow_self_loop": {
@@ -1187,6 +1513,70 @@
           "archived_at"
         ],
         "title": "RelationshipTypeOut",
+        "type": "object"
+      },
+      "RelationshipTypeRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_symmetric": {
+            "title": "Is Symmetric",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "label",
+          "is_symmetric"
+        ],
+        "title": "RelationshipTypeRef",
+        "type": "object"
+      },
+      "StyledTypeRef": {
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "label"
+        ],
+        "title": "StyledTypeRef",
         "type": "object"
       },
       "TypeRef": {
@@ -1875,6 +2265,100 @@
         "summary": "List Audit",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/graph/neighbourhood": {
+      "get": {
+        "operationId": "get_neighbourhood_api_v1_workspaces__workspace_id__graph_neighbourhood_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "focus",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Focus",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "depth",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 2,
+              "minimum": 1,
+              "title": "Depth",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "types",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 3200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Types"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 300,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Neighbourhood"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Neighbourhood",
+        "tags": [
+          "graph"
         ]
       }
     },
@@ -2830,6 +3314,73 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/relationships": {
+      "get": {
+        "operationId": "list_node_relationships_api_v1_workspaces__workspace_id__nodes__node_id__relationships_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NodeRelationshipOut"
+                  },
+                  "title": "Response List Node Relationships Api V1 Workspaces  Workspace Id  Nodes  Node Id  Relationships Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Node Relationships",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/restore": {
       "post": {
         "operationId": "restore_node_api_v1_workspaces__workspace_id__nodes__node_id__restore_post",
@@ -3157,6 +3708,218 @@
         "summary": "Restore Relationship Type",
         "tags": [
           "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships": {
+      "post": {
+        "operationId": "create_relationship_api_v1_workspaces__workspace_id__relationships_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRelationshipIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Relationship",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}": {
+      "get": {
+        "operationId": "get_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Relationship",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/archive": {
+      "post": {
+        "operationId": "archive_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Relationship",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/restore": {
+      "post": {
+        "operationId": "restore_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Relationship",
+        "tags": [
+          "graph"
         ]
       }
     },
