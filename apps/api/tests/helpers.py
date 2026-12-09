@@ -6,8 +6,9 @@ context first, exactly like the application does.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -204,3 +205,67 @@ class Env:
         )
         assert r.status_code == 200, r.text
         return r.json()
+
+
+ADVISORY_WAITERS_SQL = (
+    "SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+)
+INSERT_RELATIONSHIP_SQL = (
+    "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, target_id, "
+    "asserted_by, created_by, updated_by) VALUES (:ws, :id, :rt, :s, :t, :u, :u, :u)"
+)
+
+
+WAIT_SECONDS = 5.0
+
+
+async def wait_for_advisory_waiter(owner_db: OwnerDB) -> None:
+    """Until some transaction waits on an advisory lock; fails the test after WAIT_SECONDS."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + WAIT_SECONDS
+    while (await owner_db.fetch(ADVISORY_WAITERS_SQL))[0]["n"] == 0:
+        if loop.time() > deadline:
+            raise AssertionError("the command never waited on the anchor's advisory lock")
+        await asyncio.sleep(0.02)
+
+
+async def race_on_anchor(
+    owner_db: OwnerDB,
+    ws: str,
+    user: uuid.UUID,
+    key: str,
+    start: Callable[[], Awaitable[Any]],
+    conflicting: dict[str, Any],
+) -> tuple[Any, uuid.UUID]:
+    """Deterministic rule race (plan M1.4 decision 8, Review Focus 4).
+
+    A second connection holds the advisory lock on ``key`` (an anchor key exactly as
+    ``graph.rules`` builds it), the command is started and must be seen waiting on it, then a
+    conflicting relationship (``conflicting``: ``rt``, ``s``, ``t``) is committed, which releases
+    the lock. The command must then see the committed row. Returns the command's result and the
+    conflicting row's ID. Without the lock the command finishes before the row exists.
+    """
+    rel_id = uuid.uuid4()
+    async with owner_db.connect(uuid.UUID(ws), user) as conn:
+        await conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
+        )
+        task = asyncio.ensure_future(start())
+        try:
+            await wait_for_advisory_waiter(owner_db)
+        except AssertionError:
+            await task
+            raise
+        await conn.execute(
+            text(INSERT_RELATIONSHIP_SQL),
+            {"ws": uuid.UUID(ws), "id": rel_id, "u": user, **conflicting},
+        )
+    return await asyncio.wait_for(task, 10), rel_id
+
+
+def anchor_key(ws: str, rel_type_id: str, kind: str, *ids: str) -> str:
+    """``pair`` (two node IDs, either order), ``src`` or ``tgt`` (one node ID)."""
+    if kind == "pair":
+        low, high = sorted(ids)
+        return f"{ws}:{rel_type_id}:{low}:{high}"
+    return f"{ws}:{rel_type_id}:{kind}:{ids[0]}"

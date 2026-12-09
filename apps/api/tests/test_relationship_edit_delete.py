@@ -236,3 +236,24 @@ async def test_foreign_relationship_404_on_patch_and_delete(client: AsyncClient,
     rel = (await _create(env, rt, s.fde, s.pm)).json()
     r = await _patch(env, rel, {"context_node_id": foreign["a"]["id"]})
     assert r.status_code == 404
+
+
+async def test_unchanged_archived_context_survives_validity_patch(env: Env) -> None:
+    """Archiving a context node keeps existing references; a dates-only correction keeps it too,
+    while setting an archived node as a new context is refused."""
+    s = await Scene(env).build()
+    rt = await s.reports_to()
+    rel = (await _create(env, rt, s.fde, s.pm, context=s.edu)).json()
+    edu = (await env.client.get(f"{env.root}/nodes/{s.edu}", headers=env.viewer.cookies)).json()
+    r = await env.client.post(
+        f"{env.root}/nodes/{s.edu}/archive",
+        headers={**env.editor.headers, "If-Match": f'"{edu["version"]}"'},
+    )
+    assert r.status_code == 200, r.text
+    r = await _patch(env, rel, {"validity": _months("2026-03", "2026-06")})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["context"]["id"] == s.edu and out["context"]["archived"] is True
+    cleared = (await _patch(env, out, {"context_node_id": None})).json()
+    r = await _patch(env, cleared, {"context_node_id": s.edu})
+    assert r.status_code == 422 and r.json()["code"] == "node_archived"

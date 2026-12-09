@@ -833,6 +833,12 @@ async def _reactivate(session: AsyncSession, ctx: WorkspaceContext, ids: list[UU
         for type_id in sorted({r["relationship_type_id"] for r in rows}, key=str)
     }
     items = [(rules[r["relationship_type_id"]], _candidate(r)) for r in rows]
+    # Documented order (graph/rules.py): every endpoint and context FOR SHARE, then the anchors.
+    await lock_nodes(
+        session,
+        ws,
+        [i for _, c in items for i in (c.source_id, c.target_id, c.context_node_id)],
+    )
     await lock_relationship_anchors(session, ws, items)
     for row, (rt, candidate) in zip(rows, items, strict=True):
         await check_relationship_rules(
@@ -1250,7 +1256,9 @@ async def _set_relationship_archived(
         if rt.archived:
             raise _type_archived()
         candidate = _candidate(row)
-        await lock_nodes(session, ws, [candidate.source_id, candidate.target_id])
+        await lock_nodes(
+            session, ws, [candidate.source_id, candidate.target_id, candidate.context_node_id]
+        )
         await lock_relationship_anchors(session, ws, [(rt, candidate)])
         await check_relationship_rules(
             session, ws, rt, candidate, exclude=relationship_id, context_is_new=False

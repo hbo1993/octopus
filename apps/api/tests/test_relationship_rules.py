@@ -3,7 +3,6 @@ shared checker for create and restore, and the advisory locks that replace the 0
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from typing import Any
 
@@ -11,7 +10,7 @@ import pytest
 from httpx import AsyncClient
 
 from tests.conftest import create_test_session
-from tests.helpers import Env
+from tests.helpers import Env, OwnerDB, anchor_key, race_on_anchor
 from tests.test_cp3_hardening import _foreign_ws  # pyright: ignore[reportPrivateUsage]
 from tests.test_workspaces import create_ws
 
@@ -333,21 +332,41 @@ async def test_restore_rechecks_rules(env: Env) -> None:
     assert after[third["id"]][0] == "archived"
 
 
-async def test_concurrent_cardinality_one_wins(env: Env) -> None:
-    """Review Focus 4: two editors racing on the same source anchor."""
+# Review Focus 4, deterministic (decision 8): a second connection holds the exact anchor key the
+# checker locks, the create must be seen waiting on it, then a conflicting row is committed
+# (releasing the lock); the create must see it. Without the advisory lock the create would not
+# wait (and would answer 201 before the row exists), so these tests fail.
+
+
+async def test_concurrent_cardinality_one_wins(env: Env, owner_db: OwnerDB) -> None:
     s = await Scene(env).build()
-    rt = await env.rel_type("Reports To", max_per_source=1)
-    for _ in range(3):
-        results = await asyncio.gather(
-            _create(env, rt, s.fde, s.pm), _create(env, rt, s.fde, s.director)
-        )
-        codes = sorted(r.status_code for r in results)
-        assert codes[0] == 201 and codes[1] in (409, 422), [r.text for r in results]
-        winner = next(r for r in results if r.status_code == 201).json()
-        assert (await env.act(winner, "archive")).status_code == 200
+    rt = await env.rel_type("Reports To", max_per_source=1, cardinality_scope="per_active_period")
+    r, other = await race_on_anchor(
+        owner_db,
+        env.ws,
+        env.admin.user_id,
+        anchor_key(env.ws, rt["id"], "src", s.fde),
+        lambda: _create(env, rt, s.fde, s.pm),
+        {"rt": rt["id"], "s": s.fde, "t": s.director},
+    )
+    _cardinality(r, [str(other)], "per_active_period")
 
 
-async def test_concurrent_reject_overlapping_one_wins(env: Env) -> None:
+async def test_concurrent_max_per_target_one_wins(env: Env, owner_db: OwnerDB) -> None:
+    s = await Scene(env).build()
+    rt = await env.rel_type("Leads", max_per_target=1)
+    r, other = await race_on_anchor(
+        owner_db,
+        env.ws,
+        env.admin.user_id,
+        anchor_key(env.ws, rt["id"], "tgt", s.edu),
+        lambda: _create(env, rt, s.director, s.edu),
+        {"rt": rt["id"], "s": s.pm, "t": s.edu},
+    )
+    _cardinality(r, [str(other)], "global", side="target")
+
+
+async def test_concurrent_reject_overlapping_one_wins(env: Env, owner_db: OwnerDB) -> None:
     s = await Scene(env).build()
     rt = await env.rel_type("Mentors", duplicate_policy="reject_overlapping")
     sym = await env.rel_type(
@@ -357,13 +376,22 @@ async def test_concurrent_reject_overlapping_one_wins(env: Env) -> None:
         is_symmetric=True,
         duplicate_policy="reject_overlapping",
     )
-    for rel_type, pairs in (
-        (rt, [(s.fde, s.pm), (s.fde, s.pm)]),
-        (sym, [(s.fde, s.pm), (s.pm, s.fde)]),
+    low, high = sorted((s.fde, s.pm))
+    for rel_type, (src, tgt), stored in (
+        (rt, (s.fde, s.pm), (s.fde, s.pm)),
+        (sym, (high, low), (low, high)),  # reverse direction; stored canonically
     ):
-        results = await asyncio.gather(*(_create(env, rel_type, a, b) for a, b in pairs))
-        codes = sorted(r.status_code for r in results)
-        assert codes[0] == 201 and codes[1] in (409, 422), [r.text for r in results]
+        r, other = await race_on_anchor(
+            owner_db,
+            env.ws,
+            env.admin.user_id,
+            anchor_key(env.ws, rel_type["id"], "pair", src, tgt),
+            lambda rel_type=rel_type, src=src, tgt=tgt: _create(env, rel_type, src, tgt),
+            {"rt": rel_type["id"], "s": stored[0], "t": stored[1]},
+        )
+        assert r.status_code == 422, r.text
+        assert r.json()["code"] == "duplicate_relationship"
+        assert r.json()["conflicting_ids"] == [str(other)]
         rels = [
             x for x in await env.node_rels(s.fde) if x["relationship_type"]["id"] == rel_type["id"]
         ]

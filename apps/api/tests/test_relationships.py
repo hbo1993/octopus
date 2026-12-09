@@ -7,7 +7,7 @@ import pytest
 from httpx import AsyncClient
 
 from tests.conftest import create_test_session
-from tests.helpers import Env, OwnerDB
+from tests.helpers import Env, OwnerDB, anchor_key, race_on_anchor
 from tests.test_workspaces import create_ws
 
 
@@ -131,25 +131,21 @@ async def test_duplicate_rejected_with_conflicting_ids(env: Env) -> None:
     assert r.json()["conflicting_ids"] == [again.json()["id"]]
 
 
-async def test_concurrent_duplicate_creates_one_wins(env: Env) -> None:
+async def test_concurrent_duplicate_creates_one_wins(env: Env, owner_db: OwnerDB) -> None:
+    """Deterministic: the create waits on the pair's advisory lock while a duplicate commits."""
     person = await env.node_type("Person")
     a, b = await env.node(person["key"], "Ada"), await env.node(person["key"], "Bo")
     rt = await env.rel_type(duplicate_policy="reject_overlapping")
-    sym = await env.rel_type(
-        "Peer",
-        forward_label="p",
-        inverse_label="p",
-        is_symmetric=True,
-        duplicate_policy="reject_overlapping",
+    r, other = await race_on_anchor(
+        owner_db,
+        env.ws,
+        env.admin.user_id,
+        anchor_key(env.ws, rt["id"], "pair", a["id"], b["id"]),
+        lambda: env.create(rt["key"], a["id"], b["id"]),
+        {"rt": rt["id"], "s": a["id"], "t": b["id"]},
     )
-    for key, pairs in (
-        (rt["key"], [(a["id"], b["id"])] * 2),
-        (sym["key"], [(a["id"], b["id"]), (b["id"], a["id"])]),
-    ):
-        results = await asyncio.gather(*(env.create(key, s, t) for s, t in pairs))
-        assert sorted(r.status_code for r in results) == [201, 422], [r.text for r in results]
-        loser = next(r for r in results if r.status_code == 422)
-        assert loser.json()["code"] == "duplicate_relationship"
+    assert r.status_code == 422 and r.json()["code"] == "duplicate_relationship"
+    assert r.json()["conflicting_ids"] == [str(other)]
 
 
 async def test_archived_type_rejects_new_relationships(env: Env) -> None:

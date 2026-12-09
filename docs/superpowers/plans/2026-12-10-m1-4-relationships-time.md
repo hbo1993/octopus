@@ -91,6 +91,7 @@
      - Lifecycle stays `active`, so the relationship stays visible as of past dates.
    - **Edit.** `graph.update_relationship(relationship_id, expected_version, validity?, context_node_id?)` corrects in place. Fields not sent are kept; `context_node_id: null` clears the context; `validity: null` is 422. Type and endpoints stay immutable (the 0006 trigger). Retargeting is delete plus create.
      - The edit reruns the rule checker, excluding the relationship itself.
+     - **Recorded call (Task 3 review):** editing a relationship whose type is archived stays allowed (a correction makes no new instance), consistent with the M1.3 node-restore cascade; create and an individual restore still refuse an archived type.
      - A no-op writes no audit event.
    - **Delete.** `graph.delete_relationship(relationship_id, expected_version, confirm)`:
      - without `confirm: true` it gives 409 `confirmation_required`, code `preview_required`. The preview is the relationship as read at `expected_version`, so `If-Match` is the fingerprint.
