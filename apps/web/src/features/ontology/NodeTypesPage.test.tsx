@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { setCsrfToken } from "@/api/client"
 import type { NodeType, Workspace } from "@/api/types"
+import { entityKeys } from "@/features/entities/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
@@ -69,6 +70,27 @@ describe("NodeTypesPage", () => {
     const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
     expect(post.headers.get("X-Octopus-CSRF")).toBe("csrf-synthetic-token")
     expect(await post.clone().json()).toMatchObject({ label: "Customer  Account!" })
+  })
+
+  it("refetches entities after an ontology edit so stale draft flags are dropped", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        request.method === "POST" ? jsonResponse({ ...nodeType, id: "88888888-8888-4888-8888-888888888888", key: "other", label: "Other", properties: [], version: 1 }, 201) : jsonResponse([nodeType]),
+      ),
+    )
+    const queryClient = seeded("admin")
+    queryClient.setQueryData(entityKeys.detail(WS, "99999999-9999-4999-8999-999999999999"), { id: "x" })
+    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient })
+
+    await user.click(await screen.findByRole("button", { name: /new node type/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/^label/i), "Other")
+    await user.click(within(dialog).getByRole("button", { name: /create node type/i }))
+
+    await waitFor(() => expect(queryClient.getQueryState(entityKeys.detail(WS, "99999999-9999-4999-8999-999999999999"))?.isInvalidated).toBe(true))
   })
 
   it("editor sees node types read-only", async () => {

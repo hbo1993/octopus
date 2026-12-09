@@ -1829,5 +1829,170 @@
    "value": "-0"
   },
   "valid": true
+ },
+ {
+  "datatype": "single_select",
+  "constraints": {},
+  "options": [
+   {
+    "key": "fde",
+    "label": "FDE",
+    "order": 1,
+    "deprecated": false
+   },
+   {
+    "key": "pm",
+    "label": "PM",
+    "order": 2,
+    "deprecated": false
+   },
+   {
+    "key": "legacy",
+    "label": "Legacy",
+    "order": 3,
+    "deprecated": true
+   }
+  ],
+  "input": {
+   "state": "value",
+   "value": "legacy"
+  },
+  "valid": true,
+  "existing": "legacy"
+ },
+ {
+  "datatype": "single_select",
+  "constraints": {},
+  "options": [
+   {
+    "key": "fde",
+    "label": "FDE",
+    "order": 1,
+    "deprecated": false
+   },
+   {
+    "key": "pm",
+    "label": "PM",
+    "order": 2,
+    "deprecated": false
+   },
+   {
+    "key": "legacy",
+    "label": "Legacy",
+    "order": 3,
+    "deprecated": true
+   }
+  ],
+  "input": {
+   "state": "value",
+   "value": "legacy"
+  },
+  "valid": false,
+  "code": "deprecated_option",
+  "existing": "pm"
+ },
+ {
+  "datatype": "multi_select",
+  "constraints": {},
+  "options": [
+   {
+    "key": "fde",
+    "label": "FDE",
+    "order": 1,
+    "deprecated": false
+   },
+   {
+    "key": "pm",
+    "label": "PM",
+    "order": 2,
+    "deprecated": false
+   },
+   {
+    "key": "legacy",
+    "label": "Legacy",
+    "order": 3,
+    "deprecated": true
+   }
+  ],
+  "input": {
+   "state": "value",
+   "value": [
+    "legacy"
+   ]
+  },
+  "valid": true,
+  "existing": [
+   "legacy"
+  ]
+ },
+ {
+  "datatype": "multi_select",
+  "constraints": {},
+  "options": [
+   {
+    "key": "fde",
+    "label": "FDE",
+    "order": 1,
+    "deprecated": false
+   },
+   {
+    "key": "pm",
+    "label": "PM",
+    "order": 2,
+    "deprecated": false
+   },
+   {
+    "key": "legacy",
+    "label": "Legacy",
+    "order": 3,
+    "deprecated": true
+   }
+  ],
+  "input": {
+   "state": "value",
+   "value": [
+    "legacy",
+    "fde"
+   ]
+  },
+  "valid": true,
+  "existing": [
+   "legacy"
+  ]
+ },
+ {
+  "datatype": "multi_select",
+  "constraints": {},
+  "options": [
+   {
+    "key": "fde",
+    "label": "FDE",
+    "order": 1,
+    "deprecated": false
+   },
+   {
+    "key": "pm",
+    "label": "PM",
+    "order": 2,
+    "deprecated": false
+   },
+   {
+    "key": "legacy",
+    "label": "Legacy",
+    "order": 3,
+    "deprecated": true
+   }
+  ],
+  "input": {
+   "state": "value",
+   "value": [
+    "legacy"
+   ]
+  },
+  "valid": false,
+  "code": "deprecated_option",
+  "existing": [
+   "fde"
+  ]
  }
 ]

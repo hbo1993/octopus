@@ -31,9 +31,10 @@ export function sameDraft(a: Draft, b: Draft): boolean {
 }
 
 /** First validation message for a draft, or undefined when valid (Unknown is always valid here). */
-export function validateDraft(def: PropertyDef, draft: Draft): string | undefined {
+export function validateDraft(def: PropertyDef, draft: Draft, stored?: PropertyValue): string | undefined {
   if (draft === null) return undefined
-  const result = compileProperty(def).safeParse(draft)
+  const existing = stored?.state === "value" ? stored.value : undefined
+  const result = compileProperty(def, { existing }).safeParse(draft)
   return result.success ? undefined : result.error.issues[0]?.message
 }
 

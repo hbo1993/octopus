@@ -132,7 +132,7 @@ export function mapFieldErrors(error: unknown): MappedFieldErrors {
   const mapped: MappedFieldErrors = { properties: {}, other: [] }
   if (!isApiError(error, "validation_failed")) return mapped
   for (const { loc, code, msg } of error.fieldErrors) {
-    const message = msg || CODE_COPY[code] || "This isn't valid."
+    const message = CODE_COPY[code] ?? (msg || "This isn't valid.")
     const path = loc[0] === "body" ? loc.slice(1) : loc
     if (path[0] === "display_name") mapped.displayName ??= message
     else if (path[0] === "properties" && typeof path[1] === "string") mapped.properties[path[1]] ??= message

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { PropertyDef } from "@/api/types"
 
 import cases from "../../../../../fixtures/validation/property_cases.json"
-import { compileSchema } from "./compileSchema"
+import { compileProperty, compileSchema } from "./compileSchema"
 
 interface Case {
   datatype: string
@@ -12,6 +12,7 @@ interface Case {
   input: unknown
   valid: boolean
   code?: string
+  existing?: unknown
 }
 
 function def(c: Pick<Case, "datatype" | "constraints" | "options">, extra: Partial<PropertyDef> = {}): PropertyDef {
@@ -37,7 +38,7 @@ describe("compileSchema", () => {
     expect(all.length).toBeGreaterThan(100)
     const disagreements: string[] = []
     for (const c of all) {
-      const result = compileSchema([def(c)], "draft").safeParse({ p: c.input })
+      const result = compileProperty(def(c), { existing: c.existing }).safeParse(c.input)
       if (result.success !== c.valid) disagreements.push(`${c.datatype} ${JSON.stringify(c.input).slice(0, 60)} expected valid=${c.valid}`)
     }
     expect(disagreements).toEqual([])

@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 
 import { api, unwrap } from "@/api/client"
 import type { NodeType, NodeTypeCreate, NodeTypeUpdate, PropertyDefCreate, PropertyDefUpdate } from "@/api/types"
+import { entityKeys } from "@/features/entities/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 
 /**
@@ -42,6 +43,7 @@ function useInvalidateOntology(workspaceId: string) {
   const queryClient = useQueryClient()
   return () => {
     void queryClient.invalidateQueries({ queryKey: ontologyKeys.nodeTypes(workspaceId) })
+    void queryClient.invalidateQueries({ queryKey: entityKeys.all(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
   }
 }

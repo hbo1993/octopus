@@ -96,7 +96,7 @@ function maxLength(def: PropertyDef): number {
 }
 
 /** Schema for the `value` of one property (the `state: "value"` payload). */
-function valueSchema(def: PropertyDef): z.ZodType {
+function valueSchema(def: PropertyDef, opts: CompileOptions): z.ZodType {
   switch (def.datatype) {
     case "short_text":
     case "long_text": {
@@ -128,12 +128,13 @@ function valueSchema(def: PropertyDef): z.ZodType {
         .strictObject({ date: z.string(), precision: z.enum(PRECISIONS) })
         .refine((v) => validDate(v.date, v.precision), { message: "Enter a valid date for the chosen precision.", params: { code: "invalid_date" } })
     case "single_select":
-      return z.string().superRefine((v, ctx) => selectIssue(def, v, ctx))
+      return z.string().superRefine((v, ctx) => selectIssue(def, v, ctx, opts.existing === v))
     case "multi_select":
       return z.array(z.string()).superRefine((keys, ctx) => {
         if (keys.length === 0) return ctx.addIssue({ code: "custom", message: EMPTY_STATE_MESSAGE, params: { code: "use_empty_state" } })
         if (new Set(keys).size !== keys.length) ctx.addIssue({ code: "custom", message: "Each option can be chosen once.", params: { code: "duplicate_option" } })
-        for (const key of keys) selectIssue(def, key, ctx)
+        const prior = Array.isArray(opts.existing) ? (opts.existing as unknown[]) : []
+        for (const key of keys) selectIssue(def, key, ctx, prior.includes(key))
       })
     case "url":
       return z.string().superRefine((v, ctx) => {
@@ -146,17 +147,22 @@ function valueSchema(def: PropertyDef): z.ZodType {
   }
 }
 
-function selectIssue(def: PropertyDef, key: string, ctx: z.RefinementCtx) {
+/** The stored JSON value of the property being edited; lets an unchanged deprecated option pass, as on the server. */
+export interface CompileOptions {
+  existing?: unknown
+}
+
+function selectIssue(def: PropertyDef, key: string, ctx: z.RefinementCtx, unchanged: boolean) {
   const option = def.options.find((o) => o.key === key)
   if (!option) ctx.addIssue({ code: "custom", message: "Choose one of the listed options.", params: { code: "unknown_option" } })
-  else if (option.deprecated)
+  else if (option.deprecated && !unchanged)
     ctx.addIssue({ code: "custom", message: `"${option.label}" is deprecated and can't be chosen again.`, params: { code: "deprecated_option" } })
 }
 
 /** Schema for one property write: value / empty / none. */
-export function compileProperty(def: PropertyDef): z.ZodType {
+export function compileProperty(def: PropertyDef, opts: CompileOptions = {}): z.ZodType {
   return z.discriminatedUnion("state", [
-    z.strictObject({ state: z.literal("value"), value: valueSchema(def) }),
+    z.strictObject({ state: z.literal("value"), value: valueSchema(def, opts) }),
     z.strictObject({ state: z.literal("empty") }),
     z.strictObject({ state: z.literal("none") }),
   ])

@@ -71,13 +71,14 @@ def test_shared_fixture_cases(case: dict[str, Any]) -> None:
     compiled = compile_validator(
         TYPE_ID, [_spec("p", case["datatype"], case["constraints"], case.get("options"))]
     )
+    existing = {"p": case["existing"]} if "existing" in case else None
     if case["valid"]:
-        out = compiled.validate_inputs({"p": case["input"]})
+        out = compiled.validate_inputs({"p": case["input"]}, existing=existing)
         assert out["p"] is not None
         assert out["p"].state == case["input"]["state"]
         return
     with pytest.raises(ValidationFailed) as exc:
-        compiled.validate_inputs({"p": case["input"]})
+        compiled.validate_inputs({"p": case["input"]}, existing=existing)
     errors = exc.value.extra["errors"]
     assert len(errors) == 1
     assert errors[0]["code"] == case["code"]

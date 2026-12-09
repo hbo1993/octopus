@@ -51,6 +51,9 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.create_node": Policy(
         required_role="editor", ai_exposure="direct_eligible", lock="share"
     ),
+    # ADR-0006: overwrite/clear paths must never be direct-executed by AI. The M2 policy
+    # engine must classify overwrite/clear per call (or split this command) before any AI
+    # tool is registered for it.
     "graph.update_node": Policy(
         required_role="editor", ai_exposure="direct_eligible", lock="share"
     ),

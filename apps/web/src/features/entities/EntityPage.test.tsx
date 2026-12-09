@@ -221,7 +221,7 @@ describe("EntityPage", () => {
     await waitFor(() => expect(alpha).toBeInvalid())
     await user.type(alpha, "y")
     expect(alpha).toBeValid()
-    expect(screen.queryByText(/too long for this field/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/This is too long\./)).not.toBeInTheDocument()
   })
 
   describe("page states", () => {
@@ -288,9 +288,9 @@ describe("EntityPage", () => {
     await user.click(screen.getByRole("button", { name: /^save$/i }))
 
     const alpha = await screen.findByRole("textbox", { name: "Alpha" })
-    await waitFor(() => expect(alpha).toHaveAccessibleDescription(/Alpha is too long/))
+    await waitFor(() => expect(alpha).toHaveAccessibleDescription(/This is too long\./))
     expect(alpha).toBeInvalid()
-    expect(screen.getByRole("textbox", { name: /^name/i })).toHaveAccessibleDescription(/Name is too long/)
+    expect(screen.getByRole("textbox", { name: /^name/i })).toHaveAccessibleDescription(/This is too long\./)
   })
 
   it("rejects a locale number locally and never sends it", async () => {
@@ -323,6 +323,39 @@ describe("EntityPage", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
     const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
     expect(await patch.clone().json()).toEqual({ properties: { alpha: { state: "none" } } })
+  })
+
+  it("saves a multi-select that keeps a stored deprecated option while adding a new one", async () => {
+    const user = userEvent.setup()
+    const typed: NodeType = {
+      ...nodeType,
+      properties: [
+        def("tags", "Tags", "multi_select", {
+          options: [
+            { key: "energy", label: "Energy", order: 1, deprecated: false },
+            { key: "legacy", label: "Legacy", order: 2, deprecated: true },
+          ],
+        }),
+      ],
+    }
+    const fetchMock = setup(
+      "editor",
+      (request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith("/node-types")) return jsonResponse([typed])
+        if (request.method === "PATCH") return jsonResponse(node())
+      },
+      node({ properties: { tags: { id: "t1", state: "value", value: ["legacy"], version: 1, conformance: "ok", deprecated_option: true } } }),
+    )
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+
+    await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+    await user.click(screen.getByRole("checkbox", { name: /^Energy/ }))
+    await user.click(screen.getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+    const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
+    expect(await patch.clone().json()).toEqual({ properties: { tags: { state: "value", value: ["legacy", "energy"] } } })
   })
 
   it("archived entity is read-only until restored", async () => {

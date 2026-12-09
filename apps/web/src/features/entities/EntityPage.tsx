@@ -33,7 +33,16 @@ import { PropertyField } from "./PropertyField"
 import { PropertyValueView } from "./PropertyValueView"
 
 function sortDefs(defs: PropertyDef[]) {
-  return [...defs].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
+  return [...defs].sort((a, b) => {
+    const ao = a.display_order
+    const bo = b.display_order
+    if (ao !== bo) {
+      if (ao == null) return 1
+      if (bo == null) return -1
+      return ao - bo
+    }
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+  })
 }
 
 export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeId: string }) {
@@ -124,7 +133,7 @@ function EntityView({
       document.getElementById(nameId)?.focus()
       return
     }
-    if (changed.some((d) => validateDraft(d, edits[d.key]))) return
+    if (changed.some((d) => validateDraft(d, edits[d.key], node.properties[d.key]))) return
     const body: NodeUpdate = {}
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (changed.length) {
@@ -240,7 +249,7 @@ function EntityView({
                     touch(`p:${def.key}`)
                     setEdits((prev) => ({ ...prev, [def.key]: d }))
                   }}
-                  error={(def.key in edits ? validateDraft(def, draft) : undefined) ?? server.properties[def.key]}
+                  error={(def.key in edits ? validateDraft(def, draft, node.properties[def.key]) : undefined) ?? server.properties[def.key]}
                   showError={submitted}
                 />
               )
