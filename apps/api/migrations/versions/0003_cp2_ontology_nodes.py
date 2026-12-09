@@ -134,6 +134,7 @@ def upgrade() -> None:
           archived_at   timestamptz,
           {_CLAIM}
           PRIMARY KEY (workspace_id, id),
+          CHECK ((lifecycle = 'archived') = (archived_at IS NOT NULL)),
           FOREIGN KEY (workspace_id, node_type_id) REFERENCES node_type (workspace_id, id),
           FOREIGN KEY (workspace_id, superseded_by_id) REFERENCES node (workspace_id, id)
         )

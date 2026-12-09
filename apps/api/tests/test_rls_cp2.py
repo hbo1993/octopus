@@ -196,3 +196,82 @@ async def test_workspace_has_ontology_revision_default_zero(owner_db: OwnerDB) -
         "SELECT ontology_revision FROM workspace WHERE id = :ws", {"ws": seed.ws}, seed.ws
     )
     assert rows[0]["ontology_revision"] == 0
+
+
+_BAD_CLAIMS = {
+    "assessment": "claim_type = 'assessment'",
+    "pending": "lifecycle = 'pending'",
+    "superseded_without_successor": "lifecycle = 'superseded'",
+    "active_with_successor": "superseded_by_id = id",
+}
+
+
+def _bad_row_sql(table: str, override: str) -> str:
+    col, _, val = override.partition(" = ")
+    if table == "node":
+        cols = "node_type_id, display_name"
+        vals = ":nt, 'Bad'"
+    else:
+        cols = "property_def_id, node_id, value_state, value"
+        vals = ":pd, :nd, 'value', '2'::jsonb"
+    return (
+        f"INSERT INTO {table} (workspace_id, id, {cols}, asserted_by, created_by, updated_by, "
+        f"{col}) VALUES (:ws, gen_random_uuid(), {vals}, :u, :u, :u, {val})"
+    )
+
+
+@pytest.mark.parametrize("table", ["node", "property_value"])
+@pytest.mark.parametrize("case", list(_BAD_CLAIMS))
+async def test_claim_checks_reject_bad_rows(owner_db: OwnerDB, table: str, case: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    override = _BAD_CLAIMS[case]
+    if case == "active_with_successor":
+        override = f"superseded_by_id = '{seed.id_of(table)}'"
+    with pytest.raises(IntegrityError, match="check constraint"):
+        async with owner_db.connect(seed.ws, seed.user) as conn:
+            await conn.execute(
+                text(_bad_row_sql(table, override)),
+                {
+                    "ws": seed.ws,
+                    "u": seed.user,
+                    "nt": seed.node_type,
+                    "pd": seed.property_def,
+                    "nd": seed.node,
+                },
+            )
+
+
+@pytest.mark.parametrize(
+    "override",
+    ["lifecycle = 'archived'", "archived_at = now()"],
+)
+async def test_node_archived_check_ties_lifecycle_and_archived_at(
+    owner_db: OwnerDB, override: str
+) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    with pytest.raises(IntegrityError, match="check constraint"):
+        async with owner_db.connect(seed.ws, seed.user) as conn:
+            await conn.execute(
+                text(_bad_row_sql("node", override)),
+                {"ws": seed.ws, "u": seed.user, "nt": seed.node_type},
+            )
+
+
+@pytest.mark.parametrize("table", TABLES)
+async def test_non_member_forged_update_affects_no_rows(owner_db: OwnerDB, table: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    outsider = await owner_db.insert_user("mallory@synthetic.test")
+    async with _forged_context(seed.ws, outsider) as s:
+        result = await s.execute(text(f"UPDATE {table} SET updated_by = :o"), {"o": outsider})
+        assert result.rowcount == 0
+    rows = await owner_db.fetch(f"SELECT updated_by FROM {table}", None, seed.ws, seed.user)
+    assert [r["updated_by"] for r in rows] == [seed.user]
+
+
+@pytest.mark.parametrize("table", TABLES)
+async def test_member_cannot_move_row_to_another_workspace(owner_db: OwnerDB, table: str) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    with pytest.raises(DBAPIError, match="row-level security"):
+        async with workspace_session(a.ws, a.user) as s:
+            await s.execute(text(f"UPDATE {table} SET workspace_id = :b"), {"b": b.ws})
