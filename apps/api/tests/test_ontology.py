@@ -547,3 +547,29 @@ async def test_concurrent_creates_get_distinct_keys(env: Env) -> None:
     assert sorted(r.json()["key"] for r in results) == [
         "same_label", "same_label_2", "same_label_3", "same_label_4", "same_label_5",
     ]  # fmt: skip
+
+
+async def test_recompute_does_not_cache_under_rolled_back_revision(
+    env: Env, owner_db: OwnerDB, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: _recompute_drafts must not populate the validator cache for an uncommitted
+    revision (a rollback would leave a stale entry under revision N+1)."""
+    from octopus.modules.commands import bus
+    from octopus.modules.ontology import compiler
+
+    nt = await env.create_type()
+    prop = (await env.add_prop(nt["id"], "Name", "short_text")).json()
+    committed = await revision(owner_db, env.ws)
+    compiler._cache.clear()  # pyright: ignore[reportPrivateUsage]
+
+    async def boom(*_: Any, **__: Any) -> None:
+        raise RuntimeError("forced rollback after the handler ran")
+
+    monkeypatch.setattr(bus, "append_audit", boom)
+    with pytest.raises(RuntimeError):
+        await env.patch(
+            f"/{nt['id']}/properties/{prop['id']}", {"required_for_complete": True}, prop["version"]
+        )
+    assert await revision(owner_db, env.ws) == committed  # rolled back
+    stale = [k for k in compiler._cache if k[1] > committed]  # pyright: ignore[reportPrivateUsage]
+    assert stale == []

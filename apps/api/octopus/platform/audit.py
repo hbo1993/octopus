@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 if TYPE_CHECKING:
     from octopus.modules.commands.bus import WorkspaceContext
 
-_FIELD_KEY = re.compile(r"[a-z_]+")
+_FIELD_KEY = re.compile(r"[a-z][a-z0-9_]{0,62}")
 _COMMAND = re.compile(r"[a-z_]+\.[a-z_]+")
 
 _INSERT = text(
@@ -40,7 +40,7 @@ async def append_audit(
         raise ValueError("invalid command name for audit")
     for key in field_keys:
         if not _FIELD_KEY.fullmatch(key):
-            raise ValueError("audit field key must match ^[a-z_]+$")
+            raise ValueError("audit field key must match ^[a-z][a-z0-9_]{0,62}$")
     await session.execute(
         _INSERT,
         {

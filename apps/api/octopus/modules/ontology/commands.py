@@ -19,7 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
-from octopus.modules.ontology.compiler import get_compiled
+from octopus.modules.ontology.compiler import DECIMAL_RE, MAX_DECIMAL_LENGTH, build_compiled
 from octopus.modules.ontology.queries import fetch_node_type, fetch_property_def
 from octopus.modules.ontology.schemas import Datatype, OptionIn
 from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
@@ -29,7 +29,6 @@ MAX_PROPERTY_DEFS: Final = 100
 MAX_OPTIONS: Final = 200
 MAX_TEXT_LENGTH: Final = 20000
 KEY_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
-_DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 _SELECTS: Final = ("single_select", "multi_select")
 
 
@@ -135,7 +134,7 @@ def _explicit_key(key: str, taken: set[str], what: str) -> str:
 
 
 def _decimal(value: Any) -> Decimal | None:
-    if isinstance(value, str) and len(value) <= 40 and _DECIMAL_RE.fullmatch(value):
+    if isinstance(value, str) and len(value) <= MAX_DECIMAL_LENGTH and DECIMAL_RE.fullmatch(value):
         return Decimal(value)
     return None
 
@@ -427,7 +426,7 @@ async def handle_add_property_def(
 
 async def _recompute_drafts(session: AsyncSession, ws: UUID, node_type_id: UUID) -> None:
     """is_draft = some required property has no active value row (unknown is not an answer)."""
-    required = sorted((await get_compiled(session, ws, node_type_id)).required_keys)
+    required = sorted((await build_compiled(session, ws, node_type_id)).required_keys)
     await session.execute(
         text(
             "UPDATE node n SET is_draft = (cardinality(CAST(:keys AS text[])) > ("

@@ -51,7 +51,7 @@ MAX_URL_LENGTH: Final = 2048
 MAX_DECIMAL_LENGTH: Final = 40
 CACHE_SIZE: Final = 256
 
-_DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
+DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 _DATE_RE: Final = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _PRECISIONS: Final = ("day", "month", "quarter", "year")
 _QUARTER_MONTHS: Final = (1, 4, 7, 10)
@@ -113,7 +113,7 @@ def _decimal(value: Any) -> tuple[Decimal | None, str | None]:
         return None, "invalid_type"
     if len(value) > MAX_DECIMAL_LENGTH:
         return None, "too_long"
-    if not _DECIMAL_RE.fullmatch(value):
+    if not DECIMAL_RE.fullmatch(value):
         return None, "invalid_format"
     return Decimal(value), None
 
@@ -132,7 +132,7 @@ def _check_text(datatype: str) -> Checker:
 
 def _bound(constraints: Mapping[str, Any], name: str) -> Decimal | None:
     raw = constraints.get(name)
-    return Decimal(raw) if isinstance(raw, str) and _DECIMAL_RE.fullmatch(raw) else None
+    return Decimal(raw) if isinstance(raw, str) and DECIMAL_RE.fullmatch(raw) else None
 
 
 def _check_number(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | None:
@@ -273,7 +273,7 @@ def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
         limit = c.get("max_length", DEFAULT_MAX_LENGTH[dt])
         return {"type": "string", "maxLength": limit}
     if dt in ("number", "percentage"):
-        return {"type": "string", "pattern": _DECIMAL_RE.pattern, "maxLength": MAX_DECIMAL_LENGTH}
+        return {"type": "string", "pattern": DECIMAL_RE.pattern, "maxLength": MAX_DECIMAL_LENGTH}
     if dt == "boolean":
         return {"type": "boolean"}
     if dt == "date":
@@ -443,6 +443,36 @@ async def get_compiled(
     if cached is not None:
         _cache.move_to_end(cache_key)
         return cached
+    compiled = await _compile_from_rows(session, workspace_id, node_type_id)
+    _cache[cache_key] = compiled
+    while len(_cache) > CACHE_SIZE:
+        _cache.popitem(last=False)
+    return compiled
+
+
+async def build_compiled(
+    session: AsyncSession, workspace_id: UUID, node_type_id: UUID
+) -> CompiledType:
+    """Compile from the session's current (possibly uncommitted) rows; never touches the cache.
+
+    Use inside a transaction that has changed definitions or the ontology revision: caching
+    under an uncommitted revision would leave a stale entry behind if the transaction rolls back.
+    """
+    exists = (
+        await session.execute(
+            select(node_type.c.id).where(
+                node_type.c.workspace_id == workspace_id, node_type.c.id == node_type_id
+            )
+        )
+    ).first()
+    if exists is None:
+        raise NotFound()
+    return await _compile_from_rows(session, workspace_id, node_type_id)
+
+
+async def _compile_from_rows(
+    session: AsyncSession, workspace_id: UUID, node_type_id: UUID
+) -> CompiledType:
     rows = (
         (
             await session.execute(
@@ -473,8 +503,4 @@ async def get_compiled(
         )
         for r in rows
     ]
-    compiled = compile_validator(node_type_id, defs)
-    _cache[cache_key] = compiled
-    while len(_cache) > CACHE_SIZE:
-        _cache.popitem(last=False)
-    return compiled
+    return compile_validator(node_type_id, defs)
