@@ -92,6 +92,7 @@ function setup(role: Workspace["role"], handler?: (request: Request) => Response
     if (custom) return custom
     const path = new URL(request.url).pathname
     if (path.endsWith("/node-types")) return jsonResponse([nodeType])
+    if (path.endsWith("/relationships")) return jsonResponse([])
     if (path.endsWith(`/nodes/${NODE_ID}`) && request.method === "GET") return jsonResponse(current)
     if (path === `/api/v1/workspaces/${WS}`) return jsonResponse(workspace(role))
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)

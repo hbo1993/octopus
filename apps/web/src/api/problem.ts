@@ -39,6 +39,10 @@ export class ApiError extends Error {
   readonly detail: string | null
   readonly requestId: string | null
   readonly fieldErrors: FieldError[]
+  /** Machine-readable sub-code of a 422 (e.g. `duplicate_relationship`), when the server sends one. */
+  readonly code: string | null
+  /** IDs of records that block the request (e.g. the existing duplicate relationship). */
+  readonly conflictingIds: string[]
 
   constructor(args: {
     status: number
@@ -47,6 +51,8 @@ export class ApiError extends Error {
     detail?: string | null
     requestId?: string | null
     fieldErrors?: FieldError[]
+    code?: string | null
+    conflictingIds?: string[]
   }) {
     super(args.title)
     this.name = "ApiError"
@@ -55,6 +61,8 @@ export class ApiError extends Error {
     this.detail = args.detail ?? null
     this.requestId = args.requestId ?? null
     this.fieldErrors = args.fieldErrors ?? []
+    this.code = args.code ?? null
+    this.conflictingIds = args.conflictingIds ?? []
   }
 }
 
@@ -81,6 +89,7 @@ export function toApiError(error: unknown, response: Response): ApiError {
   const requestId = response.headers.get("x-request-id")
   if (isProblem(error)) {
     const type = normaliseType(String(error.type))
+    const extra = error as unknown as Record<string, unknown>
     return new ApiError({
       status: response.status,
       type: type === "unknown" ? fallbackType(response.status) : type,
@@ -88,6 +97,10 @@ export function toApiError(error: unknown, response: Response): ApiError {
       detail: error.detail ?? null,
       requestId,
       fieldErrors: parseFieldErrors(error.errors),
+      code: typeof extra.code === "string" ? extra.code : null,
+      conflictingIds: Array.isArray(extra.conflicting_ids)
+        ? extra.conflicting_ids.filter((id): id is string => typeof id === "string")
+        : [],
     })
   }
   return new ApiError({

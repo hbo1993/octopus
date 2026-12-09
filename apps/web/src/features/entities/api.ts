@@ -21,8 +21,9 @@ export const entityKeys = {
   detail: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "detail", nodeId] as const,
 }
 
-export function useNodes(workspaceId: string, filters: EntityFilters) {
+export function useNodes(workspaceId: string, filters: EntityFilters, options: { enabled?: boolean } = {}) {
   return useInfiniteQuery({
+    enabled: options.enabled ?? true,
     queryKey: entityKeys.list(workspaceId, filters),
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) =>

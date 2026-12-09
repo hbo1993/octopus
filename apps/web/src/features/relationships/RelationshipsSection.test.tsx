@@ -1,0 +1,222 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+
+import { setCsrfToken } from "@/api/client"
+import type { NodeSummary, RelationshipType } from "@/api/types"
+import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
+
+import type { NodeRelationship } from "./api"
+import { RelationshipsSection } from "./RelationshipsSection"
+
+const WS = "33333333-3333-4333-8333-333333333333"
+const PM_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const PROJECT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+const PEER_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+const REL_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+const PERSON = { id: "66666666-6666-4666-8666-666666666661", key: "person", label: "Person" }
+const PROJECT = { id: "66666666-6666-4666-8666-666666666662", key: "project", label: "Project" }
+
+const pm: NodeSummary = { id: PM_ID, type: PERSON, display_name: "Demo PM", is_draft: false, lifecycle: "active", version: 1 } as NodeSummary
+const project: NodeSummary = { id: PROJECT_ID, type: PROJECT, display_name: "Education Ontology", is_draft: false, lifecycle: "active", version: 1 } as NodeSummary
+
+const leads: RelationshipType = {
+  id: "77777777-7777-4777-8777-777777777771",
+  key: "leads",
+  label: "Leads",
+  description: null,
+  color: null,
+  forward_label: "leads",
+  inverse_label: "is led by",
+  is_symmetric: false,
+  allow_self_loop: false,
+  source_types: [PERSON],
+  target_types: [PROJECT],
+  archived_at: null,
+  version: 1,
+}
+const peers: RelationshipType = {
+  ...leads,
+  id: "77777777-7777-4777-8777-777777777772",
+  key: "peer_of",
+  label: "Peer of",
+  forward_label: "works with",
+  inverse_label: "works with",
+  is_symmetric: true,
+  source_types: [PERSON],
+  target_types: [PERSON],
+}
+
+function row(overrides: Partial<NodeRelationship> = {}): NodeRelationship {
+  return {
+    id: REL_ID,
+    relationship_type: { id: leads.id, key: "leads" },
+    label: "leads",
+    direction: "outgoing",
+    other: { id: PROJECT_ID, display_name: "Education Ontology", type: { ...PROJECT, color: "#336699" } },
+    lifecycle: "active",
+    version: 3,
+    ...overrides,
+  }
+}
+
+function setup(rows: NodeRelationship[], handler?: (request: Request) => Response | undefined) {
+  setCsrfToken("csrf-synthetic-token")
+  const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
+    const custom = handler?.(request)
+    if (custom) return custom
+    const url = new URL(request.url)
+    const path = url.pathname
+    if (path.endsWith("/relationship-types")) return jsonResponse([leads, peers])
+    if (path.endsWith("/node-types")) return jsonResponse([])
+    if (path.endsWith("/relationships") && request.method === "GET") return jsonResponse(rows)
+    if (path.endsWith("/nodes") && request.method === "GET") {
+      return jsonResponse({ items: [project], next_cursor: null })
+    }
+    return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
+  })
+  vi.stubGlobal("fetch", fetchMock)
+  return fetchMock
+}
+
+async function mount(node: NodeSummary, canEdit: boolean) {
+  await renderWithProviders(<RelationshipsSection workspaceId={WS} node={node} canEdit={canEdit} />, {
+    queryClient: createTestQueryClient(),
+  })
+}
+
+async function bodyOf(request: Request) {
+  return JSON.parse(await request.clone().text()) as Record<string, unknown>
+}
+
+describe("RelationshipsSection", () => {
+  it("groups rows by label with entity link and graph link; empty state never says none", async () => {
+    setup([row()])
+    await mount(pm, true)
+    const group = await screen.findByRole("group", { name: "leads" })
+    expect(within(group).getByRole("link", { name: "Education Ontology" })).toHaveAttribute("href", `/w/${WS}/entities/${PROJECT_ID}`)
+    expect(within(group).getByRole("link", { name: /open education ontology in graph/i })).toHaveAttribute(
+      "href",
+      `/w/${WS}/graph?focus=${PROJECT_ID}`,
+    )
+  })
+
+  it("shows the empty state", async () => {
+    setup([])
+    await mount(pm, true)
+    expect(await screen.findByText(/No relationships recorded yet/)).toBeInTheDocument()
+    expect(screen.queryByText(/none/i)).not.toBeInTheDocument()
+  })
+
+  it("symmetric relationship shows one label from both ends", async () => {
+    const symmetric = (otherId: string, name: string) =>
+      row({ label: "works with", direction: "symmetric", other: { id: otherId, display_name: name, type: PERSON } })
+    setup([symmetric(PEER_ID, "Peer")])
+    await mount(pm, false)
+    expect(await screen.findByRole("group", { name: "works with" })).toBeInTheDocument()
+    vi.unstubAllGlobals()
+
+    setup([symmetric(PM_ID, "Demo PM")])
+    await mount({ ...pm, id: PEER_ID, display_name: "Peer" }, false)
+    const groups = await screen.findAllByRole("group", { name: "works with" })
+    expect(groups.length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText("is led by")).not.toBeInTheDocument()
+  })
+
+  it("viewer sees no connect or archive controls", async () => {
+    setup([row()])
+    await mount(pm, false)
+    await screen.findByRole("group", { name: "leads" })
+    expect(screen.queryByRole("button", { name: /connect/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
+  })
+
+  it("archived entity is read-only for editors", async () => {
+    setup([row()])
+    await mount({ ...pm, lifecycle: "archived" }, true)
+    await screen.findByRole("group", { name: "leads" })
+    expect(screen.queryByRole("button", { name: /connect/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
+  })
+
+  it("archive asks for confirmation and sends If-Match", async () => {
+    const calls: Request[] = []
+    setup([row()], (request) => {
+      if (request.method === "POST" && request.url.endsWith(`/relationships/${REL_ID}/archive`)) {
+        calls.push(request)
+        return jsonResponse({}, 200)
+      }
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /archive relationship with education ontology/i }))
+    expect(calls).toHaveLength(0)
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog).toHaveTextContent("Demo PM leads Education Ontology")
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0].headers.get("If-Match")).toBe('"3"')
+  })
+
+  it("connect flow posts the chosen direction", async () => {
+    const posts: Request[] = []
+    setup([], (request) => {
+      if (request.method === "POST" && new URL(request.url).pathname.endsWith("/relationships")) {
+        posts.push(request)
+        return jsonResponse({ id: REL_ID }, 201)
+      }
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "Edu")
+    await user.click(await screen.findByRole("button", { name: /Education Ontology/ }))
+    const radio = await screen.findByRole("radio", { name: /Demo PM leads Education Ontology/ })
+    await user.click(radio)
+    await user.click(screen.getByRole("button", { name: "Connect" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(await bodyOf(posts[0])).toEqual({ relationship_type_key: "leads", source_id: PM_ID, target_id: PROJECT_ID })
+  })
+
+  it("connect flow from the other end posts the inverse direction", async () => {
+    const posts: Request[] = []
+    setup([], (request) => {
+      if (request.method === "POST" && new URL(request.url).pathname.endsWith("/relationships")) {
+        posts.push(request)
+        return jsonResponse({ id: REL_ID }, 201)
+      }
+      if (new URL(request.url).pathname.endsWith("/nodes") && request.method === "GET") return jsonResponse({ items: [pm], next_cursor: null })
+    })
+    const user = userEvent.setup()
+    await mount(project, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "Demo")
+    await user.click(await screen.findByRole("button", { name: /Demo PM/ }))
+    await user.click(await screen.findByRole("radio", { name: /Education Ontology is led by Demo PM/ }))
+    await user.click(screen.getByRole("button", { name: "Connect" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(await bodyOf(posts[0])).toEqual({ relationship_type_key: "leads", source_id: PM_ID, target_id: PROJECT_ID })
+  })
+
+  it("duplicate error links the existing relationship", async () => {
+    const EXISTING = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+    setup([], (request) => {
+      if (request.method === "POST" && new URL(request.url).pathname.endsWith("/relationships")) {
+        return jsonResponse(
+          { type: "validation_failed", title: "Validation failed", status: 422, code: "duplicate_relationship", conflicting_ids: [EXISTING] },
+          422,
+        )
+      }
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "Edu")
+    await user.click(await screen.findByRole("button", { name: /Education Ontology/ }))
+    await user.click(await screen.findByRole("radio", { name: /leads/ }))
+    await user.click(screen.getByRole("button", { name: "Connect" }))
+    expect(await screen.findByText(/already connected this way/i)).toBeInTheDocument()
+    const link = screen.getByRole("link", { name: /view the existing relationship/i })
+    expect(link.getAttribute("href")).toContain(`relationship-${EXISTING}`)
+  })
+})

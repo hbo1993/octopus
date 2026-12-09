@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label"
 import { formatDateTime } from "@/lib/format"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
+import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { mapFieldErrors, useNode, useSetNodeArchived, useUpdateNode } from "./api"
@@ -286,6 +287,8 @@ function EntityView({
           ))}
         </div>
       )}
+
+      <RelationshipsSection workspaceId={workspaceId} node={node} canEdit={canEdit} />
 
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
