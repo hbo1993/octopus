@@ -524,6 +524,8 @@ All strings go through message catalogs (ICU format). Dates, numbers, money and 
 | Memory at L (render cap 1,500) | ≤ 300 MB tab | 5 |
 | Dev ergonomics (style mapping, testability with Playwright) | — | 10 |
 
+**Result (2026-12-09):** see [ADR-0014](decisions/0014-graph-library-spike-result.md) (Proposed) and the [benchmark measurements](benchmarks/2026-12-graph-spike.md). Cytoscape.js passes all gates and scores higher; React Flow fails both fps gates.
+
 **Decision rule:** a library must pass all gates. If both pass, choose the higher weighted score — **no incumbent advantage** (greenfield, no switching cost). Criteria include rich custom nodes, icons/badges/context, editing, drag-to-connect, nested and collapsible groups, layout quality and stability, weighted relationships, path highlighting, accessibility, performance, visual quality and maintainability. Record the decision as an ADR with the measurements.
 
 **If React Flow wins:** node renderers become React components (richer cards, native handles). Layout moves to ELK (hierarchical) and d3-force (organic) in a Web Worker behind the same `layout.strategy`. Path and neighborhood algorithms stay server-side (`graph/paths`, `graph/neighborhood`), with graphology only if a client-side need appears. Large views rely on a stricter `lod.maxVisible` (≈ 500) and the table view. Nothing outside `src/graph/` changes.

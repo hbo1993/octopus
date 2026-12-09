@@ -50,6 +50,29 @@ After changing API schemas: `make openapi && pnpm --dir apps/web gen:api`.
 - **CP2 (node types and entities):** administrators define node types and their properties (text, number, percentage, yes/no, date, single/multi select, URL; required-for-complete, personal-data flag, options can be added or deprecated). Editors create, edit and archive/restore entities from a list with type filter and search. Each property can be a value or one of the explicit states Unknown, Empty or Not applicable. Entities missing a required property are flagged Incomplete and can still be saved. Viewers read only; other workspaces' entities behave as non-existent.
 - **CP3 (relationships and graph):** administrators define relationship types with forward and inverse labels, symmetric and self-loop options, and allowed source/target node types (or any type). Editors connect entities from the entity page (Connect dialog; the relationship reads as a sentence and is grouped by point-of-view label) and see it from both sides. The graph page opens focused on one entity, with expand, focus, fit, depth 1 or 2, an inspector, an accessible entity list (Alt+L), keyboard navigation and Connect (C) or drag-to-connect; layout is kept in the session and separate from graph facts. Viewers can explore but not connect; other workspaces' entities and relationships behave as non-existent.
 
+## Graph library benchmark (M1.1 spike)
+
+Synthetic data only. The results are in [`docs/benchmarks/2026-12-graph-spike.md`](docs/benchmarks/2026-12-graph-spike.md) and the decision is in [ADR-0014](docs/decisions/0014-graph-library-spike-result.md).
+
+- **Bench page (dev only):** with `make dev` (or `make web`) running, open `http://localhost:5173/__bench?lib=cytoscape&dataset=S`. URL parameters: `lib` (`cytoscape`, `reactflow`), `dataset` (`S`, `M`, `L`, `hub`, `parallel`, `labels`), `cap`, `connect=1`, `tuned=1`, `theme`, `lod`, `ontology=strict`. The route is absent from production builds.
+- **Benchmark runner:** Playwright drives headed Chrome against a production-like bench build (`dist-bench/`).
+
+```bash
+pnpm --dir apps/web bench:run                     # full matrix (about 1–2 h), writes docs/benchmarks/2026-12-graph-spike.{md,json}
+pnpm --dir apps/web bench:run --lib reactflow --dataset M --throttle 4 --repeats 1   # one scenario, writes node_modules/.tmp/bench-partial.*
+pnpm --dir apps/web bench:run --from-json ../../docs/benchmarks/2026-12-graph-spike.json   # re-render the markdown only
+```
+
+Other runner flags: `--no-build`, `--skip-csp`, `--skip-bundle`, `--skip-production`, `--controls`, `--dsf`, `--out`. Keep the laptop awake and plugged in, and leave the Chrome windows on screen.
+
+- **CSP preview:** builds the bench and serves it with the UI_DESIGN §4.9 Content-Security-Policy header.
+
+```bash
+pnpm --dir apps/web bench:csp                     # --csp strict (default): style-src 'self'
+pnpm --dir apps/web bench:csp --csp inline        # style-src 'self' 'unsafe-inline'; or --csp none
+pnpm --dir apps/web bench:csp --port 4174 --no-build
+```
+
 ## Layout
 
 ```

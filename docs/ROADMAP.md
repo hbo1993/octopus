@@ -27,6 +27,8 @@
 
 **Status (2026-12-09):** CP1, CP2 and CP3 done (CP3 done 2026-12-09, after a fix wave for the final security and whole-branch reviews: the graph edge set across neighbourhoods, restoring archived relationships, shared-layer bounds and migration 0007 integrity backstops). Verified with the API, web and Playwright e2e suites.
 
+**M1.1 status (2026-12-09):** spike done. Cytoscape.js is confirmed in [ADR-0014](decisions/0014-graph-library-spike-result.md), which is **Proposed** until the product owner confirms the subjective scores. React Flow fails the fps gates; measurements are in [benchmarks/2026-12-graph-spike.md](benchmarks/2026-12-graph-spike.md). Follow-ups carried into M1.5: tuned fcose profile in production, worker layout, the RTL ellipsis fix, canvas testability hooks and the strict `style-src` stylesheet.
+
 The graph spike (M1.1) runs alongside CP3; CP3 uses the adapter so the winning library replaces the baseline without touching features. Remaining M1 slices (M1.2–M1.12) then complete and harden each capability.
 
 ## Cross-cutting test definitions
@@ -64,7 +66,7 @@ flowchart LR
 | Slice | Scope | Depends on | Criteria (owned in bold) | Size | Key tests |
 |---|---|---|---|---|---|
 | **M1.0 Walking skeleton** | Repo, CI, docker-compose, FastAPI + Vite shell, OIDC (mock IdP locally), sessions, workspace create/switch with data flag, membership & roles with governance (reason, admin notifications, last-admin rule), RLS plumbing incl. split policies, command bus with policy table, audit (partitioned), Problem Details, OpenAPI client generation, job queue skeleton, dev deployment (synthetic) | — | **W01**, **SEC07**, **SEC01 (M1 owner)**, **SEC02 (M1 owner)**, W02/SEC03 (skeletons) | XL | RLS bypass & membership self-insert tests; non-member 404; role-matrix harness from YAML; audit content scanner |
-| **M1.1 Graph spike** (5 days) | Cytoscape.js vs React Flow on synthetic 1k/5k graphs (UI_DESIGN §5 rule) | M1.0 | ADR-0010 confirmed | S | Benchmark page with scripted Playwright traces |
+| **M1.1 Graph spike** (5 days) | Cytoscape.js vs React Flow on synthetic 1k/5k graphs (UI_DESIGN §5 rule) | M1.0 | ADR-0010 confirmed ([ADR-0014](decisions/0014-graph-library-spike-result.md), Proposed) | S | Benchmark page with scripted Playwright traces |
 | **M1.2 Ontology core** | Node types, property definitions (all MVP datatypes; unknown/empty/none), `is_draft` vs active, validation compiler (Pydantic + JSON Schema + zod), **distribution defaults on types and property definitions**, ontology UI | M1.0 | **S01** | L | Datatype matrix; draft vs active; UI/API validation parity |
 | **M1.3 Nodes & entity page** | Node CRUD, archive/unarchive/delete (§5.9), aliases, duplicate warning, record-level distribution, project node type in DGE fixture, entity page, table view | M1.2 | **G01**, **G11**, **W03** | M | Archive cascade; delete preview; duplicate warning; no permission references a project |
 | **M1.4 Relationships & time** | Relationship types (labels, symmetric, endpoints/any, cardinality scopes, self-loop/duplicate policies), CRUD, end vs delete, context node, business validity, as-of queries, association types & participants | M1.2 | **S03**, **S07**, **S08**, **G02**, **G07** | XL | Cardinality per scope; symmetric single storage; as-of correctness |
