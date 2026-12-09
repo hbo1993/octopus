@@ -29,6 +29,9 @@ MAX_PROPERTY_DEFS: Final = 100
 MAX_OPTIONS: Final = 200
 MAX_TEXT_LENGTH: Final = 20000
 KEY_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+# Audit field_keys mix property keys with these node-level names; reserve them so they stay
+# unambiguous.
+RESERVED_PROPERTY_KEYS: Final = frozenset({"display_name", "lifecycle"})
 _SELECTS: Final = ("single_select", "multi_select")
 
 
@@ -374,7 +377,7 @@ async def handle_add_property_def(
     )
     if len(existing) >= MAX_PROPERTY_DEFS:
         raise ValidationFailed(f"A node type can have at most {MAX_PROPERTY_DEFS} properties")
-    taken = {r["key"] for r in existing}
+    taken = {r["key"] for r in existing} | RESERVED_PROPERTY_KEYS
     key = (
         _explicit_key(cmd.key, taken, "property")
         if cmd.key is not None

@@ -9,6 +9,7 @@ Role = Literal["viewer", "editor", "admin"]
 ROLES: Final[tuple[Role, ...]] = ("viewer", "editor", "admin")
 ROLE_RANK: Final[dict[Role, int]] = {"viewer": 0, "editor": 1, "admin": 2}
 
+Lock = Literal["key_share", "share", "update"]
 AiExposure = Literal["direct_eligible", "changeset_only", "confirmation", "manual_only"]
 
 
@@ -16,19 +17,24 @@ AiExposure = Literal["direct_eligible", "changeset_only", "confirmation", "manua
 class Policy:
     required_role: Role | Literal["org_creator"]
     ai_exposure: AiExposure
-    # Governance commands change membership/roles. dispatch() takes the workspace row lock
-    # FOR UPDATE before resolving the caller's role, serializing them per workspace; other
-    # commands take FOR KEY SHARE, which still waits for any in-flight governance change.
-    governance: bool = False
+    # Workspace row lock dispatch() takes before resolving the caller's role:
+    # - "update" (governance: membership/roles) = FOR UPDATE, serializes against everything.
+    # - "share" (graph writes) = FOR SHARE. It conflicts with the plain UPDATE of
+    #   workspace.ontology_revision (FOR NO KEY UPDATE) that every ontology command performs,
+    #   so a graph write and an ontology change on one workspace never run concurrently, and
+    #   whichever goes second sees the other's committed result (READ COMMITTED).
+    # - "key_share" (default) = FOR KEY SHARE: conflicts only with FOR UPDATE (governance), so
+    #   the role read still sees any committed membership change.
+    lock: Lock = "key_share"
 
 
 POLICY: Final[dict[str, Policy]] = {
     "workspace.create": Policy(required_role="org_creator", ai_exposure="manual_only"),
-    "membership.add": Policy(required_role="admin", ai_exposure="manual_only", governance=True),
+    "membership.add": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "membership.change_role": Policy(
-        required_role="admin", ai_exposure="manual_only", governance=True
+        required_role="admin", ai_exposure="manual_only", lock="update"
     ),
-    "membership.remove": Policy(required_role="admin", ai_exposure="manual_only", governance=True),
+    "membership.remove": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     # Schema changes: admin only; AI may only propose them behind explicit preview/confirmation.
     **{
         f"ontology.{name}": Policy(required_role="admin", ai_exposure="confirmation")
@@ -42,10 +48,14 @@ POLICY: Final[dict[str, Policy]] = {
         )
     },
     # Entity commands: editors act directly; archive/restore need confirmation when AI-driven.
-    "graph.create_node": Policy(required_role="editor", ai_exposure="direct_eligible"),
-    "graph.update_node": Policy(required_role="editor", ai_exposure="direct_eligible"),
-    "graph.archive_node": Policy(required_role="editor", ai_exposure="confirmation"),
-    "graph.restore_node": Policy(required_role="editor", ai_exposure="confirmation"),
+    "graph.create_node": Policy(
+        required_role="editor", ai_exposure="direct_eligible", lock="share"
+    ),
+    "graph.update_node": Policy(
+        required_role="editor", ai_exposure="direct_eligible", lock="share"
+    ),
+    "graph.archive_node": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    "graph.restore_node": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
 }
 
 

@@ -141,3 +141,15 @@ async def test_append_audit_rejects_value_like_field_keys(owner_db: OwnerDB) -> 
     with pytest.raises(ValueError, match="field key"):
         async with workspace_session(ws, admin) as s:
             await append_audit(s, _ctx(ws, admin), "workspace.create", [ws], ["Alice Smith"])
+
+
+def test_lock_modes_in_policy() -> None:
+    from octopus.modules.commands.policy import POLICY
+
+    for name, policy in POLICY.items():
+        if name.startswith("graph."):
+            assert policy.lock == "share", name  # must conflict with ontology_revision updates
+        elif name.startswith("membership."):
+            assert policy.lock == "update", name
+        else:
+            assert policy.lock == "key_share", name

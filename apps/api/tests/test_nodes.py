@@ -531,3 +531,100 @@ async def test_display_name_validation(env: Env, stake: dict[str, Any]) -> None:
     assert ok.json()["display_name"] == "Padded"
     r = await env.patch(ok.json()["id"], {"display_name": " "}, 1)
     assert r.status_code == 422
+
+
+# ---- serialization of node writes with ontology changes (policy lock "share") ---------------
+
+
+async def _ontology_tx_open(env: Env, stake: dict[str, Any], key: str, **change: Any) -> Any:
+    """Context-managed, uncommitted ontology change (same handler the HTTP route dispatches)."""
+    from octopus.modules.ontology.commands import UpdatePropertyDef, handle_update_property_def
+
+    prop = next(p for p in stake["properties"] if p["key"] == key)
+    cmd = UpdatePropertyDef(
+        node_type_id=uuid.UUID(stake["id"]),
+        property_def_id=uuid.UUID(prop["id"]),
+        expected_version=prop["version"],
+        **change,
+    )
+    ctx = bus.WorkspaceContext(
+        workspace_id=uuid.UUID(env.ws), user_id=env.admin.user_id, role="admin", request_id="r-1"
+    )
+    return cmd, ctx, handle_update_property_def
+
+
+async def test_create_node_waits_for_in_flight_required_change(
+    env: Env, stake: dict[str, Any]
+) -> None:
+    import asyncio
+
+    from octopus.platform.db import workspace_session
+    from tests.test_membership import _wait_for_lock_waiter  # pyright: ignore[reportPrivateUsage]
+
+    cmd, ctx, handler = await _ontology_tx_open(env, stake, "budget", required_for_complete=True)
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+        await handler(s, ctx, cmd)  # uncommitted: bumps revision, marks budget required
+        task = asyncio.create_task(env.create(stake["key"], "Racer", {"title": val("t")}))
+        await _wait_for_lock_waiter()
+        assert not task.done()
+    r = await task
+    assert r.status_code == 201, r.text
+    assert r.json()["is_draft"] is True  # validated against the committed ontology
+
+
+async def test_ontology_change_waits_for_in_flight_node_write(
+    env: Env, stake: dict[str, Any], owner_db: OwnerDB
+) -> None:
+    import asyncio
+
+    from sqlalchemy import text
+
+    from octopus.platform.db import workspace_session
+    from tests.test_membership import _wait_for_lock_waiter  # pyright: ignore[reportPrivateUsage]
+
+    ws, uid = uuid.UUID(env.ws), env.admin.user_id
+    budget = next(p for p in stake["properties"] if p["key"] == "budget")
+    async with workspace_session(ws, uid) as s:
+        # An in-flight node write: same workspace lock as dispatch() takes for graph.* commands.
+        await s.execute(text("SELECT id FROM workspace WHERE id = :ws FOR SHARE"), {"ws": ws})
+        await s.execute(
+            text(
+                "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
+                "created_by, updated_by, asserted_by) VALUES (:ws, :id, :nt, 'Inflight', false, "
+                ":u, :u, :u)"
+            ),
+            {"ws": ws, "id": uuid.uuid4(), "nt": uuid.UUID(stake["id"]), "u": uid},
+        )
+        task = asyncio.create_task(
+            env.admin_patch(
+                f"/node-types/{stake['id']}/properties/{budget['id']}",
+                {"required_for_complete": True},
+                budget["version"],
+            )
+        )
+        await _wait_for_lock_waiter()
+        assert not task.done()
+    assert (await task).status_code == 200
+    rows = await owner_db.fetch("SELECT is_draft FROM node", workspace_id=ws, user_id=uid)
+    assert rows == [{"is_draft": True}]  # the recompute saw the committed node
+
+
+async def test_create_node_cannot_choose_option_deprecated_in_flight(
+    env: Env, stake: dict[str, Any]
+) -> None:
+    import asyncio
+
+    from octopus.platform.db import workspace_session
+    from tests.test_membership import _wait_for_lock_waiter  # pyright: ignore[reportPrivateUsage]
+
+    cmd, ctx, handler = await _ontology_tx_open(
+        env, stake, "stage", deprecate_option_keys=["early"]
+    )
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+        await handler(s, ctx, cmd)
+        task = asyncio.create_task(env.create(stake["key"], "Late", {"stage": val("early")}))
+        await _wait_for_lock_waiter()
+        assert not task.done()
+    r = await task
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["code"] == "deprecated_option"

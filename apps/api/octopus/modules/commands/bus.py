@@ -4,10 +4,13 @@ dispatch() opens one RLS-scoped transaction, locks the workspace row, resolves t
 from `membership` inside it (never trusting the request), enforces the POLICY table, runs the
 handler and appends the audit event in the same transaction.
 
-The workspace row lock is taken *before* the role is read: governance commands lock it FOR UPDATE
-(as their handlers do), every other command FOR KEY SHARE. Both conflict with an in-flight
-governance transaction, so under READ COMMITTED the subsequent role read sees the committed
-result of any concurrent removal or demotion of the caller (no stale-role window).
+The workspace row lock is taken *before* the role is read, in the mode the command's Policy.lock
+names: FOR UPDATE (governance), FOR SHARE (graph writes) or FOR KEY SHARE (the rest). Every mode
+conflicts with an in-flight governance transaction, so under READ COMMITTED the subsequent role
+read sees the committed result of any concurrent removal or demotion (no stale-role window).
+FOR SHARE additionally conflicts with the plain UPDATE of workspace.ontology_revision made by
+every ontology command, so graph writes and ontology changes serialize per workspace (FOR KEY
+SHARE would not: it does not conflict with a non-key UPDATE).
 """
 
 from __future__ import annotations
@@ -55,8 +58,15 @@ class CommandResult:
 type Handler[C: Command] = Callable[[AsyncSession, WorkspaceContext, C], Awaitable[CommandResult]]
 
 
-async def _lock_workspace(session: AsyncSession, workspace_id: UUID, *, governance: bool) -> None:
-    mode = "FOR UPDATE" if governance else "FOR KEY SHARE"
+_LOCK_SQL: dict[str, str] = {
+    "update": "FOR UPDATE",
+    "share": "FOR SHARE",
+    "key_share": "FOR KEY SHARE",
+}
+
+
+async def _lock_workspace(session: AsyncSession, workspace_id: UUID, *, lock: str) -> None:
+    mode = _LOCK_SQL[lock]
     locked = (
         await session.execute(
             text(f"SELECT id FROM workspace WHERE id = :ws {mode}"),  # noqa: S608 - fixed literal
@@ -103,7 +113,7 @@ async def dispatch[C: Command](ctx: WorkspaceContext, cmd: C, handler: Handler[C
         else:
             if ctx.workspace_id is None:
                 raise NotFound()
-            await _lock_workspace(session, ctx.workspace_id, governance=policy.governance)
+            await _lock_workspace(session, ctx.workspace_id, lock=policy.lock)
             role = await _resolve_role(session, ctx)
             if role is None:
                 raise NotFound()  # non-members cannot distinguish existing from missing

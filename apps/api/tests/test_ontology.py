@@ -573,3 +573,15 @@ async def test_recompute_does_not_cache_under_rolled_back_revision(
     assert await revision(owner_db, env.ws) == committed  # rolled back
     stale = [k for k in compiler._cache if k[1] > committed]  # pyright: ignore[reportPrivateUsage]
     assert stale == []
+
+
+async def test_reserved_property_keys(env: Env) -> None:
+    nt = await env.create_type()
+    for key in ("display_name", "lifecycle"):
+        r = await env.add_prop(nt["id"], "X", "short_text", key=key)
+        assert r.status_code == 422, key
+    first = await env.add_prop(nt["id"], "Display Name", "short_text")
+    assert first.status_code == 201
+    assert first.json()["key"] == "display_name_2"
+    second = await env.add_prop(nt["id"], "Lifecycle", "short_text")
+    assert second.json()["key"] == "lifecycle_2"
