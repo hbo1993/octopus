@@ -48,6 +48,7 @@ After changing API schemas: `make openapi && pnpm --dir apps/web gen:api`.
 
 - **CP1:** sign in via mock OIDC, create and switch workspaces (synthetic flag), member list and role management.
 - **CP2 (node types and entities):** administrators define node types and their properties (text, number, percentage, yes/no, date, single/multi select, URL; required-for-complete, personal-data flag, options can be added or deprecated). Editors create, edit and archive/restore entities from a list with type filter and search. Each property can be a value or one of the explicit states Unknown, Empty or Not applicable. Entities missing a required property are flagged Incomplete and can still be saved. Viewers read only; other workspaces' entities behave as non-existent.
+- **CP3 (relationships and graph):** administrators define relationship types with forward and inverse labels, symmetric and self-loop options, and allowed source/target node types (or any type). Editors connect entities from the entity page (Connect dialog; the relationship reads as a sentence and is grouped by point-of-view label) and see it from both sides. The graph page opens focused on one entity, with expand, focus, fit, depth 1 or 2, an inspector, an accessible entity list (Alt+L), keyboard navigation and Connect (C) or drag-to-connect; layout is kept in the session and separate from graph facts. Viewers can explore but not connect; other workspaces' entities and relationships behave as non-existent.
 
 ## Layout
 

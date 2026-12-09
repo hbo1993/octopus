@@ -25,7 +25,7 @@
 | **CP3 — Relationship types & graph** | Relationship types with forward/inverse labels and endpoint rules; create relationships; interactive graph view (focus, expand, select, drag-to-connect basic) | Traversal query, graph adapter (baseline library pending spike) |
 | **CP4 — Synthetic DGE engagement** | One-click seed of the synthetic DGE template and data; explore it end to end | Template copy with version; `synthetic` badge |
 
-**Status (2026-12-09):** CP1 and CP2 done; CP2 verified with API, web and Playwright e2e suites.
+**Status (2026-12-09):** CP1, CP2 and CP3 done (CP3 done 2026-12-09); verified with API, web and Playwright e2e suites.
 
 The graph spike (M1.1) runs alongside CP3; CP3 uses the adapter so the winning library replaces the baseline without touching features. Remaining M1 slices (M1.2–M1.12) then complete and harden each capability.
 
