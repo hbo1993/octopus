@@ -244,7 +244,9 @@ test("M1.4: rules, validity and as-of, end vs delete, cardinality, associations 
   await endDialog.getByLabel("End precision").selectOption("day")
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000) // UTC: the server's "today" is the UTC day
   const endIso = yesterday.toISOString().slice(0, 10)
-  const endShown = `${yesterday.getUTCDate()} ${yesterday.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${yesterday.getUTCFullYear()}`
+  // Same fixed month names as features/entities/dates.ts (Intl gives "Sept" in en-GB).
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  const endShown = `${yesterday.getUTCDate()} ${MONTHS[yesterday.getUTCMonth()]} ${yesterday.getUTCFullYear()}`
   await endDialog.getByLabel("End date").fill(endIso)
   await endDialog.getByRole("button", { name: "End relationship" }).click()
   await expect(endDialog).toBeHidden()
