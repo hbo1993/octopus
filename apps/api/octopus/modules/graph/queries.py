@@ -70,6 +70,7 @@ def _summary(row: Any) -> NodeSummary:
         type=TypeRef(id=row["type_id"], key=row["type_key"], label=row["type_label"]),
         display_name=row["display_name"],
         is_draft=row["is_draft"],
+        saved_as_draft=row["saved_as_draft"],
         lifecycle=row["lifecycle"],
         updated_at=row["updated_at"],
         version=row["version"],
@@ -148,7 +149,6 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         ),
         properties=props,
         missing_required=[k for k in required if k not in props],
-        saved_as_draft=row["saved_as_draft"],
         created_at=row["created_at"],
     )
 

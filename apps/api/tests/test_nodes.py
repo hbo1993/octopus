@@ -187,16 +187,23 @@ async def test_viewer_cannot_create(client: AsyncClient, env: Env, stake: dict[s
 async def test_draft_when_required_missing_and_complete_when_filled(
     env: Env, stake: dict[str, Any]
 ) -> None:
+    # The env saves in draft mode by default, so is_draft alone would hold vacuously: check the
+    # stored intent and the missing required keys instead.
     node = (await env.create(stake["key"], "Draftee")).json()
-    assert node["is_draft"] is True
+    assert node["saved_as_draft"] is True
+    assert node["missing_required"] == ["title"]
     r = await env.patch(
         node["id"], {"properties": {"title": val("Lead")}}, node["version"], mode="active"
     )
     assert r.status_code == 200, r.text
     assert r.json()["is_draft"] is False
+    assert r.json()["saved_as_draft"] is False
+    assert r.json()["missing_required"] == []
     assert r.json()["version"] == 2
     r2 = await env.patch(node["id"], {"properties": {"title": None}}, 2)
-    assert r2.json()["is_draft"] is True
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["saved_as_draft"] is True
+    assert r2.json()["missing_required"] == ["title"]
 
 
 async def test_update_supersedes_old_value(
@@ -408,6 +415,7 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
         "type",
         "display_name",
         "is_draft",
+        "saved_as_draft",
         "lifecycle",
         "updated_at",
         "version",

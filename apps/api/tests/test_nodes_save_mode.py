@@ -447,3 +447,26 @@ async def test_missing_required_order_follows_display_order_not_creation(env: En
     r = await _create(env, nt["key"], "S", {}, "draft")
     assert r.json()["missing_required"] == ["budget", "sponsor"]
     assert (await env.get(r.json()["id"])).json()["missing_required"] == ["budget", "sponsor"]
+
+
+async def test_node_list_carries_saved_as_draft(env: Env, project: dict[str, Any]) -> None:
+    """Lists tell a record saved as a draft ("Draft") from one that is only incomplete."""
+    saved = await _create(
+        env, project["key"], "Synthetic Saved Draft", {"budget": val("5")}, "draft"
+    )
+    assert saved.status_code == 201, saved.text
+    active = await _create(env, project["key"], "Synthetic Active", {"budget": val("5")}, "active")
+    assert active.status_code == 201, active.text
+    # A required property added after the active save makes that record incomplete.
+    r = await env.admin_post(
+        f"/node-types/{project['id']}/properties",
+        {"label": "Sponsor", "datatype": "short_text", "required_for_complete": True},
+    )
+    assert r.status_code == 201, r.text
+    r = await env.client.get(f"{env.root}/nodes", headers=env.editor.cookies)
+    assert r.status_code == 200, r.text
+    by_name = {n["display_name"]: n for n in r.json()["items"]}
+    assert by_name["Synthetic Saved Draft"]["is_draft"] is True
+    assert by_name["Synthetic Saved Draft"]["saved_as_draft"] is True
+    assert by_name["Synthetic Active"]["is_draft"] is True  # incomplete, not saved as draft
+    assert by_name["Synthetic Active"]["saved_as_draft"] is False

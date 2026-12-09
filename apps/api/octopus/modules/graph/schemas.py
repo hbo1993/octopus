@@ -97,6 +97,13 @@ class NodeSummary(BaseModel):
     type: TypeRef
     display_name: str
     is_draft: bool
+    saved_as_draft: bool = Field(
+        description=(
+            "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or "
+            "incomplete (a required property is unknown; the full node lists them in "
+            "`missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete."
+        )
+    )
     lifecycle: str
     updated_at: datetime
     version: int
@@ -114,12 +121,6 @@ class NodeOut(NodeSummary):
         description=(
             "Required property keys without an answer (unknown), in display order; empty when "
             "the record is complete."
-        )
-    )
-    saved_as_draft: bool = Field(
-        description=(
-            "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or "
-            "incomplete (`missing_required` not empty)."
         )
     )
     created_at: datetime

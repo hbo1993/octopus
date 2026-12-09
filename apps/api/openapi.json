@@ -978,7 +978,7 @@
             "type": "object"
           },
           "saved_as_draft": {
-            "description": "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (`missing_required` not empty).",
+            "description": "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.",
             "title": "Saved As Draft",
             "type": "boolean"
           },
@@ -1000,13 +1000,13 @@
           "type",
           "display_name",
           "is_draft",
+          "saved_as_draft",
           "lifecycle",
           "updated_at",
           "version",
           "claim",
           "properties",
           "missing_required",
-          "saved_as_draft",
           "created_at"
         ],
         "title": "NodeOut",
@@ -1106,6 +1106,11 @@
             "title": "Lifecycle",
             "type": "string"
           },
+          "saved_as_draft": {
+            "description": "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.",
+            "title": "Saved As Draft",
+            "type": "boolean"
+          },
           "type": {
             "$ref": "#/components/schemas/TypeRef"
           },
@@ -1124,6 +1129,7 @@
           "type",
           "display_name",
           "is_draft",
+          "saved_as_draft",
           "lifecycle",
           "updated_at",
           "version"
@@ -1888,7 +1894,7 @@
       },
       "UpdateNodeTypeIn": {
         "additionalProperties": false,
-        "description": "``confirm`` must be true to change ``distribution_default`` from internal_only to\nstandard (409 confirmation_required otherwise); it is not a field and is not audited.",
+        "description": "``confirm`` must be true to change ``distribution_default`` from internal_only to\nstandard (409 confirmation_required otherwise) and ``reason`` must be given (422\n``required`` at ``[\"body\", \"reason\"]`` otherwise). Neither is a field: ``confirm`` is not\naudited, and the reason is stored as a governance record and audited as the key ``reason``\nonly (never its text). Admins are notified. ``reason`` is ignored for any other change.",
         "properties": {
           "color": {
             "anyOf": [
@@ -1978,6 +1984,19 @@
               }
             ],
             "title": "Label"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "title": "UpdateNodeTypeIn",
@@ -2114,6 +2133,19 @@
             ],
             "title": "Label"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "required_for_complete": {
             "anyOf": [
               {
@@ -2233,6 +2265,19 @@
               }
             ],
             "title": "Label"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "source_any": {
             "default": false,

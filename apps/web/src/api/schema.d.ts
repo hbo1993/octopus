@@ -934,7 +934,7 @@ export interface components {
             };
             /**
              * Saved As Draft
-             * @description True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (`missing_required` not empty).
+             * @description True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.
              */
             saved_as_draft: boolean;
             type: components["schemas"]["TypeRef"];
@@ -987,6 +987,11 @@ export interface components {
             is_draft: boolean;
             /** Lifecycle */
             lifecycle: string;
+            /**
+             * Saved As Draft
+             * @description True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.
+             */
+            saved_as_draft: boolean;
             type: components["schemas"]["TypeRef"];
             /**
              * Updated At
@@ -1272,7 +1277,10 @@ export interface components {
         /**
          * UpdateNodeTypeIn
          * @description ``confirm`` must be true to change ``distribution_default`` from internal_only to
-         *     standard (409 confirmation_required otherwise); it is not a field and is not audited.
+         *     standard (409 confirmation_required otherwise) and ``reason`` must be given (422
+         *     ``required`` at ``["body", "reason"]`` otherwise). Neither is a field: ``confirm`` is not
+         *     audited, and the reason is stored as a governance record and audited as the key ``reason``
+         *     only (never its text). Admins are notified. ``reason`` is ignored for any other change.
          */
         UpdateNodeTypeIn: {
             /** Color */
@@ -1290,6 +1298,8 @@ export interface components {
             icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /** Label */
             label?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /**
          * UpdatePropertyDefIn
@@ -1322,6 +1332,8 @@ export interface components {
             is_personal_data?: boolean | null;
             /** Label */
             label?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Required For Complete */
             required_for_complete?: boolean | null;
         };
@@ -1351,6 +1363,8 @@ export interface components {
             inverse_label?: string | null;
             /** Label */
             label?: string | null;
+            /** Reason */
+            reason?: string | null;
             /**
              * Source Any
              * @default false
