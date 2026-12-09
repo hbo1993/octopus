@@ -12,6 +12,8 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
+    field_validator,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -153,11 +155,23 @@ class CreateRelationshipTypeIn(_In):
     description: Description | None = None
     color: Color | None = None
     forward_label: Label
-    inverse_label: Label | None = None
     is_symmetric: bool = False
-    source_type_ids: list[UUID] | None = Field(default=None, max_length=MAX_ENDPOINT_TYPES)
-    target_type_ids: list[UUID] | None = Field(default=None, max_length=MAX_ENDPOINT_TYPES)
+    inverse_label: Label | None = Field(default=None, validate_default=True)
+    source_type_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
+    )
+    target_type_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
+    )
     allow_self_loop: bool = False
+
+    @field_validator("inverse_label")
+    @classmethod
+    def _inverse_required(cls, value: str | None, info: ValidationInfo) -> str | None:
+        # Symmetric types default the inverse to the forward label; others must state it.
+        if value is None and info.data.get("is_symmetric") is False:
+            raise PydanticCustomError("missing", "Field required.")
+        return value
 
 
 class UpdateRelationshipTypeIn(_In):

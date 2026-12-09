@@ -32,6 +32,7 @@ from octopus.modules.ontology.queries import (
 )
 from octopus.modules.ontology.schemas import (
     MAX_CONSTRAINT_KEYS,
+    MAX_ENDPOINT_TYPES,
     Color,
     Constraints,
     Datatype,
@@ -547,8 +548,12 @@ class CreateRelationshipType(Command):
     forward_label: Label
     inverse_label: Label | None = None
     is_symmetric: bool = False
-    source_type_ids: list[UUID] | None = None
-    target_type_ids: list[UUID] | None = None
+    source_type_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
+    )
+    target_type_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
+    )
     allow_self_loop: bool = False
 
 
@@ -564,8 +569,12 @@ class UpdateRelationshipType(Command):
     color: Color | None = None
     forward_label: Label | None = None
     inverse_label: Label | None = None
-    add_source_type_ids: list[UUID] = Field(default_factory=lambda: list[UUID]())
-    add_target_type_ids: list[UUID] = Field(default_factory=lambda: list[UUID]())
+    add_source_type_ids: list[UUID] = Field(
+        default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
+    )
+    add_target_type_ids: list[UUID] = Field(
+        default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
+    )
     source_any: bool = False
     target_any: bool = False
 
@@ -645,6 +654,8 @@ async def handle_create_relationship_type(
     )
     source = None if cmd.source_type_ids is None else _dedupe(cmd.source_type_ids)
     target = None if cmd.target_type_ids is None else _dedupe(cmd.target_type_ids)
+    if cmd.inverse_label is None and not cmd.is_symmetric:
+        raise ValidationFailed("inverse_label is required for non-symmetric types")
     inverse = cmd.inverse_label if cmd.inverse_label is not None else cmd.forward_label
     if cmd.is_symmetric:
         if inverse != cmd.forward_label:
@@ -738,6 +749,7 @@ async def handle_update_relationship_type(
             raise ValidationFailed("Symmetric types need equal forward and inverse labels")
         if "forward_label" in values:
             values["inverse_label"] = forward
+    values = {f: v for f, v in values.items() if v != row[f]}
     changed = list(values)
 
     add_src, add_tgt = _dedupe(cmd.add_source_type_ids), _dedupe(cmd.add_target_type_ids)
@@ -748,6 +760,12 @@ async def handle_update_relationship_type(
     tgt, tgt_changed = _loosen(row["target_types"], add_tgt, cmd.target_any)
     if symmetric:
         tgt = src
+    if not values and not (src_changed or tgt_changed):
+        return CommandResult(
+            value=await fetch_relationship_type(session, ws, cmd.relationship_type_id),
+            target_ids=[cmd.relationship_type_id],
+            audit=False,
+        )
     sets = [f"{f} = :{f}" for f in values]
     params: dict[str, Any] = dict(values)
     if src_changed or tgt_changed:

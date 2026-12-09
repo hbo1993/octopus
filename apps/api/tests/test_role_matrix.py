@@ -55,7 +55,9 @@ async def _relationship_type_cell(
 ) -> Any:
     base = f"{root}/relationship-types"
     r = await client.post(
-        base, json={"label": "Fixture Rel", "forward_label": "rel"}, headers=admin.headers
+        base,
+        json={"label": "Fixture Rel", "forward_label": "rel", "inverse_label": "ler"},
+        headers=admin.headers,
     )
     rt = r.json()
     version = rt["version"]
@@ -115,7 +117,7 @@ async def test_ontology_role_matrix_api_cells(
     elif command == "ontology.create_relationship_type":
         r = await client.post(
             f"{root}/relationship-types",
-            json={"label": "Rel", "forward_label": "rel"},
+            json={"label": "Rel", "forward_label": "rel", "inverse_label": "ler"},
             headers=actor.headers,
         )
     elif command.endswith("_relationship_type"):

@@ -78,9 +78,12 @@ async def test_admin_creates_relationship_type_with_derived_key(env: Env) -> Non
     assert second["source_types"] is None and second["target_types"] is None
     r = await env.client.get(env.base, headers=env.admin.cookies)
     assert r.status_code == 200 and len(r.json()) == 2
-    # Omitted inverse label defaults to the forward label.
+    # Omitted inverse label: required for non-symmetric, defaults to forward for symmetric.
     r = await env.post("", {"label": "Other", "forward_label": "relates to"})
-    assert r.json()["inverse_label"] == "relates to"
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["loc"] == ["body", "inverse_label"]
+    r = await env.post("", {"label": "Other", "forward_label": "relates to", "is_symmetric": True})
+    assert r.status_code == 201 and r.json()["inverse_label"] == "relates to"
 
 
 async def test_symmetric_requires_equal_labels_and_endpoints(env: Env) -> None:
@@ -133,7 +136,7 @@ async def test_endpoint_ids_must_be_workspace_node_types(client: AsyncClient, en
         headers=mallory.headers,
     )
     foreign_id = r.json()["id"]
-    body = {"label": "X", "forward_label": "x"}
+    body = {"label": "X", "forward_label": "x", "inverse_label": "i"}
     foreign = await env.post("", {**body, "source_type_ids": [foreign_id]})
     missing = await env.post("", {**body, "source_type_ids": [str(uuid.uuid4())]})
     assert foreign.status_code == 404
@@ -202,7 +205,9 @@ async def test_editor_cannot_change_relationship_types(client: AsyncClient, env:
     assert r.status_code == 201
     rt = await env.create()
     r = await client.post(
-        env.base, json={"label": "Nope", "forward_label": "n"}, headers=ed.headers
+        env.base,
+        json={"label": "Nope", "forward_label": "n", "inverse_label": "i"},
+        headers=ed.headers,
     )
     assert (r.status_code, r.json()["type"]) == (403, "forbidden_action")
     hdr = {**ed.headers, "If-Match": '"1"'}
@@ -253,7 +258,7 @@ async def test_ontology_revision_bumps(env: Env, owner_db: OwnerDB) -> None:
         seen.append(await revision(owner_db, env.ws))
         return r.json()
 
-    rt = await step(await env.post("", {"label": "T", "forward_label": "t"}))
+    rt = await step(await env.post("", {"label": "T", "forward_label": "t", "inverse_label": "i"}))
     rt = await step(await env.patch(f"/{rt['id']}", {"label": "T2"}, rt["version"]))
     rt = await step(await env.post(f"/{rt['id']}/archive", version=rt["version"]))
     await step(await env.post(f"/{rt['id']}/restore", version=rt["version"]))
@@ -299,9 +304,9 @@ async def test_audit_keys_only(env: Env, owner_db: OwnerDB) -> None:
 
 async def test_limit_100_types(env: Env) -> None:
     for i in range(100):
-        r = await env.post("", {"label": f"R {i}", "forward_label": "r"})
+        r = await env.post("", {"label": f"R {i}", "forward_label": "r", "inverse_label": "i"})
         assert r.status_code == 201, (i, r.text)
-    r = await env.post("", {"label": "One too many", "forward_label": "r"})
+    r = await env.post("", {"label": "One too many", "forward_label": "r", "inverse_label": "i"})
     assert r.status_code == 422
 
 
@@ -353,7 +358,11 @@ async def test_foreign_ids_not_found(client: AsyncClient, env: Env) -> None:
     mine = env.base
     for r in (
         await client.get(mine, headers=mallory.cookies),
-        await client.post(mine, json={"label": "x", "forward_label": "x"}, headers=mallory.headers),
+        await client.post(
+            mine,
+            json={"label": "x", "forward_label": "x", "inverse_label": "i"},
+            headers=mallory.headers,
+        ),
         await client.patch(f"{mine}/{rt['id']}", json={"label": "x"}, headers=hdr),
     ):
         assert r.status_code == 404
@@ -361,9 +370,93 @@ async def test_foreign_ids_not_found(client: AsyncClient, env: Env) -> None:
 
 
 async def test_writes_require_csrf_and_auth(client: AsyncClient, env: Env) -> None:
-    body = {"label": "x", "forward_label": "x"}
+    body = {"label": "x", "forward_label": "x", "inverse_label": "i"}
     assert (await client.post(env.base, json=body, headers=env.admin.cookies)).status_code in (
         401,
         403,
     )
     assert (await client.get(env.base)).status_code == 401
+
+
+async def test_empty_endpoint_lists_rejected(env: Env) -> None:
+    body = {"label": "E", "forward_label": "e", "inverse_label": "i"}
+    for field in ("source_type_ids", "target_type_ids"):
+        r = await env.post("", {**body, field: []})
+        assert r.status_code == 422 and r.json()["type"] == "validation_failed"
+    # An update that asks for nothing is rejected; it never produces an empty endpoint.
+    rt = await env.create(source_type_ids=[(await env.node_type("A"))["id"]])
+    r = await env.patch(f"/{rt['id']}", {"add_source_type_ids": []}, rt["version"])
+    assert r.status_code == 422
+
+
+def test_command_models_bound_id_lists() -> None:
+    from pydantic import ValidationError
+
+    from octopus.modules.ontology.commands import CreateRelationshipType, UpdateRelationshipType
+
+    many = [uuid.uuid4() for _ in range(101)]
+    base: dict[str, Any] = {"label": "L", "forward_label": "f", "inverse_label": "i"}
+    for field in ("source_type_ids", "target_type_ids"):
+        for bad in (many, []):
+            with pytest.raises(ValidationError):
+                CreateRelationshipType.model_validate({**base, field: bad})
+        CreateRelationshipType.model_validate({**base, field: many[:100]})
+    for field in ("add_source_type_ids", "add_target_type_ids"):
+        with pytest.raises(ValidationError):
+            UpdateRelationshipType.model_validate(
+                {"relationship_type_id": uuid.uuid4(), "expected_version": 1, field: many}
+            )
+
+
+async def test_command_requires_inverse_for_non_symmetric(env: Env) -> None:
+    from octopus.modules.commands.bus import WorkspaceContext, dispatch
+    from octopus.modules.ontology.commands import (
+        CreateRelationshipType,
+        handle_create_relationship_type,
+    )
+    from octopus.platform.errors import ValidationFailed
+
+    ws = uuid.UUID(env.ws)
+    ctx = WorkspaceContext(workspace_id=ws, user_id=env.admin.user_id, role=None, request_id="r")
+    with pytest.raises(ValidationFailed):
+        await dispatch(
+            ctx,
+            CreateRelationshipType(label="L", forward_label="f"),
+            handle_create_relationship_type,
+        )
+
+
+async def test_noop_update_changes_nothing(env: Env, owner_db: OwnerDB) -> None:
+    a = await env.node_type("A")
+    rt = await env.create(source_type_ids=[a["id"]], target_type_ids=[a["id"]])
+    anyt = await env.create("Any")
+    before = await revision(owner_db, env.ws)
+
+    async def audits() -> int:
+        rows = await owner_db.fetch(
+            "SELECT count(*) AS n FROM audit_event "
+            "WHERE command = 'ontology.update_relationship_type'",
+            workspace_id=uuid.UUID(env.ws),
+        )
+        return int(rows[0]["n"])
+
+    for rid, body, current in (
+        (rt["id"], {"add_source_type_ids": [a["id"]]}, rt),
+        (rt["id"], {"label": rt["label"], "forward_label": rt["forward_label"]}, rt),
+        (anyt["id"], {"source_any": True}, anyt),
+    ):
+        r = await env.patch(f"/{rid}", body, current["version"])
+        assert r.status_code == 200, r.text
+        assert r.json() == current
+    assert await audits() == 0
+    assert await revision(owner_db, env.ws) >= before
+    # A real change alongside an unchanged one lists only the changed field.
+    r = await env.patch(
+        f"/{rt['id']}", {"label": rt["label"], "forward_label": "new fwd"}, rt["version"]
+    )
+    assert r.json()["version"] == rt["version"] + 1
+    rows = await owner_db.fetch(
+        "SELECT field_keys FROM audit_event WHERE command = 'ontology.update_relationship_type'",
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert [r["field_keys"] for r in rows] == [["forward_label"]]
