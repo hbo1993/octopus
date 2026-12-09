@@ -503,6 +503,7 @@ describe("EntityPage", () => {
         version: 4,
         relationship_count: 3,
         active_relationship_count: 2,
+        context_relationship_count: 0,
         evidence_count: 0,
         fingerprint: FP1,
         relationships: [
@@ -606,6 +607,23 @@ describe("EntityPage", () => {
       await user.click(within(dialog).getByRole("button", { name: /try again/i }))
       expect(await within(dialog).findByText("No relationships.")).toBeInTheDocument()
       expect(within(dialog).getByRole("button", { name: "Delete entity" })).toBeInTheDocument()
+    })
+
+    it("delete entity explains context use", async () => {
+      const fetchMock = setup("editor", (request) =>
+        new URL(request.url).pathname.endsWith(impactPath) ? jsonResponse(impact({ context_relationship_count: 2 })) : undefined,
+      )
+      const user = userEvent.setup()
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^delete$/i }))
+      const dialog = await screen.findByRole("alertdialog")
+      expect(
+        await within(dialog).findByText("This entity is the context of 2 relationships. Change or delete them first."),
+      ).toBeInTheDocument()
+      const confirm = within(dialog).getByRole("button", { name: "Delete entity and 3 relationships" })
+      expect(confirm).toBeDisabled()
+      await user.click(confirm)
+      expect(fetchMock.mock.calls.filter(([r]) => r.url.endsWith("/delete"))).toHaveLength(0)
     })
 
     it("viewer sees no delete or archive action", async () => {

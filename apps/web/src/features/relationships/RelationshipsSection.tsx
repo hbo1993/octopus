@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { Archive, ArchiveRestore, CalendarX, Network, Plus } from "lucide-react"
+import { Archive, ArchiveRestore, CalendarX, Network, Pencil, Plus, Trash2 } from "lucide-react"
 import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -25,6 +25,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 import { relationshipErrorCopy, useNodeRelationships, useSetRelationshipArchived, type NodeRelationship } from "./api"
 import { ConnectDialog } from "./ConnectDialog"
+import { DeleteRelationshipDialog } from "./DeleteRelationshipDialog"
+import { EditRelationshipDialog } from "./EditRelationshipDialog"
 import { EndRelationshipDialog } from "./EndRelationshipDialog"
 import { TypeChip } from "./TypeChip"
 import { ValidityText } from "./ValidityText"
@@ -53,6 +55,8 @@ export function RelationshipsSection({
   const [connecting, setConnecting] = useState(false)
   const [pending, setPending] = useState<NodeRelationship | null>(null)
   const [ending, setEnding] = useState<NodeRelationship | null>(null)
+  const [editing, setEditing] = useState<NodeRelationship | null>(null)
+  const [deleting, setDeleting] = useState<NodeRelationship | null>(null)
   const [restoreFailed, setRestoreFailed] = useState<{ row: NodeRelationship; error: unknown } | null>(null)
   const editable = canEdit && !readOnly
 
@@ -197,6 +201,32 @@ export function RelationshipsSection({
                     <span className="text-xs text-muted-foreground">{r.other.type.label}</span>
                     {r.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
                     <ValidityText validity={r.validity} ended={r.ended} />
+                    {r.context ? (
+                      <span className="text-xs text-muted-foreground">
+                        in{" "}
+                        <Link
+                          to="/w/$workspaceId/entities/$nodeId"
+                          params={{ workspaceId, nodeId: r.context.id }}
+                          className="font-medium text-foreground hover:underline"
+                        >
+                          {r.context.display_name}
+                          {r.context.archived ? " (archived)" : ""}
+                        </Link>
+                      </span>
+                    ) : null}
+                    {r.possible_duplicate_ids.length > 0 ? (
+                      <Link
+                        to="/w/$workspaceId/entities/$nodeId"
+                        params={{ workspaceId, nodeId: node.id }}
+                        hash={`relationship-${r.possible_duplicate_ids[0]}`}
+                        onClick={() =>
+                          document.getElementById(`relationship-${r.possible_duplicate_ids[0]}`)?.scrollIntoView?.({ block: "center" })
+                        }
+                        title="Another relationship of this type between the same entities overlaps in time"
+                      >
+                        <Badge variant="outline">Possible duplicate</Badge>
+                      </Link>
+                    ) : null}
                     {r.as_of_certainty === "possible" ? (
                       <>
                         <Badge variant="outline">Uncertain on this day</Badge>
@@ -225,6 +255,15 @@ export function RelationshipsSection({
                         </Button>
                       ) : editable ? (
                         <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Edit relationship with ${r.other.display_name}`}
+                            title="Edit: correct its dates or context"
+                            onClick={() => setEditing(r)}
+                          >
+                            <Pencil aria-hidden />
+                          </Button>
                           {"date" in r.validity.to ? null : (
                             <Button
                               size="sm"
@@ -246,6 +285,21 @@ export function RelationshipsSection({
                           </Button>
                         </>
                       ) : null}
+                      {editable ? (
+                        // Error correction, kept apart from End and Archive (UI_DESIGN 3d).
+                        <span className="ml-1 flex items-center border-l pl-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={`Delete relationship with ${r.other.display_name}`}
+                            title="Delete: it was entered in error"
+                            onClick={() => setDeleting(r)}
+                          >
+                            <Trash2 aria-hidden />
+                          </Button>
+                        </span>
+                      ) : null}
                     </span>
                   </li>
                 ))}
@@ -263,6 +317,26 @@ export function RelationshipsSection({
           relationship={ending}
           subjectName={node.display_name}
           onClose={() => setEnding(null)}
+          onReload={() => void query.refetch()}
+        />
+      ) : null}
+
+      {editable && editing ? (
+        <EditRelationshipDialog
+          workspaceId={workspaceId}
+          relationship={editing}
+          subject={node}
+          onClose={() => setEditing(null)}
+          onReload={() => void query.refetch()}
+        />
+      ) : null}
+
+      {editable && deleting ? (
+        <DeleteRelationshipDialog
+          workspaceId={workspaceId}
+          relationship={deleting}
+          subject={node}
+          onClose={() => setDeleting(null)}
           onReload={() => void query.refetch()}
         />
       ) : null}

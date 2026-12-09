@@ -41,31 +41,48 @@ validator, authorization from the command bus. Rules:
   unknown -> open; audited as ``validity`` only when given). ``graph.end_relationship`` sets a
   dated ``valid_to`` in place (audited as ``valid_to``): never a delete, the lifecycle stays
   ``active`` so the relationship remains in history and in as-of views.
+* Relationship rules (decisions 7 and 8): create, update, restore and the node-restore cascade
+  all go through ``graph/rules.py`` (endpoints, self-loop, context, cardinality, duplicates)
+  under sorted advisory locks; there is no unique index any more (0016).
+  ``graph.update_relationship`` corrects validity and context in place (audited as
+  ``validity`` / ``context_node_id``; a no-op is not audited). ``graph.delete_relationship``
+  needs ``confirm`` and deletes through ``octopus_delete_relationship``. A node that is the
+  context of another relationship cannot be deleted (``node_used_as_context``).
 """
 
 from __future__ import annotations
 
 import hmac
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 from uuid import UUID, uuid4
 
 from pydantic import Field
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.queries import (
+    context_uses,
     fetch_node,
     fetch_relationship,
     find_possible_duplicates,
     impact_fingerprint,
 )
+from octopus.modules.graph.rules import (
+    Candidate,
+    canonical,
+    check_relationship_rules,
+    load_rules,
+    lock_nodes,
+    lock_relationship_anchors,
+)
 from octopus.modules.graph.schemas import (
     Aliases,
     DeletedNodeOut,
+    DeletedRelationshipOut,
     DisplayName,
     Distribution,
     Fingerprint,
@@ -771,7 +788,7 @@ async def _set_archived(
                 )
                 ends[other] = (ends[other][0], other_batch)
             moved.setdefault(other_batch, []).append(r["id"])
-        await _rels_set(session, ctx, changed, "active", None)
+        await _reactivate(session, ctx, changed)
         for other_batch, ids in moved.items():
             # Bookkeeping only (lifecycle unchanged): no version bump and not audited.
             await session.execute(
@@ -786,6 +803,42 @@ async def _set_archived(
         target_ids=[node_id, *changed],
         field_keys=["lifecycle"],
     )
+
+
+async def _reactivate(session: AsyncSession, ctx: WorkspaceContext, ids: list[UUID]) -> None:
+    """Restore cascade (plan M1.4 decision 8): every anchor of every relationship is locked
+    first, then each is checked by the shared rule checker and reactivated in ``id`` order, so
+    the batch is also checked against itself. Any violation fails the whole command (the
+    transaction rolls back: nothing is restored). An archived type or context does not block
+    (no new instance is made; existing references are kept)."""
+    if not ids:
+        return
+    ws = _ws(ctx)
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, relationship_type_id, source_id, target_id, context_node_id, "  # noqa: S608
+                    f"{VALIDITY_COLUMNS_SQL} FROM relationship "
+                    "WHERE workspace_id = :ws AND id = ANY(:ids) ORDER BY id"
+                ),
+                {"ws": ws, "ids": ids},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    rules = {
+        type_id: await load_rules(session, ws, type_id=type_id)
+        for type_id in sorted({r["relationship_type_id"] for r in rows}, key=str)
+    }
+    items = [(rules[r["relationship_type_id"]], _candidate(r)) for r in rows]
+    await lock_relationship_anchors(session, ws, items)
+    for row, (rt, candidate) in zip(rows, items, strict=True):
+        await check_relationship_rules(
+            session, ws, rt, candidate, exclude=row["id"], context_is_new=False
+        )
+        await _rels_set(session, ctx, [row["id"]], "active", None)
 
 
 async def _incident_for_update(
@@ -850,10 +903,12 @@ async def handle_delete_node(
 ) -> CommandResult:
     """Delete a node, its values and every incident relationship (any lifecycle).
 
-    Under the node's ``FOR UPDATE`` lock (which blocks new relationships to it) and with the
-    incident relationships locked in ``id`` order, the impact fingerprint is recomputed; only an
-    exact match with the confirmed preview deletes, through ``octopus_delete_node`` (the app role
-    has no DELETE grant). Audit: the node and relationship IDs, no field keys.
+    Under the node's ``FOR UPDATE`` lock (which blocks new relationships to it, and new uses of
+    it as a context) and with the incident relationships locked in ``id`` order, a node that is
+    the context of another relationship is refused (422 ``node_used_as_context`` with up to 10
+    ``conflicting_ids``: nothing changes silently), then the impact fingerprint is recomputed;
+    only an exact match with the confirmed preview deletes, through ``octopus_delete_node`` (the
+    app role has no DELETE grant). Audit: the node and relationship IDs, no field keys.
     """
     ws = _ws(ctx)
     node = await _locked_node(session, ws, cmd.node_id, cmd.expected_version)
@@ -862,6 +917,12 @@ async def handle_delete_node(
             "Review the impact preview before deleting", code="preview_required"
         )
     rels = await _incident_for_update(session, ws, cmd.node_id, "TRUE", {})
+    if used := await context_uses(session, ws, cmd.node_id):
+        raise ValidationFailed(
+            "This entity is the context of other relationships; change or delete them first",
+            code="node_used_as_context",
+            conflicting_ids=[str(i) for i in used],
+        )
     current = impact_fingerprint(
         cmd.node_id, node["version"], [(r["id"], r["version"]) for r in rels]
     )
@@ -888,6 +949,7 @@ class CreateRelationship(Command):
     source_id: UUID
     target_id: UUID
     validity: Validity | None = None  # None = unknown start, open end
+    context_node_id: UUID | None = None
 
 
 class EndRelationship(Command):
@@ -897,6 +959,26 @@ class EndRelationship(Command):
     relationship_id: UUID
     expected_version: int
     valid_to: DateBound
+
+
+class UpdateRelationship(Command):
+    """Correct in place. Only fields in ``model_fields_set`` change; ``context_node_id=None``
+    clears the context. ``validity`` must not be ``None`` when given (the HTTP model rejects it)."""
+
+    name: ClassVar[str] = "graph.update_relationship"
+    relationship_id: UUID
+    expected_version: int
+    validity: Validity | None = None
+    context_node_id: UUID | None = None
+
+
+class DeleteRelationship(Command):
+    """Hard delete for error correction (it was never true). Needs ``confirm=True``."""
+
+    name: ClassVar[str] = "graph.delete_relationship"
+    relationship_id: UUID
+    expected_version: int
+    confirm: bool = False
 
 
 class ArchiveRelationship(Command):
@@ -911,164 +993,178 @@ class RestoreRelationship(Command):
     expected_version: int
 
 
-def _endpoint_error(field: str) -> ValidationFailed:
-    return ValidationFailed(
-        "Node type is not allowed for this relationship type",
-        code="endpoint_not_allowed",
-        errors=[{"loc": ["body", field], "code": "endpoint_not_allowed"}],
-    )
-
-
-async def _lock_pair(
-    session: AsyncSession, ws: UUID, rel_type: UUID, source: UUID, target: UUID
-) -> None:
-    """Serialize concurrent creates/restores of the same pair (either direction)."""
-    low, high = sorted((str(source), str(target)))
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
-        {"k": f"{ws}:{rel_type}:{low}:{high}"},
-    )
-
-
-async def _active_duplicate(
-    session: AsyncSession,
-    ws: UUID,
-    rel_type: UUID,
-    source: UUID,
-    target: UUID,
-    *,
-    exclude: UUID | None = None,
-) -> list[UUID]:
-    rows = (
-        await session.execute(
-            text(
-                "SELECT id FROM relationship WHERE workspace_id = :ws "
-                "AND relationship_type_id = :rt AND source_id = :s AND target_id = :t "
-                "AND lifecycle = 'active' AND (CAST(:ex AS uuid) IS NULL OR id <> :ex) "
-                "ORDER BY id"
-            ),
-            {"ws": ws, "rt": rel_type, "s": source, "t": target, "ex": exclude},
-        )
-    ).all()
-    return [r[0] for r in rows]
-
-
-def _duplicate_error(ids: list[UUID]) -> ValidationFailed:
-    return ValidationFailed(
-        "An active relationship of this type already exists between these nodes",
-        code="duplicate_relationship",
-        conflicting_ids=[str(i) for i in ids],
-    )
-
-
-ACTIVE_UNIQUE_INDEX = "relationship_active_unique_idx"
-
-
-async def _write_unique(
-    session: AsyncSession,
-    sql: str,
-    params: dict[str, Any],
-    pair: tuple[UUID, UUID, UUID, UUID | None],
-) -> None:
-    """Run an INSERT/UPDATE that may activate a relationship. The advisory lock + check above
-    normally reject duplicates first; the partial unique index (0007) is the backstop. A
-    violation is reported exactly like the checked case (422 duplicate_relationship)."""
-    try:
-        async with session.begin_nested():
-            await session.execute(text(sql), params)
-    except IntegrityError as exc:
-        if getattr(exc.orig, "sqlstate", None) != "23505" or ACTIVE_UNIQUE_INDEX not in str(
-            exc.orig
-        ):
-            raise
-        rel_type, source, target, exclude = pair
-        ws = params["ws"]
-        raise _duplicate_error(
-            await _active_duplicate(session, ws, rel_type, source, target, exclude=exclude)
-        ) from None
+def _type_archived() -> ValidationFailed:
+    return ValidationFailed("Relationship type is archived", code="relationship_type_archived")
 
 
 async def handle_create_relationship(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateRelationship
 ) -> CommandResult:
     ws = _ws(ctx)
-    rt = (
-        (
-            await session.execute(
-                text(
-                    "SELECT id, is_symmetric, source_types, target_types, allow_self_loop, "
-                    "archived_at, distribution_default::text AS distribution "
-                    "FROM relationship_type WHERE workspace_id = :ws AND key = :k FOR SHARE"
-                ),
-                {"ws": ws, "k": cmd.relationship_type_key},
-            )
+    rt = await load_rules(session, ws, key=cmd.relationship_type_key)
+    await lock_nodes(session, ws, [cmd.source_id, cmd.target_id, cmd.context_node_id])
+    if rt.archived:
+        raise _type_archived()
+    source, target = canonical(rt, cmd.source_id, cmd.target_id)
+    candidate = Candidate(source, target, cmd.context_node_id, to_columns(cmd.validity))
+    await lock_relationship_anchors(session, ws, [(rt, candidate)])
+    await check_relationship_rules(session, ws, rt, candidate)
+    distribution = (
+        await session.execute(
+            text(
+                "SELECT distribution_default::text FROM relationship_type "
+                "WHERE workspace_id = :ws AND id = :id"
+            ),
+            {"ws": ws, "id": rt.id},
         )
-        .mappings()
-        .one_or_none()
-    )
-    if rt is None:
-        raise NotFound()
-    wanted = sorted({cmd.source_id, cmd.target_id}, key=str)
-    nodes = {
-        r["id"]: r
-        for r in (
-            await session.execute(
-                text(
-                    "SELECT id, node_type_id, lifecycle FROM node "
-                    "WHERE workspace_id = :ws AND id = ANY(:ids) ORDER BY id FOR SHARE"
-                ),
-                {"ws": ws, "ids": wanted},
-            )
-        )
-        .mappings()
-        .all()
-    }
-    if set(nodes) != set(wanted):  # missing and foreign ids are indistinguishable
-        raise NotFound()
-    if rt["archived_at"] is not None:
-        raise ValidationFailed("Relationship type is archived", code="relationship_type_archived")
-    if any(n["lifecycle"] != "active" for n in nodes.values()):
-        raise ValidationFailed("Node is archived", code="node_archived")
-    src_types, tgt_types = rt["source_types"], rt["target_types"]
-    if src_types is not None and nodes[cmd.source_id]["node_type_id"] not in src_types:
-        raise _endpoint_error("source_id")
-    if tgt_types is not None and nodes[cmd.target_id]["node_type_id"] not in tgt_types:
-        raise _endpoint_error("target_id")
-    if cmd.source_id == cmd.target_id and not rt["allow_self_loop"]:
-        raise ValidationFailed(
-            "This relationship type does not allow self-loops", code="self_loop_not_allowed"
-        )
-    source, target = cmd.source_id, cmd.target_id
-    if rt["is_symmetric"] and str(source) > str(target):
-        source, target = target, source
-
-    await _lock_pair(session, ws, rt["id"], source, target)
-    duplicates = await _active_duplicate(session, ws, rt["id"], source, target)
-    if duplicates:
-        raise _duplicate_error(duplicates)
+    ).scalar_one()
     rel_id = uuid4()
-    await _write_unique(
-        session,
-        "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
-        f"target_id, distribution, created_by, updated_by, asserted_by, {VALIDITY_COLUMNS_SQL}) "
-        "VALUES (:ws, :id, :rt, :s, :t, CAST(:dist AS distribution), :uid, :uid, :uid, "
-        f"{VALIDITY_PARAMS_SQL})",
+    await session.execute(
+        text(
+            "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
+            "target_id, context_node_id, distribution, created_by, updated_by, asserted_by, "
+            f"{VALIDITY_COLUMNS_SQL}) "
+            "VALUES (:ws, :id, :rt, :s, :t, :ctx, CAST(:dist AS distribution), :uid, :uid, :uid, "
+            f"{VALIDITY_PARAMS_SQL})"
+        ),
         {
             "ws": ws,
             "id": rel_id,
-            "rt": rt["id"],
+            "rt": rt.id,
             "s": source,
             "t": target,
-            "dist": rt["distribution"],
+            "ctx": cmd.context_node_id,
+            "dist": distribution,
             "uid": ctx.user_id,
-            **to_columns(cmd.validity).as_params(),
+            **candidate.validity.as_params(),
         },
-        (rt["id"], source, target, None),
     )
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),
         target_ids=[rel_id],
-        field_keys=["validity"] if cmd.validity is not None else [],
+        field_keys=(["validity"] if cmd.validity is not None else [])
+        + (["context_node_id"] if cmd.context_node_id is not None else []),
+    )
+
+
+_REL_FOR_UPDATE = text(
+    "SELECT id, relationship_type_id, source_id, target_id, context_node_id, lifecycle, "  # noqa: S608
+    f"version, {VALIDITY_COLUMNS_SQL} FROM relationship "
+    "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+)
+
+
+async def _locked_relationship(
+    session: AsyncSession, ws: UUID, relationship_id: UUID, expected: int
+) -> dict[str, Any]:
+    """The relationship ``FOR UPDATE``; ``NotFound`` (missing or foreign) or a version conflict."""
+    row = (
+        (await session.execute(_REL_FOR_UPDATE, {"ws": ws, "id": relationship_id}))
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    if row["version"] != expected:
+        raise VersionConflict(current_version=row["version"])
+    return dict(row)
+
+
+def _candidate(row: Mapping[Any, Any]) -> Candidate:
+    return Candidate(row["source_id"], row["target_id"], row["context_node_id"], cols_of(row))
+
+
+async def handle_update_relationship(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: UpdateRelationship
+) -> CommandResult:
+    """Correct validity and/or context in place (type and endpoints are immutable: retargeting
+    is delete plus create). Reruns the rule checker excluding the row itself; a no-op writes no
+    audit event. Audit: the field keys ``validity`` and ``context_node_id``, never values."""
+    ws = _ws(ctx)
+    row = await _locked_relationship(session, ws, cmd.relationship_id, cmd.expected_version)
+    if row["lifecycle"] == "archived":
+        raise ValidationFailed("Relationship is archived", code="relationship_archived")
+    fields = cmd.model_fields_set
+    current = _candidate(row)
+    cols = current.validity
+    if "validity" in fields:
+        if cmd.validity is None:
+            raise ValidationFailed(
+                errors=[
+                    {"loc": ["body", "validity"], "code": "required", "msg": "Field is required."}
+                ]
+            )
+        cols = to_columns(cmd.validity)
+    context = cmd.context_node_id if "context_node_id" in fields else current.context_node_id
+    changed = (["validity"] if cols != current.validity else []) + (
+        ["context_node_id"] if context != current.context_node_id else []
+    )
+    if not changed:
+        return CommandResult(
+            value=await fetch_relationship(session, ws, cmd.relationship_id),
+            target_ids=[cmd.relationship_id],
+            audit=False,
+        )
+    rt = await load_rules(session, ws, type_id=row["relationship_type_id"])
+    candidate = Candidate(current.source_id, current.target_id, context, cols)
+    await lock_nodes(session, ws, [candidate.source_id, candidate.target_id, context])
+    await lock_relationship_anchors(session, ws, [(rt, candidate)])
+    await check_relationship_rules(
+        session,
+        ws,
+        rt,
+        candidate,
+        exclude=cmd.relationship_id,
+        context_is_new=context != current.context_node_id,
+    )
+    await session.execute(
+        text(
+            "UPDATE relationship SET context_node_id = :ctx, valid_from = :valid_from, "
+            "valid_from_precision = :valid_from_precision, valid_from_status = :valid_from_status, "
+            "valid_to = :valid_to, valid_to_precision = :valid_to_precision, "
+            "valid_to_status = :valid_to_status, version = version + 1, updated_at = now(), "
+            "updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+        ),
+        {
+            "ctx": context,
+            **cols.as_params(),
+            "uid": ctx.user_id,
+            "ws": ws,
+            "id": cmd.relationship_id,
+        },
+    )
+    return CommandResult(
+        value=await fetch_relationship(session, ws, cmd.relationship_id),
+        target_ids=[cmd.relationship_id],
+        field_keys=changed,
+    )
+
+
+async def handle_delete_relationship(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: DeleteRelationship
+) -> CommandResult:
+    """Delete one relationship (any lifecycle) through ``octopus_delete_relationship`` (the app
+    role has no DELETE grant). The preview is the relationship as read at ``expected_version``,
+    so ``If-Match`` is the fingerprint; without ``confirm`` it is 409 ``confirmation_required``,
+    code ``preview_required``. Audit: the relationship ID, no field keys."""
+    ws = _ws(ctx)
+    await _locked_relationship(session, ws, cmd.relationship_id, cmd.expected_version)
+    if not cmd.confirm:
+        raise ConfirmationRequired(
+            "Confirm that this relationship was never true before deleting it",
+            code="preview_required",
+        )
+    deleted: bool = (
+        await session.execute(
+            text("SELECT octopus_delete_relationship(:r)"), {"r": cmd.relationship_id}
+        )
+    ).scalar_one()
+    if not deleted:
+        raise RuntimeError("delete removed no row although the relationship was locked")
+    return CommandResult(
+        value=DeletedRelationshipOut(id=cmd.relationship_id),
+        target_ids=[cmd.relationship_id],
+        field_keys=[],
     )
 
 
@@ -1143,73 +1239,30 @@ async def _set_relationship_archived(
     archive: bool,
 ) -> CommandResult:
     ws = _ws(ctx)
-    row = (
-        (
-            await session.execute(
-                text(
-                    "SELECT id, relationship_type_id, source_id, target_id, lifecycle, version "
-                    "FROM relationship WHERE workspace_id = :ws AND id = :id FOR UPDATE"
-                ),
-                {"ws": ws, "id": relationship_id},
-            )
-        )
-        .mappings()
-        .one_or_none()
-    )
-    if row is None:
-        raise NotFound()
-    if row["version"] != expected:
-        raise VersionConflict(current_version=row["version"])
+    row = await _locked_relationship(session, ws, relationship_id, expected)
     if (row["lifecycle"] == "archived") == archive:
         raise ValidationFailed(
             "Relationship is already archived" if archive else "Relationship is not archived",
             code="relationship_archived" if archive else "relationship_not_archived",
         )
     if not archive:
-        archived_type = (
-            await session.execute(
-                text(
-                    "SELECT archived_at FROM relationship_type "
-                    "WHERE workspace_id = :ws AND id = :id FOR SHARE"
-                ),
-                {"ws": ws, "id": row["relationship_type_id"]},
-            )
-        ).scalar_one()
-        if archived_type is not None:
-            raise ValidationFailed(
-                "Relationship type is archived", code="relationship_type_archived"
-            )
-        ends = (
-            await session.execute(
-                text(
-                    "SELECT lifecycle FROM node WHERE workspace_id = :ws "
-                    "AND id = ANY(:ids) ORDER BY id FOR SHARE"
-                ),
-                {"ws": ws, "ids": [row["source_id"], row["target_id"]]},
-            )
-        ).all()
-        if any(e[0] != "active" for e in ends):
-            raise ValidationFailed("Node is archived", code="node_archived")
-        await _lock_pair(
-            session, ws, row["relationship_type_id"], row["source_id"], row["target_id"]
+        rt = await load_rules(session, ws, type_id=row["relationship_type_id"])
+        if rt.archived:
+            raise _type_archived()
+        candidate = _candidate(row)
+        await lock_nodes(session, ws, [candidate.source_id, candidate.target_id])
+        await lock_relationship_anchors(session, ws, [(rt, candidate)])
+        await check_relationship_rules(
+            session, ws, rt, candidate, exclude=relationship_id, context_is_new=False
         )
-        duplicates = await _active_duplicate(
-            session,
-            ws,
-            row["relationship_type_id"],
-            row["source_id"],
-            row["target_id"],
-            exclude=relationship_id,
-        )
-        if duplicates:
-            raise _duplicate_error(duplicates)
-    await _write_unique(
-        session,
+    await session.execute(
         # Individual commands never carry a batch: restore clears it, archive sets none.
-        "UPDATE relationship SET lifecycle = CAST(:lc AS claim_lifecycle), "
-        "archived_at = CASE WHEN :archive THEN now() END, archive_batch_id = NULL, "
-        "version = version + 1, "
-        "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id",
+        text(
+            "UPDATE relationship SET lifecycle = CAST(:lc AS claim_lifecycle), "
+            "archived_at = CASE WHEN :archive THEN now() END, archive_batch_id = NULL, "
+            "version = version + 1, "
+            "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+        ),
         {
             "lc": "archived" if archive else "active",
             "archive": archive,
@@ -1217,7 +1270,6 @@ async def _set_relationship_archived(
             "ws": ws,
             "id": relationship_id,
         },
-        (row["relationship_type_id"], row["source_id"], row["target_id"], relationship_id),
     )
     return CommandResult(
         value=await fetch_relationship(session, ws, relationship_id),

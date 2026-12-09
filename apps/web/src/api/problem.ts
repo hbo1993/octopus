@@ -43,6 +43,8 @@ export class ApiError extends Error {
   readonly code: string | null
   /** IDs of records that block the request (e.g. the existing duplicate relationship). */
   readonly conflictingIds: string[]
+  /** Which endpoint a `cardinality_violation` counts on, when the server says. */
+  readonly side: "source" | "target" | null
 
   constructor(args: {
     status: number
@@ -53,6 +55,7 @@ export class ApiError extends Error {
     fieldErrors?: FieldError[]
     code?: string | null
     conflictingIds?: string[]
+    side?: "source" | "target" | null
   }) {
     super(args.title)
     this.name = "ApiError"
@@ -63,6 +66,7 @@ export class ApiError extends Error {
     this.fieldErrors = args.fieldErrors ?? []
     this.code = args.code ?? null
     this.conflictingIds = args.conflictingIds ?? []
+    this.side = args.side ?? null
   }
 }
 
@@ -101,6 +105,7 @@ export function toApiError(error: unknown, response: Response): ApiError {
       conflictingIds: Array.isArray(extra.conflicting_ids)
         ? extra.conflicting_ids.filter((id): id is string => typeof id === "string")
         : [],
+      side: extra.side === "source" || extra.side === "target" ? extra.side : null,
     })
   }
   return new ApiError({

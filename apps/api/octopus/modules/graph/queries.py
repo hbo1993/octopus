@@ -424,6 +424,38 @@ class TraversalTimeout(DomainError):
     title = "Traversal too expensive"
 
 
+# The relationship's context node (LEFT JOIN, alias c/ct) and its possible duplicates (plan M1.4
+# decisions 7 and 8): other active rows of the same type, endpoints and context whose validity
+# overlaps, for types whose policy is not ``allow``. Requires the aliases ``r`` and ``rt``.
+_CONTEXT_COLS = (
+    "c.id AS c_id, c.display_name AS c_name, c.lifecycle AS c_lifecycle, ct.id AS ct_id, "
+    "ct.key AS ct_key, ct.label AS ct_label, ct.color AS ct_color, "
+    "CASE WHEN r.lifecycle = 'active' AND rt.duplicate_policy <> 'allow' THEN ARRAY("
+    "SELECT d.id FROM relationship d WHERE d.workspace_id = r.workspace_id "
+    "AND d.relationship_type_id = r.relationship_type_id AND d.source_id = r.source_id "
+    "AND d.target_id = r.target_id AND d.context_node_id IS NOT DISTINCT FROM r.context_node_id "
+    "AND d.lifecycle = 'active' AND d.id <> r.id AND d.validity && r.validity "
+    "ORDER BY d.id LIMIT 10) ELSE CAST(ARRAY[] AS uuid[]) END AS dup_ids"
+)
+_CONTEXT_JOIN = (
+    "LEFT JOIN node c ON c.workspace_id = r.workspace_id AND c.id = r.context_node_id "
+    "LEFT JOIN node_type ct ON ct.workspace_id = c.workspace_id AND ct.id = c.node_type_id "
+)
+
+
+def _context_ref(row: Any) -> OtherNodeRef | None:
+    if row["c_id"] is None:
+        return None
+    return OtherNodeRef(
+        id=row["c_id"],
+        display_name=row["c_name"],
+        type=StyledTypeRef(
+            id=row["ct_id"], key=row["ct_key"], label=row["ct_label"], color=row["ct_color"]
+        ),
+        archived=True if row["c_lifecycle"] == "archived" else None,
+    )
+
+
 async def fetch_relationship(
     session: AsyncSession, workspace_id: UUID, relationship_id: UUID
 ) -> RelationshipOut:
@@ -438,7 +470,7 @@ async def fetch_relationship(
                     "rt.id AS rt_id, rt.key AS rt_key, rt.label AS rt_label, "
                     "rt.is_symmetric, rt.forward_label, rt.inverse_label, "
                     "s.display_name AS s_name, st.key AS s_type, "
-                    "t.display_name AS t_name, tt.key AS t_type "
+                    f"t.display_name AS t_name, tt.key AS t_type, {_CONTEXT_COLS} "
                     "FROM relationship r "
                     "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
                     "AND rt.id = r.relationship_type_id "
@@ -447,7 +479,7 @@ async def fetch_relationship(
                     "AND st.id = s.node_type_id "
                     "JOIN node t ON t.workspace_id = r.workspace_id AND t.id = r.target_id "
                     "JOIN node_type tt ON tt.workspace_id = t.workspace_id "
-                    "AND tt.id = t.node_type_id "
+                    f"AND tt.id = t.node_type_id {_CONTEXT_JOIN}"
                     "WHERE r.workspace_id = :ws AND r.id = :id"
                 ),
                 {"ws": workspace_id, "id": relationship_id},
@@ -474,6 +506,8 @@ async def fetch_relationship(
         version=row["version"],
         validity=from_columns(row),
         ended=row["ended"],
+        context=_context_ref(row),
+        possible_duplicate_ids=list(row["dup_ids"]),
         claim=ClaimOut(
             claim_type=row["claim_type"],
             origin=row["origin"],
@@ -565,7 +599,7 @@ async def incident_relationships(
                     "rt.key AS rt_key, rt.is_symmetric, rt.forward_label, rt.inverse_label, "
                     "o.id AS o_id, o.display_name AS o_name, "
                     "ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
-                    "ot.color AS ot_color "
+                    f"ot.color AS ot_color, {_CONTEXT_COLS} "
                     "FROM relationship r "
                     "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
                     "AND rt.id = r.relationship_type_id "
@@ -574,7 +608,7 @@ async def incident_relationships(
                     "AND o.id = CASE WHEN r.source_id = :n THEN r.target_id "
                     "ELSE r.source_id END "
                     "JOIN node_type ot ON ot.workspace_id = o.workspace_id "
-                    "AND ot.id = o.node_type_id "
+                    f"AND ot.id = o.node_type_id {_CONTEXT_JOIN}"
                     "WHERE r.workspace_id = :ws AND (r.source_id = :n OR r.target_id = :n) "
                     "AND (:inc OR (r.lifecycle = 'active' AND me.lifecycle = 'active' "
                     "AND o.lifecycle = 'active')) "
@@ -614,6 +648,8 @@ async def incident_relationships(
                 version=r["version"],
                 validity=from_columns(r),
                 ended=r["ended"],
+                context=_context_ref(r),
+                possible_duplicate_ids=list(r["dup_ids"]),
                 as_of_certainty=certainty,
             )
         )
@@ -637,6 +673,22 @@ def _pair_key(pair: tuple[UUID, int]) -> str:
     return str(pair[0])
 
 
+# Relationships (any lifecycle) that use the node as their context. Incident ones are excluded:
+# they are deleted with the node, so they never block its deletion.
+_CONTEXT_USE = (
+    "r.workspace_id = :ws AND r.context_node_id = :n AND r.source_id <> :n AND r.target_id <> :n"
+)
+
+
+async def context_uses(session: AsyncSession, workspace_id: UUID, node_id: UUID) -> list[UUID]:
+    """Up to 10 relationship IDs that block deleting ``node_id`` (``node_used_as_context``)."""
+    rows = await session.execute(
+        text(f"SELECT r.id FROM relationship r WHERE {_CONTEXT_USE} ORDER BY r.id LIMIT 10"),  # noqa: S608
+        {"ws": workspace_id, "n": node_id},
+    )
+    return [r[0] for r in rows.all()]
+
+
 async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: UUID) -> NodeImpact:
     version = (
         await session.execute(
@@ -647,12 +699,19 @@ async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: 
     if version is None:
         raise NotFound()
     rels = await incident_relationships(session, workspace_id, node_id, include_archived=True)
+    context_count = (
+        await session.execute(
+            text(f"SELECT count(*) FROM relationship r WHERE {_CONTEXT_USE}"),  # noqa: S608
+            {"ws": workspace_id, "n": node_id},
+        )
+    ).scalar_one()
     return NodeImpact(
         node_id=node_id,
         version=version,
         relationship_count=len(rels),
         active_relationship_count=sum(1 for r in rels if r.lifecycle == "active"),
         relationships=rels[:IMPACT_RELATIONSHIP_LIMIT],
+        context_relationship_count=context_count,
         evidence_count=0,  # evidence arrives with M1.6
         fingerprint=impact_fingerprint(node_id, version, [(r.id, r.version) for r in rels]),
     )

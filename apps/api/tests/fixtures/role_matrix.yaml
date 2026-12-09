@@ -8,6 +8,9 @@
 # (error correction)" in M1.3 and accepted under the product owner's standing authorization;
 # the PO must still review that row. graph.end_relationship (editor, confirmation) is
 # transcribed from §4.2 "Archive / end relationship" in M1.4; PO must review.
+# graph.update_relationship and graph.delete_relationship (editor, confirmation) are transcribed
+# from §4.2 "Create/edit nodes, relationships" and "Delete (error correction)" in M1.4 (update is
+# confirmation because every field it changes overwrites a claim, ADR-0006); PO must review.
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -148,6 +151,18 @@ commands:
     editor: allow
     admin: allow
   graph.end_relationship:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.update_relationship:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.delete_relationship:
     requires: workspace_role
     ai: confirmation
     viewer: deny

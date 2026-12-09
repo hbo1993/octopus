@@ -529,6 +529,19 @@
       "CreateRelationshipIn": {
         "additionalProperties": false,
         "properties": {
+          "context_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).",
+            "title": "Context Node Id"
+          },
           "relationship_type_key": {
             "maxLength": 63,
             "pattern": "^[a-z][a-z0-9_]{0,62}$",
@@ -822,6 +835,19 @@
         "title": "DeleteNodeIn",
         "type": "object"
       },
+      "DeleteRelationshipIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "Must be true: the user confirmed the relationship (as read at the `If-Match` version) was entered in error. Otherwise 409 `confirmation_required`, code `preview_required`.",
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "DeleteRelationshipIn",
+        "type": "object"
+      },
       "DeletedNodeOut": {
         "properties": {
           "deleted_relationship_ids": {
@@ -843,6 +869,20 @@
           "deleted_relationship_ids"
         ],
         "title": "DeletedNodeOut",
+        "type": "object"
+      },
+      "DeletedRelationshipOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "DeletedRelationshipOut",
         "type": "object"
       },
       "DuplicateCandidate": {
@@ -1214,6 +1254,11 @@
             "title": "Active Relationship Count",
             "type": "integer"
           },
+          "context_relationship_count": {
+            "description": "Other relationships that use this node as their context. While it is above 0, `graph.delete_node` is 422 `node_used_as_context`. Not part of the fingerprint.",
+            "title": "Context Relationship Count",
+            "type": "integer"
+          },
           "evidence_count": {
             "description": "Linked evidence; always 0 until evidence exists.",
             "title": "Evidence Count",
@@ -1253,6 +1298,7 @@
           "relationship_count",
           "active_relationship_count",
           "relationships",
+          "context_relationship_count",
           "evidence_count",
           "fingerprint"
         ],
@@ -1401,6 +1447,17 @@
             "description": "Present only on an `as_of` list: `definite`, or `possible` when the row relies on an unknown bound or `as_of` falls inside a coarse bound's own period.",
             "title": "As Of Certainty"
           },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OtherNodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`)."
+          },
           "direction": {
             "enum": [
               "outgoing",
@@ -1431,6 +1488,15 @@
           "other": {
             "$ref": "#/components/schemas/OtherNodeRef"
           },
+          "possible_duplicate_ids": {
+            "description": "Up to 10 other active relationships of the same type, endpoints and context whose validity overlaps this one (unknown bounds always overlap). Computed at read time for types whose duplicate policy is not `allow`, so it clears itself when the other row ends, moves or is deleted. Empty for archived relationships.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Possible Duplicate Ids",
+            "type": "array"
+          },
           "relationship_type": {
             "$ref": "#/components/schemas/RelationshipTypeKey"
           },
@@ -1451,7 +1517,9 @@
           "lifecycle",
           "version",
           "validity",
-          "ended"
+          "ended",
+          "context",
+          "possible_duplicate_ids"
         ],
         "title": "NodeRelationshipOut",
         "type": "object"
@@ -1750,6 +1818,18 @@
       },
       "OtherNodeRef": {
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present (true) only on a relationship's context node that is archived.",
+            "title": "Archived"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -1974,6 +2054,17 @@
           "claim": {
             "$ref": "#/components/schemas/ClaimOut"
           },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OtherNodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`)."
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2000,6 +2091,15 @@
           "lifecycle": {
             "title": "Lifecycle",
             "type": "string"
+          },
+          "possible_duplicate_ids": {
+            "description": "Up to 10 other active relationships of the same type, endpoints and context whose validity overlaps this one (unknown bounds always overlap). Computed at read time for types whose duplicate policy is not `allow`, so it clears itself when the other row ends, moves or is deleted. Empty for archived relationships.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Possible Duplicate Ids",
+            "type": "array"
           },
           "source": {
             "$ref": "#/components/schemas/EndpointRef"
@@ -2034,6 +2134,8 @@
           "version",
           "validity",
           "ended",
+          "context",
+          "possible_duplicate_ids",
           "claim",
           "created_at",
           "updated_at"
@@ -2743,6 +2845,38 @@
           }
         },
         "title": "UpdatePropertyDefIn",
+        "type": "object"
+      },
+      "UpdateRelationshipIn": {
+        "additionalProperties": false,
+        "description": "Correct in place: fields not sent are kept. Type and endpoints are immutable.",
+        "properties": {
+          "context_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` clears the context. The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).",
+            "title": "Context Node Id"
+          },
+          "validity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Validity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the validity; `null` is rejected. Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{\"status\": \"unknown\"}`; `to` is a dated bound, `{\"status\": \"open\"}` (still holds) or `{\"status\": \"unknown\"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`."
+          }
+        },
+        "title": "UpdateRelationshipIn",
         "type": "object"
       },
       "UpdateRelationshipTypeIn": {
@@ -5197,6 +5331,68 @@
         "tags": [
           "graph"
         ]
+      },
+      "patch": {
+        "description": "Correct validity and/or context in place (fields not sent are kept). Reruns the\nrelationship rules (`cardinality_violation`, `duplicate_relationship`, ...).",
+        "operationId": "update_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRelationshipIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Relationship",
+        "tags": [
+          "graph"
+        ]
       }
     },
     "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/archive": {
@@ -5247,6 +5443,77 @@
           }
         },
         "summary": "Archive Relationship",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/delete": {
+      "post": {
+        "description": "Hard delete for error correction (it was never true; to record that it stopped being\ntrue, end it instead). Without `confirm: true`: 409 `confirmation_required`, code\n`preview_required`.",
+        "operationId": "delete_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DeleteRelationshipIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedRelationshipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Relationship",
         "tags": [
           "graph"
         ]

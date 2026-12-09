@@ -1,4 +1,6 @@
-"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011, 0015; DDL: Alembic)."""
+"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011, 0015, 0016).
+
+DDL lives in Alembic."""
 
 from __future__ import annotations
 
@@ -83,6 +85,7 @@ relationship = Table(
     Column("relationship_type_id", UUID(as_uuid=True), nullable=False),
     Column("source_id", UUID(as_uuid=True), nullable=False),
     Column("target_id", UUID(as_uuid=True), nullable=False),
+    Column("context_node_id", UUID(as_uuid=True)),  # composite FK to node, no ON DELETE action
     Column("archived_at", DateTime(timezone=True)),
     Column("archive_batch_id", UUID(as_uuid=True)),
     *_validity(),

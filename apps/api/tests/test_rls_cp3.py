@@ -342,3 +342,87 @@ async def test_delete_function_deletes_node_and_incident_relationships(owner_db:
         ).scalar_one()
     assert deleted == [seed.relationship]
     assert await _graph_counts(owner_db, seed) == (1, 0)
+
+
+# --- octopus_delete_relationship (0016): the only hard-delete path for one relationship ------
+
+
+async def test_delete_relationship_function_rejects_viewer_and_non_member(
+    owner_db: OwnerDB,
+) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    viewer = await _add_member(owner_db, seed, "viewer@synthetic.test", "viewer")
+    outsider = await owner_db.insert_user("mallory@synthetic.test")
+    sql = text("SELECT octopus_delete_relationship(:r)")
+    with pytest.raises(DBAPIError, match="editor role required") as raised:
+        async with workspace_session(seed.ws, viewer) as s:
+            await s.execute(sql, {"r": seed.relationship})
+    assert getattr(raised.value.orig, "sqlstate", None) == "42501"  # insufficient_privilege
+    with pytest.raises(DBAPIError, match="not a member") as raised:
+        async with forged_context(seed.ws, outsider) as s:
+            await s.execute(sql, {"r": seed.relationship})
+    assert getattr(raised.value.orig, "sqlstate", None) == "42501"
+    assert await _graph_counts(owner_db, seed) == (2, 1)
+    editor = await _add_member(owner_db, seed, "editor@synthetic.test", "editor")
+    async with workspace_session(seed.ws, editor) as s:
+        assert (await s.execute(sql, {"r": seed.relationship})).scalar_one() is True
+    assert await _graph_counts(owner_db, seed) == (2, 0)
+
+
+async def test_delete_relationship_function_ignores_foreign_id(owner_db: OwnerDB) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    async with workspace_session(a.ws, a.user) as s:
+        deleted = (
+            await s.execute(text("SELECT octopus_delete_relationship(:r)"), {"r": b.relationship})
+        ).scalar_one()
+    assert deleted is False
+    assert await _graph_counts(owner_db, a) == (2, 1)
+    assert await _graph_counts(owner_db, b) == (2, 1)
+
+
+async def test_delete_relationship_function_is_not_executable_by_public(
+    owner_db: OwnerDB,
+) -> None:
+    rows = await owner_db.fetch(
+        "SELECT p.prosecdef AS definer, p.proconfig AS config, "
+        "has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec, "
+        "has_function_privilege('octopus_app', p.oid, 'EXECUTE') AS app_exec "
+        "FROM pg_proc p WHERE p.proname = 'octopus_delete_relationship'"
+    )
+    assert rows == [
+        {
+            "definer": True,
+            "config": ["search_path=pg_catalog, pg_temp"],
+            "public_exec": False,
+            "app_exec": True,
+        }
+    ]
+
+
+async def test_context_fk_rejects_cross_workspace_node(owner_db: OwnerDB) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    with pytest.raises(IntegrityError, match="foreign key"):
+        async with owner_db.connect(a.ws, a.user) as conn:
+            await conn.execute(
+                text("UPDATE relationship SET context_node_id = :n WHERE id = :r"),
+                {"n": b.node_a, "r": a.relationship},
+            )
+    c = uuid.uuid4()
+    async with owner_db.connect(a.ws, a.user) as conn:  # an own node is accepted
+        await conn.execute(
+            text(
+                "INSERT INTO node (workspace_id, id, node_type_id, display_name, asserted_by, "
+                "created_by, updated_by) VALUES (:ws, :c, :nt, 'Context Synthetic', :u, :u, :u)"
+            ),
+            {"ws": a.ws, "c": c, "nt": a.node_type, "u": a.user},
+        )
+        await conn.execute(
+            text("UPDATE relationship SET context_node_id = :n WHERE id = :r"),
+            {"n": c, "r": a.relationship},
+        )
+    # No ON DELETE action: a context node cannot vanish under a relationship.
+    with pytest.raises(IntegrityError, match="relationship_context_node_fk"):
+        async with owner_db.connect(a.ws, a.user) as conn:
+            await conn.execute(text("DELETE FROM node WHERE id = :n"), {"n": c})

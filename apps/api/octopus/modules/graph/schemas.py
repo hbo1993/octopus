@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from octopus.modules.graph.validity import Certainty, DateBound, Validity
 from octopus.modules.ontology.compiler import (
@@ -240,6 +240,19 @@ RelationshipTypeKeyStr = Annotated[
 ]
 
 
+CONTEXT_DOC = (
+    "The node in whose context the relationship holds (for example the project a reporting line "
+    "applies to). Allowed only when the type lists context types and the node's type is one of "
+    "them (`context_not_allowed`); a newly set context must be active (`node_archived`)."
+)
+DUPLICATES_DOC = (
+    "Up to 10 other active relationships of the same type, endpoints and context whose validity "
+    "overlaps this one (unknown bounds always overlap). Computed at read time for types whose "
+    "duplicate policy is not `allow`, so it clears itself when the other row ends, moves or is "
+    "deleted. Empty for archived relationships."
+)
+
+
 class CreateRelationshipIn(_In):
     relationship_type_key: RelationshipTypeKeyStr
     source_id: UUID
@@ -247,6 +260,41 @@ class CreateRelationshipIn(_In):
     validity: Validity | None = Field(
         default=None, description="Omitted = unknown start, open end. " + VALIDITY_DOC
     )
+    context_node_id: UUID | None = Field(default=None, description=CONTEXT_DOC)
+
+
+class UpdateRelationshipIn(_In):
+    """Correct in place: fields not sent are kept. Type and endpoints are immutable."""
+
+    validity: Validity | None = Field(
+        default=None, description="Replaces the validity; `null` is rejected. " + VALIDITY_DOC
+    )
+    context_node_id: UUID | None = Field(
+        default=None, description="`null` clears the context. " + CONTEXT_DOC
+    )
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> UpdateRelationshipIn:
+        if not self.model_fields_set:
+            raise ValueError("at least one field is required")
+        if "validity" in self.model_fields_set and self.validity is None:
+            raise ValueError("validity cannot be null")
+        return self
+
+
+class DeleteRelationshipIn(_In):
+    confirm: bool = Field(
+        default=False,
+        description=(
+            "Must be true: the user confirmed the relationship (as read at the `If-Match` "
+            "version) was entered in error. Otherwise 409 `confirmation_required`, code "
+            "`preview_required`."
+        ),
+    )
+
+
+class DeletedRelationshipOut(BaseModel):
+    id: UUID
 
 
 class EndRelationshipIn(_In):
@@ -290,6 +338,8 @@ class RelationshipOut(BaseModel):
     version: int
     validity: Validity
     ended: bool = Field(description=ENDED_DOC)
+    context: OtherNodeRef | None = Field(description=CONTEXT_DOC)
+    possible_duplicate_ids: list[UUID] = Field(description=DUPLICATES_DOC)
     claim: ClaimOut
     created_at: datetime
     updated_at: datetime
@@ -311,6 +361,11 @@ class OtherNodeRef(BaseModel):
     id: UUID
     display_name: str
     type: StyledTypeRef
+    archived: bool | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description="Present (true) only on a relationship's context node that is archived.",
+    )
 
 
 class NodeRelationshipOut(BaseModel):
@@ -323,6 +378,8 @@ class NodeRelationshipOut(BaseModel):
     version: int
     validity: Validity
     ended: bool = Field(description=ENDED_DOC)
+    context: OtherNodeRef | None = Field(description=CONTEXT_DOC)
+    possible_duplicate_ids: list[UUID] = Field(description=DUPLICATES_DOC)
     as_of_certainty: Certainty | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -387,6 +444,12 @@ class NodeImpact(BaseModel):
         description=(
             f"Incident relationships of every lifecycle, at most {IMPACT_RELATIONSHIP_LIMIT}, "
             "in the order of the node's relationship list."
+        )
+    )
+    context_relationship_count: int = Field(
+        description=(
+            "Other relationships that use this node as their context. While it is above 0, "
+            "`graph.delete_node` is 422 `node_used_as_context`. Not part of the fingerprint."
         )
     )
     evidence_count: int = Field(description="Linked evidence; always 0 until evidence exists.")

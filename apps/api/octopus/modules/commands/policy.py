@@ -79,6 +79,14 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.end_relationship": Policy(
         required_role="editor", ai_exposure="confirmation", lock="share"
     ),
+    # Every field a correction changes overwrites an existing claim (ADR-0006: never direct).
+    "graph.update_relationship": Policy(
+        required_role="editor", ai_exposure="confirmation", lock="share"
+    ),
+    # Hard delete (error correction, spec 4.2): explicit preview + confirmation always.
+    "graph.delete_relationship": Policy(
+        required_role="editor", ai_exposure="confirmation", lock="share"
+    ),
 }
 
 

@@ -515,7 +515,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Relationship
+         * @description Correct validity and/or context in place (fields not sent are kept). Reruns the
+         *     relationship rules (`cardinality_violation`, `duplicate_relationship`, ...).
+         */
+        patch: operations["update_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__patch"];
         trace?: never;
     };
     "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/archive": {
@@ -529,6 +534,28 @@ export interface paths {
         put?: never;
         /** Archive Relationship */
         post: operations["archive_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Relationship
+         * @description Hard delete for error correction (it was never true; to record that it stopped being
+         *     true, end it instead). Without `confirm: true`: 409 `confirmation_required`, code
+         *     `preview_required`.
+         */
+        post: operations["delete_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__delete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -825,6 +852,11 @@ export interface components {
         };
         /** CreateRelationshipIn */
         CreateRelationshipIn: {
+            /**
+             * Context Node Id
+             * @description The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).
+             */
+            context_node_id?: string | null;
             /** Relationship Type Key */
             relationship_type_key: string;
             /**
@@ -927,10 +959,27 @@ export interface components {
              */
             confirm_fingerprint?: string | null;
         };
+        /** DeleteRelationshipIn */
+        DeleteRelationshipIn: {
+            /**
+             * Confirm
+             * @description Must be true: the user confirmed the relationship (as read at the `If-Match` version) was entered in error. Otherwise 409 `confirmation_required`, code `preview_required`.
+             * @default false
+             */
+            confirm: boolean;
+        };
         /** DeletedNodeOut */
         DeletedNodeOut: {
             /** Deleted Relationship Ids */
             deleted_relationship_ids: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** DeletedRelationshipOut */
+        DeletedRelationshipOut: {
             /**
              * Id
              * Format: uuid
@@ -1128,6 +1177,11 @@ export interface components {
              */
             active_relationship_count: number;
             /**
+             * Context Relationship Count
+             * @description Other relationships that use this node as their context. While it is above 0, `graph.delete_node` is 422 `node_used_as_context`. Not part of the fingerprint.
+             */
+            context_relationship_count: number;
+            /**
              * Evidence Count
              * @description Linked evidence; always 0 until evidence exists.
              */
@@ -1222,6 +1276,8 @@ export interface components {
              * @description Present only on an `as_of` list: `definite`, or `possible` when the row relies on an unknown bound or `as_of` falls inside a coarse bound's own period.
              */
             as_of_certainty?: ("definite" | "possible") | null;
+            /** @description The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`). */
+            context: components["schemas"]["OtherNodeRef"] | null;
             /**
              * Direction
              * @enum {string}
@@ -1242,6 +1298,11 @@ export interface components {
             /** Lifecycle */
             lifecycle: string;
             other: components["schemas"]["OtherNodeRef"];
+            /**
+             * Possible Duplicate Ids
+             * @description Up to 10 other active relationships of the same type, endpoints and context whose validity overlaps this one (unknown bounds always overlap). Computed at read time for types whose duplicate policy is not `allow`, so it clears itself when the other row ends, moves or is deleted. Empty for archived relationships.
+             */
+            possible_duplicate_ids: string[];
             relationship_type: components["schemas"]["RelationshipTypeKey"];
             validity: components["schemas"]["Validity"];
             /** Version */
@@ -1358,6 +1419,11 @@ export interface components {
         };
         /** OtherNodeRef */
         OtherNodeRef: {
+            /**
+             * Archived
+             * @description Present (true) only on a relationship's context node that is archived.
+             */
+            archived?: boolean | null;
             /** Display Name */
             display_name: string;
             /**
@@ -1440,6 +1506,8 @@ export interface components {
         /** RelationshipOut */
         RelationshipOut: {
             claim: components["schemas"]["ClaimOut"];
+            /** @description The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`). */
+            context: components["schemas"]["OtherNodeRef"] | null;
             /**
              * Created At
              * Format: date-time
@@ -1461,6 +1529,11 @@ export interface components {
             label_from_target: string;
             /** Lifecycle */
             lifecycle: string;
+            /**
+             * Possible Duplicate Ids
+             * @description Up to 10 other active relationships of the same type, endpoints and context whose validity overlaps this one (unknown bounds always overlap). Computed at read time for types whose duplicate policy is not `allow`, so it clears itself when the other row ends, moves or is deleted. Empty for archived relationships.
+             */
+            possible_duplicate_ids: string[];
             source: components["schemas"]["EndpointRef"];
             target: components["schemas"]["EndpointRef"];
             type: components["schemas"]["RelationshipTypeRef"];
@@ -1689,6 +1762,19 @@ export interface components {
             reason?: string | null;
             /** Required For Complete */
             required_for_complete?: boolean | null;
+        };
+        /**
+         * UpdateRelationshipIn
+         * @description Correct in place: fields not sent are kept. Type and endpoints are immutable.
+         */
+        UpdateRelationshipIn: {
+            /**
+             * Context Node Id
+             * @description `null` clears the context. The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).
+             */
+            context_node_id?: string | null;
+            /** @description Replaces the validity; `null` is rejected. Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{"status": "unknown"}`; `to` is a dated bound, `{"status": "open"}` (still holds) or `{"status": "unknown"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`. */
+            validity?: components["schemas"]["Validity"] | null;
         };
         /**
          * UpdateRelationshipTypeIn
@@ -3010,6 +3096,42 @@ export interface operations {
             };
         };
     };
+    update_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRelationshipIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     archive_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__archive_post: {
         parameters: {
             query?: never;
@@ -3029,6 +3151,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationshipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DeleteRelationshipIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedRelationshipOut"];
                 };
             };
             /** @description Validation Error */

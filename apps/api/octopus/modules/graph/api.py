@@ -16,25 +16,31 @@ from octopus.modules.graph.commands import (
     CreateNode,
     CreateRelationship,
     DeleteNode,
+    DeleteRelationship,
     EndRelationship,
     RestoreNode,
     RestoreRelationship,
     UpdateNode,
+    UpdateRelationship,
     handle_archive_node,
     handle_archive_relationship,
     handle_create_node,
     handle_create_relationship,
     handle_delete_node,
+    handle_delete_relationship,
     handle_end_relationship,
     handle_restore_node,
     handle_restore_relationship,
     handle_update_node,
+    handle_update_relationship,
 )
 from octopus.modules.graph.schemas import (
     CreateNodeIn,
     CreateRelationshipIn,
     DeletedNodeOut,
+    DeletedRelationshipOut,
     DeleteNodeIn,
+    DeleteRelationshipIn,
     DuplicateCandidates,
     EndRelationshipIn,
     GraphEdges,
@@ -45,6 +51,7 @@ from octopus.modules.graph.schemas import (
     NodeRelationshipOut,
     RelationshipOut,
     UpdateNodeIn,
+    UpdateRelationshipIn,
 )
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
@@ -192,8 +199,40 @@ async def create_relationship(body: CreateRelationshipIn, ctx: Member) -> Relati
         source_id=body.source_id,
         target_id=body.target_id,
         validity=body.validity,
+        context_node_id=body.context_node_id,
     )
     out: RelationshipOut = (await dispatch(ctx, cmd, handle_create_relationship)).value
+    return out
+
+
+@router.patch("/relationships/{relationship_id}", dependencies=[CsrfProtected])
+async def update_relationship(
+    relationship_id: UUID, body: UpdateRelationshipIn, request: Request, ctx: Member
+) -> RelationshipOut:
+    """Correct validity and/or context in place (fields not sent are kept). Reruns the
+    relationship rules (`cardinality_violation`, `duplicate_relationship`, ...)."""
+    cmd = UpdateRelationship(
+        relationship_id=relationship_id,
+        expected_version=parse_if_match(request),
+        **{name: getattr(body, name) for name in body.model_fields_set},
+    )
+    out: RelationshipOut = (await dispatch(ctx, cmd, handle_update_relationship)).value
+    return out
+
+
+@router.post("/relationships/{relationship_id}/delete", dependencies=[CsrfProtected])
+async def delete_relationship(
+    relationship_id: UUID, request: Request, ctx: Member, body: DeleteRelationshipIn | None = None
+) -> DeletedRelationshipOut:
+    """Hard delete for error correction (it was never true; to record that it stopped being
+    true, end it instead). Without `confirm: true`: 409 `confirmation_required`, code
+    `preview_required`."""
+    cmd = DeleteRelationship(
+        relationship_id=relationship_id,
+        expected_version=parse_if_match(request),
+        confirm=body.confirm if body else False,
+    )
+    out: DeletedRelationshipOut = (await dispatch(ctx, cmd, handle_delete_relationship)).value
     return out
 
 

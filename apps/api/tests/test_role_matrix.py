@@ -186,6 +186,18 @@ async def _relationship_cell(
             json={"valid_to": {"date": "2026-06-30", "precision": "day"}},
             headers={**actor.headers, "If-Match": f'"{rel["version"]}"'},
         )
+    if command == "graph.update_relationship":
+        return await client.patch(
+            f"{root}/relationships/{rel['id']}",
+            json={"validity": {"from": {"status": "unknown"}, "to": {"status": "unknown"}}},
+            headers={**actor.headers, "If-Match": f'"{rel["version"]}"'},
+        )
+    if command == "graph.delete_relationship":
+        return await client.post(
+            f"{root}/relationships/{rel['id']}/delete",
+            json={"confirm": True},
+            headers={**actor.headers, "If-Match": f'"{rel["version"]}"'},
+        )
     action = "archive" if command == "graph.archive_relationship" else "restore"
     return await client.post(
         f"{root}/relationships/{rel['id']}/{action}",

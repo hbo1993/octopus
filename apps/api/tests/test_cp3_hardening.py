@@ -13,7 +13,6 @@ from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from octopus.modules.commands.bus import Command, Handler, WorkspaceContext, dispatch
-from octopus.modules.graph import commands as graph_commands
 from octopus.modules.graph import queries
 from octopus.modules.graph.commands import (
     ArchiveRelationship,
@@ -299,61 +298,20 @@ async def test_neighbourhood_and_edges_cap_edge_count(
     assert len((await _edges(env, [a, b, c])).json()["edges"]) == 2
 
 
-# --- S4: migration 0007 integrity backstops ---------------------------------------------------
+# --- S4: integrity backstops ------------------------------------------------------------------
+# The 0007 partial unique index was dropped in 0016 (plan M1.4 decision 8): several active
+# same-pair rows are legitimate (other periods or contexts). The per-type duplicate policy and
+# cardinality are enforced under sorted advisory locks; test_relationship_rules.py
+# test_concurrent_reject_overlapping_one_wins and test_concurrent_cardinality_one_wins prove it.
 
 
-async def test_unique_violation_maps_to_duplicate_relationship(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    person = await env.node_type("Person")
-    a, b = await env.node(person["key"], "A"), await env.node(person["key"], "B")
-    rt = await env.rel_type()
-    first = (await env.create(rt["key"], a["id"], b["id"])).json()
-    calls = 0
-    original = graph_commands._active_duplicate  # pyright: ignore[reportPrivateUsage]
-
-    async def skip_first_check(*args: Any, **kwargs: Any) -> list[uuid.UUID]:
-        nonlocal calls
-        calls += 1
-        return [] if calls % 2 == 1 else await original(*args, **kwargs)
-
-    # The pre-check is bypassed, so only the partial unique index can catch the duplicate.
-    monkeypatch.setattr(graph_commands, "_active_duplicate", skip_first_check)
-    r = await env.create(rt["key"], a["id"], b["id"])
-    assert r.status_code == 422, r.text
-    assert r.json()["code"] == "duplicate_relationship"
-    assert r.json()["conflicting_ids"] == [first["id"]]
-    # Restore path: archive the first, create a second, then restore the first.
-    monkeypatch.setattr(graph_commands, "_active_duplicate", original)
-    archived = (await env.act(first, "archive")).json()
-    second = (await env.create(rt["key"], a["id"], b["id"])).json()
-    calls = 0
-    monkeypatch.setattr(graph_commands, "_active_duplicate", skip_first_check)
-    r = await env.act(archived, "restore")
-    assert r.status_code == 422 and r.json()["code"] == "duplicate_relationship"
-    assert r.json()["conflicting_ids"] == [second["id"]]
-
-
-async def test_partial_unique_index_rejects_second_active(env: Env, owner_db: OwnerDB) -> None:
+async def test_relationship_cannot_supersede_itself(env: Env, owner_db: OwnerDB) -> None:
     person = await env.node_type("Person")
     a, b = await env.node(person["key"], "A"), await env.node(person["key"], "B")
     rt = await env.rel_type()
     rel = (await env.create(rt["key"], a["id"], b["id"])).json()
-    ws = uuid.UUID(env.ws)
-    sql = (
-        "INSERT INTO relationship (workspace_id, relationship_type_id, source_id, target_id, "
-        "asserted_by, created_by, updated_by, lifecycle, archived_at) "
-        "VALUES (:ws, :rt, :s, :t, :u, :u, :u, CAST(:lc AS claim_lifecycle), "
-        "CASE WHEN :lc = 'archived' THEN now() END)"
-    )
-    p = {"ws": ws, "rt": rt["id"], "s": a["id"], "t": b["id"], "u": env.admin.user_id}
-    with pytest.raises(IntegrityError, match="relationship_active_unique_idx"):
-        async with owner_db.connect(ws, env.admin.user_id) as conn:
-            await conn.execute(text(sql), {**p, "lc": "active"})
-    async with owner_db.connect(ws, env.admin.user_id) as conn:  # archived rows do not count
-        await conn.execute(text(sql), {**p, "lc": "archived"})
     with pytest.raises(IntegrityError, match="relationship_not_self_superseded"):
-        async with owner_db.connect(ws, env.admin.user_id) as conn:
+        async with owner_db.connect(uuid.UUID(env.ws), env.admin.user_id) as conn:
             await conn.execute(
                 text(
                     "UPDATE relationship SET lifecycle = 'superseded', superseded_by_id = id "
@@ -361,6 +319,13 @@ async def test_partial_unique_index_rejects_second_active(env: Env, owner_db: Ow
                 ),
                 {"id": rel["id"]},
             )
+
+
+async def test_unique_index_is_gone(owner_db: OwnerDB) -> None:
+    rows = await owner_db.fetch(
+        "SELECT indexname FROM pg_indexes WHERE indexname = 'relationship_active_unique_idx'"
+    )
+    assert rows == []
 
 
 @pytest.mark.parametrize("column", ["key", "is_symmetric"])

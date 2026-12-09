@@ -86,6 +86,7 @@ export function DeleteEntityDialog({
   }
 
   const data = impact.data
+  const usedAsContext = data?.context_relationship_count ?? 0
   const hidden = data ? data.relationship_count - data.relationships.length : 0
   const mutationError = remove.error && !stale ? errorMessage(remove.error) : null
 
@@ -141,6 +142,13 @@ export function DeleteEntityDialog({
             <p className="text-muted-foreground">
               {data.evidence_count === 0 ? "Evidence: none recorded" : `Evidence: ${data.evidence_count} linked`}
             </p>
+            {usedAsContext > 0 ? (
+              <Alert role="status">
+                <AlertDescription>
+                  This entity is the context of {relationships(usedAsContext)}. Change or delete them first.
+                </AlertDescription>
+              </Alert>
+            ) : null}
           </div>
         ) : null}
 
@@ -155,7 +163,7 @@ export function DeleteEntityDialog({
           {data && !impact.error ? (
             <AlertDialogAction
               variant="destructive"
-              disabled={remove.isPending || impact.isFetching}
+              disabled={remove.isPending || impact.isFetching || usedAsContext > 0}
               onClick={(event) => {
                 event.preventDefault()
                 confirm()

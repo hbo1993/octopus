@@ -181,6 +181,19 @@ def to_columns(v: Validity | None) -> ValidityCols:
     )
 
 
+def range_bounds(cols: ValidityCols) -> tuple[dt.date | None, dt.date | None]:
+    """The ``[lower, upper)`` bounds of the stored ``validity`` daterange for these columns
+    (``None`` = infinite). Unknown and open bounds are both infinite, so a rule compared with
+    ``&&`` can never be bypassed by leaving a date unknown."""
+    lower = cols.valid_from if cols.valid_from_status == "known" else None
+    upper = (
+        cols.valid_to + dt.timedelta(days=1)
+        if cols.valid_to_status == "known" and cols.valid_to is not None
+        else None
+    )
+    return lower, upper
+
+
 def cols_of(row: Mapping[Any, Any]) -> ValidityCols:
     return ValidityCols(**{f: row[f] for f in VALIDITY_FIELDS})
 

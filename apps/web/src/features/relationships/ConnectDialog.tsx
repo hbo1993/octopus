@@ -12,7 +12,8 @@ import { Label } from "@/components/ui/label"
 import { useNodes } from "@/features/entities/api"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 
-import { relationshipErrorCode, relationshipErrorCopy, useCreateRelationship, type Relationship } from "./api"
+import { conflictLink, relationshipErrorCopy, useCreateRelationship, type Relationship } from "./api"
+import { ContextNodePicker, type ContextChoice } from "./ContextNodePicker"
 import { relationshipChoices, type Choice } from "./relationshipChoices"
 import { TypeChip } from "./TypeChip"
 import { draftOf, sameValidity, toValidity, validityProblem, type ValidityDraft } from "./validity"
@@ -91,6 +92,7 @@ function ConnectForm({
   const [chosen, setChosen] = useState<string | null>(null)
   /** Defaults to Unknown → Open-ended: it holds now, the start is not known. */
   const [validity, setValidity] = useState<ValidityDraft>(() => draftOf(null))
+  const [context, setContext] = useState<ContextChoice | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const q = useDebounced(search, SEARCH_DEBOUNCE_MS)
   const results = useNodes(workspaceId, { type: null, q, includeArchived: false }, { enabled: !preset && !target && q.trim().length > 0 })
@@ -111,6 +113,9 @@ function ConnectForm({
   )
   const choiceKey = (c: Choice) => `${c.typeKey}:${c.direction}`
   const selected = choices.find((c) => choiceKey(c) === chosen) ?? null
+  // Only types that list context types take a context node (the server rejects others: `context_not_allowed`).
+  const contextTypeIds = (selected && relTypes.data?.find((t) => t.key === selected.typeKey)?.context_types?.map((t) => t.id)) || []
+  const contextAllowed = contextTypeIds.length > 0
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -123,6 +128,7 @@ function ConnectForm({
         target_id: selected.targetId,
         // Omitted = the server's default (unknown start, open end); only a changed validity is sent.
         ...(sameValidity(validity, draftOf(null)) ? {} : { validity: toValidity(validity) }),
+        ...(contextAllowed && context ? { context_node_id: context.id } : {}),
       },
       {
         onSuccess: (relationship) => {
@@ -136,7 +142,7 @@ function ConnectForm({
 
   const error = create.error
   const inline = relationshipErrorCopy(error)
-  const duplicateId = relationshipErrorCode(error) === "duplicate_relationship" && isApiError(error) ? error.conflictingIds[0] : undefined
+  const conflict = selected ? conflictLink(error, { fromId: from.id, sourceId: selected.sourceId, targetId: selected.targetId }) : null
   const loading = relTypes.isPending
   // The from-node is only a valid target when some active type allows a self-loop for its type.
   const selfAllowed = relationshipChoices({ nodeTypeId: from.type.id, id: from.id }, { nodeTypeId: from.type.id, id: from.id }, relTypes.data ?? []).length > 0
@@ -257,6 +263,7 @@ function ConnectForm({
                       name={groupId}
                       checked={chosen === key}
                       onChange={() => {
+                        if (selected?.typeKey !== c.typeKey) setContext(null)
                         setChosen(key)
                         create.reset()
                       }}
@@ -268,6 +275,18 @@ function ConnectForm({
             </div>
           </fieldset>
         )
+      ) : null}
+
+      {contextAllowed ? (
+        <ContextNodePicker
+          workspaceId={workspaceId}
+          contextTypeIds={contextTypeIds}
+          value={context}
+          onChange={(next) => {
+            setContext(next)
+            create.reset()
+          }}
+        />
       ) : null}
 
       {target && choices.length > 0 ? (
@@ -287,18 +306,18 @@ function ConnectForm({
         <Alert variant="destructive" role="alert">
           <AlertDescription className="flex flex-col gap-1">
             <span>{inline ?? errorMessage(error)}</span>
-            {duplicateId ? (
+            {conflict ? (
               <Link
                 to="/w/$workspaceId/entities/$nodeId"
-                params={{ workspaceId, nodeId: from.id }}
-                hash={`relationship-${duplicateId}`}
+                params={{ workspaceId, nodeId: conflict.nodeId }}
+                hash={conflict.hash}
                 className="w-fit underline"
                 onClick={() => {
                   close()
-                  setTimeout(() => document.getElementById(`relationship-${duplicateId}`)?.scrollIntoView?.({ block: "center" }), 100)
+                  setTimeout(() => document.getElementById(conflict.hash)?.scrollIntoView?.({ block: "center" }), 100)
                 }}
               >
-                View the existing relationship
+                {conflict.label}
               </Link>
             ) : null}
           </AlertDescription>

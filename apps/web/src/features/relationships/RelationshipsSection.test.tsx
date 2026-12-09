@@ -65,6 +65,8 @@ function row(overrides: Partial<NodeRelationship> = {}): NodeRelationship {
     version: 3,
     validity: { from: { status: "unknown" }, to: { status: "open" } },
     ended: false,
+    context: null,
+    possible_duplicate_ids: [],
     ...overrides,
   }
 }
@@ -541,6 +543,193 @@ describe("RelationshipsSection", () => {
       await mount(pm, false)
       await screen.findByRole("group", { name: "leads" })
       expect(screen.queryByRole("button", { name: /end relationship/i })).not.toBeInTheDocument()
+    })
+  })
+
+  describe("context, edit and delete (G02, S08)", () => {
+    const PEER: NodeSummary = { id: PEER_ID, type: PERSON, display_name: "Demo Director", is_draft: false, lifecycle: "active", version: 1 } as NodeSummary
+    const reportsTo: RelationshipType = {
+      ...leads,
+      id: "77777777-7777-4777-8777-777777777773",
+      key: "reports_to",
+      label: "Reports To",
+      forward_label: "reports to",
+      inverse_label: "manages",
+      source_types: [PERSON],
+      target_types: [PERSON],
+      context_types: [PROJECT],
+      max_per_source: 1,
+      cardinality_scope: "per_context_node",
+    }
+    const nodeTypes = [
+      { ...PERSON, color: null, archived_at: null },
+      { ...PROJECT, color: "#336699", archived_at: null },
+    ]
+    const ctxRef = { id: PROJECT_ID, display_name: "Education Ontology", type: { ...PROJECT, color: "#336699" } }
+    const reportRow = (overrides: Partial<NodeRelationship> = {}) =>
+      row({
+        relationship_type: { id: reportsTo.id, key: "reports_to" },
+        label: "reports to",
+        other: { id: PEER_ID, display_name: "Demo Director", type: { ...PERSON, color: null } },
+        context: ctxRef,
+        ...overrides,
+      })
+
+    function contextSetup(rows: NodeRelationship[], extra?: (request: Request) => Response | undefined) {
+      return setup(rows, (request) => {
+        const custom = extra?.(request)
+        if (custom) return custom
+        const url = new URL(request.url)
+        if (url.pathname.endsWith("/relationship-types")) return jsonResponse([leads, peers, reportsTo])
+        if (url.pathname.endsWith("/node-types")) return jsonResponse(nodeTypes)
+        if (url.pathname.endsWith("/nodes") && request.method === "GET") {
+          if (url.searchParams.get("type") === "project") return jsonResponse({ items: [project], next_cursor: null })
+          return jsonResponse({ items: [PEER, project], next_cursor: null })
+        }
+      })
+    }
+
+    async function connectToDirector(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole("button", { name: /connect/i }))
+      await user.type(await screen.findByRole("searchbox"), "Demo")
+      await user.click(await screen.findByRole("button", { name: /Demo Director/ }))
+    }
+
+    it("connect form offers a context node only for types with context types", async () => {
+      const posts: Request[] = []
+      const fetchMock = contextSetup([], (request) => {
+        if (request.method === "POST" && new URL(request.url).pathname.endsWith("/relationships")) {
+          posts.push(request)
+          return jsonResponse({ id: REL_ID }, 201)
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await connectToDirector(user)
+      await user.click(await screen.findByRole("radio", { name: /Demo PM works with Demo Director/ }))
+      expect(screen.queryByText("Context (optional)")).not.toBeInTheDocument()
+      await user.click(screen.getByRole("radio", { name: /Demo PM reports to Demo Director/ }))
+      const picker = await screen.findByRole("group", { name: "Context (optional)" })
+      await user.type(within(picker).getByRole("searchbox"), "Edu")
+      await user.click(await within(picker).findByRole("button", { name: /Education Ontology/ }))
+      const searched = fetchMock.mock.calls.map(([r]) => new URL(r.url)).filter((u) => u.pathname.endsWith("/nodes") && u.searchParams.get("q") === "Edu")
+      expect(searched.length).toBeGreaterThan(0)
+      expect(searched.every((u) => u.searchParams.get("type") === "project")).toBe(true)
+      expect(within(picker).getByText("Education Ontology")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Connect" }))
+      await waitFor(() => expect(posts).toHaveLength(1))
+      expect(await bodyOf(posts[0])).toEqual({
+        relationship_type_key: "reports_to",
+        source_id: PM_ID,
+        target_id: PEER_ID,
+        context_node_id: PROJECT_ID,
+      })
+    })
+
+    it('row shows "in <context>"', async () => {
+      contextSetup([
+        reportRow(),
+        reportRow({ id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd2", context: { ...ctxRef, display_name: "Other Project", archived: true } }),
+      ])
+      await mount(pm, false)
+      const group = await screen.findByRole("group", { name: "reports to" })
+      expect(within(group).getAllByText("in")).toHaveLength(2)
+      expect(within(group).getByRole("link", { name: "Education Ontology" })).toHaveAttribute("href", `/w/${WS}/entities/${PROJECT_ID}`)
+      expect(within(group).getByText(/Other Project/).textContent).toContain("Other Project (archived)")
+    })
+
+    it("cardinality_violation shows the server message and links the conflicting relationship", async () => {
+      const CONFLICT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+      const detail = "At most 1 active relationship(s) of this type per source (per context node)"
+      contextSetup([], (request) => {
+        if (request.method === "POST" && new URL(request.url).pathname.endsWith("/relationships")) {
+          return jsonResponse(
+            {
+              type: "validation_failed",
+              title: "Validation failed",
+              status: 422,
+              detail,
+              code: "cardinality_violation",
+              conflicting_ids: [CONFLICT],
+              scope: "per_context_node",
+              side: "source",
+              max: 1,
+            },
+            422,
+          )
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await connectToDirector(user)
+      await user.click(await screen.findByRole("radio", { name: /Demo PM reports to Demo Director/ }))
+      await user.click(screen.getByRole("button", { name: "Connect" }))
+      const alert = await screen.findByRole("alert")
+      expect(alert).toHaveTextContent(detail)
+      const link = within(alert).getByRole("link", { name: /view the conflicting relationship/i })
+      expect(link.getAttribute("href")).toBe(`/w/${WS}/entities/${PM_ID}#relationship-${CONFLICT}`)
+    })
+
+    it("possible duplicate tag links the other relationship", async () => {
+      const OTHER = "dddddddd-dddd-4ddd-8ddd-ddddddddddd2"
+      contextSetup([reportRow({ possible_duplicate_ids: [OTHER] }), reportRow({ id: OTHER, possible_duplicate_ids: [REL_ID] })])
+      await mount(pm, false)
+      const item = (await screen.findAllByRole("listitem")).find((li) => li.id === `relationship-${REL_ID}`)!
+      const tag = within(item).getByRole("link", { name: /possible duplicate/i })
+      expect(tag.getAttribute("href")).toBe(`/w/${WS}/entities/${PM_ID}#relationship-${OTHER}`)
+    })
+
+    it("edit dialog sends only changed fields with If-Match", async () => {
+      const patches: Request[] = []
+      contextSetup([reportRow()], (request) => {
+        if (request.method === "PATCH" && request.url.endsWith(`/relationships/${REL_ID}`)) {
+          patches.push(request)
+          return jsonResponse({}, 200)
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await user.click(await screen.findByRole("button", { name: /edit relationship with demo director/i }))
+      const dialog = await screen.findByRole("dialog", { name: "Edit relationship" })
+      expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled() // nothing changed yet
+      const picker = within(dialog).getByRole("group", { name: "Context (optional)" })
+      await user.click(within(picker).getByRole("button", { name: /clear context/i }))
+      await user.click(within(dialog).getByRole("button", { name: "Save" }))
+      await waitFor(() => expect(patches).toHaveLength(1))
+      expect(patches[0].headers.get("If-Match")).toBe('"3"')
+      expect(await bodyOf(patches[0])).toEqual({ context_node_id: null })
+    })
+
+    it("delete is visually separate from end and needs confirmation", async () => {
+      const deletes: Request[] = []
+      contextSetup([reportRow()], (request) => {
+        if (request.method === "POST" && request.url.endsWith(`/relationships/${REL_ID}/delete`)) {
+          deletes.push(request)
+          return jsonResponse({ id: REL_ID }, 200)
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      const remove = await screen.findByRole("button", { name: /delete relationship with demo director/i })
+      const end = screen.getByRole("button", { name: /end relationship with demo director/i })
+      expect(remove.parentElement).not.toBe(end.parentElement)
+      await user.click(remove)
+      expect(deletes).toHaveLength(0)
+      const dialog = await screen.findByRole("alertdialog", { name: "Delete relationship (entered in error)" })
+      expect(dialog).toHaveTextContent("Use this only if it was never true. It is removed permanently.")
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus()
+      await user.click(within(dialog).getByRole("button", { name: "Delete" }))
+      await waitFor(() => expect(deletes).toHaveLength(1))
+      expect(deletes[0].headers.get("If-Match")).toBe('"3"')
+      expect(await bodyOf(deletes[0])).toEqual({ confirm: true })
+    })
+
+    it("viewer sees no Edit or Delete", async () => {
+      contextSetup([reportRow()])
+      await mount(pm, false)
+      await screen.findByRole("group", { name: "reports to" })
+      expect(screen.queryByRole("button", { name: /edit relationship/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /delete relationship/i })).not.toBeInTheDocument()
     })
   })
 })

@@ -92,7 +92,11 @@ async def test_symmetric_stored_once_and_reverse_is_duplicate(env: Env) -> None:
     person = await env.node_type("Person")
     a, b = await env.node(person["key"], "Ada"), await env.node(person["key"], "Bo")
     sym = await env.rel_type(
-        "Peer", forward_label="peer of", inverse_label="peer of", is_symmetric=True
+        "Peer",
+        forward_label="peer of",
+        inverse_label="peer of",
+        is_symmetric=True,
+        duplicate_policy="reject_overlapping",
     )
     lo, hi = sorted((a["id"], b["id"]))
     r = await env.create(sym["key"], hi, lo)
@@ -108,7 +112,7 @@ async def test_symmetric_stored_once_and_reverse_is_duplicate(env: Env) -> None:
 async def test_duplicate_rejected_with_conflicting_ids(env: Env) -> None:
     person = await env.node_type("Person")
     a, b = await env.node(person["key"], "Ada"), await env.node(person["key"], "Bo")
-    rt = await env.rel_type()
+    rt = await env.rel_type(duplicate_policy="reject_overlapping")
     first = (await env.create(rt["key"], a["id"], b["id"])).json()
     r = await env.create(rt["key"], a["id"], b["id"])
     assert r.status_code == 422 and r.json()["code"] == "duplicate_relationship"
@@ -116,7 +120,7 @@ async def test_duplicate_rejected_with_conflicting_ids(env: Env) -> None:
     # the opposite direction of a directed type is a different relationship
     assert (await env.create(rt["key"], b["id"], a["id"])).status_code == 201
     # a different type between the same pair is allowed
-    other = await env.rel_type("Mentors")
+    other = await env.rel_type("Mentors", duplicate_policy="reject_overlapping")
     assert (await env.create(other["key"], a["id"], b["id"])).status_code == 201
     # archived duplicates do not conflict; restoring one over an active one does
     archived = (await env.act(first, "archive")).json()
@@ -130,8 +134,14 @@ async def test_duplicate_rejected_with_conflicting_ids(env: Env) -> None:
 async def test_concurrent_duplicate_creates_one_wins(env: Env) -> None:
     person = await env.node_type("Person")
     a, b = await env.node(person["key"], "Ada"), await env.node(person["key"], "Bo")
-    rt = await env.rel_type()
-    sym = await env.rel_type("Peer", forward_label="p", inverse_label="p", is_symmetric=True)
+    rt = await env.rel_type(duplicate_policy="reject_overlapping")
+    sym = await env.rel_type(
+        "Peer",
+        forward_label="p",
+        inverse_label="p",
+        is_symmetric=True,
+        duplicate_policy="reject_overlapping",
+    )
     for key, pairs in (
         (rt["key"], [(a["id"], b["id"])] * 2),
         (sym["key"], [(a["id"], b["id"]), (b["id"], a["id"])]),
