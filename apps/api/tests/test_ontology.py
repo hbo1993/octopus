@@ -585,3 +585,70 @@ async def test_reserved_property_keys(env: Env) -> None:
     assert first.json()["key"] == "display_name_2"
     second = await env.add_prop(nt["id"], "Lifecycle", "short_text")
     assert second.json()["key"] == "lifecycle_2"
+
+
+# ---- CP2 security review: value hygiene, size caps, error text ------------------------------
+
+
+@pytest.mark.parametrize("bad", ["a\u0000b", "a\u0001b", "line\nbreak"])
+async def test_labels_and_options_reject_control_characters(env: Env, bad: str) -> None:
+    r = await env.post("", {"label": f"T{bad}"})
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"][0]["code"] == "invalid_characters"
+    nt = await env.create_type()
+    r = await env.add_prop(nt["id"], f"P{bad}", "short_text")
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "invalid_characters"
+    r = await env.add_prop(nt["id"], "Sel", "single_select", options=[{"label": f"O{bad}"}])
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "invalid_characters"
+    r = await env.patch(f"/{nt['id']}", {"label": f"X{bad}"}, nt["version"])
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "invalid_characters"
+    r = await env.post("", {"label": "D", "icon": f"i{bad}"})
+    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "invalid_characters"
+
+
+async def test_descriptions_allow_newlines_but_not_other_control_characters(env: Env) -> None:
+    r = await env.post("", {"label": "Multi", "description": "line1\nline2\ttab\r\n"})
+    assert r.status_code == 201, r.text
+    for bad in ("a\u0000b", "a\u0007b"):
+        r = await env.post("", {"label": "Bad", "description": bad})
+        assert r.status_code == 422, bad
+        assert r.json()["errors"][0]["code"] == "invalid_characters"
+    nt = await env.create_type("Other")
+    r = await env.add_prop(nt["id"], "P", "short_text", description="x\u0000")
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["code"] == "invalid_characters"
+
+
+async def test_constraints_are_capped_at_five_keys(env: Env) -> None:
+    nt = await env.create_type()
+    many = {f"c{i}": 1 for i in range(6)}
+    r = await env.add_prop(nt["id"], "P", "short_text", constraints=many)
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"][0]["code"] == "too_many_constraints"
+    five = {"max_length": 5, **{f"c{i}": 1 for i in range(4)}}
+    r = await env.add_prop(nt["id"], "Q", "short_text", constraints=five)
+    assert r.status_code == 422, r.text  # five keys pass the cap, then unknown keys fail
+    assert r.json()["detail"] == "Unknown constraint"
+
+
+async def test_ontology_errors_never_echo_submitted_values(env: Env) -> None:
+    s = "DistinctiveSubmitted731"
+    nt = await env.create_type()
+    cases = [
+        await env.add_prop(nt["id"], "P1", "short_text", constraints={s: 1}),
+        await env.add_prop(nt["id"], "P2", "short_text", constraints={s * 100: 1}),
+        await env.add_prop(nt["id"], "P3", "number", constraints={"min": s}),
+        await env.add_prop(nt["id"], "P4", "bogus_" + s),
+        await env.add_prop(nt["id"], "P5", "short_text", key=s),
+        await env.add_prop(nt["id"], "P6", "short_text", description=s * 1000),
+        await env.add_prop(
+            nt["id"], "P7", "single_select", options=[{"label": "A", "key": "BAD" + s}]
+        ),
+        await env.post("", {"label": s * 100}),
+        await env.post("", {"label": s, "bogus": s}),
+        await env.post("", {"label": f"{s}\u0000"}),
+        await env.post("", {"label": ["x", s]}),
+    ]
+    for r in cases:
+        assert r.status_code == 422, r.text
+        assert s not in r.text, r.text

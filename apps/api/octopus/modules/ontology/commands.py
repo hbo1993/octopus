@@ -19,13 +19,27 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
-from octopus.modules.ontology.compiler import DECIMAL_RE, MAX_DECIMAL_LENGTH, build_compiled
+from octopus.modules.ontology.compiler import (
+    DECIMAL_RE,
+    MAX_DECIMAL_LENGTH,
+    MAX_PROPERTIES,
+    build_compiled,
+)
 from octopus.modules.ontology.queries import fetch_node_type, fetch_property_def
-from octopus.modules.ontology.schemas import Datatype, OptionIn
+from octopus.modules.ontology.schemas import (
+    MAX_CONSTRAINT_KEYS,
+    Color,
+    Constraints,
+    Datatype,
+    Description,
+    Icon,
+    Label,
+    OptionIn,
+)
 from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 
 MAX_NODE_TYPES: Final = 100
-MAX_PROPERTY_DEFS: Final = 100
+MAX_PROPERTY_DEFS: Final = MAX_PROPERTIES
 MAX_OPTIONS: Final = 200
 MAX_TEXT_LENGTH: Final = 20000
 KEY_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
@@ -42,10 +56,10 @@ def to_jsonb(value: Any) -> str:
 class CreateNodeType(Command):
     name: ClassVar[str] = "ontology.create_node_type"
     key: str | None = None
-    label: str
-    description: str | None = None
-    icon: str | None = None
-    color: str | None = None
+    label: Label
+    description: Description | None = None
+    icon: Icon | None = None
+    color: Color | None = None
 
 
 class UpdateNodeType(Command):
@@ -54,10 +68,10 @@ class UpdateNodeType(Command):
     name: ClassVar[str] = "ontology.update_node_type"
     node_type_id: UUID
     expected_version: int
-    label: str | None = None
-    description: str | None = None
-    icon: str | None = None
-    color: str | None = None
+    label: Label | None = None
+    description: Description | None = None
+    icon: Icon | None = None
+    color: Color | None = None
 
 
 class ArchiveNodeType(Command):
@@ -76,13 +90,13 @@ class AddPropertyDef(Command):
     name: ClassVar[str] = "ontology.add_property_def"
     node_type_id: UUID
     key: str | None = None
-    label: str
+    label: Label
     datatype: Datatype
-    description: str | None = None
+    description: Description | None = None
     required_for_complete: bool = False
     is_personal_data: bool = False
     options: list[OptionIn] | None = None
-    constraints: dict[str, Any] | None = None
+    constraints: Constraints | None = None
 
 
 class UpdatePropertyDef(Command):
@@ -90,8 +104,8 @@ class UpdatePropertyDef(Command):
     node_type_id: UUID
     property_def_id: UUID
     expected_version: int
-    label: str | None = None
-    description: str | None = None
+    label: Label | None = None
+    description: Description | None = None
     required_for_complete: bool | None = None
     is_personal_data: bool | None = None
     display_order: int | None = None
@@ -151,8 +165,10 @@ def validate_constraints(datatype: str, constraints: dict[str, Any]) -> dict[str
         allowed = {"min", "max"}
     else:
         allowed = set()
-    if unknown := sorted(set(constraints) - allowed):
-        raise ValidationFailed(f"Unknown constraint for {datatype}: {unknown[0][:40]}")
+    if len(constraints) > MAX_CONSTRAINT_KEYS:
+        raise ValidationFailed("Too many constraints", code="too_many_constraints")
+    if set(constraints) - allowed:  # never echo the submitted name
+        raise ValidationFailed("Unknown constraint")
     if "max_length" in constraints:
         n = constraints["max_length"]
         if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_TEXT_LENGTH:

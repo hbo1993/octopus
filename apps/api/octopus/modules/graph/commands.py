@@ -24,7 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.queries import fetch_node
 from octopus.modules.graph.schemas import DisplayName
-from octopus.modules.ontology.compiler import CompiledType, PropertyInput, get_compiled
+from octopus.modules.ontology.compiler import (
+    CompiledType,
+    PropertyInput,
+    PropertyInputs,
+    PropertyPatches,
+    get_compiled,
+)
 from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 
 type Parsed = dict[str, Any]  # {"state": ..., "value": ...} as validated by the compiler
@@ -34,7 +40,7 @@ class CreateNode(Command):
     name: ClassVar[str] = "graph.create_node"
     node_type_key: str
     display_name: DisplayName
-    properties: dict[str, PropertyInput] = Field(default_factory=lambda: dict[str, PropertyInput]())
+    properties: PropertyInputs = Field(default_factory=lambda: dict[str, PropertyInput]())
 
 
 class UpdateNode(Command):
@@ -44,9 +50,7 @@ class UpdateNode(Command):
     node_id: UUID
     expected_version: int
     display_name: DisplayName | None = None
-    properties: dict[str, PropertyInput | None] = Field(
-        default_factory=lambda: dict[str, PropertyInput | None]()
-    )
+    properties: PropertyPatches = Field(default_factory=lambda: dict[str, PropertyInput | None]())
 
 
 class ArchiveNode(Command):
@@ -234,11 +238,10 @@ async def _apply(
     def_id: UUID,
 ) -> bool:
     """Apply one property change; returns True if anything changed."""
-    ws = _ws(ctx)
     if wanted is None:  # clear to unknown
         if current is None:
             return False
-        await _set_lifecycle(session, ws, current["id"], "archived", None)
+        await _set_lifecycle(session, ctx, current["id"], "archived", None)
         return True
     if (
         current is not None
@@ -255,21 +258,25 @@ async def _apply(
     new_id = await _insert_value(
         session, ctx, node_id, def_id, wanted, lifecycle="archived", version=current["version"] + 1
     )
-    await _set_lifecycle(session, ws, current["id"], "superseded", new_id)
-    await _set_lifecycle(session, ws, new_id, "active", None)
+    await _set_lifecycle(session, ctx, current["id"], "superseded", new_id)
+    await _set_lifecycle(session, ctx, new_id, "active", None)
     return True
 
 
 async def _set_lifecycle(
-    session: AsyncSession, ws: UUID, value_id: UUID, lifecycle: str, superseded_by: UUID | None
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    value_id: UUID,
+    lifecycle: str,
+    superseded_by: UUID | None,
 ) -> None:
     await session.execute(
         text(
             "UPDATE property_value SET lifecycle = CAST(:lc AS claim_lifecycle), "
-            "superseded_by_id = :sup, updated_at = now() "
+            "superseded_by_id = :sup, updated_at = now(), updated_by = :uid "
             "WHERE workspace_id = :ws AND id = :id"
         ),
-        {"lc": lifecycle, "sup": superseded_by, "ws": ws, "id": value_id},
+        {"lc": lifecycle, "sup": superseded_by, "uid": ctx.user_id, "ws": _ws(ctx), "id": value_id},
     )
 
 

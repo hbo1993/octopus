@@ -115,4 +115,4 @@ class OwnerDB:
 
 
 def make_owner_db(url: str) -> OwnerDB:
-    return OwnerDB(create_async_engine(url))
+    return OwnerDB(create_async_engine(url, hide_parameters=True))

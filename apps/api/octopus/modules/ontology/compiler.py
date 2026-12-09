@@ -20,6 +20,7 @@ from uuid import UUID
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     TypeAdapter,
@@ -33,7 +34,8 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.ontology.models import node_type, property_def
-from octopus.platform.errors import NotFound, ValidationFailed
+from octopus.platform.errors import NotFound, ValidationFailed, safe_loc_part
+from octopus.platform.text import has_invalid_characters
 
 Datatype = Literal[
     "short_text",
@@ -50,6 +52,7 @@ DEFAULT_MAX_LENGTH: Final = {"short_text": 500, "long_text": 20000}
 MAX_URL_LENGTH: Final = 2048
 MAX_DECIMAL_LENGTH: Final = 40
 CACHE_SIZE: Final = 256
+MAX_PROPERTIES: Final = 100  # property keys per node write (and property definitions per type)
 
 DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 _DATE_RE: Final = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -94,6 +97,17 @@ class NoneInput(BaseModel):
 
 
 PropertyInput = Annotated[ValueInput | EmptyInput | NoneInput, Field(discriminator="state")]
+
+
+def _cap_properties(value: Any) -> Any:
+    # Runs before per-item validation so an oversized map is never processed item by item.
+    if isinstance(value, dict) and len(cast("dict[Any, Any]", value)) > MAX_PROPERTIES:
+        raise PydanticCustomError("too_many_properties", "Too many properties.")
+    return cast("Any", value)
+
+
+PropertyInputs = Annotated[dict[str, PropertyInput], BeforeValidator(_cap_properties)]
+PropertyPatches = Annotated[dict[str, PropertyInput | None], BeforeValidator(_cap_properties)]
 _INPUT_ADAPTER: Final[TypeAdapter[ValueInput | EmptyInput | NoneInput]] = TypeAdapter(PropertyInput)
 
 # A checker returns an error code, or None when the value conforms.
@@ -118,10 +132,30 @@ def _decimal(value: Any) -> tuple[Decimal | None, str | None]:
     return Decimal(value), None
 
 
+def canonical_decimal(value: str) -> str:
+    """Canonical form of a string matching DECIMAL_RE: no leading or trailing zeros, no -0."""
+    negative = value.startswith("-")
+    whole, _, fraction = (value[1:] if negative else value).partition(".")
+    whole = whole.lstrip("0") or "0"
+    fraction = fraction.rstrip("0")
+    out = f"{whole}.{fraction}" if fraction else whole
+    return f"-{out}" if negative and out != "0" else out
+
+
+_NORMALIZERS: Final[dict[str, Callable[[Any], Any]]] = {
+    "number": canonical_decimal,
+    "percentage": canonical_decimal,
+}
+
+
 def _check_text(datatype: str) -> Checker:
     def check(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | None:
         if not isinstance(value, str):
             return "invalid_type"
+        if has_invalid_characters(value, multiline=datatype == "long_text"):
+            return "invalid_characters"
+        if not value.strip():
+            return "use_empty_state"
         limit = constraints.get("max_length", DEFAULT_MAX_LENGTH[datatype])
         if isinstance(limit, int) and not isinstance(limit, bool) and len(value) > limit:
             return "too_long"
@@ -201,6 +235,8 @@ def _check_multi(value: Any, _: Mapping[str, Any], ctx: _Ctx) -> str | None:
     keys: list[Any] = list(value)  # pyright: ignore[reportUnknownArgumentType]
     if not all(isinstance(k, str) for k in keys):
         return "invalid_type"
+    if not keys:
+        return "use_empty_state"
     if len(set(keys)) != len(keys):
         return "duplicate_option"
     prior: Any = ctx.existing
@@ -217,12 +253,16 @@ def _check_url(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
         return "invalid_type"
     if len(value) > MAX_URL_LENGTH:
         return "too_long"
+    if not value.strip():
+        return "use_empty_state"
     if value != value.strip() or any(c.isspace() or ord(c) < 32 for c in value):
         return "invalid_url"
     try:
         parts = urlsplit(value)
         host = parts.hostname
     except ValueError:
+        return "invalid_url"
+    if "@" in parts.netloc:  # userinfo (credentials in the URL) is never accepted
         return "invalid_url"
     if parts.scheme.lower() not in ("http", "https") or not host:
         return "invalid_url"
@@ -253,12 +293,19 @@ _MESSAGES: Final = {
     "unknown_option": "Option does not exist.",
     "deprecated_option": "Option is deprecated and cannot be newly selected.",
     "duplicate_option": "Options must be distinct.",
-    "invalid_url": "URL must be http or https.",
+    "invalid_url": "URL must be http or https without credentials.",
+    "invalid_characters": "Text contains invalid characters.",
+    "use_empty_state": "Use the empty state instead of an empty value.",
 }
 
 
 def _error(loc: list[str], code: str) -> dict[str, Any]:
-    return {"loc": ["properties", *loc], "code": code, "msg": _MESSAGES.get(code, code)}
+    # Keys are user input: echo only short plain ones (see safe_loc_part).
+    return {
+        "loc": ["properties", *(safe_loc_part(part) for part in loc)],
+        "code": code,
+        "msg": _MESSAGES.get(code, code),
+    }
 
 
 Mode = Literal["draft", "complete"]
@@ -304,6 +351,8 @@ def _field_validator(spec: PropertyDefSpec, options: Mapping[str, OptionSpec]) -
             code = checker(parsed.value, spec.constraints, _Ctx(options, existing.get(spec.key)))
             if code is not None:
                 raise PydanticCustomError(code, _MESSAGES.get(code, code))  # pyright: ignore[reportArgumentType]
+            if (normalize := _NORMALIZERS.get(spec.datatype)) is not None:
+                return parsed.model_copy(update={"value": normalize(parsed.value)})
         return parsed
 
     return AfterValidator(check)
@@ -406,10 +455,11 @@ def _translate(exc: ValidationError) -> list[dict[str, Any]]:
             code, where = "required", [loc[0]]
         else:
             code, where = "invalid_input", [loc[0]]
-        if tuple(where) in seen:
+        entry = _error(where, code)
+        if tuple(entry["loc"]) in seen:
             continue
-        seen.add(tuple(where))
-        out.append(_error(where, code))
+        seen.add(tuple(entry["loc"]))
+        out.append(entry)
     return out
 
 

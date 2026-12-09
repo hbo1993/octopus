@@ -29,7 +29,7 @@ _SET_WORKSPACE = text("SELECT set_config('app.workspace_id', :workspace_id, true
 def configure(url: str) -> AsyncEngine:
     """(Re)configure the application engine. Must connect as a non-owner, non-BYPASSRLS role."""
     global _engine
-    _engine = create_async_engine(url, pool_pre_ping=True)
+    _engine = create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
     return _engine
 
 
@@ -38,7 +38,9 @@ def app_engine() -> AsyncEngine:
     if _engine is None:
         from octopus.platform.config import get_settings
 
-        _engine = create_async_engine(get_settings().database_url_app, pool_pre_ping=True)
+        _engine = create_async_engine(
+            get_settings().database_url_app, pool_pre_ping=True, hide_parameters=True
+        )
     return _engine
 
 

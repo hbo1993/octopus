@@ -3,16 +3,38 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
+
+from octopus.platform.text import NoControl, NoControlMultiline
 
 Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
-Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-Description = Annotated[str, StringConstraints(max_length=2000)]
-Icon = Annotated[str, StringConstraints(max_length=64)]
-Color = Annotated[str, StringConstraints(max_length=32)]
+Label = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120), NoControl
+]
+Description = Annotated[str, StringConstraints(max_length=2000), NoControlMultiline]
+Icon = Annotated[str, StringConstraints(max_length=64), NoControl]
+Color = Annotated[str, StringConstraints(max_length=32), NoControl]
+MAX_CONSTRAINT_KEYS = 5
+
+
+def _cap_constraints(value: Any) -> Any:
+    if isinstance(value, dict) and len(cast("dict[Any, Any]", value)) > MAX_CONSTRAINT_KEYS:
+        raise PydanticCustomError("too_many_constraints", "Too many constraints.")
+    return cast("Any", value)
+
+
+Constraints = Annotated[dict[str, Any], BeforeValidator(_cap_constraints)]
 # Datatypes offered in CP2 (the DB CHECK lists all twelve; the rest arrive in M1.2/M1.4).
 Datatype = Literal[
     "short_text",
@@ -67,7 +89,7 @@ class AddPropertyDefIn(_In):
     required_for_complete: bool = False
     is_personal_data: bool = False
     options: list[OptionIn] | None = Field(default=None, max_length=200)
-    constraints: dict[str, Any] | None = None
+    constraints: Constraints | None = None
 
 
 class UpdatePropertyDefIn(_In):

@@ -21,7 +21,7 @@ def _run(connection: Connection) -> None:
 
 
 async def _run_online() -> None:
-    engine = create_async_engine(Settings().database_url_migrator)
+    engine = create_async_engine(Settings().database_url_migrator, hide_parameters=True)
     async with engine.connect() as conn:
         await conn.run_sync(_run)
         await conn.commit()

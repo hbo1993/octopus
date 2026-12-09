@@ -125,7 +125,7 @@ async def test_editor_creates_node_with_valid_properties(env: Env, stake: dict[s
     assert node["claim"]["origin"] == "manual"
     assert node["claim"]["distribution"] == "standard"
     assert node["claim"]["asserted_by"] == str(env.editor.user_id)
-    assert node["properties"]["budget"]["value"] == "12.50"
+    assert node["properties"]["budget"]["value"] == "12.5"  # canonical decimal
     assert node["properties"]["active"]["value"] is True
     assert "stage" not in node["properties"]  # unknown properties are absent
     got = (await env.get(node["id"])).json()
@@ -628,3 +628,218 @@ async def test_create_node_cannot_choose_option_deprecated_in_flight(
     r = await task
     assert r.status_code == 422
     assert r.json()["errors"][0]["code"] == "deprecated_option"
+
+
+# ---- CP2 security review: value hygiene, size caps, error text ------------------------------
+
+BAD_TEXT = ["\u0000", "a\u0000b", "a\u0001b", "a\u001fb", "line\nbreak", "tab\there"]
+
+
+@pytest.mark.parametrize("bad", BAD_TEXT)
+async def test_display_name_rejects_control_characters(
+    env: Env, stake: dict[str, Any], bad: str
+) -> None:
+    r = await env.create(stake["key"], f"Ada{bad}")
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"][0]["code"] == "invalid_characters"
+    ok = (await env.create(stake["key"], "Clean")).json()
+    r = await env.patch(ok["id"], {"display_name": f"Bob{bad}"}, 1)
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"][0]["code"] == "invalid_characters"
+
+
+async def test_text_property_values_reject_control_characters(
+    env: Env, stake: dict[str, Any]
+) -> None:
+    for bad in ("a\u0000b", "a\u0001b", "x\ny"):
+        r = await env.create(stake["key"], "T", {"title": val(bad)})
+        assert r.status_code == 422, r.text
+        errs = r.json()["errors"]
+        assert [(e["loc"], e["code"]) for e in errs] == [
+            (["properties", "title", "value"], "invalid_characters")
+        ]
+    long = await env.make_type("Memo", [{"label": "Body", "datatype": "long_text"}])
+    r = await env.create(long["key"], "M", {"body": val("line1\nline2\tx\r\n")})
+    assert r.status_code == 201, r.text
+    r = await env.create(long["key"], "M2", {"body": val("a\u0000b")})
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["code"] == "invalid_characters"
+
+
+async def test_search_and_filter_params_reject_control_characters(
+    env: Env, stake: dict[str, Any]
+) -> None:
+    for params in ({"q": "a\u0000b"}, {"type": "a\u0000b"}):
+        r = await env.list(**params)
+        assert r.status_code == 422, r.text
+    r = await env.create("a\u0000b", "X")
+    assert r.status_code == 422
+
+
+async def test_properties_map_is_capped(env: Env, stake: dict[str, Any]) -> None:
+    many = {f"k{i}": NONE for i in range(101)}
+    r = await env.create(stake["key"], "Many", many)
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["code"] == "too_many_properties"
+    node = (await env.create(stake["key"], "Ok")).json()
+    r = await env.patch(node["id"], {"properties": many}, 1)
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["code"] == "too_many_properties"
+    # exactly at the cap still reaches property validation (unknown keys), not the cap error
+    r = await env.create(stake["key"], "Cap", {f"k{i}": NONE for i in range(100)})
+    assert r.status_code == 422
+    assert {e["code"] for e in r.json()["errors"]} == {"unknown_property"}
+
+
+async def test_unknown_key_errors_do_not_echo_long_keys(env: Env, stake: dict[str, Any]) -> None:
+    long_key = "q" * 4000
+    r = await env.create(stake["key"], "L", {long_key: NONE, "bad key!": NONE})
+    assert r.status_code == 422
+    assert long_key not in r.text and "bad key" not in r.text
+    for e in r.json()["errors"]:
+        assert e["code"] == "unknown_property"
+        assert all(len(part) <= 63 for part in e["loc"])
+    # also at the envelope level (request validation, before the compiler runs)
+    r = await env.create(stake["key"], "L", {long_key: {"state": "bogus"}})
+    assert r.status_code == 422
+    assert long_key not in r.text
+    assert all(len(part) <= 63 for e in r.json()["errors"] for part in e["loc"])
+
+
+async def test_error_bodies_never_contain_submitted_values(env: Env, stake: dict[str, Any]) -> None:
+    s = "DistinctiveSubmitted731"
+    node = (await env.create(stake["key"], "N")).json()
+    bodies: list[Any] = [
+        {"node_type_key": stake["key"], "display_name": "N", "properties": {"title": {"state": s}}},
+        {"node_type_key": stake["key"], "display_name": "N", "properties": {"title": s}},
+        {"node_type_key": stake["key"], "display_name": "N", "properties": {"title": [s]}},
+        {"node_type_key": stake["key"], "display_name": s * 100},
+        {"node_type_key": s, "display_name": 5},
+        {"node_type_key": stake["key"], "display_name": "N", "properties": {s * 5: NONE}},
+        {"node_type_key": stake["key"], "display_name": "N", "properties": {"title": val(s * 300)}},
+        {"node_type_key": stake["key"], "display_name": "N", "properties": {"budget": val(s)}},
+        {"node_type_key": stake["key"], "display_name": "N", "unknown_field": s},
+        {"node_type_key": stake["key"], "display_name": f"{s}\u0000"},
+    ]
+    for body in bodies:
+        r = await env.client.post(f"{env.root}/nodes", json=body, headers=env.editor.headers)
+        assert r.status_code == 422, r.text
+        for err in r.json()["errors"]:
+            assert set(err) == {"loc", "code", "msg"}
+            assert s not in err["msg"] and s not in err["code"]
+            assert all(len(p) <= 63 and s not in p for p in err["loc"] if p != "unknown_field")
+        assert s not in r.json().get("detail", "")
+    r = await env.patch(node["id"], {"properties": {"title": {"state": s}}}, 1)
+    assert r.status_code == 422 and s not in r.text
+    r = await env.client.post(
+        f"{env.root}/nodes", content=f'{{"a": {s}', headers=env.editor.headers
+    )
+    assert r.status_code == 422 and s not in r.text
+
+
+async def test_numbers_are_canonicalized_and_noop_on_same_value(
+    env: Env, stake: dict[str, Any], owner_db: OwnerDB
+) -> None:
+    node = (await env.create(stake["key"], "Dec", {"budget": val("007.50")})).json()
+    assert node["properties"]["budget"]["value"] == "7.5"
+    stored = await owner_db.fetch(
+        "SELECT value FROM property_value WHERE node_id = :n",
+        {"n": uuid.UUID(node["id"])},
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert stored == [{"value": "7.5"}]
+    for same in ("7.50", "07.5", "7.5000"):
+        r = await env.patch(node["id"], {"properties": {"budget": val(same)}}, 1)
+        assert r.status_code == 200, r.text
+        assert r.json()["version"] == 1, same  # no-op: canonical values are equal
+        assert r.json()["properties"]["budget"]["value"] == "7.5"
+    r = await env.patch(node["id"], {"properties": {"budget": val("-0.0")}}, 1)
+    assert r.json()["properties"]["budget"]["value"] == "0"
+    assert r.json()["version"] == 2
+    r = await env.patch(node["id"], {"properties": {"budget": val("0")}}, 2)
+    assert r.json()["version"] == 2
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "     "])
+async def test_empty_text_value_must_use_empty_state(
+    env: Env, stake: dict[str, Any], bad: str
+) -> None:
+    r = await env.create(stake["key"], "E", {"title": val(bad)})
+    assert r.status_code == 422
+    assert r.json()["errors"] == [
+        {
+            "loc": ["properties", "title", "value"],
+            "code": "use_empty_state",
+            "msg": r.json()["errors"][0]["msg"],
+        }
+    ]
+    assert (await env.create(stake["key"], "E2", {"title": EMPTY})).status_code == 201
+
+
+async def test_empty_multi_select_must_use_empty_state(env: Env) -> None:
+    t = await env.make_type(
+        "Tagged",
+        [{"label": "Tags", "datatype": "multi_select", "options": [{"label": "A"}]}],
+    )
+    r = await env.create(t["key"], "T", {"tags": val([])})
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["code"] == "use_empty_state"
+    assert (await env.create(t["key"], "T2", {"tags": EMPTY})).status_code == 201
+    assert (await env.create(t["key"], "T3", {"tags": val(["a"])})).status_code == 201
+
+
+async def test_url_with_userinfo_is_rejected(env: Env) -> None:
+    t = await env.make_type("Linked", [{"label": "Site", "datatype": "url"}])
+    for bad in ("https://user:pw@example.test/", "https://user@example.test/", "https://@x.test/"):
+        r = await env.create(t["key"], "U", {"site": val(bad)})
+        assert r.status_code == 422, bad
+        assert r.json()["errors"][0]["code"] == "invalid_url"
+        assert "pw" not in r.text
+    assert (
+        await env.create(t["key"], "U", {"site": val("https://example.test/a@b")})
+    ).status_code == 201
+
+
+async def test_lifecycle_changes_stamp_updated_by_and_at(
+    env: Env, stake: dict[str, Any], owner_db: OwnerDB
+) -> None:
+    node = (
+        await env.create(
+            stake["key"], "Stamp", {"title": val("A"), "budget": val("1")}, who="admin"
+        )
+    ).json()
+    r = await env.patch(
+        node["id"], {"properties": {"title": val("B"), "budget": None}}, 1, who="editor"
+    )
+    assert r.status_code == 200, r.text
+    rows = await owner_db.fetch(
+        "SELECT pv.lifecycle, pv.created_by, pv.updated_by, pv.updated_at, pv.created_at, pd.key "
+        "FROM property_value pv JOIN property_def pd ON pd.workspace_id = pv.workspace_id "
+        "AND pd.id = pv.property_def_id WHERE pv.node_id = :n ORDER BY pd.key, pv.lifecycle",
+        {"n": uuid.UUID(node["id"])},
+        workspace_id=uuid.UUID(env.ws),
+    )
+    changed = [x for x in rows if x["lifecycle"] in ("superseded", "archived")]
+    assert {x["lifecycle"] for x in changed} == {"superseded", "archived"}
+    for row in changed:
+        assert row["created_by"] == env.admin.user_id
+        assert row["updated_by"] == env.editor.user_id
+        assert row["updated_at"] > row["created_at"]
+
+
+async def test_lone_surrogates_are_422_not_500(env: Env, stake: dict[str, Any]) -> None:
+    import json
+
+    headers = {**env.editor.headers, "Content-Type": "application/json"}
+    for body in (
+        {"node_type_key": stake["key"], "display_name": "x\ud800y"},
+        {
+            "node_type_key": stake["key"],
+            "display_name": "ok",
+            "properties": {"title": val("a\ud800")},
+        },
+    ):
+        raw = json.dumps(body)  # ensure_ascii keeps the surrogate as a \ud800 escape
+        r = await env.client.post(f"{env.root}/nodes", content=raw, headers=headers)
+        assert r.status_code == 422, r.text
+        assert r.json()["errors"][0]["code"] == "invalid_characters"

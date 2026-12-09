@@ -322,3 +322,50 @@ def test_complete_mode_requires_required_properties() -> None:
         compiled.validate_inputs({}, mode="complete")
     assert exc.value.extra["errors"][0]["code"] == "required"
     compiled.validate_inputs({"title": {"state": "none"}}, mode="complete")
+
+
+@pytest.mark.parametrize(
+    ("datatype", "raw", "canonical"),
+    [
+        ("number", "007", "7"),
+        ("number", "-0", "0"),
+        ("number", "-0.0", "0"),
+        ("number", "-00.00", "0"),
+        ("number", "1.50", "1.5"),
+        ("number", "2.0", "2"),
+        ("number", "0.0", "0"),
+        ("number", "00.5", "0.5"),
+        ("number", "-0.50", "-0.5"),
+        ("number", "100", "100"),
+        ("number", "10.010", "10.01"),
+        ("percentage", "100.0", "100"),
+        ("percentage", "007.50", "7.5"),
+        ("percentage", "-0", "0"),
+    ],
+)
+def test_decimals_are_canonicalized(datatype: str, raw: str, canonical: str) -> None:
+    compiled = compile_validator(TYPE_ID, [_spec("p", datatype)])
+    out = compiled.validate_inputs({"p": {"state": "value", "value": raw}})["p"]
+    assert out is not None and out.model_dump() == {"state": "value", "value": canonical}
+
+
+def test_text_values_are_not_canonicalized() -> None:
+    compiled = compile_validator(TYPE_ID, [_spec("p", "short_text")])
+    out = compiled.validate_inputs({"p": {"state": "value", "value": "007.50"}})["p"]
+    assert out is not None and out.model_dump()["value"] == "007.50"
+
+
+def test_unknown_key_errors_do_not_echo_long_or_odd_keys() -> None:
+    compiled = compile_validator(TYPE_ID, [_spec("p", "short_text")])
+    long_key = "k" * 5000
+    odd_key = "Bad Key\u0000!"
+    with pytest.raises(ValidationFailed) as exc:
+        compiled.validate_inputs(
+            {long_key: {"state": "none"}, odd_key: {"state": "none"}, "ok_key": {"state": "none"}}
+        )
+    errors = exc.value.extra["errors"]
+    assert {e["code"] for e in errors} == {"unknown_property"}
+    text = str(errors)
+    assert long_key not in text and "Bad Key" not in text
+    assert all(len(part) <= 63 for e in errors for part in e["loc"])
+    assert any(e["loc"] == ["properties", "ok_key"] for e in errors)  # legitimate key is kept

@@ -16,6 +16,7 @@ from octopus.modules.ontology.api import router as ontology_router
 from octopus.modules.workspaces.api import router as workspaces_router
 from octopus.platform import db
 from octopus.platform.access_log import install_access_log_filter
+from octopus.platform.body_limit import BodySizeLimitMiddleware
 from octopus.platform.config import Settings, configure_settings, get_settings
 from octopus.platform.errors import install_error_handlers
 
@@ -46,6 +47,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         same_site="lax",
         https_only=settings.cookie_secure,
     )
+
+    app.add_middleware(BodySizeLimitMiddleware)
 
     @app.middleware("http")
     async def request_id(  # pyright: ignore[reportUnusedFunction]

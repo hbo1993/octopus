@@ -15,7 +15,8 @@
    "state": "value",
    "value": ""
   },
-  "valid": true
+  "valid": false,
+  "code": "use_empty_state"
  },
  {
   "datatype": "short_text",
@@ -115,7 +116,8 @@
    "state": "value",
    "value": ""
   },
-  "valid": true
+  "valid": false,
+  "code": "use_empty_state"
  },
  {
   "datatype": "long_text",
@@ -1218,7 +1220,8 @@
    "state": "value",
    "value": []
   },
-  "valid": true
+  "valid": false,
+  "code": "use_empty_state"
  },
  {
   "datatype": "multi_select",
@@ -1584,5 +1587,247 @@
   },
   "valid": false,
   "code": "invalid_date"
+ },
+ {
+  "datatype": "short_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "   "
+  },
+  "valid": false,
+  "code": "use_empty_state"
+ },
+ {
+  "datatype": "short_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "  padded  "
+  },
+  "valid": true
+ },
+ {
+  "datatype": "short_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "a\u0000b"
+  },
+  "valid": false,
+  "code": "invalid_characters"
+ },
+ {
+  "datatype": "short_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "a\u0001b"
+  },
+  "valid": false,
+  "code": "invalid_characters"
+ },
+ {
+  "datatype": "short_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "line1\nline2"
+  },
+  "valid": false,
+  "code": "invalid_characters"
+ },
+ {
+  "datatype": "short_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "tab\there"
+  },
+  "valid": false,
+  "code": "invalid_characters"
+ },
+ {
+  "datatype": "long_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": " \n\t "
+  },
+  "valid": false,
+  "code": "use_empty_state"
+ },
+ {
+  "datatype": "long_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "line1\nline2\tx\r\n"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "long_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "a\u0000b"
+  },
+  "valid": false,
+  "code": "invalid_characters"
+ },
+ {
+  "datatype": "long_text",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "a\u001fb"
+  },
+  "valid": false,
+  "code": "invalid_characters"
+ },
+ {
+  "datatype": "multi_select",
+  "constraints": {},
+  "options": [
+   {
+    "key": "fde",
+    "label": "FDE",
+    "order": 1,
+    "deprecated": false
+   },
+   {
+    "key": "pm",
+    "label": "PM",
+    "order": 2,
+    "deprecated": false
+   },
+   {
+    "key": "legacy",
+    "label": "Legacy",
+    "order": 3,
+    "deprecated": true
+   }
+  ],
+  "input": {
+   "state": "value",
+   "value": [
+    "pm"
+   ]
+  },
+  "valid": true
+ },
+ {
+  "datatype": "url",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": ""
+  },
+  "valid": false,
+  "code": "use_empty_state"
+ },
+ {
+  "datatype": "url",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "   "
+  },
+  "valid": false,
+  "code": "use_empty_state"
+ },
+ {
+  "datatype": "url",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "https://user:pass@example.test/"
+  },
+  "valid": false,
+  "code": "invalid_url"
+ },
+ {
+  "datatype": "url",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "https://user@example.test/"
+  },
+  "valid": false,
+  "code": "invalid_url"
+ },
+ {
+  "datatype": "url",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "https://@example.test/"
+  },
+  "valid": false,
+  "code": "invalid_url"
+ },
+ {
+  "datatype": "number",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "007"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "number",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "-0"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "number",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "-0.0"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "number",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "1.50"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "number",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "2.0"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "percentage",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "007.50"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "percentage",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "-0"
+  },
+  "valid": true
  }
 ]

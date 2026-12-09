@@ -22,6 +22,7 @@ from octopus.modules.graph.schemas import (
 )
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import NotFound, ValidationFailed
+from octopus.platform.text import has_invalid_characters
 
 MAX_QUERY_LENGTH = 200
 
@@ -39,6 +40,8 @@ def decode_cursor(cursor: str) -> tuple[str, UUID]:
             raise ValueError
         name, ident = data["n"], data["i"]
         if not isinstance(name, str) or not isinstance(ident, str) or len(name) > 300:
+            raise ValueError
+        if has_invalid_characters(name):
             raise ValueError
         return name, UUID(ident)
     except (ValueError, TypeError, AttributeError, binascii.Error):

@@ -8,9 +8,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from octopus.modules.ontology.compiler import PropertyInput
+from octopus.modules.ontology.compiler import PropertyInput, PropertyInputs, PropertyPatches
+from octopus.platform.text import NoControl
 
-DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+DisplayName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300), NoControl
+]
 Lifecycle = Literal["active", "archived"]
 
 
@@ -19,18 +22,16 @@ class _In(BaseModel):
 
 
 class CreateNodeIn(_In):
-    node_type_key: Annotated[str, StringConstraints(max_length=63)]
+    node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName
-    properties: dict[str, PropertyInput] = Field(default_factory=lambda: dict[str, PropertyInput]())
+    properties: PropertyInputs = Field(default_factory=lambda: dict[str, PropertyInput]())
 
 
 class UpdateNodeIn(_In):
     """Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep."""
 
     display_name: DisplayName | None = None
-    properties: dict[str, PropertyInput | None] = Field(
-        default_factory=lambda: dict[str, PropertyInput | None]()
-    )
+    properties: PropertyPatches = Field(default_factory=lambda: dict[str, PropertyInput | None]())
 
 
 class TypeRef(BaseModel):

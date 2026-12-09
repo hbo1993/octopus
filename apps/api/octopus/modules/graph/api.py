@@ -23,6 +23,7 @@ from octopus.modules.graph.schemas import CreateNodeIn, NodeOut, NodePage, Updat
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
 from octopus.platform.http import parse_if_match
+from octopus.platform.text import NoControl
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["graph"])
 
@@ -33,11 +34,11 @@ router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["graph"])
 @router.get("/nodes")
 async def list_nodes(
     ctx: Member,
-    type: Annotated[str | None, Query(max_length=63)] = None,
-    q: Annotated[str | None, Query()] = None,
+    type: Annotated[str | None, Query(max_length=63), NoControl] = None,
+    q: Annotated[str | None, Query(max_length=200), NoControl] = None,
     include_archived: Annotated[bool, Query()] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    cursor: Annotated[str | None, Query(max_length=600)] = None,
+    cursor: Annotated[str | None, Query(max_length=600), NoControl] = None,
 ) -> NodePage:
     return await queries.list_nodes(
         ctx, type_key=type, q=q, include_archived=include_archived, limit=limit, cursor=cursor
