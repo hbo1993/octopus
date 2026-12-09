@@ -11,6 +11,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from octopus.modules.identity.api import auth_router, me_router
 from octopus.modules.identity.oidc import OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE, OidcClient
+from octopus.modules.ontology.api import router as ontology_router
 from octopus.modules.workspaces.api import router as workspaces_router
 from octopus.platform import db
 from octopus.platform.access_log import install_access_log_filter
@@ -62,4 +63,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(me_router)
     app.include_router(workspaces_router)
+    app.include_router(ontology_router)
     return app

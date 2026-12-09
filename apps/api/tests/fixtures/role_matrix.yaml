@@ -1,6 +1,8 @@
-# Command x role matrix for CP1 commands, transcribed from docs/PRODUCT_SPEC.md §4.2
+# Command x role matrix, transcribed from docs/PRODUCT_SPEC.md §4.2
 # ("Membership, roles, governance settings ... — admin only"; workspace creation is an
-# organization-level permission held outside any workspace). Product-owner reviewed source.
+# organization-level permission held outside any workspace; schema/ontology changes are admin
+# only). Product-owner reviewed source. The ontology.* rows (admin only, ai: confirmation, i.e.
+# AI may only act behind explicit preview and confirmation) were confirmed by the product owner.
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -29,6 +31,42 @@ commands:
   membership.remove:
     requires: workspace_role
     ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.create_node_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.update_node_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.archive_node_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.restore_node_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.add_property_def:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.update_property_def:
+    requires: workspace_role
+    ai: confirmation
     viewer: deny
     editor: deny
     admin: allow

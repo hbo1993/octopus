@@ -1,0 +1,122 @@
+"""Ontology HTTP schemas (strict: unknown fields, including `key` on update, are rejected)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Description = Annotated[str, StringConstraints(max_length=2000)]
+Icon = Annotated[str, StringConstraints(max_length=64)]
+Color = Annotated[str, StringConstraints(max_length=32)]
+# Datatypes offered in CP2 (the DB CHECK lists all twelve; the rest arrive in M1.2/M1.4).
+Datatype = Literal[
+    "short_text",
+    "long_text",
+    "number",
+    "percentage",
+    "boolean",
+    "date",
+    "single_select",
+    "multi_select",
+    "url",
+]
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class OptionIn(_In):
+    key: Key | None = None
+    label: Label
+
+
+class CreateNodeTypeIn(_In):
+    key: Key | None = None
+    label: Label
+    description: Description | None = None
+    icon: Icon | None = None
+    color: Color | None = None
+
+
+class UpdateNodeTypeIn(_In):
+    label: Label | None = None
+    description: Description | None = None
+    icon: Icon | None = None
+    color: Color | None = None
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> UpdateNodeTypeIn:
+        if not self.model_fields_set:
+            raise ValueError("at least one field is required")
+        if "label" in self.model_fields_set and self.label is None:
+            raise ValueError("label cannot be cleared")
+        return self
+
+
+class AddPropertyDefIn(_In):
+    key: Key | None = None
+    label: Label
+    datatype: Datatype
+    description: Description | None = None
+    required_for_complete: bool = False
+    is_personal_data: bool = False
+    options: list[OptionIn] | None = Field(default=None, max_length=200)
+    constraints: dict[str, Any] | None = None
+
+
+class UpdatePropertyDefIn(_In):
+    label: Label | None = None
+    description: Description | None = None
+    required_for_complete: bool | None = None
+    is_personal_data: bool | None = None
+    display_order: Annotated[int, Field(ge=0, le=10000)] | None = None
+    add_options: list[OptionIn] = Field(default_factory=lambda: list[OptionIn](), max_length=200)
+    deprecate_option_keys: list[Key] = Field(default_factory=lambda: list[str](), max_length=200)
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> UpdatePropertyDefIn:
+        if not self.model_fields_set:
+            raise ValueError("at least one field is required")
+        for name in ("label", "required_for_complete", "is_personal_data"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class OptionOut(BaseModel):
+    key: str
+    label: str
+    order: int
+    deprecated: bool
+
+
+class PropertyDefOut(BaseModel):
+    id: UUID
+    key: str
+    label: str
+    description: str | None
+    datatype: str
+    required_for_complete: bool
+    is_personal_data: bool
+    options: list[OptionOut]
+    constraints: dict[str, Any]
+    display_order: int | None
+    version: int
+
+
+class NodeTypeOut(BaseModel):
+    id: UUID
+    key: str
+    label: str
+    description: str | None
+    icon: str | None
+    color: str | None
+    version: int
+    archived_at: datetime | None
+    properties: list[PropertyDefOut]

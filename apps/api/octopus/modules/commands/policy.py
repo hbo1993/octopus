@@ -29,6 +29,18 @@ POLICY: Final[dict[str, Policy]] = {
         required_role="admin", ai_exposure="manual_only", governance=True
     ),
     "membership.remove": Policy(required_role="admin", ai_exposure="manual_only", governance=True),
+    # Schema changes: admin only; AI may only propose them behind explicit preview/confirmation.
+    **{
+        f"ontology.{name}": Policy(required_role="admin", ai_exposure="confirmation")
+        for name in (
+            "create_node_type",
+            "update_node_type",
+            "archive_node_type",
+            "restore_node_type",
+            "add_property_def",
+            "update_property_def",
+        )
+    },
 }
 
 

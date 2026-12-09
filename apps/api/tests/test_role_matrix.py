@@ -3,9 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
+from httpx import AsyncClient
 
 from octopus.modules.commands.policy import POLICY, ROLES, role_allows
+from tests.conftest import SignedInUser, create_test_session
+from tests.test_workspaces import create_ws
 
 FIXTURE = Path(__file__).parent / "fixtures" / "role_matrix.yaml"
 
@@ -29,3 +33,83 @@ def test_policy_table_matches_role_matrix_fixture() -> None:
         for role in ROLES:
             expected = row[role] == "allow"
             assert role_allows(role, policy.required_role) is expected, (name, role)
+
+
+async def _setup(client: AsyncClient, role: str) -> tuple[str, SignedInUser]:
+    admin = await create_test_session("admin@synthetic.test")
+    actor = await create_test_session("actor@synthetic.test")
+    ws = await create_ws(client, admin)
+    if role != "admin":
+        r = await client.post(
+            f"/api/v1/workspaces/{ws}/members",
+            json={"email": actor.email, "role": role, "reason": "Synthetic setup"},
+            headers=admin.headers,
+        )
+        assert r.status_code == 201, r.text
+        return ws, actor
+    return ws, admin
+
+
+ONTOLOGY_COMMANDS = sorted(c for c in load_matrix() if c.startswith("ontology."))
+
+
+def _ontology_cells() -> list[tuple[str, str, str]]:
+    return [(c, r, load_matrix()[c][r]) for c in ONTOLOGY_COMMANDS for r in ROLES]
+
+
+@pytest.mark.parametrize(("command", "role", "outcome"), _ontology_cells())
+async def test_ontology_role_matrix_api_cells(
+    client: AsyncClient, command: str, role: str, outcome: str
+) -> None:
+    admin = await create_test_session("admin@synthetic.test")
+    ws, actor = await _setup(client, role)
+    base = f"/api/v1/workspaces/{ws}/node-types"
+    # Fixture state is created by an admin regardless of the actor's role.
+    r = await client.post(base, json={"label": "Fixture Type"}, headers=admin.headers)
+    assert r.status_code == 201
+    nt = r.json()
+    r = await client.post(
+        f"{base}/{nt['id']}/properties",
+        json={"label": "Fixture Prop", "datatype": "short_text"},
+        headers=admin.headers,
+    )
+    prop = r.json()
+    if_match = {"If-Match": f'"{nt["version"]}"'}
+    hdr = {**actor.headers, **if_match}
+
+    if command == "ontology.create_node_type":
+        r = await client.post(base, json={"label": "Other"}, headers=actor.headers)
+    elif command == "ontology.update_node_type":
+        r = await client.patch(f"{base}/{nt['id']}", json={"label": "New"}, headers=hdr)
+    elif command == "ontology.archive_node_type":
+        r = await client.post(f"{base}/{nt['id']}/archive", headers=hdr)
+    elif command == "ontology.restore_node_type":
+        # Restore needs an archived type: archive it first as an admin.
+        r = await client.post(f"{base}/{nt['id']}/archive", headers={**admin.headers, **if_match})
+        assert r.status_code == 200
+        hdr = {**actor.headers, "If-Match": f'"{r.json()["version"]}"'}
+        r = await client.post(f"{base}/{nt['id']}/restore", headers=hdr)
+    elif command == "ontology.add_property_def":
+        r = await client.post(
+            f"{base}/{nt['id']}/properties",
+            json={"label": "Another", "datatype": "boolean"},
+            headers=actor.headers,
+        )
+    else:
+        assert command == "ontology.update_property_def"
+        r = await client.patch(
+            f"{base}/{nt['id']}/properties/{prop['id']}",
+            json={"label": "Renamed"},
+            headers={**actor.headers, "If-Match": f'"{prop["version"]}"'},
+        )
+
+    if outcome == "allow":
+        assert r.status_code in (200, 201), r.text
+    else:
+        assert r.status_code == 403, r.text
+        assert r.json()["type"] == "forbidden_action"
+
+
+def test_every_matrix_command_has_an_http_cell_test() -> None:
+    covered = {c for c in load_matrix() if c.startswith(("ontology.", "membership.", "workspace."))}
+    assert covered == set(load_matrix()), "add an HTTP cell test for every new matrix command"

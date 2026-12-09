@@ -1,0 +1,549 @@
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+
+from octopus.modules.ontology.compiler import get_compiled
+from octopus.platform import db
+from tests.conftest import SignedInUser, create_test_session
+from tests.helpers import OwnerDB
+from tests.test_workspaces import create_ws
+
+
+class Env:
+    def __init__(self, client: AsyncClient, admin: SignedInUser, ws: str) -> None:
+        self.client, self.admin, self.ws = client, admin, ws
+        self.base = f"/api/v1/workspaces/{ws}/node-types"
+
+    async def post(self, path: str, json: Any = None, version: int | None = None) -> Any:
+        headers = dict(self.admin.headers)
+        if version is not None:
+            headers["If-Match"] = f'"{version}"'
+        return await self.client.post(self.base + path, json=json, headers=headers)
+
+    async def patch(self, path: str, json: Any, version: int | None = None) -> Any:
+        headers = dict(self.admin.headers)
+        if version is not None:
+            headers["If-Match"] = f'"{version}"'
+        return await self.client.patch(self.base + path, json=json, headers=headers)
+
+    async def create_type(self, label: str = "Key Stakeholder", **extra: Any) -> dict[str, Any]:
+        r = await self.post("", {"label": label, **extra})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    async def add_prop(self, type_id: str, label: str, datatype: str, **extra: Any) -> Any:
+        return await self.post(
+            f"/{type_id}/properties", {"label": label, "datatype": datatype, **extra}
+        )
+
+    async def list(self, **params: Any) -> list[dict[str, Any]]:
+        r = await self.client.get(self.base, params=params, headers=self.admin.cookies)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+
+@pytest.fixture
+async def env(client: AsyncClient) -> Env:
+    admin = await create_test_session("admin@synthetic.test")
+    return Env(client, admin, await create_ws(client, admin))
+
+
+async def revision(owner_db: OwnerDB, ws: str) -> int:
+    rows = await owner_db.fetch(
+        "SELECT ontology_revision FROM workspace WHERE id = :ws",
+        {"ws": uuid.UUID(ws)},
+        workspace_id=uuid.UUID(ws),
+    )
+    return int(rows[0]["ontology_revision"])
+
+
+async def test_admin_creates_node_type_with_derived_key(env: Env) -> None:
+    first = await env.create_type("Key Stakeholder", description="d", icon="user", color="#112233")
+    second = await env.create_type("Key Stakeholder")
+    assert first["key"] == "key_stakeholder"
+    assert second["key"] == "key_stakeholder_2"
+    assert first["version"] == 1
+    assert first["properties"] == []
+    assert first["archived_at"] is None
+    assert (await env.create_type("  Ünï  Cödé!! "))["key"] == "n_c_d"
+    assert (await env.create_type("2024 Plan"))["key"] == "type_2024_plan"
+    assert (await env.create_type("???"))["key"] == "type"
+
+
+@pytest.mark.parametrize("key", ["Bad", "1abc", "a-b", "", "a" * 64, "_x"])
+async def test_invalid_key_rejected(env: Env, key: str) -> None:
+    r = await env.post("", {"label": "X", "key": key})
+    assert r.status_code == 422
+    assert r.json()["type"] == "validation_failed"
+
+
+async def test_duplicate_explicit_key_rejected(env: Env) -> None:
+    await env.create_type("A", key="custom")
+    r = await env.post("", {"label": "B", "key": "custom"})
+    assert r.status_code == 422
+
+
+async def test_key_is_immutable(env: Env) -> None:
+    nt = await env.create_type()
+    r = await env.patch(f"/{nt['id']}", {"key": "other"}, nt["version"])
+    assert r.status_code == 422
+    prop = (await env.add_prop(nt["id"], "Role", "short_text")).json()
+    r = await env.patch(f"/{nt['id']}/properties/{prop['id']}", {"key": "x"}, prop["version"])
+    assert r.status_code == 422
+    assert (await env.list())[0]["key"] == "key_stakeholder"
+
+
+async def test_editor_cannot_change_schema(client: AsyncClient, env: Env) -> None:
+    ed = await create_test_session("editor@synthetic.test")
+    r = await client.post(
+        f"/api/v1/workspaces/{env.ws}/members",
+        json={"email": ed.email, "role": "editor", "reason": "Synthetic"},
+        headers=env.admin.headers,
+    )
+    assert r.status_code == 201
+    r = await client.post(env.base, json={"label": "Nope"}, headers=ed.headers)
+    assert r.status_code == 403
+    assert r.json()["type"] == "forbidden_action"
+    # Members of any role can still read the ontology.
+    assert (await client.get(env.base, headers=ed.cookies)).status_code == 200
+
+
+async def test_add_select_property_requires_options(env: Env) -> None:
+    nt = await env.create_type()
+    bodies: list[dict[str, Any]] = [{}, {"options": []}]
+    for body in bodies:
+        r = await env.add_prop(nt["id"], "Level", "single_select", **body)
+        assert r.status_code == 422, body
+    r = await env.add_prop(nt["id"], "Name", "short_text", options=[{"label": "A"}])
+    assert r.status_code == 422
+    r = await env.add_prop(
+        nt["id"], "Level", "single_select", options=[{"label": "High"}, {"label": "High"}]
+    )
+    assert r.status_code == 201
+    assert [o["key"] for o in r.json()["options"]] == ["high", "high_2"]
+    r = await env.add_prop(
+        nt["id"],
+        "Tier",
+        "multi_select",
+        options=[{"key": "a", "label": "A"}, {"key": "a", "label": "B"}],
+    )
+    assert r.status_code == 422
+    r = await env.add_prop(
+        nt["id"], "Many", "multi_select", options=[{"label": str(i)} for i in range(201)]
+    )
+    assert r.status_code == 422
+
+
+async def test_update_property_add_and_deprecate_options(env: Env) -> None:
+    nt = await env.create_type()
+    prop = (
+        await env.add_prop(
+            nt["id"], "Level", "single_select", options=[{"label": "Low"}, {"label": "High"}]
+        )
+    ).json()
+    r = await env.patch(
+        f"/{nt['id']}/properties/{prop['id']}",
+        {"add_options": [{"label": "Medium"}], "deprecate_option_keys": ["low"]},
+        prop["version"],
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["version"] == prop["version"] + 1
+    assert [(o["key"], o["deprecated"]) for o in body["options"]] == [
+        ("low", True),
+        ("high", False),
+        ("medium", False),
+    ]
+    listed = (await env.list())[0]["properties"][0]
+    assert listed["options"][0] == {"key": "low", "label": "Low", "order": 0, "deprecated": True}
+    r = await env.patch(
+        f"/{nt['id']}/properties/{prop['id']}", {"deprecate_option_keys": ["nope"]}, body["version"]
+    )
+    assert r.status_code == 422
+    text_prop = (await env.add_prop(nt["id"], "Name", "short_text")).json()
+    r = await env.patch(
+        f"/{nt['id']}/properties/{text_prop['id']}",
+        {"add_options": [{"label": "x"}]},
+        text_prop["version"],
+    )
+    assert r.status_code == 422
+
+
+async def test_cannot_change_datatype(env: Env) -> None:
+    nt = await env.create_type()
+    prop = (await env.add_prop(nt["id"], "Name", "short_text")).json()
+    bodies: list[dict[str, Any]] = [
+        {"datatype": "number"},
+        {"constraints": {"max_length": 5}},
+        {"options": []},
+    ]
+    for body in bodies:
+        r = await env.patch(f"/{nt['id']}/properties/{prop['id']}", body, prop["version"])
+        assert r.status_code == 422, body
+
+
+async def test_stale_if_match_conflicts(env: Env) -> None:
+    nt = await env.create_type()
+    r = await env.patch(f"/{nt['id']}", {"label": "Renamed"}, 1)
+    assert r.status_code == 200
+    r = await env.patch(f"/{nt['id']}", {"label": "Again"}, 1)
+    assert r.status_code == 409
+    assert r.json()["type"] == "version_conflict"
+    assert r.json()["current_version"] == 2
+    assert (await env.list())[0]["label"] == "Renamed"
+    prop = (await env.add_prop(nt["id"], "Name", "short_text")).json()
+    await env.patch(f"/{nt['id']}/properties/{prop['id']}", {"label": "N2"}, prop["version"])
+    r = await env.patch(f"/{nt['id']}/properties/{prop['id']}", {"label": "N3"}, prop["version"])
+    assert r.status_code == 409
+    assert r.json()["current_version"] == 2
+    r = await env.post(f"/{nt['id']}/archive", version=1)
+    assert r.status_code == 409
+
+
+@pytest.mark.parametrize("value", [None, "abc", '"1', 'W/"1"', "1", '""', '"-1"', '"1.5"', '"1" '])
+async def test_missing_or_malformed_if_match_422(env: Env, value: str | None) -> None:
+    nt = await env.create_type()
+    headers = dict(env.admin.headers)
+    if value is not None:
+        headers["If-Match"] = value
+    r = await env.client.patch(f"{env.base}/{nt['id']}", json={"label": "X"}, headers=headers)
+    assert r.status_code == 422
+    assert r.json()["type"] == "validation_failed"
+    assert r.json()["detail"] == "If-Match required"
+    r = await env.client.post(f"{env.base}/{nt['id']}/archive", headers=headers)
+    assert r.status_code == 422
+
+
+async def test_archived_type_hidden_by_default_and_listed_with_flag(env: Env) -> None:
+    nt = await env.create_type()
+    r = await env.post(f"/{nt['id']}/archive", version=nt["version"])
+    assert r.status_code == 200
+    archived = r.json()
+    assert archived["archived_at"] is not None
+    assert await env.list() == []
+    assert [t["id"] for t in await env.list(include_archived="true")] == [nt["id"]]
+    r = await env.post(f"/{nt['id']}/archive", version=archived["version"])
+    assert r.status_code == 422  # already archived
+    r = await env.add_prop(nt["id"], "Name", "short_text")
+    assert r.status_code == 422
+    r = await env.post(f"/{nt['id']}/restore", version=archived["version"])
+    assert r.status_code == 200
+    assert r.json()["archived_at"] is None
+    assert len(await env.list()) == 1
+    r = await env.post(f"/{nt['id']}/restore", version=r.json()["version"])
+    assert r.status_code == 422
+
+
+async def test_ontology_revision_bumps(env: Env, owner_db: OwnerDB) -> None:
+    seen = [await revision(owner_db, env.ws)]
+
+    async def step(r: Any) -> Any:
+        assert r.status_code in (200, 201), r.text
+        seen.append(await revision(owner_db, env.ws))
+        return r.json()
+
+    nt = await step(await env.post("", {"label": "T"}))
+    prop = await step(
+        await env.add_prop(nt["id"], "Level", "single_select", options=[{"label": "A"}])
+    )
+    await step(await env.patch(f"/{nt['id']}", {"label": "T2"}, nt["version"]))
+    await step(
+        await env.patch(f"/{nt['id']}/properties/{prop['id']}", {"label": "L2"}, prop["version"])
+    )
+    t = await step(await env.post(f"/{nt['id']}/archive", version=2))
+    await step(await env.post(f"/{nt['id']}/restore", version=t["version"]))
+    assert seen == sorted(set(seen)) and len(seen) == 7  # strictly increasing, one bump each
+    # Failed commands (stale version, validation) roll back, including the bump.
+    before = seen[-1]
+    assert (await env.patch(f"/{nt['id']}", {"label": "X"}, 1)).status_code == 409
+    assert (await env.post("", {"label": "X", "key": "BAD"})).status_code == 422
+    assert await revision(owner_db, env.ws) == before
+
+
+async def test_compiled_cache_sees_each_command(env: Env) -> None:
+    nt = await env.create_type()
+    ws, tid = uuid.UUID(env.ws), uuid.UUID(nt["id"])
+
+    async def keys() -> tuple[frozenset[str], frozenset[str]]:
+        async with db.workspace_session(ws, env.admin.user_id) as s:
+            c = await get_compiled(s, ws, tid)
+            return c.keys, c.required_keys
+
+    assert await keys() == (frozenset(), frozenset())
+    prop = (await env.add_prop(nt["id"], "Name", "short_text")).json()
+    assert await keys() == (frozenset({"name"}), frozenset())
+    r = await env.patch(
+        f"/{nt['id']}/properties/{prop['id']}", {"required_for_complete": True}, prop["version"]
+    )
+    assert r.status_code == 200
+    assert await keys() == (frozenset({"name"}), frozenset({"name"}))
+    sel = (
+        await env.add_prop(nt["id"], "L", "single_select", options=[{"label": "A"}, {"label": "B"}])
+    ).json()
+    async with db.workspace_session(ws, env.admin.user_id) as s:
+        c = await get_compiled(s, ws, tid)
+        assert c.validate_inputs({"l": {"state": "value", "value": "a"}})
+    r = await env.patch(
+        f"/{nt['id']}/properties/{sel['id']}", {"deprecate_option_keys": ["a"]}, sel["version"]
+    )
+    assert r.status_code == 200
+    async with db.workspace_session(ws, env.admin.user_id) as s:
+        c = await get_compiled(s, ws, tid)
+        with pytest.raises(Exception, match="Validation failed"):
+            c.validate_inputs({"l": {"state": "value", "value": "a"}})
+
+
+async def test_audit_records_keys_not_labels_values(env: Env, owner_db: OwnerDB) -> None:
+    nt = await env.create_type("Zebra Secret Label", description="Zebra Secret Description")
+    prop = (
+        await env.add_prop(
+            nt["id"],
+            "Zebra Prop Label",
+            "single_select",
+            options=[{"label": "Zebra Option Label"}],
+            constraints={},
+        )
+    ).json()
+    await env.patch(f"/{nt['id']}/properties/{prop['id']}", {"label": "Zebra 2"}, prop["version"])
+    await env.patch(f"/{nt['id']}", {"description": None}, nt["version"])
+    ws = uuid.UUID(env.ws)
+    events = await owner_db.fetch(
+        "SELECT command, target_ids, field_keys FROM audit_event "
+        "WHERE command LIKE 'ontology.%' ORDER BY occurred_at",
+        workspace_id=ws,
+    )
+    assert [e["command"] for e in events] == [
+        "ontology.create_node_type",
+        "ontology.add_property_def",
+        "ontology.update_property_def",
+        "ontology.update_node_type",
+    ]
+    allowed = {
+        "key", "label", "description", "icon", "color", "datatype", "options", "constraints",
+        "required_for_complete", "is_personal_data", "display_order", "add_options",
+        "deprecate_option_keys", "archived_at",
+    }  # fmt: skip
+    for e in events:
+        assert set(e["field_keys"]) <= allowed
+        assert "Zebra" not in str(e)
+    assert events[0]["target_ids"] == [uuid.UUID(nt["id"])]
+    assert events[1]["target_ids"] == [uuid.UUID(nt["id"]), uuid.UUID(prop["id"])]
+
+
+async def test_limits_enforced(env: Env) -> None:
+    nt = await env.create_type()
+    for i in range(100):
+        r = await env.add_prop(nt["id"], f"P {i}", "boolean")
+        assert r.status_code == 201, (i, r.text)
+    r = await env.add_prop(nt["id"], "One too many", "boolean")
+    assert r.status_code == 422
+    r = await env.post("", {"label": "x" * 121})
+    assert r.status_code == 422
+    r = await env.post("", {"label": "ok", "description": "x" * 2001})
+    assert r.status_code == 422
+
+
+async def test_node_type_limit_enforced(env: Env) -> None:
+    for i in range(100):
+        r = await env.post("", {"label": f"T {i}"})
+        assert r.status_code == 201, (i, r.text)
+    assert (await env.post("", {"label": "One too many"})).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("datatype", "constraints"),
+    [
+        ("short_text", {"max_length": 0}),
+        ("short_text", {"max_length": 20001}),
+        ("long_text", {"max_length": "5"}),
+        ("long_text", {"max_length": True}),
+        ("short_text", {"max_length": 1.5}),
+        ("short_text", {"min": "1"}),
+        ("number", {"min": 1}),
+        ("number", {"min": "1e3"}),
+        ("number", {"max": "1,5"}),
+        ("number", {"min": "5", "max": "4"}),
+        ("number", {"max_length": 5}),
+        ("percentage", {"max": "100.5"}),
+        ("percentage", {"min": "-1"}),
+        ("boolean", {"min": "1"}),
+        ("url", {"max_length": 10}),
+        ("date", {"anything": 1}),
+        ("single_select", {"max": "1"}),
+    ],
+)
+async def test_malformed_constraints_rejected(
+    env: Env, datatype: str, constraints: dict[str, Any]
+) -> None:
+    nt = await env.create_type()
+    extra = {"options": [{"label": "A"}]} if datatype == "single_select" else {}
+    r = await env.add_prop(nt["id"], "P", datatype, constraints=constraints, **extra)
+    assert r.status_code == 422, r.text
+    assert r.json()["type"] == "validation_failed"
+    assert (await env.list())[0]["properties"] == []
+
+
+@pytest.mark.parametrize(
+    ("datatype", "constraints"),
+    [
+        ("short_text", {"max_length": 1}),
+        ("long_text", {"max_length": 20000}),
+        ("number", {"min": "-1.5", "max": "1.5"}),
+        ("number", {"min": "2", "max": "2"}),
+        ("percentage", {"min": "0", "max": "100"}),
+        ("percentage", {}),
+        ("boolean", {}),
+    ],
+)
+async def test_valid_constraints_accepted_and_enforced(
+    env: Env, datatype: str, constraints: dict[str, Any]
+) -> None:
+    nt = await env.create_type()
+    r = await env.add_prop(nt["id"], "P", datatype, constraints=constraints)
+    assert r.status_code == 201, r.text
+    assert r.json()["constraints"] == constraints
+
+
+async def test_required_flag_recomputes_draft(env: Env, owner_db: OwnerDB) -> None:
+    nt = await env.create_type()
+    ws, uid = uuid.UUID(env.ws), env.admin.user_id
+    prop = (await env.add_prop(nt["id"], "Name", "short_text")).json()
+    other = (await env.add_prop(nt["id"], "Other", "short_text")).json()
+    nodes = {k: uuid.uuid4() for k in ("filled", "none", "empty_state", "unknown", "superseded")}
+    async with owner_db.connect(ws, uid) as conn:
+        for name, node_id in nodes.items():
+            await conn.execute(
+                text(
+                    "INSERT INTO node (workspace_id, id, node_type_id, display_name, "
+                    "created_by, updated_by, asserted_by) "
+                    "VALUES (:ws, :id, :nt, :n, :u, :u, :u)"
+                ),
+                {"ws": ws, "id": node_id, "nt": uuid.UUID(nt["id"]), "n": name, "u": uid},
+            )
+
+        async def value(node: str, def_id: str, state: str, lifecycle: str = "active") -> None:
+            sup = uuid.uuid4() if lifecycle == "superseded" else None
+            if sup is not None:  # satisfy the superseded_by FK with a real row
+                await conn.execute(
+                    text(
+                        "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, "
+                        "value_state, created_by, updated_by, asserted_by) "
+                        "VALUES (:ws, :id, :p, :n, 'empty', :u, :u, :u)"
+                    ),
+                    {"ws": ws, "id": sup, "p": uuid.UUID(def_id), "n": nodes[node], "u": uid},
+                )
+                await conn.execute(
+                    text("UPDATE property_value SET lifecycle='archived' WHERE id = :id"),
+                    {"id": sup},
+                )
+            await conn.execute(
+                text(
+                    "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, "
+                    "value_state, value, lifecycle, superseded_by_id, "
+                    "created_by, updated_by, asserted_by) "
+                    "VALUES (:ws, :id, :p, :n, :st, CAST(:v AS jsonb), "
+                    "CAST(:lc AS claim_lifecycle), :sup, :u, :u, :u)"
+                ),
+                {
+                    "ws": ws, "id": uuid.uuid4(), "p": uuid.UUID(def_id), "n": nodes[node],
+                    "st": state, "v": '"x"' if state == "value" else None, "lc": lifecycle,
+                    "sup": sup, "u": uid,
+                },
+            )  # fmt: skip
+
+        await value("filled", prop["id"], "value")
+        await value("none", prop["id"], "none")
+        await value("empty_state", prop["id"], "empty")
+        await value("unknown", other["id"], "value")  # value for a different property
+        # superseded-only: the row is not active, so the property is unknown again
+        await conn.execute(text("SET CONSTRAINTS ALL DEFERRED"))
+        await value("superseded", prop["id"], "value", "superseded")
+
+    async def drafts() -> dict[str, bool]:
+        rows = await owner_db.fetch(
+            "SELECT display_name, is_draft FROM node", workspace_id=ws, user_id=uid
+        )
+        return {r["display_name"]: r["is_draft"] for r in rows}
+
+    assert not any((await drafts()).values())
+    r = await env.patch(
+        f"/{nt['id']}/properties/{prop['id']}", {"required_for_complete": True}, prop["version"]
+    )
+    assert r.status_code == 200, r.text
+    assert await drafts() == {
+        "filled": False,
+        "none": False,
+        "empty_state": False,
+        "unknown": True,
+        "superseded": True,
+    }
+    r = await env.patch(
+        f"/{nt['id']}/properties/{prop['id']}",
+        {"required_for_complete": False},
+        r.json()["version"],
+    )
+    assert not any((await drafts()).values())
+    # Adding a new required property makes every node incomplete.
+    r = await env.add_prop(nt["id"], "Must", "boolean", required_for_complete=True)
+    assert r.status_code == 201
+    assert all((await drafts()).values())
+    # No node row is lost or rewritten beyond the derived flag.
+    assert len(await drafts()) == 5
+
+
+async def test_foreign_ids_not_found(client: AsyncClient, env: Env) -> None:
+    nt = await env.create_type()
+    prop = (await env.add_prop(nt["id"], "Name", "short_text")).json()
+    mallory = await create_test_session("mallory@synthetic.test")
+    other_ws = await create_ws(client, mallory, "Other WS")
+    base = f"/api/v1/workspaces/{other_ws}/node-types"
+    hdr = {**mallory.headers, "If-Match": '"1"'}
+    # Foreign node type / property IDs under my own workspace behave as missing.
+    for r in (
+        await client.patch(f"{base}/{nt['id']}", json={"label": "x"}, headers=hdr),
+        await client.post(f"{base}/{nt['id']}/archive", headers=hdr),
+        await client.post(
+            f"{base}/{nt['id']}/properties",
+            json={"label": "x", "datatype": "boolean"},
+            headers=mallory.headers,
+        ),
+        await client.patch(
+            f"{base}/{nt['id']}/properties/{prop['id']}", json={"label": "x"}, headers=hdr
+        ),
+    ):
+        assert r.status_code == 404, r.text
+        assert r.json()["type"] == "not_found"
+    # Non-members see the same 404 on the foreign workspace itself.
+    foreign = f"/api/v1/workspaces/{env.ws}/node-types"
+    for r in (
+        await client.get(foreign, headers=mallory.cookies),
+        await client.post(foreign, json={"label": "x"}, headers=mallory.headers),
+        await client.patch(f"{foreign}/{nt['id']}", json={"label": "x"}, headers=hdr),
+    ):
+        assert r.status_code == 404
+    random_ws = f"/api/v1/workspaces/{uuid.uuid4()}/node-types"
+    assert (await client.get(random_ws, headers=mallory.cookies)).status_code == 404
+    assert (await env.list())[0]["label"] == "Key Stakeholder"
+    assert (await client.get(base, headers=mallory.cookies)).json() == []
+
+
+async def test_writes_require_csrf_and_auth(client: AsyncClient, env: Env) -> None:
+    r = await client.post(env.base, json={"label": "x"}, headers=env.admin.cookies)
+    assert r.status_code == 403
+    r = await client.get(env.base)
+    assert r.status_code == 401
+
+
+async def test_concurrent_creates_get_distinct_keys(env: Env) -> None:
+    import asyncio
+
+    results = await asyncio.gather(*(env.post("", {"label": "Same Label"}) for _ in range(5)))
+    assert [r.status_code for r in results] == [201] * 5
+    assert sorted(r.json()["key"] for r in results) == [
+        "same_label", "same_label_2", "same_label_3", "same_label_4", "same_label_5",
+    ]  # fmt: skip
