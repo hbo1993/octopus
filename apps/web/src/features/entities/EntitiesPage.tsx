@@ -38,7 +38,6 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived, withProperties: typeKey !== null }
   const nodes = useNodes(workspaceId, filters)
   const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
-  const tableType = (typeKey !== null && types.data?.find((t) => t.key === typeKey)) || null
 
   if (isApiError(nodes.error, "unauthenticated")) return <RedirectingState />
   if (isApiError(nodes.error, "not_found")) return <NotFoundState />
@@ -67,7 +66,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   else
     body = (
       <>
-        <EntityTable workspaceId={workspaceId} nodeType={tableType} rows={items} />
+        <EntityTable workspaceId={workspaceId} typeKey={typeKey} rows={items} />
         {nodes.error ? <ErrorState error={nodes.error} onRetry={() => void nodes.fetchNextPage()} /> : null}
         {nodes.hasNextPage ? (
           <div className="flex justify-center">
