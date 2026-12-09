@@ -50,9 +50,9 @@
 - Produces `BenchDataset = { name: string; seed: number; ontology: { nodeTypes: {key, label, color, shape, iconKey, association: boolean}[]; relationshipTypes: {key, forwardLabel, inverseLabel, symmetric: boolean, sourceTypes: string[] | null, targetTypes: string[] | null}[] }; elements: GraphElements; focusId: string }` (exported type in `apps/web/bench/types.ts`), `generateDataset(name: "S"|"M"|"L"|"hub"|"parallel"|"labels", seed: number): BenchDataset`.
 - Uses the existing seeded PRNG in `src/graph/seed.ts` (no `Math.random`). Names are obviously synthetic ("Demo Org 0412", "Demo Person 0007"). Edges respect relationship-type endpoints; symmetric types store `source < target`; association nodes carry `association` with two participants.
 
-- [ ] **Step 1:** Vitest: `same seed produces identical JSON`, `counts per dataset` (S 300/700, M 1000/2500, L 5000/12000, hub has one node with exactly 150 neighbours, parallel has 40 edges between the same pair, labels has ≥ 10 labels in each of Latin/Arabic/CJK and ≥ 1 label ≥ 80 chars), `ontology has 10 node types (2 association) and 12 relationship types`, `edges respect endpoint rules`, `no Math.random used` (spy).
-- [ ] **Step 2:** Run → fail. **Step 3:** Implement; generate and commit the six JSON files (seed 20261209). **Step 4:** tests, lint, typecheck pass.
-- [ ] **Step 5:** Commit `feat(bench): seeded synthetic graph datasets`.
+- [x] **Step 1:** Vitest: `same seed produces identical JSON`, `counts per dataset` (S 300/700, M 1000/2500, L 5000/12000, hub has one node with exactly 150 neighbours, parallel has 40 edges between the same pair, labels has ≥ 10 labels in each of Latin/Arabic/CJK and ≥ 1 label ≥ 80 chars), `ontology has 10 node types (2 association) and 12 relationship types`, `edges respect endpoint rules`, `no Math.random used` (spy).
+- [x] **Step 2:** Run → fail. **Step 3:** Implement; generate and commit the six JSON files (seed 20261209). **Step 4:** tests, lint, typecheck pass.
+- [x] **Step 5:** Commit `feat(bench): seeded synthetic graph datasets`.
 
 ### Task 2: Dev-only benchmark page and adapter extensions (Cytoscape side)
 
@@ -65,9 +65,9 @@
 - `window.__octopusBench` (dev only) = `{ ready: Promise<void>; lib: string; dataset: string; visibleCounts(): {nodes: number; edges: number}; layoutMs(): number; runLayout(): Promise<number>; addNodes(n: number): Promise<{maxDisplacementPx: number}>; setTheme(t: "light"|"dark"): void; highlightPath(ids: string[][]): void; startLiveStream(perSecond: number, seconds: number): Promise<void>; positions(): Record<string, {x: number; y: number}> }`.
 - `styleMap.ts`: `toCanvasElements(ds: BenchDataset, cap: number): GraphElements` (applies render cap by BFS from `focusId`).
 
-- [ ] **Step 1:** Vitest: `toCanvasElements caps by BFS from focus`, `bench route absent in production` (a build-output test: run `vite build` in a vitest global setup or a node script test asserting `dist/` contains no "__octopusBench" or "graph-bench" strings), adapter style tests for new props (`badges render`, `claim pending dashed`, `association edge has midpoint glyph`, `dimOthers lowers opacity of non-highlighted`).
-- [ ] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** web test/lint/typecheck/build pass; existing e2e still passes.
-- [ ] **Step 5:** Commit `feat(bench): dev-only benchmark page and adapter overlays`.
+- [x] **Step 1:** Vitest: `toCanvasElements caps by BFS from focus`, `bench route absent in production` (a build-output test: run `vite build` in a vitest global setup or a node script test asserting `dist/` contains no "__octopusBench" or "graph-bench" strings), adapter style tests for new props (`badges render`, `claim pending dashed`, `association edge has midpoint glyph`, `dimOthers lowers opacity of non-highlighted`).
+- [x] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** web test/lint/typecheck/build pass; existing e2e still passes.
+- [x] **Step 5:** Commit `feat(bench): dev-only benchmark page and adapter overlays`.
 
 ### Task 3: React Flow prototype implementation
 
@@ -79,9 +79,9 @@
 - `ReactFlowCanvas` implements `GraphCanvasProps` and `GraphCanvasHandle` exactly like `CytoscapeCanvas`: organic layout = d3-force in a Web Worker (seeded initial positions from `seed.ts`, pinned nodes fixed via `fx/fy`), `incremental` via the shared `incremental.ts`; custom node renders icon, shape, colour, label, up to two badge glyphs and claim marks; edges show arrowheads except symmetric; collapsed associations; overlays/dim/paths/halos; lasso; drag-to-connect via node handles honouring `interaction.canConnect`; theme from CSS tokens without re-layout; keyboard via the shared adapter logic (`keyboard.ts`, `geometry.ts`). Imperative handle via React Flow instance (`fitView`, `setCenter`, `flowToScreenPosition`, `getNodes`).
 - Use Context7 to confirm current `@xyflow/react` APIs (v12+: `ReactFlow`, `useNodesState`, `Handle`, `NodeProps`, `useReactFlow`, `isValidConnection`, `onlyRenderVisibleElements`) and `d3-force` before coding.
 
-- [ ] **Step 1:** Vitest (React Flow renders DOM in jsdom with ResizeObserver stub): `renders custom node with badges and claim marks`, `symmetric edge has no marker`, `incremental placement does not move existing nodes`, `isValidConnection uses canConnect`, `handle.nodePositions returns model positions`, `worker layout is deterministic for the same seed` (pure `layout.ts` tested without the worker).
-- [ ] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** web checks pass; report both lazy chunk sizes (gz).
-- [ ] **Step 5:** Commit `feat(spike): React Flow prototype behind GraphCanvas`.
+- [x] **Step 1:** Vitest (React Flow renders DOM in jsdom with ResizeObserver stub): `renders custom node with badges and claim marks`, `symmetric edge has no marker`, `incremental placement does not move existing nodes`, `isValidConnection uses canConnect`, `handle.nodePositions returns model positions`, `worker layout is deterministic for the same seed` (pure `layout.ts` tested without the worker).
+- [x] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** web checks pass; report both lazy chunk sizes (gz).
+- [x] **Step 5:** Commit `feat(spike): React Flow prototype behind GraphCanvas`.
 
 ### Task 4: Prototype task parity on the bench (both libraries)
 
@@ -93,9 +93,9 @@
 - Both libraries must support on the bench, via the same controls: theme switch without re-layout; organic layout then `addNodes(20)` with existing nodes fixed (`maxDisplacementPx` measured from library model positions after settle); drag-to-connect with an endpoint-filtered picker (reuse `features/relationships/relationshipChoices.ts` in a bench-local dialog); lasso; collapsed association edges; path highlight with 25% dimming; keyboard spatial navigation + live region; hover card overlay positioned via `screenPositionOf`; `startLiveStream(1, 60)` (adds/updates/removes one element per second in place).
 - Five UX tasks (in `tasks.md`): (1) connect two nodes with a valid type by drag; (2) try an invalid target and see it refused; (3) create a node inline and connect it to the selection; (4) find and highlight the path between two named nodes; (5) navigate from the focus to a named neighbour by keyboard only.
 
-- [ ] **Step 1:** Vitest for bench hooks: `addNodes reports 0 displacement for fixed nodes` (mocked canvas), `live stream applies updates in place without runLayout`.
-- [ ] **Step 2:** Implement until every capability works in both libraries in the real browser (manual check via a throwaway Playwright script; screenshots for each dataset × library × theme to `.playwright-mcp/spike/`, gitignored).
-- [ ] **Step 3:** web checks pass. **Step 4:** Commit `feat(bench): prototype task parity for both libraries`.
+- [x] **Step 1:** Vitest for bench hooks: `addNodes reports 0 displacement for fixed nodes` (mocked canvas), `live stream applies updates in place without runLayout`.
+- [x] **Step 2:** Implement until every capability works in both libraries in the real browser (manual check via a throwaway Playwright script; screenshots for each dataset × library × theme to `.playwright-mcp/spike/`, gitignored).
+- [x] **Step 3:** web checks pass. **Step 4:** Commit `feat(bench): prototype task parity for both libraries`.
 
 ### Task 5: Playwright benchmark runner and measurements
 
@@ -110,9 +110,9 @@
 - Bundle: added gz per lazy chunk from the Vite build manifest.
 - Output: markdown table matching UI_DESIGN §5 criteria rows (gate pass/fail, measured values, both throttles) + machine specs + Chrome version.
 
-- [ ] **Step 1:** Vitest: `fps computed only inside interaction window` (synthetic trace events), `p95 frame time`, `table renders gate failures as FAIL`.
-- [ ] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** Run the full benchmark (both throttles, three repeats per scenario, report median); runner asserts equal `visibleCounts` across libraries per dataset (fails the run otherwise).
-- [ ] **Step 5:** Commit `feat(bench): Playwright benchmark runner and spike measurements` (includes the generated results files).
+- [x] **Step 1:** Vitest: `fps computed only inside interaction window` (synthetic trace events), `p95 frame time`, `table renders gate failures as FAIL`.
+- [x] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** Run the full benchmark (both throttles, three repeats per scenario, report median); runner asserts equal `visibleCounts` across libraries per dataset (fails the run otherwise).
+- [x] **Step 5:** Commit `feat(bench): Playwright benchmark runner and spike measurements` (includes the generated results files).
 
 ### Task 6: Scoring, ADR and cleanup
 
@@ -120,6 +120,6 @@
 - Create: `docs/decisions/0014-graph-library-spike-result.md`
 - Modify: `docs/decisions/0010-graph-visualization-library.md` (status line points to ADR-0014), `docs/UI_DESIGN.md` §5 (link to results), `docs/ROADMAP.md` (M1.1 status), `README.md` (how to run the bench)
 
-- [ ] **Step 1:** Independent scoring (controller dispatches a reviewer agent, not the implementer) of the subjective criteria per Decision 1 using the rubric in `tasks.md`, the screenshots and both implementations' code; each score 1–5 with a one-line justification.
-- [ ] **Step 2:** ADR-0014 (status **Proposed**): context, datasets, machine, gate table, weighted score table (measured criteria scored by the formula: full weight when the budget is met, linear to 0 at 2× the budget), subjective scores marked provisional, decision per the rule, consequences, and — if React Flow wins — the follow-up plan outline (UI_DESIGN §5 "If React Flow wins").
-- [ ] **Step 3:** Commit `docs: graph library spike result (ADR-0014, proposed)`.
+- [x] **Step 1:** Independent scoring (controller dispatches a reviewer agent, not the implementer) of the subjective criteria per Decision 1 using the rubric in `tasks.md`, the screenshots and both implementations' code; each score 1–5 with a one-line justification.
+- [x] **Step 2:** ADR-0014 (status **Proposed**): context, datasets, machine, gate table, weighted score table (measured criteria scored by the formula: full weight when the budget is met, linear to 0 at 2× the budget), subjective scores marked provisional, decision per the rule, consequences, and — if React Flow wins — the follow-up plan outline (UI_DESIGN §5 "If React Flow wins").
+- [x] **Step 3:** Commit `docs: graph library spike result (ADR-0014, proposed)`.

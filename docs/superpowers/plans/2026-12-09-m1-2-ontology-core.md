@@ -106,7 +106,7 @@
 - Produces `compiler.validate_default(spec: PropertyDefSpec, default: dict) -> str | None`, returning an error code or None.
 - Produces node type validation: `icon: Literal[<ICON_KEYS>] | None`. The response adds `icon_unrecognised: bool`.
 
-- [ ] **Step 1: Write the failing tests** in `test_ontology_core.py`:
+- [x] **Step 1: Write the failing tests** in `test_ontology_core.py`:
   - `test_property_def_distribution_default_roundtrip`
   - `test_distribution_default_downgrade_requires_confirmation`: the update gets 409 `confirmation_required`; with `confirm: true` it gets 200; the audit `field_keys == ["distribution_default"]`.
   - `test_new_node_and_values_stamp_distribution_defaults`: node type `internal_only` gives `node.distribution == "internal_only"` and every value `internal_only`; a property def `internal_only` on a standard type gives that value `internal_only`.
@@ -117,10 +117,10 @@
   - `test_node_type_icon_must_be_known`: `"user"` is accepted, `null` is accepted, `"rocket-ship"` gives 422 `unknown_icon`.
   - `test_legacy_icon_value_kept`: write `icon='not-an-icon'` directly as owner; GET returns `icon: null` and `icon_unrecognised: true`; a label-only update gives 200 and the stored value is unchanged.
   - In `test_migration_0008.py`: upgrade then downgrade keeps existing rows; the new columns get their defaults.
-- [ ] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_ontology_core.py tests/test_migration_0008.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Write migration 0008, following the 0005/0007 style with no new RLS. Then add the schema fields, handler logic (decision 2, decision 3, decision 4 constraint keys) and the distribution stamping in `handle_create_node` / `_insert_value` / `handle_create_relationship`. Bump `ontology_revision` as the existing commands do. Add the icon allowlist per decision 6; the web `iconSet.ts` test and `bench/graphIcons.test.ts` must still pass.
-- [ ] **Step 4: Run the tests and the full API suite.** Run `uv --directory apps/api run pytest -q`. Expected: all pass.
-- [ ] **Step 5: Regenerate the OpenAPI client.** Run `make openapi && pnpm --dir apps/web gen:api`, and commit `feat(ontology): distribution defaults, default values and constraint validation`.
+- [x] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_ontology_core.py tests/test_migration_0008.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.** Write migration 0008, following the 0005/0007 style with no new RLS. Then add the schema fields, handler logic (decision 2, decision 3, decision 4 constraint keys) and the distribution stamping in `handle_create_node` / `_insert_value` / `handle_create_relationship`. Bump `ontology_revision` as the existing commands do. Add the icon allowlist per decision 6; the web `iconSet.ts` test and `bench/graphIcons.test.ts` must still pass.
+- [x] **Step 4: Run the tests and the full API suite.** Run `uv --directory apps/api run pytest -q`. Expected: all pass.
+- [x] **Step 5: Regenerate the OpenAPI client.** Run `make openapi && pnpm --dir apps/web gen:api`, and commit `feat(ontology): distribution defaults, default values and constraint validation`.
 
 ### Task 2: money, date_range and user_ref in the authoritative compiler and the shared fixtures
 
@@ -139,7 +139,7 @@
   - user_ref: `not_a_member`.
   - The existing `invalid_type`/`invalid_format`/`below_min`/`above_max` codes are reused for amounts.
 
-- [ ] **Step 1: Write the failing fixture cases.** Append at least 12 cases per new datatype to `property_cases.json` with `"valid"` and, for invalid cases, `"code"`. Cover:
+- [x] **Step 1: Write the failing fixture cases.** Append at least 12 cases per new datatype to `property_cases.json` with `"valid"` and, for invalid cases, `"code"`. Cover:
   - **money:**
     - valid `{"amount":"1250000.00","currency":"CHF"}`;
     - `{"amount":"1e3",…}` gives `invalid_format`;
@@ -155,15 +155,15 @@
     - from after to gives `range_order`;
     - from `{"status":"open"}` gives `invalid_bound` (open is allowed only on `to`).
   - **user_ref:** the fixture carries `"member_ids"`; a member UUID is valid; a non-member gives `not_a_member`; a non-UUID gives `invalid_format`.
-- [ ] **Step 2: Run** `uv --directory apps/api run pytest tests/test_compiler.py -q`. Expected: FAIL on the new cases.
-- [ ] **Step 3: Implement the three checkers.**
+- [x] **Step 2: Run** `uv --directory apps/api run pytest tests/test_compiler.py -q`. Expected: FAIL on the new cases.
+- [x] **Step 3: Implement the three checkers.**
   - Canonicalise the money amount like `number`.
   - Date-range ordering compares the first day of `from`'s precision period against the last day of `to`'s. Reuse the existing date/precision helpers.
   - For user_ref, an unchanged existing value passes via `ctx.existing`.
   - Extend `json_schema_for`.
   - Add `currencies.json` (the ISO 4217 active list with minor units) and `currencies.py`, which loads it.
-- [ ] **Step 4: Run** the compiler tests and the full API suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(ontology): money, date range and user reference datatypes`.
+- [x] **Step 4: Run** the compiler tests and the full API suite. Expected: PASS.
+- [x] **Step 5: Commit** `feat(ontology): money, date range and user reference datatypes`.
 
 ### Task 3: Active vs draft save on nodes (S01 server side)
 
@@ -176,21 +176,21 @@
 - Produces `CreateNodeIn.mode` and `UpdateNodeIn.mode`, both `Literal["active","draft"] = "active"`, and the same field on the `CreateNode`/`UpdateNode` commands.
 - Produces a `missing_required` error per decision 1. Node responses add `missing_required: list[str]` (property keys), empty when complete.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `test_create_active_missing_required_rejected`: 422; `errors` has `{"loc":["properties","budget"],"code":"missing_required"}`; the message contains the label; no node row exists.
   - `test_create_draft_missing_required_accepted_and_flagged`: `is_draft` is true and `missing_required == ["budget"]`.
   - `test_update_active_rejects_missing_required_keeps_draft_path`: a CP2-style incomplete node with `mode` active gets 422 and stays unchanged at the same version; the same patch with `mode` draft gets 200.
   - `test_complete_saved_as_draft_stays_draft` and `test_saving_active_clears_draft`.
   - `test_user_ref_former_member_retained`: the value is set, the member is removed, the node GET still returns the value with `former_member: true`; re-setting the same ID on another node gives `not_a_member`; an unrelated edit of the first node gives 200.
   - `test_save_mode_parity_ai_category_unchanged`: the policy row for `graph.create_node` is still `direct_eligible`, and mode does not alter authorization.
-- [ ] **Step 2: Run** `uv --directory apps/api run pytest tests/test_nodes_save_mode.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** `uv --directory apps/api run pytest tests/test_nodes_save_mode.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Validate in `"draft"` mode first for per-field errors.
   - If the mode is active, compute the missing keys with `compiled.is_complete`/missing and raise `ValidationFailed` before any write.
   - Pass `member_ids` (current members, one query per command).
   - The user_ref read decoration (`former_member`) goes in `queries.py`, joining membership.
-- [ ] **Step 4: Run the full API suite**, including the role matrix and isolation suites. Expected: PASS.
-- [ ] **Step 5: Regenerate the OpenAPI client** (`make openapi && pnpm --dir apps/web gen:api`) and commit `feat(graph): explicit active vs draft save (S01)`.
+- [x] **Step 4: Run the full API suite**, including the role matrix and isolation suites. Expected: PASS.
+- [x] **Step 5: Regenerate the OpenAPI client** (`make openapi && pnpm --dir apps/web gen:api`) and commit `feat(graph): explicit active vs draft save (S01)`.
 
 ### Task 4: Ontology UI for distribution defaults, defaults, constraints and the new datatypes
 
@@ -205,7 +205,7 @@
 - Produces `IconPicker({value, onChange})`: a searchable grid of `GRAPH_ICON_KEYS` plus a "No icon" choice, with arrow-key navigation, Enter to choose, and a visible label for each icon.
 - Produces `DistributionDefaultField({value, onChange, initial})`. It renders a "Standard / Internal Only" radio, plus an inline confirm step when going from `internal_only` to `standard`. That step sends `confirm: true`, with the copy "New records will no longer default to Internal Only. Existing records keep their classification."
 
-- [ ] **Step 1: Write the failing vitest cases:**
+- [x] **Step 1: Write the failing vitest cases:**
   - `offers all twelve datatypes`
   - `picks an icon by keyboard`: open the picker, type "user", arrow to it, press Enter; the request body has `icon: "user"`; "No icon" sends `icon: null`.
   - `shows the type icon in the node types list`
@@ -215,10 +215,10 @@
   - `default value uses the property field widget`
   - `viewer and editor see no ontology edit affordances` (extending the existing permission test)
   - In `currencies.test.ts`: the currency select offers exactly the codes in `fixtures/validation/currencies.json`.
-- [ ] **Step 2: Run** `pnpm --dir apps/web test src/features/ontology src/lib`. Expected: FAIL.
-- [ ] **Step 3: Implement** the dialogs and fields with the existing shadcn components. Make them keyboard-operable, with labels tied to inputs and loading, error and permission-denied states as the existing dialogs do.
-- [ ] **Step 4: Run** the web test, lint and typecheck. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): ontology defaults, distribution defaults and constraints UI`.
+- [x] **Step 2: Run** `pnpm --dir apps/web test src/features/ontology src/lib`. Expected: FAIL.
+- [x] **Step 3: Implement** the dialogs and fields with the existing shadcn components. Make them keyboard-operable, with labels tied to inputs and loading, error and permission-denied states as the existing dialogs do.
+- [x] **Step 4: Run** the web test, lint and typecheck. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): ontology defaults, distribution defaults and constraints UI`.
 
 ### Task 5: Entity forms for the new datatypes, active vs draft save, and the zod parity extension
 
@@ -230,7 +230,7 @@
 - Consumes the `mode` field and `missing_required` (Task 3), and `default_value` (Task 1).
 - Produces zod for money, date_range and user_ref matching the Task 2 fixture codes. The `compileProperty` opts gain `memberIds?: Set<string>`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - **compileSchema.test.ts:** it already iterates `property_cases.json`, so the new cases must pass in zod with the same `valid`. Codes are compared where the existing test compares them.
   - **EntityPage.test.tsx:**
     - `shows missing required on save and offers save as draft`: on Save, the server's 422 `missing_required` shows a message beside each field; the "Save as draft" button sends `mode: "draft"`; the input is preserved.
@@ -240,14 +240,14 @@
   - **Type icons:** `EntitiesPage.test.tsx` `shows the type icon beside each entity`; `EntityPage.test.tsx` `shows the type icon in the header`; graph `view.test`, or the existing GraphPage test: `maps the node type icon to CanvasNode.iconKey` (a type with `icon: null` gives no `iconKey`).
   - **CreateEntityDialog:** `prefills default_value but sends only what the user keeps`.
   - **Playwright `m1-2.spec.ts`:** an admin creates type "Initiative" (synthetic) with a required `budget` (money, CHF/EUR). An editor's Save without a budget gets the inline error; Save as draft creates it with an "Incomplete" badge; filling the budget and saving clears the badge. Viewer: no create button, and a forced POST returns 403. Also: the admin sets the type icon to `briefcase`; the entity list and the entity page show it; on the graph page the node's Cytoscape style has a `background-image` ending `briefcase-light.svg` or `briefcase-dark.svg`. Read it through the canvas test hook if one exists, or assert the request for that SVG succeeded with status 200.
-- [ ] **Step 2: Run** `pnpm --dir apps/web test src/features/entities`. Expected: FAIL.
-- [ ] **Step 3: Implement the widgets:**
+- [x] **Step 2: Run** `pnpm --dir apps/web test src/features/entities`. Expected: FAIL.
+- [x] **Step 3: Implement the widgets:**
   - money: an amount input plus a currency select limited by the allowlist;
   - date_range: from/to with the existing precision picker, plus "unknown" for both and "open" for `to` only;
   - user_ref: a member picker using the existing members API; former members are shown read-only with a flag.
   - **Save buttons:** a primary "Save" (active) and a secondary "Save as draft". Map server field errors to fields.
-- [ ] **Step 4: Run** the web test, lint, typecheck and build, then the e2e (`OCTOPUS_CI_E2E=1 ./scripts/ci.sh`, or start the stack and run `pnpm --dir apps/web exec playwright test`). Expected: all pass.
-- [ ] **Step 5: Update the docs and commit.**
+- [x] **Step 4: Run** the web test, lint, typecheck and build, then the e2e (`OCTOPUS_CI_E2E=1 ./scripts/ci.sh`, or start the stack and run `pnpm --dir apps/web exec playwright test`). Expected: all pass.
+- [x] **Step 5: Update the docs and commit.**
   - `docs/DATA_MODEL.md`: add `property_def.distribution_default` and `default_value` to §3.1, and the new error codes and the save `mode` to §4.
   - `docs/ROADMAP.md`: M1.2 status.
   - `docs/UI_DESIGN.md`: the Save vs Save as draft behaviour, and node type icons now shown on the live graph (update the §4.2 spike note).

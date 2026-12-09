@@ -63,15 +63,15 @@
   - Indexes: `node (workspace_id, node_type_id, lower(display_name))`, `node (workspace_id, lifecycle)`
 - Produces SQLAlchemy Core `Table` objects in the two `models.py` files, matching the CP1 `workspaces/models.py` style.
 
-- [ ] **Step 1: Write failing RLS tests** in `test_rls_cp2.py`, reusing CP1 helpers (`tests/helpers.py`): for each of `node_type, property_def, node, property_value`:
+- [x] **Step 1: Write failing RLS tests** in `test_rls_cp2.py`, reusing CP1 helpers (`tests/helpers.py`): for each of `node_type, property_def, node, property_value`:
   - `test_<table>_invisible_to_non_member_context` — set `app.workspace_id` to a real workspace and `app.user_id` to a non-member → `SELECT count(*)` is 0 and INSERT raises an RLS error.
   - `test_<table>_cross_workspace_isolated` — member of A with context A sees 0 rows of B.
   - `test_composite_fk_rejects_cross_workspace_reference` — inserting a `node` in A whose `node_type_id` belongs to B fails with FK violation (as owner in a fixture).
   - `test_app_role_cannot_delete_claim_rows` — `DELETE FROM property_value` as app role → permission denied.
-- [ ] **Step 2:** `make test` → new tests fail (tables missing).
-- [ ] **Step 3:** Write migration 0003 (with working `downgrade`) and models, reusing the policy-creation helper pattern from 0002 (copy, don't import migration modules). Grants to `octopus_app`: SELECT/INSERT/UPDATE on the four tables; UPDATE on `workspace(ontology_revision)` column only if not already granted.
-- [ ] **Step 4:** `make migrate && make test` → all pass.
-- [ ] **Step 5:** Commit `feat(api): CP2 schema — node types, property defs, nodes, property values with RLS`.
+- [x] **Step 2:** `make test` → new tests fail (tables missing).
+- [x] **Step 3:** Write migration 0003 (with working `downgrade`) and models, reusing the policy-creation helper pattern from 0002 (copy, don't import migration modules). Grants to `octopus_app`: SELECT/INSERT/UPDATE on the four tables; UPDATE on `workspace(ontology_revision)` column only if not already granted.
+- [x] **Step 4:** `make migrate && make test` → all pass.
+- [x] **Step 5:** Commit `feat(api): CP2 schema — node types, property defs, nodes, property values with RLS`.
 
 ### Task 2: Validator compiler and shared validation fixtures
 
@@ -91,10 +91,10 @@
   - `get_compiled(session, workspace_id, node_type_id) -> CompiledType` — cached in-process by `(workspace_id, ontology_revision, node_type_id)` (`functools.lru_cache`-style dict, max 256 entries).
 - Canonical encodings (DATA_MODEL §4): number/percentage = decimal string matching `^-?\d+(\.\d+)?$` (percentage 0–100); boolean JSON bool; date `{"date":"YYYY-MM-DD","precision":"day|month|quarter|year"}` where month/quarter/year require day `01` and quarter requires month ∈ {01,04,07,10}; single_select option key; multi_select distinct keys list; url `http`/`https` only, ≤ 2048 chars; text max length from `constraints.max_length` or defaults.
 
-- [ ] **Step 1:** Write `fixtures/validation/property_cases.json`: list of `{"datatype", "constraints", "options"?, "input", "valid": bool, "code"?: str}` — at least 4 valid and 4 invalid per CP2 datatype, including: `"1e3"`, `"1,5"`, `"NaN"`, JSON number `0.1` (invalid number); `"101"` (invalid percentage); `"javascript:alert(1)"`, `"ftp://x"` (invalid url); duplicate multi-select keys; unknown option key; deprecated option key (invalid on new write); `{"date":"2026-02-15","precision":"month"}` (invalid); short_text of 501 chars (invalid).
-- [ ] **Step 2:** Write `test_compiler.py`: `test_shared_fixture_cases` (parametrised over the JSON), `test_unknown_property_rejected`, `test_errors_never_echo_values` (assert the submitted string is absent from `str(exc.errors)`), `test_deprecated_option_allowed_when_unchanged`, `test_complete_counts_none_and_empty_as_answered`, `test_cache_invalidates_on_revision_bump`.
-- [ ] **Step 3:** Run → fail. **Step 4:** Implement `compiler.py` with `pydantic.create_model` per datatype field validators. **Step 5:** Run → pass; `make lint typecheck`.
-- [ ] **Step 6:** Commit `feat(api): ontology validator compiler with shared validation fixtures`.
+- [x] **Step 1:** Write `fixtures/validation/property_cases.json`: list of `{"datatype", "constraints", "options"?, "input", "valid": bool, "code"?: str}` — at least 4 valid and 4 invalid per CP2 datatype, including: `"1e3"`, `"1,5"`, `"NaN"`, JSON number `0.1` (invalid number); `"101"` (invalid percentage); `"javascript:alert(1)"`, `"ftp://x"` (invalid url); duplicate multi-select keys; unknown option key; deprecated option key (invalid on new write); `{"date":"2026-02-15","precision":"month"}` (invalid); short_text of 501 chars (invalid).
+- [x] **Step 2:** Write `test_compiler.py`: `test_shared_fixture_cases` (parametrised over the JSON), `test_unknown_property_rejected`, `test_errors_never_echo_values` (assert the submitted string is absent from `str(exc.errors)`), `test_deprecated_option_allowed_when_unchanged`, `test_complete_counts_none_and_empty_as_answered`, `test_cache_invalidates_on_revision_bump`.
+- [x] **Step 3:** Run → fail. **Step 4:** Implement `compiler.py` with `pydantic.create_model` per datatype field validators. **Step 5:** Run → pass; `make lint typecheck`.
+- [x] **Step 6:** Commit `feat(api): ontology validator compiler with shared validation fixtures`.
 
 ### Task 3: Ontology commands, queries and API (node types, property defs)
 
@@ -117,10 +117,10 @@
   - All writes: `CsrfProtected`; PATCH/archive/restore need `If-Match`.
 - Shared helper (Produces, used by Task 4): `octopus/platform/http.py` `parse_if_match(request: Request) -> int`.
 
-- [ ] **Step 1:** Add role-matrix rows (Decision 7) and extend `test_role_matrix.py` so every POLICY entry has a matrix row and every cell is exercised over HTTP.
-- [ ] **Step 2:** Write `test_ontology.py`: `test_admin_creates_node_type_with_derived_key` (label "Key Stakeholder" → key `key_stakeholder`; second "Key Stakeholder" → `key_stakeholder_2`), `test_key_is_immutable` (PATCH with `key` → 422), `test_invalid_key_rejected`, `test_editor_cannot_change_schema` (403 forbidden_action), `test_add_select_property_requires_options`, `test_update_property_add_and_deprecate_options` (deprecated option still listed with `deprecated: true`), `test_cannot_change_datatype` (422), `test_stale_if_match_conflicts` (409 with `current_version`), `test_missing_if_match_422`, `test_archived_type_hidden_by_default_and_listed_with_flag`, `test_ontology_revision_bumps`, `test_audit_records_keys_not_labels_values` (audit `field_keys` ⊆ property keys + `label`, etc.), `test_limits_enforced` (101st property → 422).
-- [ ] **Step 3:** Run → fail. **Step 4:** Implement. **Step 5:** `make test lint typecheck` → pass; `make openapi`.
-- [ ] **Step 6:** Commit `feat(api): node type and property definition commands and API`.
+- [x] **Step 1:** Add role-matrix rows (Decision 7) and extend `test_role_matrix.py` so every POLICY entry has a matrix row and every cell is exercised over HTTP.
+- [x] **Step 2:** Write `test_ontology.py`: `test_admin_creates_node_type_with_derived_key` (label "Key Stakeholder" → key `key_stakeholder`; second "Key Stakeholder" → `key_stakeholder_2`), `test_key_is_immutable` (PATCH with `key` → 422), `test_invalid_key_rejected`, `test_editor_cannot_change_schema` (403 forbidden_action), `test_add_select_property_requires_options`, `test_update_property_add_and_deprecate_options` (deprecated option still listed with `deprecated: true`), `test_cannot_change_datatype` (422), `test_stale_if_match_conflicts` (409 with `current_version`), `test_missing_if_match_422`, `test_archived_type_hidden_by_default_and_listed_with_flag`, `test_ontology_revision_bumps`, `test_audit_records_keys_not_labels_values` (audit `field_keys` ⊆ property keys + `label`, etc.), `test_limits_enforced` (101st property → 422).
+- [x] **Step 3:** Run → fail. **Step 4:** Implement. **Step 5:** `make test lint typecheck` → pass; `make openapi`.
+- [x] **Step 6:** Commit `feat(api): node type and property definition commands and API`.
 
 ### Task 4: Node commands, queries and API (entities)
 
@@ -141,9 +141,9 @@
   - `GET /nodes/{id}` → `NodeOut` per DATA_MODEL §14 subset: `{id, type, display_name, is_draft, lifecycle, version, claim{claim_type, origin, verification, lifecycle, distribution, asserted_by, recorded_at}, properties: {key: {id, state, value?, version, conformance, deprecated_option?: bool}}, created_at, updated_at}`; unknown properties absent.
   - `POST /nodes` → 201 `NodeOut`; `PATCH /nodes/{id}` (If-Match); `POST /nodes/{id}/archive`; `POST /nodes/{id}/restore` (If-Match).
 
-- [ ] **Step 1:** Add role-matrix rows; write `test_nodes.py`: `test_editor_creates_node_with_valid_properties`, `test_invalid_property_422_with_field_loc`, `test_viewer_cannot_create` (403), `test_draft_when_required_missing_and_complete_when_filled`, `test_update_supersedes_old_value` (old row `superseded` with `superseded_by_id`, one active row), `test_clear_to_unknown_archives_value` (property absent in GET), `test_empty_and_none_states_roundtrip`, `test_noop_update_keeps_version`, `test_stale_if_match_conflicts`, `test_deprecated_option_kept_on_unrelated_edit` (Review Focus 1; GET shows `deprecated_option: true`), `test_archived_node_type_rejects_new_nodes`, `test_archive_and_restore_node` (excluded from list unless `include_archived=true`; PATCH on archived → 422), `test_list_filters_search_and_paginates` (create 7 nodes, `limit=3` → 3 pages, no duplicates; `q="50%"` matches literally), `test_foreign_ids_not_found` (node/type IDs from workspace B via A's routes → 404, identical body to random UUID), `test_audit_has_keys_only` (no submitted value text in any `audit_event` column), `test_create_rolls_back_atomically` (one invalid property → no node row, no audit row), `test_required_flag_recomputes_draft` (create node, then admin marks a property required → GET node shows `is_draft: true`; values unchanged; unmark → `false`).
-- [ ] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** `make test lint typecheck` pass; `make openapi`.
-- [ ] **Step 5:** Commit `feat(api): entity commands, list and detail API with claim-row property values`.
+- [x] **Step 1:** Add role-matrix rows; write `test_nodes.py`: `test_editor_creates_node_with_valid_properties`, `test_invalid_property_422_with_field_loc`, `test_viewer_cannot_create` (403), `test_draft_when_required_missing_and_complete_when_filled`, `test_update_supersedes_old_value` (old row `superseded` with `superseded_by_id`, one active row), `test_clear_to_unknown_archives_value` (property absent in GET), `test_empty_and_none_states_roundtrip`, `test_noop_update_keeps_version`, `test_stale_if_match_conflicts`, `test_deprecated_option_kept_on_unrelated_edit` (Review Focus 1; GET shows `deprecated_option: true`), `test_archived_node_type_rejects_new_nodes`, `test_archive_and_restore_node` (excluded from list unless `include_archived=true`; PATCH on archived → 422), `test_list_filters_search_and_paginates` (create 7 nodes, `limit=3` → 3 pages, no duplicates; `q="50%"` matches literally), `test_foreign_ids_not_found` (node/type IDs from workspace B via A's routes → 404, identical body to random UUID), `test_audit_has_keys_only` (no submitted value text in any `audit_event` column), `test_create_rolls_back_atomically` (one invalid property → no node row, no audit row), `test_required_flag_recomputes_draft` (create node, then admin marks a property required → GET node shows `is_draft: true`; values unchanged; unmark → `false`).
+- [x] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** `make test lint typecheck` pass; `make openapi`.
+- [x] **Step 5:** Commit `feat(api): entity commands, list and detail API with claim-row property values`.
 
 ### Task 5: Web — node types admin
 
@@ -157,9 +157,9 @@
 - Produces: `useNodeTypes(workspaceId)` TanStack Query hook (key `["workspaces", id, "node-types"]`) — reused by Task 6.
 - UI (follow `docs/UI_DESIGN.md` and the CP1 shell/components; use frontend-design skill): list of node types with color/icon chip, property count, archived toggle; create/edit dialog (label → live key preview, key editable only on create); property dialog with datatype select (human labels from `datatypes.ts`), required toggle, personal-data toggle with the spec §4.2 reminder text "Only enter information appropriate for every workspace member.", options editor for selects (add, reorder, deprecate — no delete of saved options); archive/restore with confirmation dialog. Non-admins see the page read-only (no create/edit affordances). Loading/empty/error/forbidden states.
 
-- [ ] **Step 1:** Write vitest: `admin can create a node type and sees derived key preview`, `editor sees node types read-only`, `select property requires at least one option`, `version conflict shows reload prompt`.
-- [ ] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** `pnpm --dir apps/web test lint typecheck build` pass.
-- [ ] **Step 5:** Commit `feat(web): node types and property definitions admin`.
+- [x] **Step 1:** Write vitest: `admin can create a node type and sees derived key preview`, `editor sees node types read-only`, `select property requires at least one option`, `version conflict shows reload prompt`.
+- [x] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** `pnpm --dir apps/web test lint typecheck build` pass.
+- [x] **Step 5:** Commit `feat(web): node types and property definitions admin`.
 
 ### Task 6: Web — entities list, create and detail
 
@@ -173,9 +173,9 @@
 - Produces: `compileSchema(defs: PropertyDef[], mode: "draft" | "complete"): z.ZodType` — UX only; server stays authoritative and server 422 `loc`s map onto fields.
 - UI: list (table) with type filter, debounced search, "Show archived" toggle, "Incomplete" badge, keyset "Load more"; create dialog (type → display name → generated fields; saving with missing required fields allowed, shows "Saved as incomplete"); entity page shows each defined property with explicit states: Unknown (no value, muted "Unknown"), Empty, None ("Not applicable"), value; deprecated option flagged; editor inline edit with Save/Cancel, per-field "Set unknown / Empty / Not applicable" menu; archive/restore with confirmation; version conflict keeps unsaved input and offers "Reload latest". Viewers see no edit affordances. Long-text fields marked personal data show the reminder text.
 
-- [ ] **Step 1:** Write vitest: `compileSchema agrees with shared fixture cases` (iterate the JSON), `shows Unknown, Empty and Not applicable distinctly`, `keeps input on version conflict`, `viewer sees no edit controls`, `server field errors map onto fields`, `list filters by type and search`.
-- [ ] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** web checks pass.
-- [ ] **Step 5:** Commit `feat(web): entities list, creation and entity page`.
+- [x] **Step 1:** Write vitest: `compileSchema agrees with shared fixture cases` (iterate the JSON), `shows Unknown, Empty and Not applicable distinctly`, `keeps input on version conflict`, `viewer sees no edit controls`, `server field errors map onto fields`, `list filters by type and search`.
+- [x] **Step 2:** Run → fail. **Step 3:** Implement. **Step 4:** web checks pass.
+- [x] **Step 5:** Commit `feat(web): entities list, creation and entity page`.
 
 ### Task 7: End-to-end, docs, review
 
@@ -183,7 +183,7 @@
 - Create: `apps/web/e2e/cp2.spec.ts`
 - Modify: `README.md` (what works), `docs/ROADMAP.md` (CP2 status line), `docs/DATA_MODEL.md` "Issues for the lead" (Decisions 1–6 if they deviate)
 
-- [ ] **Step 1:** Playwright: `admin defines Person type with properties, editor creates and edits an entity` (admin `alice` creates workspace and type "Person" with `seniority` single_select required and `email` url; adds `bob` as editor; bob creates "Demo FDE A" incomplete, fills seniority → no longer incomplete; edits value; archives); `viewer cannot edit entity` (forced PATCH from page context → 403); `foreign entity URL is not found`.
-- [ ] **Step 2:** `OCTOPUS_CI_E2E=1 ./scripts/ci.sh` → passes.
-- [ ] **Step 3:** Independent reviews in parallel: octopus-security (RLS on new tables, foreign-ID handling, audit content, validation bypass, error leakage) and octopus-qa (acceptance coverage vs this plan). Fix confirmed findings with regression tests.
-- [ ] **Step 4:** Commit `test(e2e): CP2 flows; docs: CP2 status` and any `fix(security): …` commits separately.
+- [x] **Step 1:** Playwright: `admin defines Person type with properties, editor creates and edits an entity` (admin `alice` creates workspace and type "Person" with `seniority` single_select required and `email` url; adds `bob` as editor; bob creates "Demo FDE A" incomplete, fills seniority → no longer incomplete; edits value; archives); `viewer cannot edit entity` (forced PATCH from page context → 403); `foreign entity URL is not found`.
+- [x] **Step 2:** `OCTOPUS_CI_E2E=1 ./scripts/ci.sh` → passes.
+- [x] **Step 3:** Independent reviews in parallel: octopus-security (RLS on new tables, foreign-ID handling, audit content, validation bypass, error leakage) and octopus-qa (acceptance coverage vs this plan). Fix confirmed findings with regression tests.
+- [x] **Step 4:** Commit `test(e2e): CP2 flows; docs: CP2 status` and any `fix(security): …` commits separately.

@@ -81,10 +81,10 @@ All JSON; workspace routes under `/api/v1/workspaces/{workspace_id}`.
 
 **Interfaces — Produces:** `create_app() -> FastAPI`; `Settings` fields `database_url_app`, `database_url_migrator`, `test_database_url_app`, `test_database_url_migrator`, `oidc_discovery_url`, `oidc_client_id`, `oidc_client_secret`, `app_base_url`, `web_base_url`, `workspace_creators: list[str]`, `session_idle_hours=8`; `class DomainError(Exception)` with subclasses `NotFound`, `ForbiddenAction`, `ValidationFailed`, `VersionConflict`, `Unauthenticated`, each mapped to Problem Details.
 
-- [ ] Write `test_health_returns_ok` (GET `/api/v1/health` → 200 `{"status":"ok"}`) and `test_domain_error_renders_problem_details` (`NotFound` → 404, `content-type: application/problem+json`, body has `type`, `title`, `status`).
-- [ ] Run `make test` → fails (no app).
-- [ ] Implement compose (postgres 17 on 5432 with init script creating roles and DBs `octopus`, `octopus_test`; mock-oidc on 8080 with `JSON_CONFIG` enabling interactive login), Makefile targets, settings, app factory, error handlers.
-- [ ] `make up && make test` → pass. Commit `feat(api): local infra and API skeleton`.
+- [x] Write `test_health_returns_ok` (GET `/api/v1/health` → 200 `{"status":"ok"}`) and `test_domain_error_renders_problem_details` (`NotFound` → 404, `content-type: application/problem+json`, body has `type`, `title`, `status`).
+- [x] Run `make test` → fails (no app).
+- [x] Implement compose (postgres 17 on 5432 with init script creating roles and DBs `octopus`, `octopus_test`; mock-oidc on 8080 with `JSON_CONFIG` enabling interactive login), Makefile targets, settings, app factory, error handlers.
+- [x] `make up && make test` → pass. Commit `feat(api): local infra and API skeleton`.
 
 ### Task 2: Schema, roles and RLS
 **Files:** `alembic.ini`, `migrations/env.py`, `migrations/versions/0001_cp1_workspaces.py`, `octopus/platform/db.py`, `tests/conftest.py`, `tests/test_rls.py`.
@@ -98,9 +98,9 @@ RLS policies:
 
 **Interfaces — Produces:** `@asynccontextmanager async def workspace_session(workspace_id: UUID | None, user_id: UUID) -> AsyncSession` (opens transaction on app engine, sets both settings via `select set_config(:k, :v, true)`); `async def system_session() -> AsyncSession` for non-tenant tables only.
 
-- [ ] Write `test_rls_blocks_cross_workspace_and_missing_context`, `test_membership_self_insert_into_foreign_workspace_blocked`, `test_audit_event_is_append_only`, `test_data_flag_cannot_downgrade` (all as `octopus_app`, inserting fixtures via migrator role).
-- [ ] Run → fail. Implement migration, env (migrator + `SET ROLE octopus_owner`), `db.py`, conftest (migrate `octopus_test` once per session; truncate tenant tables per test via migrator).
-- [ ] Run → pass. Commit `feat(api): schema, roles and forced RLS for workspaces`.
+- [x] Write `test_rls_blocks_cross_workspace_and_missing_context`, `test_membership_self_insert_into_foreign_workspace_blocked`, `test_audit_event_is_append_only`, `test_data_flag_cannot_downgrade` (all as `octopus_app`, inserting fixtures via migrator role).
+- [x] Run → fail. Implement migration, env (migrator + `SET ROLE octopus_owner`), `db.py`, conftest (migrate `octopus_test` once per session; truncate tenant tables per test via migrator).
+- [x] Run → pass. Commit `feat(api): schema, roles and forced RLS for workspaces`.
 
 ### Task 3: Command bus, policy table and audit
 **Files:** `octopus/modules/commands/{bus,policy}.py`, `octopus/platform/audit.py`, `tests/test_command_bus.py`, `tests/fixtures/role_matrix.yaml`, `tests/test_role_matrix.py`.
@@ -119,8 +119,8 @@ CP1 commands: `workspace.create` (org_creator, manual_only), `membership.add` / 
 
 `role_matrix.yaml` (transcribed from spec §4.2; product-owner reviewed): rows = command, columns viewer/editor/admin → `allow|deny`.
 
-- [ ] Write `test_dispatch_writes_audit_in_same_transaction` (handler raising after write ⇒ no row and no audit), `test_dispatch_denies_insufficient_role`, `test_policy_table_matches_role_matrix_fixture` (every POLICY key in YAML and vice versa), `test_audit_contains_no_values` (scan `audit_event` columns: only uuid/uuid[]/text-key fields; field_keys match `^[a-z_]+$`).
-- [ ] Run → fail; implement; run → pass. Commit `feat(api): command bus, policy table and audit`.
+- [x] Write `test_dispatch_writes_audit_in_same_transaction` (handler raising after write ⇒ no row and no audit), `test_dispatch_denies_insufficient_role`, `test_policy_table_matches_role_matrix_fixture` (every POLICY key in YAML and vice versa), `test_audit_contains_no_values` (scan `audit_event` columns: only uuid/uuid[]/text-key fields; field_keys match `^[a-z_]+$`).
+- [x] Run → fail; implement; run → pass. Commit `feat(api): command bus, policy table and audit`.
 
 ### Task 4: OIDC login and sessions
 **Files:** `octopus/modules/identity/{oidc,sessions,deps,api}.py`, `tests/test_auth.py`.
@@ -128,16 +128,16 @@ CP1 commands: `workspace.create` (org_creator, manual_only), `membership.add` / 
 **Interfaces — Produces:** `async def current_user(request) -> UserAccount` (dependency; 401 `unauthenticated` if cookie missing/expired/unknown; updates `last_active_at`); `async def require_csrf(request, user)` (state-changing routes; compares `X-Octopus-CSRF` header to session token, 403 on mismatch).
 Login uses Authlib OAuth client with discovery `http://localhost:8080/default/.well-known/openid-configuration`, PKCE S256, `state` + `nonce` stored in a short-lived signed cookie; callback validates ID token, upserts user, creates session, sets cookie `octopus_session`.
 
-- [ ] Write `test_invalid_session_and_missing_csrf_rejected`, `test_me_returns_user_and_csrf_token` (session created via test helper `create_test_session(email)`), `test_logout_deletes_session`. OIDC round-trip covered by Playwright (Task 7).
-- [ ] Run → fail; implement; run → pass. Commit `feat(api): mock OIDC login and server-side sessions`.
+- [x] Write `test_invalid_session_and_missing_csrf_rejected`, `test_me_returns_user_and_csrf_token` (session created via test helper `create_test_session(email)`), `test_logout_deletes_session`. OIDC round-trip covered by Playwright (Task 7).
+- [x] Run → fail; implement; run → pass. Commit `feat(api): mock OIDC login and server-side sessions`.
 
 ### Task 5: Workspaces and membership API
 **Files:** `octopus/modules/workspaces/{models,schemas,commands,queries,api}.py`, `tests/test_workspaces.py`, `tests/test_membership.py`, `scripts/export_openapi.py`, `apps/api/openapi.json` (committed snapshot).
 
 Behaviour: create workspace sets `app.workspace_id` to the new ID inside the transaction, inserts workspace, calls `octopus_create_audit_partition`, inserts creator membership `admin`. `membership.add` requires `reason`, audits field keys `["role","reason"]` (reason value never stored in audit; stored on `membership.add_reason`? — **No**: reason is kept only in a `membership_change(workspace_id, id, user_id, kind, reason, actor_id, at)` table, RLS by workspace, admins only via audit view). Last-admin rule on demote/remove. Admin notification for member addition is recorded as an in-app `notification` row per admin (table `notification(workspace_id, id, recipient_id, kind, subject_id, created_at, read_at)`, RLS workspace + recipient).
 
-- [ ] Write `test_create_workspace_makes_creator_admin_and_audits`, `test_non_creator_cannot_create_workspace`, `test_list_workspaces_only_memberships`, `test_non_member_gets_404_for_all_workspace_routes` (existing vs random UUID return identical status and body `type`), `test_viewer_and_editor_cannot_manage_members`, `test_add_member_requires_reason_and_notifies_admins`, `test_last_admin_cannot_be_removed_or_demoted`, `test_role_matrix_api_cells` (parametrized from YAML over the four commands × three roles).
-- [ ] Run → fail; implement; run → pass. `make openapi` writes snapshot. Commit `feat(api): workspaces and membership with governance`.
+- [x] Write `test_create_workspace_makes_creator_admin_and_audits`, `test_non_creator_cannot_create_workspace`, `test_list_workspaces_only_memberships`, `test_non_member_gets_404_for_all_workspace_routes` (existing vs random UUID return identical status and body `type`), `test_viewer_and_editor_cannot_manage_members`, `test_add_member_requires_reason_and_notifies_admins`, `test_last_admin_cannot_be_removed_or_demoted`, `test_role_matrix_api_cells` (parametrized from YAML over the four commands × three roles).
+- [x] Run → fail; implement; run → pass. `make openapi` writes snapshot. Commit `feat(api): workspaces and membership with governance`.
 
 ### Task 6: Web shell, workspaces and members UI
 **Files:** Vite + shadcn scaffold in `apps/web` (Tailwind v4 via `@tailwindcss/vite`, `@` alias), `src/api/{schema.d.ts,client.ts}`, routes `/` (redirect to last workspace or `/workspaces`), `/workspaces` (list + create dialog), `/w/$workspaceId/home` (shell + empty home), `/w/$workspaceId/admin/members`, `/w/$workspaceId/admin/audit`, `src/components/shell/{AppShell,WorkspaceSwitcher,UserMenu}.tsx`; vite dev proxy `/api` and `/auth` → `http://localhost:8000`.
@@ -146,14 +146,14 @@ Behaviour: create workspace sets `app.workspace_id` to the new ID inside the tra
 
 UX (UI_DESIGN.md): calm, dense, light/dark tokens; workspace switcher in top bar showing data-flag chip "Synthetic"; empty home explains next steps; members page with add dialog (email, role, required reason), role select, remove with confirmation; admin-only nav items hidden for non-admins and server 403/404 rendered as permission-denied state; loading/empty/error states; keyboard accessible (Radix).
 
-- [ ] Write vitest `WorkspaceSwitcher.test.tsx` (lists workspaces, navigates on select) and `MembersPage.test.tsx` (reason required before submit).
-- [ ] Run `pnpm test` → fail; implement; `pnpm test && pnpm typecheck && pnpm lint && pnpm build` → pass. Commit `feat(web): app shell, workspaces and members UI`.
+- [x] Write vitest `WorkspaceSwitcher.test.tsx` (lists workspaces, navigates on select) and `MembersPage.test.tsx` (reason required before submit).
+- [x] Run `pnpm test` → fail; implement; `pnpm test && pnpm typecheck && pnpm lint && pnpm build` → pass. Commit `feat(web): app shell, workspaces and members UI`.
 
 ### Task 7: End-to-end demo path and docs
 **Files:** `apps/web/playwright.config.ts`, `apps/web/e2e/cp1.spec.ts`, `README.md` (launch instructions), `scripts/ci.sh` (portable CI: lint, types, tests, build).
 
-- [ ] Write Playwright `user signs in, creates workspace, sees it in switcher` and `second user cannot open first user's workspace URL (sees not-found)` using mock IdP interactive login (username field).
-- [ ] Run `make e2e` → fail then pass after fixes. `scripts/ci.sh` green. Commit `test: CP1 end-to-end demo path and launch docs`.
+- [x] Write Playwright `user signs in, creates workspace, sees it in switcher` and `second user cannot open first user's workspace URL (sees not-found)` using mock IdP interactive login (username field).
+- [x] Run `make e2e` → fail then pass after fixes. `scripts/ci.sh` green. Commit `test: CP1 end-to-end demo path and launch docs`.
 
 ## Self-review notes
 - Spec coverage: W01 (Task 5, 7), W02 shared visibility N/A until graph data (members list visible to all members — Task 5), SEC01 harness (Task 3, 5), SEC02 (Task 3), SEC03 skeleton (Task 2, 5), SEC07 reason + notify + last admin (Task 5); the `real`-workspace two-admin warning is deferred because CP1 offers only `synthetic` (noted as limitation).
