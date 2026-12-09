@@ -3,7 +3,7 @@
 Loads the synthetic DGE ontology (`fixtures/synthetic/dge/ontology.json`) through the normal
 ontology commands, then proves that `project` is just a node type, that one person relates to
 many projects through typed relationships without duplication, and that no permission, policy
-row, RLS policy or column refers to a project (ADR-0001).
+row, RLS policy, column, function or constraint refers to a project (ADR-0001).
 """
 
 from __future__ import annotations

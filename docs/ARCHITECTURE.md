@@ -224,7 +224,7 @@ See `AI_DESIGN.md` and ADR-0011. Summary: our loop is short, but the *policy* ar
 - **Style:** REST/JSON under `/api/v1/workspaces/{workspace_id}/…`; workspace in the path, validated against membership on every request.
 - **Contract:** OpenAPI 3.1 generated from FastAPI; committed snapshot; CI fails on unreviewed breaking changes (`oasdiff`).
 - **Resource groups:** `ontology/*`, `nodes`, `relationships`, `evidence`, `groups`, `perspectives`, `search`, `graph/neighborhood`, `graph/paths`, `change-sets`, `commands:batch`, `ai/conversations`, `ai/conversations/{id}/messages` (SSE), `capture`, `insights`, `audit`, `egress/*`, `admin/*`, `events` (SSE change feed).
-- **Concurrency:** every mutable resource has `version`; writes send `If-Match`; mismatch → `409` with current state.
+- **Concurrency:** every mutable resource has `version`; writes send `If-Match`; mismatch → `409` with current state. A PostgreSQL deadlock (`40P01`) or serialization failure (`40001`) inside a command also answers `409 version_conflict` (the transaction is rolled back; the client refreshes and retries; the server never retries on its own).
 - **Idempotency:** mutating requests accept `Idempotency-Key`; Change Set apply is idempotent by construction.
 - **Errors:** RFC 9457 Problem Details, with stable `type` codes (`validation_failed`, `version_conflict`, `forbidden_action`, `not_found`, `confirmation_required`, `ai_unavailable`, `traversal_timeout` (503: traversal exceeded its time budget; narrow depth or filters)). Non-members always get `404`.
 - **Pagination:** cursor-based.
