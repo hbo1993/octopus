@@ -79,7 +79,7 @@ describe("EntitiesPage", () => {
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
 
     expect(await screen.findByRole("link", { name: "Synthetic Org 1" })).toBeInTheDocument()
-    expect(screen.getByText("Incomplete")).toBeInTheDocument()
+    expect(screen.getByText("Draft")).toBeInTheDocument()
 
     await user.click(screen.getByRole("combobox", { name: /type/i }))
     await user.click(await screen.findByRole("option", { name: "Person" }))
@@ -132,7 +132,7 @@ describe("EntitiesPage", () => {
         return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: true, display_name: "Synthetic Org New" }, 201)
       return jsonResponse({ items: [], next_cursor: null })
     })
-    await user.click(within(dialog).getByRole("button", { name: /create entity/i }))
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
     const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
@@ -158,6 +158,90 @@ describe("EntitiesPage", () => {
     await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
     expect(await screen.findByRole("option", { name: "Organisation" })).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /legacy kind/i })).not.toBeInTheDocument()
+  })
+
+  it("shows the type icon beside each entity", async () => {
+    const m = setup("viewer", () => ({ items: [summary(1), summary(2, { type: { id: person.id, key: "person", label: "Person" } })], next_cursor: null }))
+    const inner = m.getMockImplementation()!
+    m.mockImplementation(async (r) =>
+      new URL(r.url).pathname.endsWith("/node-types") ? jsonResponse([{ ...organisation, icon: "building-2" }, person]) : inner(r),
+    )
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    const orgRow = (await screen.findByRole("link", { name: "Synthetic Org 1" })).closest("tr")!
+    await waitFor(() => expect(orgRow.querySelector('[data-icon="building-2"]')).not.toBeNull())
+    const personRow = screen.getByRole("link", { name: "Synthetic Org 2" }).closest("tr")!
+    expect(personRow.querySelector("[data-icon]")).toBeNull() // icon: null draws nothing
+  })
+
+  it("prefills default_value but sends only what the user keeps", async () => {
+    const user = userEvent.setup()
+    const withDefaults = type("initiative", "Initiative", [
+      { ...organisation.properties[0], id: "77777777-7777-4777-8777-000000000001", key: "region", label: "Region", required_for_complete: false, default_value: { state: "value", value: "Nordics" } },
+      { ...organisation.properties[0], id: "77777777-7777-4777-8777-000000000002", key: "tier", label: "Tier", required_for_complete: false, display_order: 2, default_value: { state: "empty" } },
+      { ...organisation.properties[0], id: "77777777-7777-4777-8777-000000000003", key: "note", label: "Note", required_for_complete: false, display_order: 3 },
+    ])
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (r) => {
+      if (new URL(r.url).pathname.endsWith("/node-types")) return jsonResponse([withDefaults])
+      if (r.method === "POST")
+        return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: true, saved_as_draft: true, display_name: "Synthetic Initiative" }, 201)
+      return inner(r)
+    })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Initiative" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Initiative")
+    expect(within(dialog).getByRole("textbox", { name: "Region" })).toHaveValue("Nordics")
+    expect(within(within(dialog).getByRole("group", { name: "Tier" })).getByText("Empty")).toBeInTheDocument()
+    // The user drops the Empty default back to Unknown; the Region default is kept.
+    await user.click(within(dialog).getByRole("button", { name: /value state of tier/i }))
+    await user.click(await screen.findByRole("menuitem", { name: /set unknown/i }))
+    await user.click(within(dialog).getByRole("button", { name: /save as draft/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
+    expect(await post.clone().json()).toEqual({
+      node_type_key: "initiative",
+      display_name: "Synthetic Initiative",
+      properties: { region: { state: "value", value: "Nordics" } },
+      mode: "draft",
+    })
+  })
+
+  it("create dialog shows missing required inline on Save and keeps the input for Save as draft", async () => {
+    const user = userEvent.setup()
+    const MISSING = "Region is required for an active record. Fill it in or save as draft."
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = fetchMock.getMockImplementation()!
+    let posts = 0
+    fetchMock.mockImplementation(async (r) => {
+      if (r.method === "POST") {
+        posts += 1
+        if (posts === 1)
+          return jsonResponse({ type: "validation_failed", title: "Validation failed", status: 422, errors: [{ loc: ["properties", "region"], code: "missing_required", msg: MISSING }] }, 422)
+        return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: true, saved_as_draft: true, display_name: "Synthetic Org New" }, 201)
+      }
+      return inner(r)
+    })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Organisation" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Org New")
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+
+    const region = within(dialog).getByRole("textbox", { name: "Region" })
+    await waitFor(() => expect(region).toHaveAccessibleDescription(MISSING))
+    expect(within(dialog).getByRole("textbox", { name: /display name/i })).toHaveValue("Synthetic Org New")
+    await user.click(within(dialog).getByRole("button", { name: /save as draft/i }))
+    await waitFor(() => expect(posts).toBe(2))
+    const second = fetchMock.mock.calls.filter(([r]) => r.method === "POST")[1][0]
+    expect(await second.clone().json()).toEqual({ node_type_key: "organisation", display_name: "Synthetic Org New", properties: {}, mode: "draft" })
   })
 
   describe("page states", () => {

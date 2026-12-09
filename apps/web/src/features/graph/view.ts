@@ -1,4 +1,5 @@
 import type { GraphElements } from "@/graph/GraphCanvas"
+import { isKnownIcon } from "@/lib/iconLabels"
 
 import { NODE_LIMIT, type Neighbourhood, type NeighbourhoodEdge, type NeighbourhoodNode } from "./api"
 
@@ -64,15 +65,23 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
   return { nodes, edges, capped, total: offered.size }
 }
 
-export function toCanvasElements(view: GraphView): GraphElements {
+/**
+ * Display elements for the canvas. `iconByTypeId`: node type id → ontology icon key (from the node
+ * types list; neighbourhood nodes carry no icon). A null or unrecognised icon gives no `iconKey`.
+ */
+export function toCanvasElements(view: GraphView, iconByTypeId: ReadonlyMap<string, string | null> = new Map()): GraphElements {
   return {
-    nodes: [...view.nodes.values()].map((n) => ({
-      id: n.id,
-      label: n.display_name,
-      typeKey: n.type.key,
-      color: n.type.color ?? null,
-      isDraft: n.is_draft,
-    })),
+    nodes: [...view.nodes.values()].map((n) => {
+      const icon = iconByTypeId.get(n.type.id)
+      return {
+        id: n.id,
+        label: n.display_name,
+        typeKey: n.type.key,
+        color: n.type.color ?? null,
+        isDraft: n.is_draft,
+        ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
+      }
+    }),
     edges: [...view.edges.values()].map((e) => ({
       id: e.id,
       source: e.source_id,

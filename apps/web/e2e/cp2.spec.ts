@@ -84,7 +84,8 @@ async function createEntity(page: Page, workspaceId: string, displayName: string
   await page.getByRole("option", { name: "Person" }).click()
   await dialog.getByLabel("Display name").fill(displayName)
   if (seniority) await dialog.getByRole("combobox", { name: "Seniority", exact: true }).selectOption({ label: seniority })
-  await dialog.getByRole("button", { name: "Create entity" }).click()
+  // M1.2 (S01): an active Save needs the required Seniority; without it the entity is saved as a draft.
+  await dialog.getByRole("button", { name: seniority ? "Save" : "Save as draft", exact: true }).click()
   await expect(page).toHaveURL(/\/entities\/[0-9a-f-]{36}/)
   await expect(page.getByRole("heading", { name: displayName })).toBeVisible()
 }

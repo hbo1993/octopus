@@ -18,16 +18,17 @@ export const DATATYPES: readonly { value: Datatype; label: string; hint: string 
 
 /**
  * Datatypes whose default can be a value, entered with the entity form's PropertyField widget.
- * money and date_range get value defaults once their widgets land (M1.2 Task 5); user_ref
- * defaults are limited to Empty or Not applicable by ruling.
+ * user_ref defaults are limited to Empty or Not applicable by ruling.
  */
 export const VALUE_DEFAULT_DATATYPES: ReadonlySet<string> = new Set([
   "short_text",
   "long_text",
   "number",
   "percentage",
+  "money",
   "boolean",
   "date",
+  "date_range",
   "single_select",
   "multi_select",
   "url",

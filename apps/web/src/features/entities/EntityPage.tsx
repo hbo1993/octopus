@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router"
 import { Archive, ArrowLeft, Network, Pencil, RotateCcw } from "lucide-react"
-import { useId, useMemo, useState, type FormEvent } from "react"
+import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { errorMessage, isApiError } from "@/api/problem"
-import type { Node, NodeUpdate, PropertyDef, PropertyInput } from "@/api/types"
+import type { Member, Node, NodeUpdate, PropertyDef, PropertyInput } from "@/api/types"
 import { EmptyState, ErrorState, NotFoundState, PageSkeleton, PermissionDeniedState, RedirectingState } from "@/components/states/States"
 import {
   AlertDialog,
@@ -21,7 +21,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { TypeIcon } from "@/components/TypeIcon"
 import { formatDateTime } from "@/lib/format"
+import { useMembers } from "@/features/admin/api"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
@@ -29,7 +31,7 @@ import { useWorkspace } from "@/features/workspaces/api"
 
 import { mapFieldErrors, useNode, useSetNodeArchived, useUpdateNode } from "./api"
 import { DISPLAY_NAME_MAX } from "./CreateEntityDialog"
-import { draftFromServer, implicitSaveMode, missingRequired, sameDraft, validateDraft, type Draft } from "./draft"
+import { draftFromServer, entityStatus, sameDraft, validateDraft, type Draft, type SaveMode } from "./draft"
 import { PropertyField } from "./PropertyField"
 import { PropertyValueView } from "./PropertyValueView"
 
@@ -58,13 +60,15 @@ export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeI
     return <PermissionDeniedState title="You can't view this entity">Ask an administrator for access.</PermissionDeniedState>
   if (error) return <ErrorState error={error} onRetry={() => void (node.error ? node.refetch() : types.refetch())} />
   if (!node.data || !types.data) return <PageSkeleton />
+  const nodeType = types.data.find((t) => t.id === node.data.type.id)
 
   return (
     <EntityView
       key={node.data.id}
       workspaceId={workspaceId}
       node={node.data}
-      defs={sortDefs(types.data.find((t) => t.id === node.data.type.id)?.properties ?? [])}
+      defs={sortDefs(nodeType?.properties ?? [])}
+      iconKey={nodeType?.icon ?? null}
       canEdit={workspace.data?.role === "editor" || workspace.data?.role === "admin"}
       reload={() => void node.refetch()}
     />
@@ -75,12 +79,14 @@ function EntityView({
   workspaceId,
   node,
   defs,
+  iconKey,
   canEdit,
   reload: refetch,
 }: {
   workspaceId: string
   node: Node
   defs: PropertyDef[]
+  iconKey: string | null
   canEdit: boolean
   reload: () => void
 }) {
@@ -99,7 +105,12 @@ function EntityView({
     refetch()
   }
   const archived = node.lifecycle === "archived"
-  const missing = useMemo(() => missingRequired(defs, node.properties), [defs, node.properties])
+  const status = useMemo(() => entityStatus(node, defs), [node, defs])
+  const hasUserRefs = defs.some((d) => d.datatype === "user_ref")
+  const membersQuery = useMembers(workspaceId, { enabled: hasUserRefs })
+  const members = { data: membersQuery.data, error: Boolean(membersQuery.error) }
+  const memberIds = membersQuery.data?.map((m) => m.user_id)
+  const [pendingMode, setPendingMode] = useState<SaveMode | null>(null)
   /** Fields edited since the last submit; their server errors no longer apply. */
   const [touched, setTouched] = useState<Set<string>>(new Set())
   const touch = (k: string) => setTouched((prev) => (prev.has(k) ? prev : new Set(prev).add(k)))
@@ -125,8 +136,7 @@ function EntityView({
     update.reset()
   }
 
-  const save = (event: FormEvent) => {
-    event.preventDefault()
+  const save = (mode: SaveMode) => {
     setSubmitted(true)
     setTouched(new Set())
     const changed = defs.filter((d) => d.key in edits && !sameDraft(edits[d.key], draftFromServer(node.properties[d.key])))
@@ -134,22 +144,26 @@ function EntityView({
       document.getElementById(nameId)?.focus()
       return
     }
-    if (changed.some((d) => validateDraft(d, edits[d.key], node.properties[d.key]))) return
-    const body: NodeUpdate = { mode: implicitSaveMode(defs, draftFor) }
+    if (changed.some((d) => validateDraft(d, edits[d.key], node.properties[d.key], memberIds))) return
+    const body: NodeUpdate = { mode }
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (changed.length) {
       const properties: Record<string, PropertyInput | null> = {}
       for (const d of changed) properties[d.key] = edits[d.key]
       body.properties = properties
     }
-    if (body.display_name === undefined && body.properties === undefined) return stopEditing()
+    // Nothing to send unless the save changes the record's draft state (e.g. Save promotes a draft).
+    const modeChanges = mode === "active" ? node.is_draft : !node.saved_as_draft
+    if (body.display_name === undefined && body.properties === undefined && !modeChanges) return stopEditing()
+    setPendingMode(mode)
     update.mutate(
       { node, body },
       {
-        onSuccess: () => {
-          toast.success("Saved")
+        onSuccess: (saved) => {
+          toast.success(saved.saved_as_draft ? "Saved as draft" : "Saved")
           stopEditing()
         },
+        onSettled: () => setPendingMode(null),
       },
     )
   }
@@ -182,8 +196,11 @@ function EntityView({
         <div className="min-w-0">
           <h1 className="break-words text-3xl font-bold tracking-tight">{node.display_name}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{node.type.label}</Badge>
-            {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
+            <Badge variant="secondary">
+              <TypeIcon iconKey={iconKey} className="size-3.5" />
+              {node.type.label}
+            </Badge>
+            {status ? <Badge variant="outline">{status.label}</Badge> : null}
             {archived ? <Badge variant="outline">Archived</Badge> : null}
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
@@ -218,14 +235,25 @@ function EntityView({
           </AlertDescription>
         </Alert>
       ) : null}
-      {node.is_draft && missing.length > 0 && !editing ? (
+      {status && !editing && !archived ? (
         <Alert>
-          <AlertDescription>Incomplete: still needs {missing.map((d) => d.label).join(", ")}.</AlertDescription>
+          <AlertDescription>
+            {status.missing.length > 0
+              ? `Incomplete: still needs ${status.missing.join(", ")}.`
+              : "Saved as draft. Edit and choose Save to make it an active record."}
+          </AlertDescription>
         </Alert>
       ) : null}
 
       {editing ? (
-        <form onSubmit={save} noValidate className="flex flex-col gap-4">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            save("active")
+          }}
+          noValidate
+          className="flex flex-col gap-4"
+        >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={nameId}>Name</Label>
             <Input
@@ -259,8 +287,9 @@ function EntityView({
                     touch(`p:${def.key}`)
                     setEdits((prev) => ({ ...prev, [def.key]: d }))
                   }}
-                  error={(def.key in edits ? validateDraft(def, draft, node.properties[def.key]) : undefined) ?? server.properties[def.key]}
+                  error={(def.key in edits ? validateDraft(def, draft, node.properties[def.key], memberIds) : undefined) ?? server.properties[def.key]}
                   showError={submitted}
+                  members={members}
                 />
               )
             })}
@@ -276,12 +305,21 @@ function EntityView({
             </p>
           ) : null}
 
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={stopEditing}>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <p className="mr-auto text-xs text-muted-foreground">Save checks required fields. Save as draft lets you finish later.</p>
+            <Button type="button" variant="ghost" onClick={stopEditing}>
               Cancel
             </Button>
-            <Button type="submit" disabled={update.isPending || (!dirty && !submitted)}>
-              {update.isPending ? "Saving…" : "Save"}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={update.isPending || (!dirty && !submitted && node.saved_as_draft)}
+              onClick={() => save("draft")}
+            >
+              {pendingMode === "draft" ? "Saving…" : "Save as draft"}
+            </Button>
+            <Button type="submit" disabled={update.isPending || (!dirty && !submitted && !node.is_draft)}>
+              {pendingMode === "active" ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>
@@ -292,7 +330,7 @@ function EntityView({
       ) : (
         <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
           {defs.map((def) => (
-            <ReadRow key={def.id} def={def} value={node.properties[def.key]} />
+            <ReadRow key={def.id} def={def} value={node.properties[def.key]} members={membersQuery.data} />
           ))}
         </div>
       )}
@@ -329,7 +367,7 @@ function EntityView({
   )
 }
 
-function ReadRow({ def, value }: { def: PropertyDef; value: Node["properties"][string] | undefined }) {
+function ReadRow({ def, value, members }: { def: PropertyDef; value: Node["properties"][string] | undefined; members?: readonly Member[] }) {
   const labelId = useId()
   return (
     <div role="group" aria-labelledby={labelId} className="grid gap-1 px-4 py-3 sm:grid-cols-[12rem_1fr] sm:gap-4">
@@ -341,7 +379,7 @@ function ReadRow({ def, value }: { def: PropertyDef; value: Node["properties"][s
         {def.is_personal_data ? <Badge variant="outline">Personal data</Badge> : null}
       </div>
       <div className="min-w-0 text-sm">
-        <PropertyValueView def={def} value={value} />
+        <PropertyValueView def={def} value={value} members={members} />
       </div>
     </div>
   )

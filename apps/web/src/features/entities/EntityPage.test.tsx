@@ -87,6 +87,12 @@ function node(overrides: Partial<Node> = {}): Node {
   }
 }
 
+const LEAD_ID = "12121212-1212-4121-8121-121212121212"
+const GONE_ID = "13131313-1313-4131-8131-131313131313"
+const MEMBERS = [
+  { user_id: LEAD_ID, display_name: "Synthetic Lead", email: "lead@synthetic.test", role: "editor", added_at: "2026-01-01T00:00:00Z" },
+]
+
 function workspace(role: Workspace["role"]): Workspace {
   return { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1 }
 }
@@ -99,6 +105,7 @@ function setup(role: Workspace["role"], handler?: (request: Request) => Response
     const path = new URL(request.url).pathname
     if (path.endsWith("/node-types")) return jsonResponse([nodeType])
     if (path.endsWith("/relationships")) return jsonResponse([])
+    if (path.endsWith("/members")) return jsonResponse(MEMBERS)
     if (path.endsWith(`/nodes/${NODE_ID}`) && request.method === "GET") return jsonResponse(current)
     if (path === `/api/v1/workspaces/${WS}`) return jsonResponse(workspace(role))
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
@@ -130,7 +137,7 @@ describe("EntityPage", () => {
     setup(
       "editor",
       (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined),
-      node({ is_draft: true, properties: { beta: { id: "b1", state: "empty", version: 1, conformance: "ok" } } }),
+      node({ is_draft: true, missing_required: ["alpha"], properties: { beta: { id: "b1", state: "empty", version: 1, conformance: "ok" } } }),
     )
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     const banner = await screen.findByText(/still needs/i)
@@ -380,5 +387,201 @@ describe("EntityPage", () => {
     })
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument()
+  })
+  describe("M1.2 datatypes and save modes", () => {
+    const budgetType: NodeType = {
+      ...nodeType,
+      properties: [
+        def("budget", "Budget", "money", { required_for_complete: true, constraints: { currencies: ["CHF", "EUR"] } }),
+        def("alpha", "Alpha", "short_text", { display_order: 2 }),
+      ],
+    }
+    const withType = (typed: NodeType) => (request: Request) =>
+      new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined
+    const MISSING = "Budget is required for an active record. Fill it in or save as draft."
+
+    it("shows missing required on save and offers save as draft", async () => {
+      const user = userEvent.setup()
+      const bodies: unknown[] = []
+      const fetchMock = setup(
+        "editor",
+        (request) => {
+          if (request.method === "PATCH") {
+            const first = bodies.length === 0
+            bodies.push(null)
+            if (first)
+              return jsonResponse(
+                { type: "validation_failed", title: "Validation failed", status: 422, errors: [{ loc: ["properties", "budget"], code: "missing_required", msg: MISSING }] },
+                422,
+              )
+            return jsonResponse(node({ is_draft: true, saved_as_draft: true, missing_required: ["budget"], version: 5 }))
+          }
+          return withType(budgetType)(request)
+        },
+        node({ is_draft: true, saved_as_draft: true, missing_required: ["budget"], properties: {} }),
+      )
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+
+      await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+      await user.type(screen.getByRole("textbox", { name: "Alpha" }), "Kept note")
+      await user.click(screen.getByRole("button", { name: /^save$/i }))
+
+      const amount = screen.getByRole("textbox", { name: "Budget" })
+      await waitFor(() => expect(amount).toHaveAccessibleDescription(MISSING))
+      expect(amount).toBeInvalid()
+      expect(screen.getByRole("textbox", { name: "Alpha" })).toHaveValue("Kept note")
+      const patches = () => fetchMock.mock.calls.filter(([r]) => r.method === "PATCH").map(([r]) => r)
+      expect(await patches()[0].clone().json()).toEqual({ mode: "active", properties: { alpha: { state: "value", value: "Kept note" } } })
+
+      const asDraft = screen.getByRole("button", { name: /save as draft/i })
+      expect(asDraft).toBeEnabled()
+      await user.click(asDraft)
+      await waitFor(() => expect(patches()).toHaveLength(2))
+      expect(await patches()[1].clone().json()).toEqual({ mode: "draft", properties: { alpha: { state: "value", value: "Kept note" } } })
+      expect(await screen.findByRole("button", { name: /^edit$/i })).toBeInTheDocument()
+    })
+
+    it("promotes a complete draft with Save even when nothing else changed", async () => {
+      const user = userEvent.setup()
+      const fetchMock = setup(
+        "editor",
+        (request) => (request.method === "PATCH" ? jsonResponse(node({ version: 5 })) : undefined),
+        node({ is_draft: true, saved_as_draft: true }),
+      )
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+      await user.click(screen.getByRole("button", { name: /^save$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json()).toEqual({ mode: "active" })
+    })
+
+    it("labels saved drafts and incomplete records differently", async () => {
+      setup("viewer", withType(budgetType), node({ is_draft: true, saved_as_draft: false, missing_required: ["budget"] }))
+      const first = await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      expect(await screen.findByText("Incomplete (missing: Budget)")).toBeInTheDocument()
+      expect(screen.queryByText("Draft")).not.toBeInTheDocument()
+      first.unmount()
+
+      setup("viewer", withType(budgetType), node({ is_draft: true, saved_as_draft: true, missing_required: [] }))
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      expect(await screen.findByText("Draft")).toBeInTheDocument()
+      expect(screen.queryByText(/Incomplete/)).not.toBeInTheDocument()
+    })
+
+    it("money shows amount with currency code", async () => {
+      setup(
+        "viewer",
+        withType(budgetType),
+        node({ properties: { budget: { id: "m1", state: "value", value: { amount: "1250000", currency: "CHF" }, version: 1, conformance: "ok" } } }),
+      )
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      const budget = within(await screen.findByRole("group", { name: /^Budget/ }))
+      expect(budget.getByText(/CHF$/).textContent!.replace(/[\s\u00a0\u202f',.]/g, "")).toBe("125000000CHF")
+    })
+
+    it("edits money with an amount and a currency limited to the allowlist", async () => {
+      const user = userEvent.setup()
+      const fetchMock = setup("editor", (request) => (request.method === "PATCH" ? jsonResponse(node()) : withType(budgetType)(request)))
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+      const currency = screen.getByRole("combobox", { name: /currency of budget/i })
+      expect(Array.from(currency.querySelectorAll("option")).map((o) => o.value).filter(Boolean)).toEqual(["CHF", "EUR"])
+      await user.type(screen.getByRole("textbox", { name: "Budget" }), "1250000.5")
+      await user.selectOptions(currency, "EUR")
+      await user.click(screen.getByRole("button", { name: /^save$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json()).toEqual({
+        mode: "active",
+        properties: { budget: { state: "value", value: { amount: "1250000.5", currency: "EUR" } } },
+      })
+    })
+
+    it("date range shows unknown and open distinctly", async () => {
+      const typed: NodeType = { ...nodeType, properties: [def("period", "Period", "date_range"), def("window", "Window", "date_range", { display_order: 2 })] }
+      setup(
+        "viewer",
+        withType(typed),
+        node({
+          properties: {
+            period: { id: "d1", state: "value", value: { from: { date: "2026-03-01", precision: "month" }, to: { status: "open" } }, version: 1, conformance: "ok" },
+            window: { id: "d2", state: "value", value: { from: { status: "unknown" }, to: { status: "unknown" } }, version: 1, conformance: "ok" },
+          },
+        }),
+      )
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      const period = await screen.findByRole("group", { name: "Period" })
+      expect(period).toHaveTextContent("Mar 2026 – Open-ended")
+      const windowGroup = screen.getByRole("group", { name: "Window" })
+      expect(windowGroup).toHaveTextContent("Unknown start – Unknown end")
+      expect(windowGroup).not.toHaveTextContent(/open/i)
+    })
+
+    it("edits a date range with an open end", async () => {
+      const user = userEvent.setup()
+      const typed: NodeType = { ...nodeType, properties: [def("period", "Period", "date_range")] }
+      const fetchMock = setup("editor", (request) => (request.method === "PATCH" ? jsonResponse(node()) : withType(typed)(request)))
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+      const group = within(screen.getByRole("group", { name: "Period" }))
+      await user.type(group.getByLabelText("Start date of Period"), "2026-03-15")
+      await user.selectOptions(group.getByRole("combobox", { name: "Start precision of Period" }), "month")
+      await user.selectOptions(group.getByRole("combobox", { name: "End of Period" }), "open")
+      expect(group.queryByLabelText("End date of Period")).not.toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: /^save$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json()).toEqual({
+        mode: "active",
+        properties: { period: { state: "value", value: { from: { date: "2026-03-01", precision: "month" }, to: { status: "open" } } } },
+      })
+    })
+
+    it("renders former member flag", async () => {
+      const typed: NodeType = { ...nodeType, properties: [def("owner", "Owner", "user_ref"), def("lead", "Lead", "user_ref", { display_order: 2 })] }
+      setup(
+        "viewer",
+        withType(typed),
+        node({
+          properties: {
+            owner: { id: "r1", state: "value", value: GONE_ID, version: 1, conformance: "ok", former_member: true },
+            lead: { id: "r2", state: "value", value: LEAD_ID, version: 1, conformance: "ok" },
+          },
+        }),
+      )
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      const owner = await screen.findByRole("group", { name: "Owner" })
+      expect(within(owner).getByText("Former member")).toBeInTheDocument()
+      expect(owner).not.toHaveTextContent(GONE_ID)
+      expect(await within(screen.getByRole("group", { name: "Lead" })).findByText("Synthetic Lead")).toBeInTheDocument()
+    })
+
+    it("user reference picker offers members and keeps a former member read-only", async () => {
+      const user = userEvent.setup()
+      const typed: NodeType = { ...nodeType, properties: [def("owner", "Owner", "user_ref")] }
+      const fetchMock = setup(
+        "editor",
+        (request) => (request.method === "PATCH" ? jsonResponse(node()) : withType(typed)(request)),
+        node({ properties: { owner: { id: "r1", state: "value", value: GONE_ID, version: 1, conformance: "ok", former_member: true } } }),
+      )
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+      const picker = await screen.findByRole("combobox", { name: "Owner" })
+      await waitFor(() => expect(within(picker).getByRole("option", { name: "Synthetic Lead" })).toBeInTheDocument())
+      expect(picker).toHaveValue(GONE_ID)
+      expect(within(picker).getByRole("option", { name: /former member/i })).toBeInTheDocument()
+      await user.selectOptions(picker, LEAD_ID)
+      await user.click(screen.getByRole("button", { name: /^save$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json()).toEqual({
+        mode: "active",
+        properties: { owner: { state: "value", value: LEAD_ID } },
+      })
+    })
+
+    it("shows the type icon in the header", async () => {
+      setup("viewer", withType({ ...nodeType, icon: "briefcase" }))
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await screen.findByRole("heading", { name: "Synthetic Org" })
+      expect(document.querySelector('header [data-icon="briefcase"]')).not.toBeNull()
+    })
   })
 })

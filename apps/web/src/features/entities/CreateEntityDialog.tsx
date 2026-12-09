@@ -1,18 +1,19 @@
 import { useNavigate } from "@tanstack/react-router"
-import { useId, useMemo, useState, type FormEvent } from "react"
+import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 
-import type { NodeCreate, NodeType, PropertyInput } from "@/api/types"
+import type { NodeCreate, NodeType, PropertyDef, PropertyInput } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useMembers } from "@/features/admin/api"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 
 import { mapFieldErrors, useCreateNode } from "./api"
-import { implicitSaveMode, validateDraft, type Draft } from "./draft"
+import { validateDraft, type Draft, type SaveMode } from "./draft"
 import { PropertyField } from "./PropertyField"
 
 export const DISPLAY_NAME_MAX = 300
@@ -55,6 +56,12 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     () => [...(nodeType?.properties ?? [])].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
     [nodeType],
   )
+  /** The user's own field values; untouched fields show the definition's default_value (prefill only). */
+  const draftFor = (def: PropertyDef): Draft => (def.key in drafts ? drafts[def.key] : ((def.default_value as Draft | null) ?? null))
+  const membersQuery = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
+  const members = { data: membersQuery.data, error: Boolean(membersQuery.error) }
+  const memberIds = membersQuery.data?.map((m) => m.user_id)
+  const [pendingMode, setPendingMode] = useState<SaveMode | null>(null)
   const [touched, setTouched] = useState<Set<string>>(new Set())
   const touch = (k: string) => setTouched((prev) => (prev.has(k) ? prev : new Set(prev).add(k)))
   const mapped = mapFieldErrors(create.error)
@@ -74,42 +81,50 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
         : undefined)
   const fieldError = (key: string, draft: Draft) => {
     const def = defs.find((d) => d.key === key)
-    return (def ? validateDraft(def, draft) : undefined) ?? server.properties[key]
+    return (def ? validateDraft(def, draft, undefined, memberIds) : undefined) ?? server.properties[key]
   }
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
+  const submit = (mode: SaveMode) => {
     setSubmitted(true)
     setTouched(new Set())
     create.reset()
     if (!nodeType || !trimmed || trimmed.length > DISPLAY_NAME_MAX) return
-    if (defs.some((d) => validateDraft(d, drafts[d.key] ?? null))) return
+    if (defs.some((d) => validateDraft(d, draftFor(d), undefined, memberIds))) return
+    // Only what the form shows is sent: a kept default is the user's choice; Unknown is never sent.
     const properties: Record<string, PropertyInput> = {}
     for (const def of defs) {
-      const draft = drafts[def.key] ?? null
+      const draft = draftFor(def)
       if (draft !== null) properties[def.key] = draft
     }
-    const mode = implicitSaveMode(defs, (d) => drafts[d.key] ?? null)
     const body: NodeCreate = { node_type_key: nodeType.key, display_name: trimmed, properties, mode }
+    setPendingMode(mode)
     create.mutate(body, {
       onSuccess: (node) => {
-        toast.success(node.is_draft ? `Saved ${node.display_name} as incomplete` : `Created ${node.display_name}`, {
-          description: node.is_draft ? "Required fields are still missing. You can complete them later." : undefined,
+        toast.success(node.saved_as_draft ? `Saved ${node.display_name} as draft` : `Created ${node.display_name}`, {
+          description: node.saved_as_draft ? "You can complete it later and choose Save to make it active." : undefined,
         })
         close()
         void navigate({ to: "/w/$workspaceId/entities/$nodeId", params: { workspaceId, nodeId: node.id } })
       },
+      onSettled: () => setPendingMode(null),
     })
   }
 
   const required = defs.filter((d) => d.required_for_complete)
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit("active")
+      }}
+      noValidate
+      className="flex flex-col gap-4"
+    >
       <DialogHeader>
         <DialogTitle>New entity</DialogTitle>
         <DialogDescription>
-          Choose a type, name it, and fill in what you know. Anything you leave blank stays Unknown, and you can save before required fields are complete.
+          Choose a type, name it, and fill in what you know. Anything you leave blank stays Unknown. Save checks required fields; Save as draft lets you finish later.
         </DialogDescription>
       </DialogHeader>
 
@@ -174,13 +189,14 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                   <PropertyField
                     key={def.id}
                     def={def}
-                    draft={drafts[def.key] ?? null}
+                    draft={draftFor(def)}
                     onChange={(d) => {
                       touch(`p:${def.key}`)
                       setDrafts((prev) => ({ ...prev, [def.key]: d }))
                     }}
-                    error={fieldError(def.key, drafts[def.key] ?? null)}
+                    error={fieldError(def.key, draftFor(def))}
                     showError={submitted}
+                    members={members}
                   />
                 ))}
               </div>
@@ -188,7 +204,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
           ) : null}
           {required.length > 0 ? (
             <p className="text-xs text-muted-foreground">
-              Required to be complete: {required.map((d) => d.label).join(", ")}. You can save without them; the entity is marked Incomplete.
+              Required for an active record: {required.map((d) => d.label).join(", ")}. Without them, use Save as draft.
             </p>
           ) : null}
         </>
@@ -202,11 +218,14 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       ) : null}
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={close}>
+        <Button type="button" variant="ghost" onClick={close}>
           Cancel
         </Button>
+        <Button type="button" variant="outline" disabled={create.isPending || available.length === 0} onClick={() => submit("draft")}>
+          {pendingMode === "draft" ? "Saving…" : "Save as draft"}
+        </Button>
         <Button type="submit" disabled={create.isPending || available.length === 0}>
-          {create.isPending ? "Creating…" : "Create entity"}
+          {pendingMode === "active" ? "Saving…" : "Save"}
         </Button>
       </DialogFooter>
     </form>

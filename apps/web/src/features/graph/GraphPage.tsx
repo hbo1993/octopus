@@ -152,7 +152,8 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
     // eslint-disable-next-line react-hooks/exhaustive-deps -- oldestUpdate drives which optimistic entries are live
     [parts, optimistic, edgeSet.data, edgeSet.isPlaceholderData, oldestUpdate],
   )
-  const elements = useMemo(() => toCanvasElements(view), [view])
+  const iconByTypeId = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
+  const elements = useMemo(() => toCanvasElements(view, iconByTypeId), [view, iconByTypeId])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
   const [layout, setLayout] = useState<GraphLayout>(() =>

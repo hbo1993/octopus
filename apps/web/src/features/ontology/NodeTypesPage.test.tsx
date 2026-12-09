@@ -459,6 +459,21 @@ describe("NodeTypesPage", () => {
       expect((await patchBodies(fetchMock))[0]).toMatchObject({ default_value: { state: "value", value: "4" }, constraints: { max: "5" } })
     })
 
+    it("money defaults use the amount and currency widget", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch()
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openAddProperty(user, "Money")
+      const field = within(dialog).getByRole("group", { name: /default value/i })
+      await user.type(within(field).getByLabelText(/^default value/i), "1000")
+      await user.selectOptions(within(field).getByRole("combobox", { name: /currency of default value/i }), "CHF")
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ datatype: "money", default_value: { state: "value", value: { amount: "1000", currency: "CHF" } } })
+    })
+
     it("limits workspace user defaults to empty or not applicable", async () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")

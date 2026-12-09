@@ -68,7 +68,7 @@ async function createPerson(page: Page, workspaceId: string, displayName: string
   await dialog.getByRole("combobox", { name: "Type" }).click()
   await page.getByRole("option", { name: "Person" }).click()
   await dialog.getByLabel("Display name").fill(displayName)
-  await dialog.getByRole("button", { name: "Create entity" }).click()
+  await dialog.getByRole("button", { name: "Save", exact: true }).click()
   await expect(page).toHaveURL(/\/entities\/[0-9a-f-]{36}/)
   await expect(page.getByRole("heading", { name: displayName })).toBeVisible()
   return new URL(page.url()).pathname.split("/").pop()!

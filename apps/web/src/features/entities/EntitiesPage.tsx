@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router"
 import { Network, Plus, Search } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { isApiError } from "@/api/problem"
+import { TypeIcon } from "@/components/TypeIcon"
 import { EmptyState, ErrorState, NotFoundState, PermissionDeniedState, RedirectingState, TableSkeleton } from "@/components/states/States"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -40,6 +41,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived }
   const nodes = useNodes(workspaceId, filters)
   const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
+  const iconByType = useMemo(() => new Map((types.data ?? []).map((t) => [t.id, t.icon])), [types.data])
 
   if (isApiError(nodes.error, "unauthenticated")) return <RedirectingState />
   if (isApiError(nodes.error, "not_found")) return <NotFoundState />
@@ -90,10 +92,16 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
                       {n.display_name}
                     </Link>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{n.type.label}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <TypeIcon iconKey={iconByType.get(n.type.id)} className="size-3.5" />
+                      {n.type.label}
+                    </span>
+                  </TableCell>
                   <TableCell>
                     <span className="flex gap-1.5">
-                      {n.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
+                      {/* Summaries carry is_draft only: saved as draft or missing a required value. */}
+                      {n.is_draft ? <Badge variant="outline">Draft</Badge> : null}
                       {n.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
                     </span>
                   </TableCell>

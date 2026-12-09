@@ -1,7 +1,7 @@
 import { Ellipsis } from "lucide-react"
 import { useId, useState } from "react"
 
-import type { PropertyDef, PropertyValue } from "@/api/types"
+import type { Member, PropertyDef, PropertyValue } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { CURRENCY_CODES } from "@/lib/currencies"
 import { cn } from "@/lib/utils"
 import { PERSONAL_DATA_REMINDER } from "@/features/ontology/PropertyDefDialog"
 
@@ -39,13 +40,72 @@ interface ControlProps {
   onBlur: () => void
   /** Option key currently stored on the entity, kept selectable even when deprecated. */
   stored: PropertyValue | undefined
+  members: MembersState
+}
+
+/** Workspace members for the user_ref picker: undefined while loading; `error` when they can't be read. */
+export interface MembersState {
+  data?: readonly Member[]
+  error?: boolean
+}
+
+type DateValue = { date: string; precision: string }
+type Bound = DateValue | { status: string }
+const BLANK_DATE: DateValue = { date: "", precision: "day" }
+
+function isDateBound(bound: Bound | undefined): bound is DateValue {
+  return bound !== undefined && "date" in bound
+}
+
+/** Date input plus precision select; snaps the date to the start of its period. */
+function DateWithPrecision({
+  value,
+  onChange,
+  dateProps,
+  precisionLabel,
+}: {
+  value: DateValue
+  onChange: (value: DateValue) => void
+  dateProps: Record<string, unknown>
+  precisionLabel: string
+}) {
+  return (
+    <>
+      <Input
+        {...dateProps}
+        type="date"
+        className="w-44"
+        value={value.date}
+        onChange={(e) => onChange({ date: snapDate(e.target.value, value.precision), precision: value.precision })}
+      />
+      <select
+        aria-label={precisionLabel}
+        className={cn(NATIVE_SELECT, "w-32")}
+        value={value.precision}
+        onChange={(e) => onChange({ date: snapDate(value.date, e.target.value), precision: e.target.value })}
+      >
+        {PRECISIONS.map((p) => (
+          <option key={p.value} value={p.value}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+    </>
+  )
+}
+
+/** Names for the member picker; the email is added only where two members share a display name. */
+function memberLabels(members: readonly Member[]): Map<string, string> {
+  const counts = new Map<string, number>()
+  for (const m of members) counts.set(m.display_name, (counts.get(m.display_name) ?? 0) + 1)
+  return new Map(members.map((m) => [m.user_id, (counts.get(m.display_name) ?? 0) > 1 ? `${m.display_name} (${m.email})` : m.display_name]))
 }
 
 function rawValue(draft: Draft): unknown {
   return draft?.state === "value" ? draft.value : undefined
 }
 
-function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, stored }: ControlProps) {
+function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, stored, members }: ControlProps) {
   const common = {
     id,
     "aria-invalid": invalid || undefined,
@@ -105,38 +165,132 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
         </div>
       )
     case "date": {
-      const d = (value as { date?: string; precision?: string } | undefined) ?? { date: "", precision: "day" }
-      const precision = d.precision ?? "day"
+      const d = (value as DateValue | undefined) ?? BLANK_DATE
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <DateWithPrecision
+            value={{ date: d.date ?? "", precision: d.precision ?? "day" }}
+            onChange={(next) => onChange(normalise({ state: "value", value: next }))}
+            dateProps={common}
+            precisionLabel={`Precision of ${def.label}`}
+          />
+        </div>
+      )
+    }
+    case "money": {
+      const m = (value as { amount?: string; currency?: string } | undefined) ?? {}
+      const allowed = Array.isArray(def.constraints.currencies) && def.constraints.currencies.length > 0 ? (def.constraints.currencies as string[]) : CURRENCY_CODES
+      // A single allowed currency is preselected; it is only sent once an amount is entered.
+      const currency = m.currency ?? (allowed.length === 1 ? allowed[0] : "")
+      const set = (amount: string, code: string) => onChange(normalise({ state: "value", value: { amount, currency: code } }))
       return (
         <div className="flex flex-wrap items-center gap-2">
           <Input
             {...common}
-            type="date"
-            className="w-44"
-            value={d.date ?? ""}
-            onChange={(e) =>
-              onChange(normalise({ state: "value", value: { date: snapDate(e.target.value, precision), precision } }))
-            }
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="1250000.00"
+            className="max-w-48 tabular"
+            value={m.amount ?? ""}
+            onChange={(e) => set(e.target.value, currency)}
           />
           <select
-            aria-label={`Precision of ${def.label}`}
-            className={cn(NATIVE_SELECT, "w-32")}
-            value={precision}
-            onChange={(e) =>
-              onChange(
-                normalise({
-                  state: "value",
-                  value: { date: snapDate(d.date ?? "", e.target.value), precision: e.target.value },
-                }),
-              )
-            }
+            aria-label={`Currency of ${def.label}`}
+            aria-invalid={invalid || undefined}
+            className={cn(NATIVE_SELECT, "w-28")}
+            value={currency}
+            onChange={(e) => set(m.amount ?? "", e.target.value)}
+            onBlur={onBlur}
           >
-            {PRECISIONS.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
+            <option value="">Currency</option>
+            {allowed.map((code) => (
+              <option key={code} value={code}>
+                {code}
               </option>
             ))}
           </select>
+        </div>
+      )
+    }
+    case "date_range": {
+      const r = (value as { from?: Bound; to?: Bound } | undefined) ?? {}
+      const from: Bound = r.from ?? BLANK_DATE
+      const to: Bound = r.to ?? BLANK_DATE
+      const set = (nextFrom: Bound, nextTo: Bound) => onChange(normalise({ state: "value", value: { from: nextFrom, to: nextTo } }))
+      const kindOf = (b: Bound) => (isDateBound(b) ? "date" : b.status)
+      const fromBound = (kind: string): Bound => (kind === "date" ? BLANK_DATE : { status: kind })
+      const row = (side: "Start" | "End", bound: Bound, kinds: { value: string; label: string }[], update: (b: Bound) => void, first: boolean) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span aria-hidden className="w-9 text-xs text-muted-foreground">
+            {side}
+          </span>
+          <select
+            {...(first ? common : { onBlur, "aria-invalid": invalid || undefined })}
+            aria-label={`${side} of ${def.label}`}
+            className={cn(NATIVE_SELECT, "w-32")}
+            value={kindOf(bound)}
+            onChange={(e) => update(fromBound(e.target.value))}
+          >
+            {kinds.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+          {isDateBound(bound) ? (
+            <DateWithPrecision
+              value={bound}
+              onChange={update}
+              dateProps={{ "aria-label": `${side} date of ${def.label}`, "aria-invalid": invalid || undefined, onBlur }}
+              precisionLabel={`${side} precision of ${def.label}`}
+            />
+          ) : null}
+        </div>
+      )
+      return (
+        <div className="flex flex-col gap-2">
+          {row("Start", from, [{ value: "date", label: "Date" }, { value: "unknown", label: "Unknown" }], (b) => set(b, to), true)}
+          {row(
+            "End",
+            to,
+            [
+              { value: "date", label: "Date" },
+              { value: "open", label: "Open-ended" },
+              { value: "unknown", label: "Unknown" },
+            ],
+            (b) => set(from, b),
+            false,
+          )}
+        </div>
+      )
+    }
+    case "user_ref": {
+      const current = typeof value === "string" ? value : ""
+      const storedId = stored?.state === "value" && typeof stored.value === "string" ? stored.value : null
+      const formerStored = storedId !== null && stored?.former_member === true
+      if (members.error && !formerStored)
+        return <p className="text-sm text-destructive">Workspace members couldn't be loaded. Reload the page to choose a person.</p>
+      const list = members.data ?? []
+      const labels = memberLabels(list)
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            {...common}
+            className={cn(NATIVE_SELECT, "max-w-72")}
+            disabled={!members.data && !members.error}
+            value={current}
+            onChange={(e) => onChange(e.target.value === "" ? null : { state: "value", value: e.target.value })}
+          >
+            <option value="">{members.data || members.error ? "Choose a member…" : "Loading members…"}</option>
+            {/* A former member stays as the current value (read-only): it can be kept or replaced, never picked anew. */}
+            {formerStored ? <option value={storedId}>Former member (current value)</option> : null}
+            {list.map((m) => (
+              <option key={m.user_id} value={m.user_id}>
+                {labels.get(m.user_id)}
+              </option>
+            ))}
+          </select>
+          {formerStored && current === storedId ? <Badge variant="outline">Former member</Badge> : null}
         </div>
       )
     }
@@ -201,6 +355,7 @@ export function PropertyField({
   error,
   showError,
   stored,
+  members = {},
   unknownHint = "Unknown: nothing recorded yet.",
 }: {
   def: PropertyDef
@@ -213,6 +368,8 @@ export function PropertyField({
   stored?: PropertyValue
   /** Line shown while the field is Unknown (the ontology default editor says "No default"). */
   unknownHint?: string
+  /** Members for user_ref fields (see useMembers). */
+  members?: MembersState
 }) {
   const uid = useId()
   const controlId = `${uid}-control`
@@ -265,6 +422,7 @@ export function PropertyField({
           describedBy={describedBy}
           onBlur={() => setTouched(true)}
           stored={stored}
+          members={members}
         />
       ) : (
         <p className="text-sm italic text-muted-foreground">{state === "empty" ? STATE_LABEL.empty : STATE_LABEL.none}</p>

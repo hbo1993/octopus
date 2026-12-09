@@ -1,4 +1,4 @@
-import type { PropertyDef, PropertyInput, PropertyValue } from "@/api/types"
+import type { Node, PropertyDef, PropertyInput, PropertyValue } from "@/api/types"
 
 import { compileProperty } from "./compileSchema"
 
@@ -22,7 +22,13 @@ export function normalise(draft: Draft): Draft {
   const v = draft.value
   if (typeof v === "string" && v === "") return null
   if (Array.isArray(v) && v.length === 0) return null
-  if (v !== null && typeof v === "object" && !Array.isArray(v) && (v as { date?: string }).date === "") return null
+  if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+    const o = v as { date?: string; amount?: string; currency?: string; from?: { date?: string }; to?: { date?: string } }
+    if (o.date === "") return null
+    // An untouched money control (no amount, no currency) or date range (both bounds blank dates) is Unknown.
+    if (o.amount === "" && o.currency === "") return null
+    if (o.from?.date === "" && o.to?.date === "") return null
+  }
   return draft
 }
 
@@ -31,29 +37,28 @@ export function sameDraft(a: Draft, b: Draft): boolean {
 }
 
 /** First validation message for a draft, or undefined when valid (Unknown is always valid here). */
-export function validateDraft(def: PropertyDef, draft: Draft, stored?: PropertyValue): string | undefined {
+export function validateDraft(def: PropertyDef, draft: Draft, stored?: PropertyValue, memberIds?: readonly string[]): string | undefined {
   if (draft === null) return undefined
   const existing = stored?.state === "value" ? stored.value : undefined
-  const result = compileProperty(def, { existing }).safeParse(draft)
+  const result = compileProperty(def, { existing, memberIds }).safeParse(draft)
   return result.success ? undefined : result.error.issues[0]?.message
 }
 
-/** Mirrors the server: a required property is answered by value, Empty or Not applicable; only Unknown (absent) is missing. */
-export function missingRequired(defs: PropertyDef[], properties: Record<string, PropertyValue>): PropertyDef[] {
-  return defs.filter((d) => {
-    if (!d.required_for_complete) return false
-    const pv = properties[d.key]
-    return !pv
-  })
-}
+export type SaveMode = "active" | "draft"
 
 /**
- * Save mode that keeps today's (CP2) behaviour until the explicit draft/active choice lands in the
- * UI (M1.2 Task 5): save active when every required property is answered after the save, else
- * as a draft. The server rejects an active save that leaves a required property unknown.
+ * Status shown on an entity (S01): "Draft" when the user chose Save as draft; "Incomplete (missing: …)"
+ * when it was saved active but a required property is Unknown (e.g. a property became required later);
+ * null for an active record. `missing` are labels in the server's display order.
  */
-export function implicitSaveMode(defs: PropertyDef[], draftFor: (def: PropertyDef) => Draft): "active" | "draft" {
-  return defs.every((d) => !d.required_for_complete || draftFor(d) !== null) ? "active" : "draft"
+export function entityStatus(
+  node: Pick<Node, "is_draft" | "saved_as_draft" | "missing_required">,
+  defs: PropertyDef[],
+): { label: string; missing: string[] } | null {
+  if (!node.is_draft) return null
+  const missing = node.missing_required.map((key) => defs.find((d) => d.key === key)?.label ?? key)
+  if (node.saved_as_draft) return { label: "Draft", missing }
+  return { label: missing.length ? `Incomplete (missing: ${missing.join(", ")})` : "Incomplete", missing }
 }
 
 const QUARTER_STARTS = ["01", "04", "07", "10"]

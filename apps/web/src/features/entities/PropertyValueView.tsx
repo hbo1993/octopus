@@ -1,5 +1,6 @@
-import type { PropertyDef, PropertyValue } from "@/api/types"
+import type { Member, PropertyDef, PropertyValue } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
+import { formatMoney } from "@/lib/currencies"
 
 import { STATE_LABEL } from "./draft"
 
@@ -14,6 +15,14 @@ function formatDateValue(date: string, precision: string): string {
   if (precision === "quarter") return `Q${Math.floor((Number(mo) - 1) / 3) + 1} ${y}`
   if (precision === "month") return `${month} ${y}`
   return `${Number(d)} ${month} ${y}`
+}
+
+type Bound = { date?: string; precision?: string; status?: string }
+
+function boundText(bound: Bound | undefined, side: "start" | "end"): string {
+  if (bound?.status === "open") return "Open-ended"
+  if (bound?.status === "unknown" || !bound?.date) return `Unknown ${side}`
+  return formatDateValue(bound.date, bound.precision ?? "day")
 }
 
 function isSafeUrl(value: string) {
@@ -43,7 +52,16 @@ function OptionBadge({ def, optionKey }: { def: PropertyDef; optionKey: string }
  * Read-only value with the four explicit states (DATA_MODEL §4):
  * Unknown (nothing recorded, muted), Empty (known to have no value), Not applicable, or the value.
  */
-export function PropertyValueView({ def, value }: { def: PropertyDef; value: PropertyValue | undefined }) {
+export function PropertyValueView({
+  def,
+  value,
+  members,
+}: {
+  def: PropertyDef
+  value: PropertyValue | undefined
+  /** Workspace members, to name user references; undefined while loading. */
+  members?: readonly Member[]
+}) {
   if (!value) return <span className="text-muted-foreground">{STATE_LABEL.unknown}</span>
   if (value.state === "empty") return <span className="italic text-muted-foreground">{STATE_LABEL.empty}</span>
   if (value.state === "none") return <span className="italic text-muted-foreground">{STATE_LABEL.none}</span>
@@ -59,6 +77,30 @@ export function PropertyValueView({ def, value }: { def: PropertyDef; value: Pro
     case "date": {
       const d = v as { date?: string; precision?: string }
       return <span>{formatDateValue(d.date ?? "", d.precision ?? "day")}</span>
+    }
+    case "money": {
+      const m = v as { amount?: string; currency?: string }
+      return <span className="tabular">{formatMoney(String(m.amount), String(m.currency))}</span>
+    }
+    case "date_range": {
+      const r = v as { from?: Bound; to?: Bound }
+      return (
+        <span>
+          {boundText(r.from, "start")} – {boundText(r.to, "end")}
+        </span>
+      )
+    }
+    case "user_ref": {
+      // A former member's name is not returned (plan decision 7); never show the raw ID.
+      if (value.former_member)
+        return (
+          <Badge variant="outline" className="text-muted-foreground">
+            Former member
+          </Badge>
+        )
+      const member = members?.find((m) => m.user_id === v)
+      if (member) return <span>{member.display_name}</span>
+      return <span className="text-muted-foreground">{members ? "Workspace member" : "Loading…"}</span>
     }
     case "single_select":
       return <OptionBadge def={def} optionKey={String(v)} />

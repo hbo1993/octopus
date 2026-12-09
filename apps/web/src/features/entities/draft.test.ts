@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest"
 
 import type { PropertyDef } from "@/api/types"
 
-import { implicitSaveMode, type Draft } from "./draft"
+import { entityStatus, normalise } from "./draft"
 
-function def(key: string, required: boolean): PropertyDef {
+function def(key: string, label: string, required: boolean): PropertyDef {
   return {
     id: `00000000-0000-4000-8000-00000000000${key.length}`,
     key,
-    label: key,
+    label,
     description: null,
     datatype: "short_text",
     required_for_complete: required,
@@ -22,25 +22,38 @@ function def(key: string, required: boolean): PropertyDef {
   }
 }
 
-describe("implicitSaveMode (keeps CP2 behaviour until the explicit save choice lands)", () => {
-  const defs = [def("title", true), def("note", false)]
-  const values = (title: Draft): ((d: PropertyDef) => Draft) => (d) => (d.key === "title" ? title : null)
+describe("entityStatus", () => {
+  const defs = [def("title", "Title", true), def("budget", "Budget", true), def("note", "Note", false)]
 
-  it("saves active when every required property is answered (empty and none count)", () => {
-    expect(implicitSaveMode(defs, values({ state: "value", value: "Lead" }))).toBe("active")
-    expect(implicitSaveMode(defs, values({ state: "empty" }))).toBe("active")
-    expect(implicitSaveMode(defs, values({ state: "none" }))).toBe("active")
+  it("is null for an active record", () => {
+    expect(entityStatus({ is_draft: false, saved_as_draft: false, missing_required: [] }, defs)).toBeNull()
   })
 
-  it("saves as a draft when a required property is unknown", () => {
-    expect(implicitSaveMode(defs, values(null))).toBe("draft")
+  it("says Draft when the user saved it as a draft, complete or not", () => {
+    expect(entityStatus({ is_draft: true, saved_as_draft: true, missing_required: [] }, defs)).toEqual({ label: "Draft", missing: [] })
+    expect(entityStatus({ is_draft: true, saved_as_draft: true, missing_required: ["budget"] }, defs)).toEqual({ label: "Draft", missing: ["Budget"] })
   })
 
-  it("saves as a draft when an edit clears a stored required value", () => {
-    // EntityPage's draftFor: the edit (null = clear to unknown) wins over the stored value.
-    const stored: Record<string, Draft> = { title: { state: "value", value: "Lead" } }
-    const edits: Record<string, Draft> = { title: null }
-    const draftFor = (d: PropertyDef): Draft => (d.key in edits ? edits[d.key] : (stored[d.key] ?? null))
-    expect(implicitSaveMode(defs, draftFor)).toBe("draft")
+  it("says Incomplete with the missing labels in server order when not saved as a draft", () => {
+    expect(entityStatus({ is_draft: true, saved_as_draft: false, missing_required: ["title", "budget"] }, defs)).toEqual({
+      label: "Incomplete (missing: Title, Budget)",
+      missing: ["Title", "Budget"],
+    })
+  })
+
+  it("falls back to the key when a definition is unknown to the client", () => {
+    expect(entityStatus({ is_draft: true, saved_as_draft: false, missing_required: ["gone"] }, defs)?.label).toBe("Incomplete (missing: gone)")
+  })
+})
+
+describe("normalise", () => {
+  it("treats an untouched money or date range control as Unknown", () => {
+    expect(normalise({ state: "value", value: { amount: "", currency: "" } })).toBeNull()
+    expect(normalise({ state: "value", value: { from: { date: "", precision: "day" }, to: { date: "", precision: "day" } } })).toBeNull()
+  })
+
+  it("keeps partly filled money and date ranges so validation can explain them", () => {
+    expect(normalise({ state: "value", value: { amount: "", currency: "CHF" } })).not.toBeNull()
+    expect(normalise({ state: "value", value: { from: { status: "unknown" }, to: { date: "", precision: "day" } } })).not.toBeNull()
   })
 })
