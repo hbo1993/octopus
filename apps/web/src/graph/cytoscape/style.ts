@@ -92,6 +92,18 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     // Ontology encodings (optional CanvasNode fields; absent on CP3 production nodes).
     // cytoscape typings omit data() mappers for `shape`; the runtime supports them.
     { selector: "node[shape]", style: { shape: "data(shape)" as never } },
+    // Ontology icon: a same-origin SVG file (public/graph-icons) drawn inside the shape.
+    {
+      selector: "node[iconUrl]",
+      style: {
+        "background-image": "data(iconUrl)",
+        "background-width": "16px",
+        "background-height": "16px",
+        "background-fit": "none",
+        "background-clip": "none",
+        "background-image-containment": "over",
+      },
+    },
     { selector: 'node[claim = "pending"]', style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: 'node[claim = "disputed"]', style: { "border-color": theme.warn, "border-width": 3 } },
     {

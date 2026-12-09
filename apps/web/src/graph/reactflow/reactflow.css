@@ -199,6 +199,7 @@
   stroke-width: 12;
 }
 .oe-edge[data-association] .oe-line {
+  stroke: var(--oe-assoc, var(--fg-muted));
   stroke-width: 2;
 }
 .oe-edge[data-association][data-claim="pending"] .oe-line {

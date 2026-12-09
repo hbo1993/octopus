@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "gen:api": "openapi-typescript ../api/openapi.json -o src/api/schema.d.ts",
     "e2e": "playwright test",
-    "bench:generate": "node bench/generate.ts"
+    "bench:generate": "node bench/generate.ts",
+    "bench:icons": "node bench/graphIcons.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

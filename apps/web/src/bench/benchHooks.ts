@@ -7,9 +7,14 @@ import { toShape } from "./styleMap"
 
 /** Scripting surface for the Playwright benchmark runner (dev builds only; UI_DESIGN §5). */
 export interface OctopusBench {
+  /** Resolves after the first layout; rejects if the dataset cannot be loaded. */
   ready: Promise<void>
   lib: string
   dataset: string
+  /** &tuned=1: tuned layout settings (layout.profile "fast"); false = production settings. */
+  tuned: boolean
+  /** &ontology=strict: any-to-any relationship types removed (invalid connect targets exist). */
+  ontology: "default" | "strict"
   /** nodes/edges = model counts; domNodes/domEdges = elements mounted in the DOM (React Flow culls off-screen ones). */
   visibleCounts(): { nodes: number; edges: number; domNodes?: number; domEdges?: number }
   /**
@@ -17,19 +22,34 @@ export interface OctopusBench {
    * cold = first layout after load (includes any remaining lazy chunk load and worker boot);
    * warm = the latest runLayout() on the loaded graph (null until one ran).
    */
-  layoutMs(): { cold: number; warm: number | null }
+  layoutMs(): { cold: number; warm: number | null; computeMs: number | null }
   /** Where the last organic layout ran; "main" for a React Flow canvas means the worker silently fell back. */
   layoutCompute(): "worker" | "main" | "n/a"
   /** Drag-to-connect requests received (bench param &connect=1). */
   connectRequests(): [string, string][]
   /** Viewport (client) coordinates of a node, for scripted pointer gestures. */
   screenPositionOf(id: string): { x: number; y: number } | null
+  /**
+   * Re-run the organic layout; resolves with its end-to-end ms. Never hangs: an empty view resolves at
+   * once, overlapping calls all resolve when the latest layout finishes, and a stuck layout rejects.
+   */
   runLayout(): Promise<number>
   addNodes(n: number): Promise<{ maxDisplacementPx: number }>
   setTheme(t: "light" | "dark"): void
   highlightPath(ids: string[][]): void
   startLiveStream(perSecond: number, seconds: number): Promise<void>
   positions(): Record<string, { x: number; y: number }>
+  /** Drawn plain nodes and collapsed associations (for scripted gestures). */
+  summary(): { nodes: { id: string; label: string; typeKey: string }[]; associations: { id: string; label: string; sourceId: string; targetId: string }[] }
+  /** The page's connect endpoint filter (same predicate the canvas uses to refuse and dim targets). */
+  canConnect(sourceId: string, targetId: string): boolean
+  /** Current zoom (screen px per model unit, derived from two nodes' screen and model positions). */
+  zoom(): number | null
+  zoomBy(factor: number): void
+  center(id: string): void
+  fit(ids?: string[]): void
+  /** Highlight the shortest rendered path between two node ids (null = no path). */
+  findPath(fromId: string, toId: string): string[] | null
 }
 
 declare global {

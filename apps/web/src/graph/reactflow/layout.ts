@@ -15,6 +15,8 @@ export interface ForceLayoutInput {
   /** Pinned nodes: held in place with fx/fy and returned unchanged. */
   fixed: Record<string, Point>
   seed: number
+  /** "fast" = the M1.1 tuned settings (bench `&tuned=1`); default = production settings. */
+  profile?: "default" | "fast"
 }
 
 export interface ForceLayoutResult {
@@ -38,13 +40,21 @@ export const FORCE = {
   maxTicks: 600,
 } as const
 
+/**
+ * M1.1 best-effort tuning (bench `&tuned=1`): faster cooling (~86 ticks), coarser Barnes–Hut and a
+ * tick cap. On S/M it halves the simulation time with the same overlap count and edge-length spread
+ * (task-4 report). Everything else matches FORCE so the two layouts look alike.
+ */
+export const FORCE_FAST = { ...FORCE, alphaDecay: 0.07, theta: 1.2, maxTicks: 150 } as const
+
 interface SimNode extends SimulationNodeDatum {
   id: string
 }
 
 const round = (v: number) => Math.round(v * 10) / 10
 
-export function forceLayout({ nodeIds, edges, fixed, seed }: ForceLayoutInput): ForceLayoutResult {
+export function forceLayout({ nodeIds, edges, fixed, seed, profile }: ForceLayoutInput): ForceLayoutResult {
+  const F = profile === "fast" ? FORCE_FAST : FORCE
   const ids = new Set(nodeIds)
   const start = seededPositions(
     nodeIds.filter((id) => !fixed[id]),
@@ -63,22 +73,22 @@ export function forceLayout({ nodeIds, edges, fixed, seed }: ForceLayoutInput): 
     // Never let d3-timer drive it: ticks run synchronously below (inside the worker).
     .stop()
     .randomSource(seededRandom(seed ^ 0x5eed))
-    .alphaMin(FORCE.alphaMin)
-    .alphaDecay(FORCE.alphaDecay)
+    .alphaMin(F.alphaMin)
+    .alphaDecay(F.alphaDecay)
     .force(
       "link",
       forceLink<SimNode, SimulationLinkDatum<SimNode>>(links)
         .id((d) => d.id)
-        .distance(FORCE.linkDistance),
+        .distance(F.linkDistance),
     )
-    .force("charge", forceManyBody<SimNode>().strength(FORCE.charge).distanceMax(FORCE.chargeDistanceMax).theta(FORCE.theta))
-    .force("collide", forceCollide<SimNode>(FORCE.collideRadius).iterations(1))
+    .force("charge", forceManyBody<SimNode>().strength(F.charge).distanceMax(F.chargeDistanceMax).theta(F.theta))
+    .force("collide", forceCollide<SimNode>(F.collideRadius).iterations(1))
     // Weak gravity keeps disconnected components near the centre without squashing the layout.
-    .force("x", forceX<SimNode>(0).strength(FORCE.gravity))
-    .force("y", forceY<SimNode>(0).strength(FORCE.gravity))
+    .force("x", forceX<SimNode>(0).strength(F.gravity))
+    .force("y", forceY<SimNode>(0).strength(F.gravity))
 
   let ticks = 0
-  while (simulation.alpha() >= FORCE.alphaMin && ticks < FORCE.maxTicks) {
+  while (simulation.alpha() >= F.alphaMin && ticks < F.maxTicks) {
     simulation.tick()
     ticks++
   }

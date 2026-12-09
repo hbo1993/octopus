@@ -22,6 +22,8 @@ const fake = vi.hoisted(() => {
     options: Record<string, unknown>
     stopped: boolean
     ran: boolean
+    /** Math.random() as seen inside run() (the fast profile seeds it). */
+    randomInRun?: number
     handlers: Record<string, () => void>
   }
   interface FakeCore {
@@ -29,6 +31,7 @@ const fake = vi.hoisted(() => {
     layouts: FakeLayout[]
     records: Map<string, Rec>
     emit?: (event: string, payload?: unknown) => void
+    emitArgs?: (event: string, ...args: unknown[]) => void
   }
   const instances: FakeCore[] = []
 
@@ -64,7 +67,7 @@ const fake = vi.hoisted(() => {
       handlers,
       on: (event: string, selectorOrFn: unknown, maybeFn?: (event: unknown) => void) => {
         const fn = (typeof selectorOrFn === "function" ? selectorOrFn : maybeFn) as (event: unknown) => void
-        ;(handlers[event] ??= []).push(fn)
+        for (const name of event.split(" ")) (handlers[name] ??= []).push(fn)
         return cy
       },
       one: () => cy,
@@ -102,6 +105,7 @@ const fake = vi.hoisted(() => {
           },
           run: () => {
             layout.ran = true
+            layout.randomInRun = Math.random()
           },
           stop: () => {
             layout.stopped = true
@@ -111,6 +115,7 @@ const fake = vi.hoisted(() => {
       edgehandles: () => ({ enableDrawMode() {}, disableDrawMode() {}, destroy() {} }),
     }
     state.emit = (event, payload) => handlers[event]?.forEach((fn) => fn(payload))
+    state.emitArgs = (event, ...args) => handlers[event]?.forEach((fn) => (fn as (...a: unknown[]) => void)(...args))
     instances.push(state)
     return cy
   }
@@ -265,5 +270,87 @@ describe("CytoscapeCanvas", () => {
     live.emit!("box", target("n1"))
     await Promise.resolve()
     expect(p.on.select).toHaveBeenCalledWith(["n2", "n1"])
+  })
+
+  it("signals layoutDone with the run token after layoutstop, and at once when there is nothing to lay out", () => {
+    fake.instances.length = 0
+    const layoutDone = vi.fn()
+    const p = props({ layout: { strategy: "organic", runToken: 4, seed: 5, animate: false } })
+    render(<CytoscapeCanvas {...p} on={{ ...p.on, layoutDone }} />)
+    const live = fake.instances.at(-1)!
+    expect(layoutDone).not.toHaveBeenCalled()
+    live.layouts[0].handlers.layoutstop()
+    expect(layoutDone).toHaveBeenCalledTimes(1)
+    expect(layoutDone.mock.calls[0][0]).toMatchObject({ runToken: 4 })
+    expect(typeof layoutDone.mock.calls[0][0].ms).toBe("number")
+
+    const emptyDone = vi.fn()
+    const e = props({ elements: { nodes: [], edges: [] }, layout: { strategy: "organic", runToken: 7 } })
+    render(<CytoscapeCanvas {...e} on={{ ...e.on, layoutDone: emptyDone }} />)
+    expect(emptyDone).toHaveBeenCalledWith({ runToken: 7 })
+  })
+
+  it("fast profile: spectral start with Math.random seeded for the run (reproducible), restored afterwards", () => {
+    fake.instances.length = 0
+    const original = Math.random
+    const p = props({ layout: { strategy: "organic", runToken: 1, seed: 11, animate: false, profile: "fast" } })
+    render(<CytoscapeCanvas {...p} />)
+    render(<CytoscapeCanvas {...p} />)
+    const [a, b] = fake.instances.map((i) => i.layouts[0])
+    expect(a.options).toMatchObject({ randomize: true, nodeDimensionsIncludeLabels: true, initialEnergyOnIncremental: 0.05, animate: false })
+    expect(a.randomInRun).toBe(b.randomInRun)
+    expect(Math.random).toBe(original)
+    // The production profile is unchanged (and resets fcose's global incremental energy).
+    render(<CytoscapeCanvas {...props()} />)
+    expect(fake.instances.at(-1)!.layouts[0].options).toMatchObject({ randomize: false, nodeDimensionsIncludeLabels: true, initialEnergyOnIncremental: 0.3 })
+  })
+
+  it("re-adds a plain edge whose endpoints changed (Cytoscape cannot move an edge through data())", () => {
+    fake.instances.length = 0
+    const p = props({ positions: { n1: { x: 0, y: 0 }, n2: { x: 150, y: 0 } }, layout: { strategy: "incremental" } })
+    const { rerender } = render(<CytoscapeCanvas {...p} />)
+    const live = fake.instances.at(-1)!
+    rerender(<CytoscapeCanvas {...p} elements={{ ...p.elements, edges: [{ id: "e1", source: "n2", target: "n1", label: "leads", symmetric: false }] }} />)
+    expect(live.records.get("e1")!.data).toMatchObject({ source: "n2", target: "n1" })
+  })
+
+  it("dims invalid targets while a connection is dragged and clears them afterwards", () => {
+    fake.instances.length = 0
+    const p = props({
+      positions: { n1: { x: 0, y: 0 }, n2: { x: 150, y: 0 } },
+      layout: { strategy: "incremental" },
+      interaction: { connect: true, connectMode: true, dragPin: true, canConnect: (s, t) => s === "n1" && t === "n3" },
+      elements: { nodes: [...props().elements.nodes, { id: "n3", label: "Demo C", typeKey: "person", color: null, isDraft: false }], edges: [] },
+    })
+    render(<CytoscapeCanvas {...p} />)
+    const live = fake.instances.at(-1)!
+    const source = { id: () => "n1" }
+    live.emitArgs!("ehstart", {}, source)
+    expect(live.records.get("n2")!.classes.has("connect-invalid")).toBe(true)
+    expect(live.records.get("n3")!.classes.has("connect-invalid")).toBe(false)
+    expect(live.records.get("n1")!.classes.has("connect-invalid")).toBe(false)
+    live.emitArgs!("ehstop", {})
+    expect([...live.records.values()].some((r) => r.classes.has("connect-invalid"))).toBe(false)
+  })
+
+  it("reports node hover for the card overlay and draws icons from same-origin SVG files", () => {
+    fake.instances.length = 0
+    const hover = vi.fn()
+    const p = props({ positions: { n1: { x: 0, y: 0 }, n2: { x: 150, y: 0 } }, layout: { strategy: "incremental" } })
+    render(
+      <CytoscapeCanvas
+        {...p}
+        elements={{ ...p.elements, nodes: [{ ...p.elements.nodes[0], iconKey: "user", color: "#16a34a" }, { ...p.elements.nodes[1], iconKey: "not-in-set" }] }}
+        on={{ ...p.on, hover }}
+      />,
+    )
+    const live = fake.instances.at(-1)!
+    live.emit!("mouseover", { target: { id: () => "n1", hasClass: () => false, addClass() {}, removeClass() {} } })
+    expect(hover).toHaveBeenLastCalledWith("n1")
+    live.emit!("mouseout", { target: { id: () => "n1", hasClass: () => false, addClass() {}, removeClass() {} } })
+    expect(hover).toHaveBeenLastCalledWith(null)
+    expect(live.records.get("n1")!.data.iconUrl).toBe("/graph-icons/user-dark.svg")
+    // Unknown keys fall back to the neutral glyph; never a data: URI.
+    expect(live.records.get("n2")!.data.iconUrl).toBe("/graph-icons/circle-light.svg")
   })
 })

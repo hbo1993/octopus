@@ -65,7 +65,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
   const version = useSyncExternalStore(model.subscribe, model.getVersion)
   const lastRunToken = useRef<number | undefined>(undefined)
   const runner = useRef<LayoutRunner | null>(null)
-  const pendingReport = useRef<Record<string, StoredPosition> | null>(null)
+  const pendingReport = useRef<{ delta: Record<string, StoredPosition>; computeMs: number; runToken?: number } | null>(null)
   const box = useRef<Set<string> | null>(null)
   const compute = useRef<"worker" | "main" | "n/a">("n/a")
 
@@ -80,7 +80,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
     runner.current = r
     r.start()
     return () => {
-      r.dispose()
+      r.dispose({ park: latest.current.layout.profile === "fast" })
       runner.current = null
       model.cancelRequests()
       lastRunToken.current = undefined
@@ -140,8 +140,9 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
       for (const id of nodeIds) model.set(id, fixed[id] ?? start[id])
       model.commit()
       const requestId = model.nextRequest()
+      const token = layout.runToken
       void runner.current
-        ?.run({ requestId, nodeIds, edges: view.specs.map((e) => [e.source, e.target]), fixed, seed })
+        ?.run({ requestId, nodeIds, edges: view.specs.map((e) => [e.source, e.target]), fixed, seed, profile: layout.profile })
         .then((res) => {
           if (!model.isCurrentRequest(res.requestId)) return
           compute.current = runner.current?.usesWorker() ? "worker" : "main"
@@ -151,12 +152,16 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
           for (const [id, p] of Object.entries(res.positions)) if (model.has(id)) model.set(id, p)
           const delta: Record<string, StoredPosition> = {}
           for (const [id, p] of model.entries()) delta[id] = { x: p.x, y: p.y, ...(pinned[id]?.pinned ? { pinned: true } : {}) }
-          pendingReport.current = delta
+          pendingReport.current = { delta, computeMs: res.computeMs, runToken: token }
           model.commit()
         })
       return
     }
-    if (runLayout) lastRunToken.current = layout.runToken
+    if (runLayout) {
+      lastRunToken.current = layout.runToken
+      // Nothing to lay out (empty view, or a non-organic strategy): the run is done.
+      on.layoutDone?.({ runToken: layout.runToken })
+    }
 
     if (added.length) {
       const placed = placeIncremental({ positions: model.snapshot(), nodeIds: view.nodes.map((n) => n.id), edges: view.specs })
@@ -170,15 +175,18 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
       return
     }
     if (changed) model.commit()
-  }, [model, view, layout.runToken, layout.strategy, layout.seed])
+  }, [model, view, layout.runToken, layout.strategy, layout.seed, layout.profile])
 
   // A finished organic layout is reported once its positions are committed to React Flow and the
   // viewport is fitted (like Cytoscape: positions applied, cy.fit, then the report).
   useEffect(() => {
-    const delta = pendingReport.current
-    if (!delta) return
+    const report = pendingReport.current
+    if (!report) return
     pendingReport.current = null
-    void rf.fitView({ padding: FIT_PADDING, maxZoom: MAX_ZOOM, minZoom: MIN_ZOOM }).finally(() => latest.current.on.positionsChanged(delta))
+    void rf.fitView({ padding: FIT_PADDING, maxZoom: MAX_ZOOM, minZoom: MIN_ZOOM }).finally(() => {
+      latest.current.on.positionsChanged(report.delta)
+      latest.current.on.layoutDone?.({ runToken: report.runToken, ms: report.computeMs })
+    })
   }, [version, rf])
 
   // Positions pushed from outside (e.g. restored session): only moves nodes whose stored position differs.
@@ -330,6 +338,8 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
             onEdgeClick={(event, edge) => toggleOrSelect(edge.id, event)}
             onPaneClick={() => latest.current.on.select([])}
             onNodeDoubleClick={(_, node) => latest.current.on.activate(node.id)}
+            onNodeMouseEnter={(_, node) => latest.current.on.hover?.(node.id)}
+            onNodeMouseLeave={() => latest.current.on.hover?.(null)}
             onNodeDragStop={(_, __, dragged) => {
               if (!latest.current.interaction.dragPin) return
               const delta: Record<string, StoredPosition> = {}

@@ -9,6 +9,7 @@ import { seededPositions } from "../seed"
 import type { StoredPosition } from "../positions"
 import type { CanvasNode, GraphCanvasHandle, GraphCanvasProps } from "../types"
 import { associationEdgeData, edgeData, nodeData, sameData, staleKeys } from "./elements"
+import { fcoseProfile, withSeededRandom } from "./layoutProfiles"
 import { applyOverlays } from "./overlays"
 import { buildStylesheet, readCanvasTheme } from "./style"
 
@@ -80,6 +81,10 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       on.select(shift ? (selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]) : [id])
     })
     cy.on("dbltap", "node", (event) => latest.current.on.activate(event.target.id()))
+    cy.on("mouseover", "node", (event) => {
+      if (!event.target.hasClass("eh-ghost-node")) latest.current.on.hover?.(event.target.id())
+    })
+    cy.on("mouseout", "node", () => latest.current.on.hover?.(null))
     cy.on("mouseover", "edge", (event) => event.target.addClass("hover"))
     cy.on("mouseout", "edge", (event) => event.target.removeClass("hover"))
     cy.on("dragfree", "node", (event) => {
@@ -112,6 +117,18 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       added.remove()
       latest.current.on.connectRequest(source.id(), target.id())
     })
+    // Invalid targets dim while a connection is being dragged (UI_DESIGN §3b).
+    cy.on("ehstart", (_event, ...args: unknown[]) => {
+      const [source] = args as [NodeSingular]
+      const canConnect = latest.current.interaction.canConnect
+      if (!canConnect) return
+      cy.batch(() => {
+        cy.nodes().forEach((node) => {
+          if (node.id() !== source.id() && !node.hasClass("eh-ghost-node") && !canConnect(source.id(), node.id())) node.addClass("connect-invalid")
+        })
+      })
+    })
+    cy.on("ehstop ehcancel", () => cy.batch(() => cy.nodes(".connect-invalid").forEach((node) => void node.removeClass("connect-invalid"))))
 
     // Theme: restyle (no re-layout) when the root's class/style changes.
     const observer = new MutationObserver(() => cy.style(stylesheet(latest.current)))
@@ -131,8 +148,10 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       resize.disconnect()
       // StrictMode (dev) unmounts and remounts with a fresh instance: stop the old layout so its
       // layoutstop can't report stale positions, and forget the run token so the new instance lays out.
-      runningLayout.current?.stop()
+      // Clear the ref before stop(): fcose emits layoutstop on stop, and a stopped run must not report.
+      const running = runningLayout.current
       runningLayout.current = null
+      running?.stop()
       lastRunToken.current = undefined
       ehRef.current?.destroy()
       ehRef.current = null
@@ -208,12 +227,14 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         if (ele.hasClass("eh-preview") || ele.hasClass("eh-ghost")) return
         const data = ele.data() as Record<string, unknown>
         const assoc = wantAssoc.get(id)
+        const edge = wantEdges.get(id)
+        // A changed endpoint (or participant) means a different edge: remove and re-add, since
+        // Cytoscape cannot move an edge through data().
         const keep = ele.isNode()
           ? wantNodes.has(id)
           : data.association
-            ? // A changed participant means a different edge: remove and re-add.
-              assoc !== undefined && data.source === assoc.association.sourceId && data.target === assoc.association.targetId
-            : wantEdges.has(id)
+            ? assoc !== undefined && data.source === assoc.association.sourceId && data.target === assoc.association.targetId
+            : edge !== undefined && data.source === edge.source && data.target === edge.target
         if (!keep) cy.remove(ele)
       })
       const toAdd: ElementDefinition[] = []
@@ -257,8 +278,11 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         .filter(([id, p]) => p.pinned && wantNodes.has(id))
         .map(([nodeId, p]) => ({ nodeId, position: { x: p.x, y: p.y } }))
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+      const fast = layout.profile === "fast"
+      const animate = !reduceMotion && layout.animate !== false && !fast
       // Reproducible: fcose 2.2 has no seed option, so start non-pinned nodes from seeded positions
-      // and run with randomize: false (requires quality "default" or "proof").
+      // and run with randomize: false (requires quality "default" or "proof"). The fast profile
+      // starts spectrally instead, with Math.random seeded for the synchronous run.
       const fixedIds = new Set(fixed.map((f) => f.nodeId))
       const start = seededPositions(
         cy.nodes().map((n) => n.id()).filter((id) => !fixedIds.has(id)),
@@ -270,22 +294,26 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       const run = cy.layout({
         name: "fcose",
-        quality: "default",
-        randomize: false,
-        animate: !reduceMotion && layout.animate !== false,
+        ...fcoseProfile(layout.profile, cy.nodes().length),
+        animate,
         animationDuration: 400,
         fit: true,
         padding: FIT_PADDING,
         packComponents: false,
-        nodeDimensionsIncludeLabels: true,
         idealEdgeLength: () => 110,
         nodeRepulsion: () => 9000,
         fixedNodeConstraint: fixed.length ? fixed : undefined,
-      } as cytoscape.LayoutOptions)
-      runningLayout.current?.stop()
+      } as unknown as cytoscape.LayoutOptions)
+      // Replace before stopping: the superseded run's layoutstop then sees it is stale and reports nothing.
+      const previous = runningLayout.current
       runningLayout.current = run
+      previous?.stop()
       layoutRan.current = true
+      let t0 = 0
+      const token = layout.runToken
       run.one("layoutstop", () => {
+        // Without animation fcose computes and applies synchronously inside run(): this is the compute time.
+        const computeMs = animate ? undefined : Math.round(performance.now() - t0)
         if (runningLayout.current !== run || cyRef.current !== cy) return
         runningLayout.current = null
         cy.fit(undefined, FIT_PADDING)
@@ -294,11 +322,18 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
           delta[node.id()] = { ...roundPos(node.position()), ...(positions[node.id()]?.pinned ? { pinned: true } : {}) }
         })
         latest.current.on.positionsChanged(delta)
+        latest.current.on.layoutDone?.({ runToken: token, ...(computeMs === undefined ? {} : { ms: computeMs }) })
       })
-      run.run()
+      t0 = performance.now()
+      if (fast) withSeededRandom(layout.seed ?? 0, () => run.run())
+      else run.run()
       return
     }
-    if (runLayout) lastRunToken.current = layout.runToken
+    if (runLayout) {
+      lastRunToken.current = layout.runToken
+      // Nothing to lay out (empty view, or a non-organic strategy): the run is done.
+      latest.current.on.layoutDone?.({ runToken: layout.runToken })
+    }
 
     if (added.length) {
       const fixedPositions: Record<string, Point> = {}
@@ -319,7 +354,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       if (Object.keys(delta).length) on.positionsChanged(delta)
     }
-  }, [elements, layout.runToken, layout.strategy, layout.seed, layout.animate, maxVisible])
+  }, [elements, layout.runToken, layout.strategy, layout.seed, layout.animate, layout.profile, maxVisible])
 
   // Positions pushed from outside (e.g. restored session); only moves nodes whose stored position differs.
   const { positions } = props

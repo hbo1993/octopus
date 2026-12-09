@@ -55,6 +55,11 @@ export interface GraphLayout {
   seed?: number
   /** false = apply the final layout without animating (benchmarks). Reduced motion always disables it. Default true. */
   animate?: boolean
+  /**
+   * M1.1 spike knob (bench `&tuned=1` only; feature code never sets it): "fast" = each library's
+   * best-effort tuned organic layout settings. Absent/"default" = the production settings.
+   */
+  profile?: "default" | "fast"
 }
 
 export interface GraphCanvasCallbacks {
@@ -65,6 +70,14 @@ export interface GraphCanvasCallbacks {
   positionsChanged(delta: Record<string, StoredPosition>): void
   expandRequest(id: string): void
   keyCommand(command: KeyCommand): void
+  /**
+   * An organic layout (runToken change) has finished: final positions applied and reported, viewport
+   * fitted. Also fires when the run had nothing to lay out (empty view). `runToken` = the run that finished
+   * (a superseded run never reports); `ms` = layout compute time, if known.
+   */
+  layoutDone?(info: { runToken?: number; ms?: number }): void
+  /** Pointer entered (id) or left (null) a node, for hover-card overlays positioned with screenPositionOf. */
+  hover?(id: string | null): void
 }
 
 /** CP3 subset of UI_DESIGN §4.2. */

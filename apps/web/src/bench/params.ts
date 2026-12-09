@@ -13,6 +13,10 @@ export interface BenchParams {
   lod: number
   /** &connect=1: drag-to-connect mode on (both libraries). */
   connect: boolean
+  /** &tuned=1: each library's best-effort tuned layout settings (layout.profile "fast"); default = production settings. */
+  tuned: boolean
+  /** &ontology=strict: drop any-to-any relationship types, so invalid connect targets exist (and dim). */
+  ontology: "default" | "strict"
 }
 
 export function parseBenchSearch(search: string): BenchParams {
@@ -29,6 +33,8 @@ export function parseBenchSearch(search: string): BenchParams {
     cap: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 1500,
     lod: q.has("lod") && Number.isFinite(lod) && lod >= 0 ? lod : 0.4,
     connect: q.get("connect") === "1",
+    tuned: q.get("tuned") === "1",
+    ontology: q.get("ontology") === "strict" ? "strict" : "default",
   }
 }
 

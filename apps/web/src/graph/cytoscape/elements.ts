@@ -1,3 +1,4 @@
+import { graphIconFile, iconInkFor, iconKeyOrFallback } from "../iconSet"
 import type { CanvasClaimMark, CanvasEdge, CanvasNode } from "../types"
 
 /** UI_DESIGN §3b: "up to two badge glyphs". */
@@ -21,6 +22,14 @@ export function nodeLabel(n: CanvasNode): string {
   return marks.length ? `${marks.join(" ")} ${n.label}` : n.label
 }
 
+/**
+ * Same-origin icon file for a node (public/graph-icons, generated from the bundled icon set), so the
+ * canvas draws it as a background image under `img-src 'self'` without `data:` URIs (UI_DESIGN §4.9).
+ */
+export function iconUrl(key: string, color: string | null): string {
+  return `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(key), iconInkFor(color))}`
+}
+
 /** Optional display fields only appear when set, so production nodes keep exactly their CP3 data. */
 export function nodeData(n: CanvasNode): Record<string, unknown> {
   return {
@@ -31,7 +40,7 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
     ...(n.color ? { color: n.color } : {}),
     ...(n.shape ? { shape: n.shape } : {}),
     ...(n.claim ? { claim: n.claim } : {}),
-    ...(n.iconKey ? { icon: n.iconKey } : {}),
+    ...(n.iconKey ? { icon: n.iconKey, iconUrl: iconUrl(n.iconKey, n.color) } : {}),
   }
 }
 
@@ -58,9 +67,15 @@ export function associationEdgeData(n: CanvasNode & { association: NonNullable<C
   }
 }
 
-/** True when `next` would change nothing on an element whose data is `current` (missing keys count). */
+/**
+ * True when `next` would change nothing on an element whose data is `current` (missing keys count).
+ * Endpoints are compared too, except on collapsed association edges: the canvas re-adds those when a
+ * participant changes, so their endpoints are not data to patch. (Cytoscape ignores source/target in
+ * data(); a plain edge whose endpoints changed is removed and re-added by the canvas.)
+ */
 export function sameData(current: Record<string, unknown>, next: Record<string, unknown>): boolean {
-  const ignore = (k: string) => k === "source" || k === "target"
+  const association = current.association === true || next.association === true
+  const ignore = (k: string) => association && (k === "source" || k === "target")
   const keys = new Set([...Object.keys(current), ...Object.keys(next)].filter((k) => !ignore(k)))
   return [...keys].every((k) => current[k] === next[k])
 }

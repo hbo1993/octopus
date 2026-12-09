@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { createRef } from "react"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
@@ -7,7 +7,7 @@ import type { StoredPosition } from "../positions"
 import type { GraphCanvasHandle, GraphCanvasProps } from "../types"
 import { edgeGeometry } from "./edgeGeometry"
 import { connectionValidator } from "./interaction"
-import { forceLayout } from "./layout"
+import { FORCE_FAST, forceLayout } from "./layout"
 import { ReactFlowCanvas } from "./ReactFlowCanvas"
 
 /**
@@ -45,6 +45,8 @@ function callbacks() {
     connectRequest: vi.fn(),
     expandRequest: vi.fn(),
     keyCommand: vi.fn(),
+    layoutDone: vi.fn<(info: { runToken?: number; ms?: number }) => void>(),
+    hover: vi.fn<(id: string | null) => void>(),
   }
 }
 
@@ -194,6 +196,42 @@ describe("ReactFlowCanvas", () => {
     rerender(<ReactFlowCanvas ref={ref} {...props} selection={["b"]} />)
     await act(async () => {})
     expect(props.on.positionsChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it("signals layoutDone after the organic layout is reported, and at once for an empty view", async () => {
+    const props = baseProps({ positions: {}, layout: { strategy: "organic", runToken: 3, seed: 1, profile: "fast" } })
+    render(<ReactFlowCanvas {...props} />)
+    await waitFor(() => expect(props.on.layoutDone).toHaveBeenCalledTimes(1))
+    expect(props.on.positionsChanged).toHaveBeenCalledTimes(1)
+    expect(props.on.layoutDone.mock.calls[0][0]).toMatchObject({ runToken: 3 })
+    expect(typeof props.on.layoutDone.mock.calls[0][0].ms).toBe("number")
+
+    const empty = baseProps({ positions: {}, elements: { nodes: [], edges: [] }, layout: { strategy: "organic", runToken: 9 } })
+    render(<ReactFlowCanvas {...empty} />)
+    await waitFor(() => expect(empty.on.layoutDone).toHaveBeenCalledWith({ runToken: 9 }))
+    expect(empty.on.positionsChanged).not.toHaveBeenCalled()
+  })
+
+  it("reports node hover for the card overlay", async () => {
+    const props = baseProps()
+    render(<ReactFlowCanvas {...props} />)
+    const node = await screen.findByTestId("rf-node-a")
+    fireEvent.mouseEnter(node.closest(".react-flow__node")!)
+    expect(props.on.hover).toHaveBeenLastCalledWith("a")
+    fireEvent.mouseLeave(node.closest(".react-flow__node")!)
+    expect(props.on.hover).toHaveBeenLastCalledWith(null)
+  })
+
+  it("fast profile: fewer ticks, still deterministic and spread out", () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `n${i}`)
+    const input = { nodeIds: ids, edges: ids.slice(1).map((id, i) => [ids[i], id] as [string, string]), fixed: {}, seed: 3 }
+    const prod = forceLayout(input)
+    const fast = forceLayout({ ...input, profile: "fast" })
+    expect(fast).toEqual(forceLayout({ ...input, profile: "fast" }))
+    expect(fast.ticks).toBeLessThan(prod.ticks)
+    expect(fast.ticks).toBeLessThanOrEqual(FORCE_FAST.maxTicks)
+    const pts = Object.values(fast.positions)
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y)).toBeGreaterThan(20)
   })
 
   it("worker layout is deterministic for the same seed", () => {

@@ -1,5 +1,5 @@
 import { EdgeLabelRenderer, type EdgeProps } from "@xyflow/react"
-import { memo, useContext, useState } from "react"
+import { memo, useContext, useState, type CSSProperties } from "react"
 
 import { edgeGeometry } from "../edgeGeometry"
 import type { OntologyEdge as OntologyEdgeType } from "../elements"
@@ -32,7 +32,8 @@ function OntologyEdgeView({ id, sourceX, sourceY, targetX, targetY, data, select
       onMouseLeave={() => setHover(false)}
     >
       {data.halo ? <path className="oe-halo" d={geo.path} /> : null}
-      <path className="oe-line" d={geo.path} style={association?.color ? { stroke: association.color } : undefined} />
+      {/* Type colour as a custom property, so selection/active/path styles (CSS) still win over it. */}
+      <path className="oe-line" d={geo.path} style={association?.color ? ({ "--oe-assoc": association.color } as CSSProperties) : undefined} />
       {geo.arrow ? <path className="oe-arrow" data-testid={`rf-edge-arrow-${id}`} d={geo.arrow} /> : null}
       {/* Wide transparent hit area, as React Flow's BaseEdge does. */}
       <path className="oe-hit react-flow__edge-interaction" d={geo.path} />
