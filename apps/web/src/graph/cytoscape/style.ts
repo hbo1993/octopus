@@ -76,8 +76,8 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
         "text-valign": "bottom",
         "text-halign": "center",
         "text-margin-y": 6,
-        "text-wrap": "ellipsis",
-        "text-max-width": "160px",
+        // nodeLabel truncates at the logical end inside a bidi isolate; the library must not ellipsise (RTL).
+        "text-wrap": "none",
         "text-background-color": theme.surface,
         "text-background-opacity": 0.85,
         "text-background-padding": "2px",

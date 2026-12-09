@@ -56,9 +56,8 @@ export interface GraphLayout {
   /** false = apply the final layout without animating (benchmarks). Reduced motion always disables it. Default true. */
   animate?: boolean
   /**
-   * M1.1 spike knob (bench `&tuned=1` only; feature code never sets it): "fast" = each library's
-   * best-effort tuned organic layout settings. Absent/"default" = the production settings.
-   * spike: remove or adopt when M1.5 decides the fcose default / worker.
+   * Bench knob for the React Flow prototype only (bench `&tuned=1`; feature code never sets it): "fast" =
+   * its tuned force settings. Cytoscape ignores it: the tuned fcose profile is its production layout (M1.5).
    */
   profile?: "default" | "fast"
 }
@@ -79,6 +78,8 @@ export interface GraphCanvasCallbacks {
   layoutDone?(info: { runToken?: number; ms?: number }): void
   /** Pointer entered (id) or left (null) a node, for hover-card overlays positioned with screenPositionOf. */
   hover?(id: string | null): void
+  /** The canvas widget itself received focus (Tab in; not a focused child), e.g. to announce the active element. */
+  focusIn?(): void
 }
 
 /** CP3 subset of UI_DESIGN §4.2. */
@@ -128,8 +129,41 @@ export interface GraphCanvasHandle {
   /** Current model positions of all nodes (library-agnostic keyboard navigation reads these). */
   nodePositions(): Record<string, Point>
   /**
-   * Where the last organic layout ran ("n/a" before any). Diagnostic, so a silent worker fallback is visible.
-   * spike: remove or adopt when M1.5 decides the fcose default / worker.
+   * Where the last organic layout ran ("n/a" before any). Bench diagnostic, so a silent worker fallback in
+   * the React Flow prototype is visible; Cytoscape always lays out on the main thread (M1.5 decision 1).
    */
   layoutCompute?(): "worker" | "main" | "n/a"
+  /**
+   * Rendered state read back from the library, for tests and diagnostics (never a source of facts).
+   * Optional for library implementations (the React Flow prototype has none); GraphCanvas's own handle
+   * always provides it, falling back to an empty snapshot.
+   */
+  snapshot?(): CanvasSnapshot
+}
+
+/** What the canvas currently draws: element ids, selection, keyboard-active element, overlays, zoom. */
+export interface CanvasSnapshot {
+  nodeIds: string[]
+  edgeIds: string[]
+  selection: string[]
+  activeId: string | null
+  /** Highlighted or on a shown path. */
+  highlighted: string[]
+  /** Anything is dimmed by an overlay. */
+  dimmed: boolean
+  zoom: number
+}
+
+/** Dev-only test hook (`import.meta.env.DEV`); never present in the app build. */
+export interface CanvasTestHook {
+  snapshot(): CanvasSnapshot
+  /** Viewport coordinates (container offset added), for pointer-driven e2e. */
+  screenPositionOf(id: string): Point | null
+  nodePositions(): Record<string, Point>
+}
+
+declare global {
+  interface Window {
+    __octopusCanvas?: CanvasTestHook
+  }
 }

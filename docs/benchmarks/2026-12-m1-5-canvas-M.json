@@ -1,0 +1,2745 @@
+{
+ "meta": {
+  "generatedAt": "2026-12-09T23:45:09.795Z",
+  "gitCommit": "bd312c3",
+  "machine": {
+   "model": "Mac17,2",
+   "cpu": "Apple M5",
+   "cores": 10,
+   "ramGB": 32,
+   "os": "macOS 27.2.1 (26B131)",
+   "arch": "arm64"
+  },
+  "browser": {
+   "name": "Google Chrome (Playwright channel 'chrome', headed)",
+   "version": "159.0.8154.59"
+  },
+  "node": "v24.23.0",
+  "playwright": "1.65.2",
+  "viewport": {
+   "width": 1440,
+   "height": 900
+  },
+  "deviceScaleFactor": 2,
+  "reducedMotion": "reduce",
+  "cap": 1500,
+  "repeats": 3,
+  "throttles": [
+   1,
+   4
+  ],
+  "windowsMs": {
+   "pan": 5000,
+   "zoom": 5000,
+   "drag": 3000
+  },
+  "failures": []
+ },
+ "scenarios": [
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "throttle": 1,
+   "connect": false,
+   "tuned": true,
+   "runs": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1216,
+   "layoutWarmMs": 935,
+   "layoutComputeMs": 1001,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.57411338727124,
+    "p95FrameMs": 10.016,
+    "frames": 1203
+   },
+   "pan": {
+    "fps": 119.41174837048585,
+    "p95FrameMs": 10.124,
+    "frames": 602
+   },
+   "zoom": {
+    "fps": 119.80261623440875,
+    "p95FrameMs": 9.91315,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 94.2389566176853,
+    "p95FrameMs": 16.67775,
+    "frames": 288
+   },
+   "vsyncMs": 8.333,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.667278289794922,
+    "jsHeapTotalMB": 39.515625,
+    "rendererFootprintMB": 123.7986831665039,
+    "rendererRssMB": 258.28125,
+    "domNodes": 220,
+    "jsEventListeners": 239
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.93691635131836,
+    "jsHeapTotalMB": 28.015625,
+    "rendererFootprintMB": 100.57981872558594,
+    "rendererRssMB": 229.90625,
+    "domNodes": 218,
+    "jsEventListeners": 239
+   }
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "throttle": 1,
+   "connect": true,
+   "tuned": true,
+   "runs": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1223,
+   "layoutWarmMs": 937,
+   "layoutComputeMs": 1006,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.64538382328715,
+    "p95FrameMs": 9.883199999999999,
+    "frames": 1202
+   },
+   "pan": {
+    "fps": 119.49020428848553,
+    "p95FrameMs": 9.9387,
+    "frames": 601
+   },
+   "zoom": {
+    "fps": 119.80096693931851,
+    "p95FrameMs": 9.812,
+    "frames": 601
+   },
+   "drag": {
+    "fps": 109.92086650682606,
+    "p95FrameMs": 16.512600000000003,
+    "frames": 346
+   },
+   "vsyncMs": 8.331,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.7786865234375,
+    "jsHeapTotalMB": 29.765625,
+    "rendererFootprintMB": 115.97053527832031,
+    "rendererRssMB": 254.40625,
+    "domNodes": 226,
+    "jsEventListeners": 382
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.97759246826172,
+    "jsHeapTotalMB": 28.265625,
+    "rendererFootprintMB": 101.59551239013672,
+    "rendererRssMB": 230.8125,
+    "domNodes": 218,
+    "jsEventListeners": 239
+   }
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "throttle": 4,
+   "connect": false,
+   "tuned": true,
+   "runs": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4744,
+   "layoutWarmMs": 3799,
+   "layoutComputeMs": 4047,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.72197477472893,
+    "p95FrameMs": 10.1421,
+    "frames": 1205
+   },
+   "pan": {
+    "fps": 119.58913694324612,
+    "p95FrameMs": 10.165099999999999,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.83359453208465,
+    "p95FrameMs": 10.12535,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 24.565386996576702,
+    "p95FrameMs": 58.5322,
+    "frames": 79
+   },
+   "vsyncMs": 8.31,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.755599975585938,
+    "jsHeapTotalMB": 29.765625,
+    "rendererFootprintMB": 110.23611450195312,
+    "rendererRssMB": 245.765625,
+    "domNodes": 220,
+    "jsEventListeners": 239
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.92684555053711,
+    "jsHeapTotalMB": 27.765625,
+    "rendererFootprintMB": 98.84548950195312,
+    "rendererRssMB": 230.578125,
+    "domNodes": 218,
+    "jsEventListeners": 239
+   }
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "throttle": 4,
+   "connect": true,
+   "tuned": true,
+   "runs": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4833,
+   "layoutWarmMs": 3863,
+   "layoutComputeMs": 4114,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.52579087143151,
+    "p95FrameMs": 10.141,
+    "frames": 1203
+   },
+   "pan": {
+    "fps": 119.26484435540924,
+    "p95FrameMs": 10.143699999999999,
+    "frames": 601
+   },
+   "zoom": {
+    "fps": 119.84218257697721,
+    "p95FrameMs": 10.125,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 31.673408917691084,
+    "p95FrameMs": 61.854599999999984,
+    "frames": 111
+   },
+   "vsyncMs": 8.306,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.818584442138672,
+    "jsHeapTotalMB": 29.015625,
+    "rendererFootprintMB": 113.57986450195312,
+    "rendererRssMB": 249.296875,
+    "domNodes": 228,
+    "jsEventListeners": 382
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.933544158935547,
+    "jsHeapTotalMB": 28.515625,
+    "rendererFootprintMB": 100.31426239013672,
+    "rendererRssMB": 229.484375,
+    "domNodes": 218,
+    "jsEventListeners": 239
+   }
+  }
+ ],
+ "production": [
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "throttle": 1,
+   "connect": false,
+   "tuned": false,
+   "runs": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1220,
+   "layoutWarmMs": 936,
+   "layoutComputeMs": 1004,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.65482564234715,
+    "p95FrameMs": 9.97375,
+    "frames": 1204
+   },
+   "pan": {
+    "fps": 119.6973621917123,
+    "p95FrameMs": 9.991,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.79687067490016,
+    "p95FrameMs": 9.988,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 89.88309032990988,
+    "p95FrameMs": 16.67525,
+    "frames": 277
+   },
+   "vsyncMs": 8.333,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.671260833740234,
+    "jsHeapTotalMB": 39.765625,
+    "rendererFootprintMB": 122.82991027832031,
+    "rendererRssMB": 257.171875,
+    "domNodes": 220,
+    "jsEventListeners": 239
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.960811614990234,
+    "jsHeapTotalMB": 28.015625,
+    "rendererFootprintMB": 103.01736450195312,
+    "rendererRssMB": 230.703125,
+    "domNodes": 218,
+    "jsEventListeners": 239
+   }
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "throttle": 4,
+   "connect": false,
+   "tuned": false,
+   "runs": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4827,
+   "layoutWarmMs": 3869,
+   "layoutComputeMs": 4125,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.71714564122293,
+    "p95FrameMs": 10.1799,
+    "frames": 1205
+   },
+   "pan": {
+    "fps": 119.59241002704019,
+    "p95FrameMs": 10.151,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.84234957893929,
+    "p95FrameMs": 10.178,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 24.95041864976854,
+    "p95FrameMs": 58.498,
+    "frames": 82
+   },
+   "vsyncMs": 8.311,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.789264678955078,
+    "jsHeapTotalMB": 30.015625,
+    "rendererFootprintMB": 109.12667083740234,
+    "rendererRssMB": 244.25,
+    "domNodes": 220,
+    "jsEventListeners": 239
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.947406768798828,
+    "jsHeapTotalMB": 28.015625,
+    "rendererFootprintMB": 99.56417083740234,
+    "rendererRssMB": 229.625,
+    "domNodes": 218,
+    "jsEventListeners": 239
+   }
+  }
+ ],
+ "csp": [
+  {
+   "lib": "cytoscape",
+   "mode": "inline",
+   "ready": true,
+   "errors": [],
+   "rendered": true,
+   "laidOut": true,
+   "layoutCompute": "main",
+   "counts": {
+    "nodes": 273,
+    "edges": 673
+   },
+   "layoutColdMs": 224,
+   "violations": []
+  },
+  {
+   "lib": "cytoscape",
+   "mode": "strict",
+   "ready": true,
+   "errors": [],
+   "rendered": true,
+   "laidOut": true,
+   "layoutCompute": "main",
+   "counts": {
+    "nodes": 273,
+    "edges": 673
+   },
+   "layoutColdMs": 225,
+   "violations": []
+  }
+ ],
+ "bundle": {
+  "perLibrary": {},
+  "appManifest": [],
+  "libraryOnly": {}
+ },
+ "samples": [
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": true,
+   "throttle": 1,
+   "repeat": 1,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1237,
+   "layoutWarmMs": 930,
+   "layoutComputeMs": 1019,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.57411338727124,
+    "p95FrameMs": 10.016,
+    "frames": 1203
+   },
+   "pan": {
+    "fps": 119.41174837048585,
+    "p95FrameMs": 10.124,
+    "frames": 602
+   },
+   "zoom": {
+    "fps": 119.73719180623054,
+    "p95FrameMs": 9.91315,
+    "frames": 601
+   },
+   "drag": {
+    "fps": 90.39935806594026,
+    "p95FrameMs": 16.67775,
+    "frames": 275
+   },
+   "vsyncMs": 8.333,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.70266342163086,
+    "jsHeapTotalMB": 39.515625,
+    "rendererRssMB": 256.859375,
+    "rendererFootprintMB": 124.23609161376953,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16513,
+      "rssMB": 59.484375,
+      "footprintMB": 11.907440185546875
+     },
+     {
+      "pid": 16514,
+      "rssMB": 256.859375,
+      "footprintMB": 124.23609161376953
+     },
+     {
+      "pid": 16511,
+      "rssMB": 110.078125,
+      "footprintMB": 28.298294067382812
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.93691635131836,
+    "jsHeapTotalMB": 28.265625,
+    "rendererRssMB": 229.90625,
+    "rendererFootprintMB": 100.70479583740234,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16513,
+      "rssMB": 58.953125,
+      "footprintMB": 11.860565185546875
+     },
+     {
+      "pid": 16514,
+      "rssMB": 229.90625,
+      "footprintMB": 100.70479583740234
+     },
+     {
+      "pid": 16511,
+      "rssMB": 109.8125,
+      "footprintMB": 28.235794067382812
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 30.70266342163086,
+    "jsHeapTotalMB": 39.515625,
+    "rendererRssMB": 256.859375,
+    "rendererFootprintMB": 124.23609161376953,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16513,
+      "rssMB": 59.484375,
+      "footprintMB": 11.907440185546875
+     },
+     {
+      "pid": 16514,
+      "rssMB": 256.859375,
+      "footprintMB": 124.23609161376953
+     },
+     {
+      "pid": 16511,
+      "rssMB": 110.078125,
+      "footprintMB": 28.298294067382812
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 599,
+    "zoom": 1800,
+    "drag": 92
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20536
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": true,
+   "tuned": true,
+   "throttle": 1,
+   "repeat": 1,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1223,
+   "layoutWarmMs": 939,
+   "layoutComputeMs": 1005,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.41985615127604,
+    "p95FrameMs": 9.883199999999999,
+    "frames": 1201
+   },
+   "pan": {
+    "fps": 119.06899949296452,
+    "p95FrameMs": 9.9387,
+    "frames": 600
+   },
+   "zoom": {
+    "fps": 119.77219766438238,
+    "p95FrameMs": 9.767799999999996,
+    "frames": 601
+   },
+   "drag": {
+    "fps": 107.98224504324864,
+    "p95FrameMs": 16.6423,
+    "frames": 339
+   },
+   "vsyncMs": 8.331,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.751602172851562,
+    "jsHeapTotalMB": 30.515625,
+    "rendererRssMB": 254.40625,
+    "rendererFootprintMB": 115.97053527832031,
+    "domNodes": 226,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 16688,
+      "rssMB": 59.484375,
+      "footprintMB": 11.938713073730469
+     },
+     {
+      "pid": 16689,
+      "rssMB": 254.40625,
+      "footprintMB": 115.97053527832031
+     },
+     {
+      "pid": 16686,
+      "rssMB": 110.328125,
+      "footprintMB": 28.57952117919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.942729949951172,
+    "jsHeapTotalMB": 28.015625,
+    "rendererRssMB": 230.8125,
+    "rendererFootprintMB": 101.59551239013672,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16688,
+      "rssMB": 58.96875,
+      "footprintMB": 11.907463073730469
+     },
+     {
+      "pid": 16689,
+      "rssMB": 230.8125,
+      "footprintMB": 101.59551239013672
+     },
+     {
+      "pid": 16686,
+      "rssMB": 110.078125,
+      "footprintMB": 28.516998291015625
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.751602172851562,
+    "jsHeapTotalMB": 30.515625,
+    "rendererRssMB": 254.40625,
+    "rendererFootprintMB": 115.97053527832031,
+    "domNodes": 226,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 16688,
+      "rssMB": 59.484375,
+      "footprintMB": 11.938713073730469
+     },
+     {
+      "pid": 16689,
+      "rssMB": 254.40625,
+      "footprintMB": 115.97053527832031
+     },
+     {
+      "pid": 16686,
+      "rssMB": 110.328125,
+      "footprintMB": 28.57952117919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 598,
+    "zoom": 1801,
+    "drag": 144
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20652
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": false,
+   "throttle": 1,
+   "repeat": 1,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1221,
+   "layoutWarmMs": 936,
+   "layoutComputeMs": 1004,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.65482564234715,
+    "p95FrameMs": 9.97375,
+    "frames": 1204
+   },
+   "pan": {
+    "fps": 119.6973621917123,
+    "p95FrameMs": 9.991,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.61217791286502,
+    "p95FrameMs": 9.89805,
+    "frames": 601
+   },
+   "drag": {
+    "fps": 89.88309032990988,
+    "p95FrameMs": 16.67525,
+    "frames": 277
+   },
+   "vsyncMs": 8.333,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.686893463134766,
+    "jsHeapTotalMB": 39.765625,
+    "rendererRssMB": 258.125,
+    "rendererFootprintMB": 120.57984161376953,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16835,
+      "rssMB": 59.546875,
+      "footprintMB": 11.969940185546875
+     },
+     {
+      "pid": 16836,
+      "rssMB": 258.125,
+      "footprintMB": 120.57984161376953
+     },
+     {
+      "pid": 16833,
+      "rssMB": 110.359375,
+      "footprintMB": 28.67327117919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.967708587646484,
+    "jsHeapTotalMB": 28.015625,
+    "rendererRssMB": 230.296875,
+    "rendererFootprintMB": 101.22044372558594,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16835,
+      "rssMB": 59.015625,
+      "footprintMB": 11.907417297363281
+     },
+     {
+      "pid": 16836,
+      "rssMB": 230.296875,
+      "footprintMB": 101.22044372558594
+     },
+     {
+      "pid": 16833,
+      "rssMB": 110.109375,
+      "footprintMB": 28.62639617919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 30.686893463134766,
+    "jsHeapTotalMB": 39.765625,
+    "rendererRssMB": 258.125,
+    "rendererFootprintMB": 120.57984161376953,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16835,
+      "rssMB": 59.546875,
+      "footprintMB": 11.969940185546875
+     },
+     {
+      "pid": 16836,
+      "rssMB": 258.125,
+      "footprintMB": 120.57984161376953
+     },
+     {
+      "pid": 16833,
+      "rssMB": 110.359375,
+      "footprintMB": 28.67327117919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 600,
+    "zoom": 1801,
+    "drag": 92
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20575
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": true,
+   "throttle": 4,
+   "repeat": 1,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4723,
+   "layoutWarmMs": 3799,
+   "layoutComputeMs": 4028,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.80599773063996,
+    "p95FrameMs": 10.14085,
+    "frames": 1206
+   },
+   "pan": {
+    "fps": 119.77850495405087,
+    "p95FrameMs": 10.157499999999999,
+    "frames": 604
+   },
+   "zoom": {
+    "fps": 119.83359453208465,
+    "p95FrameMs": 10.119,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 24.565386996576702,
+    "p95FrameMs": 58.61885,
+    "frames": 79
+   },
+   "vsyncMs": 8.31,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.74814224243164,
+    "jsHeapTotalMB": 29.265625,
+    "rendererRssMB": 245.765625,
+    "rendererFootprintMB": 113.26736450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16992,
+      "rssMB": 59.484375,
+      "footprintMB": 11.938690185546875
+     },
+     {
+      "pid": 16993,
+      "rssMB": 245.765625,
+      "footprintMB": 113.26736450195312
+     },
+     {
+      "pid": 16990,
+      "rssMB": 110.109375,
+      "footprintMB": 28.407623291015625
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.923599243164062,
+    "jsHeapTotalMB": 28.265625,
+    "rendererRssMB": 230.5,
+    "rendererFootprintMB": 98.84548950195312,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16992,
+      "rssMB": 59.03125,
+      "footprintMB": 11.876167297363281
+     },
+     {
+      "pid": 16993,
+      "rssMB": 230.5,
+      "footprintMB": 98.84548950195312
+     },
+     {
+      "pid": 16990,
+      "rssMB": 109.890625,
+      "footprintMB": 28.329498291015625
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.74814224243164,
+    "jsHeapTotalMB": 29.265625,
+    "rendererRssMB": 245.765625,
+    "rendererFootprintMB": 113.26736450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 16992,
+      "rssMB": 59.484375,
+      "footprintMB": 11.938690185546875
+     },
+     {
+      "pid": 16993,
+      "rssMB": 245.765625,
+      "footprintMB": 113.26736450195312
+     },
+     {
+      "pid": 16990,
+      "rssMB": 110.109375,
+      "footprintMB": 28.407623291015625
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 599,
+    "zoom": 1804,
+    "drag": 30
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28151
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": true,
+   "tuned": true,
+   "throttle": 4,
+   "repeat": 1,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4799,
+   "layoutWarmMs": 3838,
+   "layoutComputeMs": 4097,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.52199547485552,
+    "p95FrameMs": 10.141,
+    "frames": 1203
+   },
+   "pan": {
+    "fps": 119.2029862232289,
+    "p95FrameMs": 10.15815,
+    "frames": 601
+   },
+   "zoom": {
+    "fps": 119.84218257697721,
+    "p95FrameMs": 10.125,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 30.65045419962784,
+    "p95FrameMs": 59.8915,
+    "frames": 107
+   },
+   "vsyncMs": 8.308,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.834064483642578,
+    "jsHeapTotalMB": 29.015625,
+    "rendererRssMB": 249.015625,
+    "rendererFootprintMB": 113.57986450195312,
+    "domNodes": 228,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 17135,
+      "rssMB": 59.46875,
+      "footprintMB": 11.923133850097656
+     },
+     {
+      "pid": 17136,
+      "rssMB": 249.015625,
+      "footprintMB": 113.57986450195312
+     },
+     {
+      "pid": 17133,
+      "rssMB": 109.953125,
+      "footprintMB": 28.266998291015625
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.933544158935547,
+    "jsHeapTotalMB": 28.765625,
+    "rendererRssMB": 228.703125,
+    "rendererFootprintMB": 97.87673950195312,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17135,
+      "rssMB": 58.953125,
+      "footprintMB": 11.860610961914062
+     },
+     {
+      "pid": 17136,
+      "rssMB": 228.703125,
+      "footprintMB": 97.87673950195312
+     },
+     {
+      "pid": 17133,
+      "rssMB": 109.671875,
+      "footprintMB": 28.188873291015625
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.834064483642578,
+    "jsHeapTotalMB": 29.015625,
+    "rendererRssMB": 249.015625,
+    "rendererFootprintMB": 113.57986450195312,
+    "domNodes": 228,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 17135,
+      "rssMB": 59.46875,
+      "footprintMB": 11.923133850097656
+     },
+     {
+      "pid": 17136,
+      "rssMB": 249.015625,
+      "footprintMB": 113.57986450195312
+     },
+     {
+      "pid": 17133,
+      "rssMB": 109.953125,
+      "footprintMB": 28.266998291015625
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 598,
+    "zoom": 1804,
+    "drag": 41
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28483
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": false,
+   "throttle": 4,
+   "repeat": 1,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4827,
+   "layoutWarmMs": 3810,
+   "layoutComputeMs": 4125,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.63562407068757,
+    "p95FrameMs": 10.18185,
+    "frames": 1204
+   },
+   "pan": {
+    "fps": 119.3776498070524,
+    "p95FrameMs": 10.151,
+    "frames": 602
+   },
+   "zoom": {
+    "fps": 119.8947157101113,
+    "p95FrameMs": 10.195,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 24.951360062122802,
+    "p95FrameMs": 58.498,
+    "frames": 82
+   },
+   "vsyncMs": 8.308499999999999,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.8095703125,
+    "jsHeapTotalMB": 29.515625,
+    "rendererRssMB": 244.109375,
+    "rendererFootprintMB": 109.12667083740234,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17313,
+      "rssMB": 59.421875,
+      "footprintMB": 11.844940185546875
+     },
+     {
+      "pid": 17314,
+      "rssMB": 244.109375,
+      "footprintMB": 109.12667083740234
+     },
+     {
+      "pid": 17311,
+      "rssMB": 110.375,
+      "footprintMB": 28.59514617919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.915618896484375,
+    "jsHeapTotalMB": 27.515625,
+    "rendererRssMB": 229.515625,
+    "rendererFootprintMB": 99.56417083740234,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17313,
+      "rssMB": 58.875,
+      "footprintMB": 11.766815185546875
+     },
+     {
+      "pid": 17314,
+      "rssMB": 229.515625,
+      "footprintMB": 99.56417083740234
+     },
+     {
+      "pid": 17311,
+      "rssMB": 110.0625,
+      "footprintMB": 28.48577117919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.8095703125,
+    "jsHeapTotalMB": 29.515625,
+    "rendererRssMB": 244.109375,
+    "rendererFootprintMB": 109.12667083740234,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17313,
+      "rssMB": 59.421875,
+      "footprintMB": 11.844940185546875
+     },
+     {
+      "pid": 17314,
+      "rssMB": 244.109375,
+      "footprintMB": 109.12667083740234
+     },
+     {
+      "pid": 17311,
+      "rssMB": 110.375,
+      "footprintMB": 28.59514617919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5759493946903325,
+     0.7250773288831284
+    ]
+   },
+   "wheelDelta": 50.86055580988171,
+   "inputEvents": {
+    "pan": 598,
+    "zoom": 1804,
+    "drag": 29
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28330
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": true,
+   "throttle": 1,
+   "repeat": 2,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1212,
+   "layoutWarmMs": 938,
+   "layoutComputeMs": 992,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.40898710581624,
+    "p95FrameMs": 9.684,
+    "frames": 1202
+   },
+   "pan": {
+    "fps": 119.01663693895559,
+    "p95FrameMs": 9.8078,
+    "frames": 600
+   },
+   "zoom": {
+    "fps": 119.80261623440875,
+    "p95FrameMs": 9.549,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 97.94818149406238,
+    "p95FrameMs": 16.6983,
+    "frames": 300
+   },
+   "vsyncMs": 8.332,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.658489227294922,
+    "jsHeapTotalMB": 39.265625,
+    "rendererRssMB": 258.28125,
+    "rendererFootprintMB": 123.03301239013672,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17460,
+      "rssMB": 59.484375,
+      "footprintMB": 11.907440185546875
+     },
+     {
+      "pid": 17461,
+      "rssMB": 258.28125,
+      "footprintMB": 123.03301239013672
+     },
+     {
+      "pid": 17458,
+      "rssMB": 110.078125,
+      "footprintMB": 28.329544067382812
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.92230987548828,
+    "jsHeapTotalMB": 28.015625,
+    "rendererRssMB": 231.03125,
+    "rendererFootprintMB": 100.57981872558594,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17460,
+      "rssMB": 58.96875,
+      "footprintMB": 11.876190185546875
+     },
+     {
+      "pid": 17461,
+      "rssMB": 231.03125,
+      "footprintMB": 100.57981872558594
+     },
+     {
+      "pid": 17458,
+      "rssMB": 109.828125,
+      "footprintMB": 28.282669067382812
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 30.658489227294922,
+    "jsHeapTotalMB": 39.265625,
+    "rendererRssMB": 258.28125,
+    "rendererFootprintMB": 123.03301239013672,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17460,
+      "rssMB": 59.484375,
+      "footprintMB": 11.907440185546875
+     },
+     {
+      "pid": 17461,
+      "rssMB": 258.28125,
+      "footprintMB": 123.03301239013672
+     },
+     {
+      "pid": 17458,
+      "rssMB": 110.078125,
+      "footprintMB": 28.329544067382812
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 598,
+    "zoom": 1804,
+    "drag": 99
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20614
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": true,
+   "tuned": true,
+   "throttle": 1,
+   "repeat": 2,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1223,
+   "layoutWarmMs": 937,
+   "layoutComputeMs": 1007,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.64538382328715,
+    "p95FrameMs": 9.8042,
+    "frames": 1202
+   },
+   "pan": {
+    "fps": 119.49020428848553,
+    "p95FrameMs": 9.658249999999999,
+    "frames": 601
+   },
+   "zoom": {
+    "fps": 119.80096693931851,
+    "p95FrameMs": 9.950699999999998,
+    "frames": 601
+   },
+   "drag": {
+    "fps": 109.92086650682606,
+    "p95FrameMs": 16.512600000000003,
+    "frames": 346
+   },
+   "vsyncMs": 8.332,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.7786865234375,
+    "jsHeapTotalMB": 29.515625,
+    "rendererRssMB": 253.765625,
+    "rendererFootprintMB": 116.2362060546875,
+    "domNodes": 226,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 17609,
+      "rssMB": 59.5,
+      "footprintMB": 11.938690185546875
+     },
+     {
+      "pid": 17610,
+      "rssMB": 253.765625,
+      "footprintMB": 116.2362060546875
+     },
+     {
+      "pid": 17607,
+      "rssMB": 110.4375,
+      "footprintMB": 28.76702117919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.99062728881836,
+    "jsHeapTotalMB": 28.265625,
+    "rendererRssMB": 231.109375,
+    "rendererFootprintMB": 101.76738739013672,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17609,
+      "rssMB": 59.03125,
+      "footprintMB": 11.907417297363281
+     },
+     {
+      "pid": 17610,
+      "rssMB": 231.109375,
+      "footprintMB": 101.76738739013672
+     },
+     {
+      "pid": 17607,
+      "rssMB": 110.1875,
+      "footprintMB": 28.68889617919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.7786865234375,
+    "jsHeapTotalMB": 29.515625,
+    "rendererRssMB": 253.765625,
+    "rendererFootprintMB": 116.2362060546875,
+    "domNodes": 226,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 17609,
+      "rssMB": 59.5,
+      "footprintMB": 11.938690185546875
+     },
+     {
+      "pid": 17610,
+      "rssMB": 253.765625,
+      "footprintMB": 116.2362060546875
+     },
+     {
+      "pid": 17607,
+      "rssMB": 110.4375,
+      "footprintMB": 28.76702117919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 599,
+    "zoom": 1801,
+    "drag": 149
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20578
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": false,
+   "throttle": 1,
+   "repeat": 2,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1220,
+   "layoutWarmMs": 924,
+   "layoutComputeMs": 1004,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.2990618882012,
+    "p95FrameMs": 10.0749,
+    "frames": 1201
+   },
+   "pan": {
+    "fps": 118.8029109291538,
+    "p95FrameMs": 10.138399999999999,
+    "frames": 599
+   },
+   "zoom": {
+    "fps": 119.79687067490016,
+    "p95FrameMs": 9.989,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 94.29588735222734,
+    "p95FrameMs": 16.68975,
+    "frames": 287
+   },
+   "vsyncMs": 8.332,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.633586883544922,
+    "jsHeapTotalMB": 39.765625,
+    "rendererRssMB": 257.171875,
+    "rendererFootprintMB": 124.2830581665039,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17763,
+      "rssMB": 59.484375,
+      "footprintMB": 11.954338073730469
+     },
+     {
+      "pid": 17764,
+      "rssMB": 257.171875,
+      "footprintMB": 124.2830581665039
+     },
+     {
+      "pid": 17761,
+      "rssMB": 110.640625,
+      "footprintMB": 28.923294067382812
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.95856475830078,
+    "jsHeapTotalMB": 28.515625,
+    "rendererRssMB": 231.46875,
+    "rendererFootprintMB": 103.18926239013672,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17763,
+      "rssMB": 58.984375,
+      "footprintMB": 11.938713073730469
+     },
+     {
+      "pid": 17764,
+      "rssMB": 231.46875,
+      "footprintMB": 103.18926239013672
+     },
+     {
+      "pid": 17761,
+      "rssMB": 110.359375,
+      "footprintMB": 28.845169067382812
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 30.633586883544922,
+    "jsHeapTotalMB": 39.765625,
+    "rendererRssMB": 257.171875,
+    "rendererFootprintMB": 124.2830581665039,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17763,
+      "rssMB": 59.484375,
+      "footprintMB": 11.954338073730469
+     },
+     {
+      "pid": 17764,
+      "rssMB": 257.171875,
+      "footprintMB": 124.2830581665039
+     },
+     {
+      "pid": 17761,
+      "rssMB": 110.640625,
+      "footprintMB": 28.923294067382812
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 595,
+    "zoom": 1804,
+    "drag": 95
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20436
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": true,
+   "throttle": 4,
+   "repeat": 2,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4744,
+   "layoutWarmMs": 3790,
+   "layoutComputeMs": 4047,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.72197477472893,
+    "p95FrameMs": 10.169999999999998,
+    "frames": 1205
+   },
+   "pan": {
+    "fps": 119.58913694324612,
+    "p95FrameMs": 10.1729,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.85532944088882,
+    "p95FrameMs": 10.151,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 24.567393972738685,
+    "p95FrameMs": 58.3821,
+    "frames": 81
+   },
+   "vsyncMs": 8.307,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.784690856933594,
+    "jsHeapTotalMB": 29.765625,
+    "rendererRssMB": 245.890625,
+    "rendererFootprintMB": 109.57986450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17915,
+      "rssMB": 59.484375,
+      "footprintMB": 11.876144409179688
+     },
+     {
+      "pid": 17916,
+      "rssMB": 245.890625,
+      "footprintMB": 109.57986450195312
+     },
+     {
+      "pid": 17913,
+      "rssMB": 109.984375,
+      "footprintMB": 28.22014617919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.935474395751953,
+    "jsHeapTotalMB": 27.515625,
+    "rendererRssMB": 230.578125,
+    "rendererFootprintMB": 99.79859161376953,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17915,
+      "rssMB": 58.96875,
+      "footprintMB": 11.813621520996094
+     },
+     {
+      "pid": 17916,
+      "rssMB": 230.578125,
+      "footprintMB": 99.79859161376953
+     },
+     {
+      "pid": 17913,
+      "rssMB": 109.703125,
+      "footprintMB": 28.14202117919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.784690856933594,
+    "jsHeapTotalMB": 29.765625,
+    "rendererRssMB": 245.890625,
+    "rendererFootprintMB": 109.57986450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 17915,
+      "rssMB": 59.484375,
+      "footprintMB": 11.876144409179688
+     },
+     {
+      "pid": 17916,
+      "rssMB": 245.890625,
+      "footprintMB": 109.57986450195312
+     },
+     {
+      "pid": 17913,
+      "rssMB": 109.984375,
+      "footprintMB": 28.22014617919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 599,
+    "zoom": 1804,
+    "drag": 31
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28236
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": true,
+   "tuned": true,
+   "throttle": 4,
+   "repeat": 2,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4833,
+   "layoutWarmMs": 3863,
+   "layoutComputeMs": 4114,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.52579087143151,
+    "p95FrameMs": 10.165,
+    "frames": 1202
+   },
+   "pan": {
+    "fps": 119.26484435540924,
+    "p95FrameMs": 10.1434,
+    "frames": 601
+   },
+   "zoom": {
+    "fps": 119.78788177155315,
+    "p95FrameMs": 10.165249999999999,
+    "frames": 601
+   },
+   "drag": {
+    "fps": 31.673408917691084,
+    "p95FrameMs": 62.57259999999999,
+    "frames": 111
+   },
+   "vsyncMs": 8.305,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.816387176513672,
+    "jsHeapTotalMB": 30.015625,
+    "rendererRssMB": 249.296875,
+    "rendererFootprintMB": 110.78303527832031,
+    "domNodes": 226,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 18071,
+      "rssMB": 59.46875,
+      "footprintMB": 11.907463073730469
+     },
+     {
+      "pid": 18072,
+      "rssMB": 249.296875,
+      "footprintMB": 110.78303527832031
+     },
+     {
+      "pid": 18069,
+      "rssMB": 110.3125,
+      "footprintMB": 28.501373291015625
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.929859161376953,
+    "jsHeapTotalMB": 28.265625,
+    "rendererRssMB": 229.484375,
+    "rendererFootprintMB": 100.31426239013672,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18071,
+      "rssMB": 58.921875,
+      "footprintMB": 11.813690185546875
+     },
+     {
+      "pid": 18072,
+      "rssMB": 229.484375,
+      "footprintMB": 100.31426239013672
+     },
+     {
+      "pid": 18069,
+      "rssMB": 109.984375,
+      "footprintMB": 28.376373291015625
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.816387176513672,
+    "jsHeapTotalMB": 30.015625,
+    "rendererRssMB": 249.296875,
+    "rendererFootprintMB": 110.78303527832031,
+    "domNodes": 226,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 18071,
+      "rssMB": 59.46875,
+      "footprintMB": 11.907463073730469
+     },
+     {
+      "pid": 18072,
+      "rssMB": 249.296875,
+      "footprintMB": 110.78303527832031
+     },
+     {
+      "pid": 18069,
+      "rssMB": 110.3125,
+      "footprintMB": 28.501373291015625
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 598,
+    "zoom": 1801,
+    "drag": 40
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28544
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": false,
+   "throttle": 4,
+   "repeat": 2,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4833,
+   "layoutWarmMs": 3876,
+   "layoutComputeMs": 4126,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.71714564122293,
+    "p95FrameMs": 10.11,
+    "frames": 1205
+   },
+   "pan": {
+    "fps": 119.59241002704019,
+    "p95FrameMs": 10.10275,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.84234957893929,
+    "p95FrameMs": 10.129,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 23.68989496762022,
+    "p95FrameMs": 58.67975,
+    "frames": 77
+   },
+   "vsyncMs": 8.311,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.789264678955078,
+    "jsHeapTotalMB": 30.015625,
+    "rendererRssMB": 244.25,
+    "rendererFootprintMB": 108.29863739013672,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18216,
+      "rssMB": 59.59375,
+      "footprintMB": 11.954269409179688
+     },
+     {
+      "pid": 18217,
+      "rssMB": 244.25,
+      "footprintMB": 108.29863739013672
+     },
+     {
+      "pid": 18214,
+      "rssMB": 110.390625,
+      "footprintMB": 28.57947540283203
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.972251892089844,
+    "jsHeapTotalMB": 28.265625,
+    "rendererRssMB": 229.625,
+    "rendererFootprintMB": 101.22051239013672,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18216,
+      "rssMB": 59.03125,
+      "footprintMB": 11.844871520996094
+     },
+     {
+      "pid": 18217,
+      "rssMB": 229.625,
+      "footprintMB": 101.22051239013672
+     },
+     {
+      "pid": 18214,
+      "rssMB": 110.0625,
+      "footprintMB": 28.45447540283203
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.789264678955078,
+    "jsHeapTotalMB": 30.015625,
+    "rendererRssMB": 244.25,
+    "rendererFootprintMB": 108.29863739013672,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18216,
+      "rssMB": 59.59375,
+      "footprintMB": 11.954269409179688
+     },
+     {
+      "pid": 18217,
+      "rssMB": 244.25,
+      "footprintMB": 108.29863739013672
+     },
+     {
+      "pid": 18214,
+      "rssMB": 110.390625,
+      "footprintMB": 28.57947540283203
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 598,
+    "zoom": 1804,
+    "drag": 29
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28455
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": true,
+   "throttle": 1,
+   "repeat": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1216,
+   "layoutWarmMs": 935,
+   "layoutComputeMs": 1001,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.88391423065764,
+    "p95FrameMs": 10.296,
+    "frames": 1207
+   },
+   "pan": {
+    "fps": 119.90657197020373,
+    "p95FrameMs": 10.3117,
+    "frames": 605
+   },
+   "zoom": {
+    "fps": 119.86115220415101,
+    "p95FrameMs": 10.002,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 94.2389566176853,
+    "p95FrameMs": 16.6747,
+    "frames": 288
+   },
+   "vsyncMs": 8.333,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.667278289794922,
+    "jsHeapTotalMB": 39.515625,
+    "rendererRssMB": 258.546875,
+    "rendererFootprintMB": 123.7986831665039,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18379,
+      "rssMB": 59.4375,
+      "footprintMB": 11.860542297363281
+     },
+     {
+      "pid": 18380,
+      "rssMB": 258.546875,
+      "footprintMB": 123.7986831665039
+     },
+     {
+      "pid": 18377,
+      "rssMB": 110.421875,
+      "footprintMB": 28.67327117919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 26.066635131835938,
+    "jsHeapTotalMB": 28.015625,
+    "rendererRssMB": 228.640625,
+    "rendererFootprintMB": 100.45484161376953,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18379,
+      "rssMB": 58.90625,
+      "footprintMB": 11.798042297363281
+     },
+     {
+      "pid": 18380,
+      "rssMB": 228.640625,
+      "footprintMB": 100.45484161376953
+     },
+     {
+      "pid": 18377,
+      "rssMB": 110.15625,
+      "footprintMB": 28.61077117919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 30.667278289794922,
+    "jsHeapTotalMB": 39.515625,
+    "rendererRssMB": 258.546875,
+    "rendererFootprintMB": 123.7986831665039,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18379,
+      "rssMB": 59.4375,
+      "footprintMB": 11.860542297363281
+     },
+     {
+      "pid": 18380,
+      "rssMB": 258.546875,
+      "footprintMB": 123.7986831665039
+     },
+     {
+      "pid": 18377,
+      "rssMB": 110.421875,
+      "footprintMB": 28.67327117919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 600,
+    "zoom": 1804,
+    "drag": 96
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20590
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": true,
+   "tuned": true,
+   "throttle": 1,
+   "repeat": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1224,
+   "layoutWarmMs": 929,
+   "layoutComputeMs": 1006,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.8820805291736,
+    "p95FrameMs": 10.090399999999999,
+    "frames": 1207
+   },
+   "pan": {
+    "fps": 119.91919230360605,
+    "p95FrameMs": 10.2981,
+    "frames": 605
+   },
+   "zoom": {
+    "fps": 119.84480694733577,
+    "p95FrameMs": 9.812,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 111.17400707117653,
+    "p95FrameMs": 13.364599999999895,
+    "frames": 349
+   },
+   "vsyncMs": 8.331,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.804546356201172,
+    "jsHeapTotalMB": 29.765625,
+    "rendererRssMB": 255.1875,
+    "rendererFootprintMB": 114.97053527832031,
+    "domNodes": 228,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 18540,
+      "rssMB": 59.4375,
+      "footprintMB": 11.844917297363281
+     },
+     {
+      "pid": 18541,
+      "rssMB": 255.1875,
+      "footprintMB": 114.97053527832031
+     },
+     {
+      "pid": 18538,
+      "rssMB": 110.625,
+      "footprintMB": 28.93889617919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.97759246826172,
+    "jsHeapTotalMB": 28.515625,
+    "rendererRssMB": 230.375,
+    "rendererFootprintMB": 99.22046661376953,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18540,
+      "rssMB": 58.9375,
+      "footprintMB": 11.829292297363281
+     },
+     {
+      "pid": 18541,
+      "rssMB": 230.375,
+      "footprintMB": 99.22046661376953
+     },
+     {
+      "pid": 18538,
+      "rssMB": 110.375,
+      "footprintMB": 28.89202117919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.804546356201172,
+    "jsHeapTotalMB": 29.765625,
+    "rendererRssMB": 255.1875,
+    "rendererFootprintMB": 114.97053527832031,
+    "domNodes": 228,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 18540,
+      "rssMB": 59.4375,
+      "footprintMB": 11.844917297363281
+     },
+     {
+      "pid": 18541,
+      "rssMB": 255.1875,
+      "footprintMB": 114.97053527832031
+     },
+     {
+      "pid": 18538,
+      "rssMB": 110.625,
+      "footprintMB": 28.93889617919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 601,
+    "zoom": 1804,
+    "drag": 148
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20692
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": false,
+   "throttle": 1,
+   "repeat": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 1214,
+   "layoutWarmMs": 943,
+   "layoutComputeMs": 999,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.89101142222624,
+    "p95FrameMs": 9.8488,
+    "frames": 1207
+   },
+   "pan": {
+    "fps": 119.92794015734546,
+    "p95FrameMs": 9.67735,
+    "frames": 605
+   },
+   "zoom": {
+    "fps": 119.85392156257659,
+    "p95FrameMs": 9.988,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 89.62150288064444,
+    "p95FrameMs": 16.673,
+    "frames": 274
+   },
+   "vsyncMs": 8.333,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 30.671260833740234,
+    "jsHeapTotalMB": 39.515625,
+    "rendererRssMB": 256.703125,
+    "rendererFootprintMB": 122.82991027832031,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18691,
+      "rssMB": 59.484375,
+      "footprintMB": 11.923065185546875
+     },
+     {
+      "pid": 18692,
+      "rssMB": 256.703125,
+      "footprintMB": 122.82991027832031
+     },
+     {
+      "pid": 18689,
+      "rssMB": 110.328125,
+      "footprintMB": 28.59514617919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.960811614990234,
+    "jsHeapTotalMB": 27.765625,
+    "rendererRssMB": 230.703125,
+    "rendererFootprintMB": 103.01736450195312,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18691,
+      "rssMB": 58.984375,
+      "footprintMB": 11.907440185546875
+     },
+     {
+      "pid": 18692,
+      "rssMB": 230.703125,
+      "footprintMB": 103.01736450195312
+     },
+     {
+      "pid": 18689,
+      "rssMB": 110.0625,
+      "footprintMB": 28.53264617919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 30.671260833740234,
+    "jsHeapTotalMB": 39.515625,
+    "rendererRssMB": 256.703125,
+    "rendererFootprintMB": 122.82991027832031,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18691,
+      "rssMB": 59.484375,
+      "footprintMB": 11.923065185546875
+     },
+     {
+      "pid": 18692,
+      "rssMB": 256.703125,
+      "footprintMB": 122.82991027832031
+     },
+     {
+      "pid": 18689,
+      "rssMB": 110.328125,
+      "footprintMB": 28.59514617919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 601,
+    "zoom": 1804,
+    "drag": 92
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 20536
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": true,
+   "throttle": 4,
+   "repeat": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4764,
+   "layoutWarmMs": 3865,
+   "layoutComputeMs": 4063,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.57276908250084,
+    "p95FrameMs": 10.1421,
+    "frames": 1202
+   },
+   "pan": {
+    "fps": 119.3652311921806,
+    "p95FrameMs": 10.165099999999999,
+    "frames": 601
+   },
+   "zoom": {
+    "fps": 119.78102991356832,
+    "p95FrameMs": 10.12535,
+    "frames": 601
+   },
+   "drag": {
+    "fps": 23.87694191474707,
+    "p95FrameMs": 58.5322,
+    "frames": 78
+   },
+   "vsyncMs": 8.314,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.755599975585938,
+    "jsHeapTotalMB": 30.265625,
+    "rendererRssMB": 245.109375,
+    "rendererFootprintMB": 110.23611450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18926,
+      "rssMB": 61.046875,
+      "footprintMB": 12.516815185546875
+     },
+     {
+      "pid": 18927,
+      "rssMB": 245.109375,
+      "footprintMB": 110.23611450195312
+     },
+     {
+      "pid": 18924,
+      "rssMB": 111.453125,
+      "footprintMB": 28.985816955566406
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.92684555053711,
+    "jsHeapTotalMB": 27.765625,
+    "rendererRssMB": 231.765625,
+    "rendererFootprintMB": 98.78296661376953,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18926,
+      "rssMB": 60.765625,
+      "footprintMB": 12.454315185546875
+     },
+     {
+      "pid": 18927,
+      "rssMB": 231.765625,
+      "footprintMB": 98.78296661376953
+     },
+     {
+      "pid": 18924,
+      "rssMB": 111.265625,
+      "footprintMB": 28.907691955566406
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.755599975585938,
+    "jsHeapTotalMB": 30.265625,
+    "rendererRssMB": 245.109375,
+    "rendererFootprintMB": 110.23611450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 18926,
+      "rssMB": 61.046875,
+      "footprintMB": 12.516815185546875
+     },
+     {
+      "pid": 18927,
+      "rssMB": 245.109375,
+      "footprintMB": 110.23611450195312
+     },
+     {
+      "pid": 18924,
+      "rssMB": 111.453125,
+      "footprintMB": 28.985816955566406
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 597,
+    "zoom": 1801,
+    "drag": 29
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28284
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": true,
+   "tuned": true,
+   "throttle": 4,
+   "repeat": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4862,
+   "layoutWarmMs": 3877,
+   "layoutComputeMs": 4132,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.70140013883376,
+    "p95FrameMs": 10.1259,
+    "frames": 1205
+   },
+   "pan": {
+    "fps": 119.55233894337145,
+    "p95FrameMs": 10.143699999999999,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.8510820442374,
+    "p95FrameMs": 10.117,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 33.071507727186294,
+    "p95FrameMs": 61.854599999999984,
+    "frames": 116
+   },
+   "vsyncMs": 8.306,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.818584442138672,
+    "jsHeapTotalMB": 29.015625,
+    "rendererRssMB": 253.96875,
+    "rendererFootprintMB": 115.23632049560547,
+    "domNodes": 228,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 19132,
+      "rssMB": 59.515625,
+      "footprintMB": 11.860519409179688
+     },
+     {
+      "pid": 19133,
+      "rssMB": 253.96875,
+      "footprintMB": 115.23632049560547
+     },
+     {
+      "pid": 19130,
+      "rssMB": 110.21875,
+      "footprintMB": 28.485794067382812
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.942840576171875,
+    "jsHeapTotalMB": 28.515625,
+    "rendererRssMB": 231.734375,
+    "rendererFootprintMB": 102.36127471923828,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 19132,
+      "rssMB": 58.984375,
+      "footprintMB": 11.798019409179688
+     },
+     {
+      "pid": 19133,
+      "rssMB": 231.734375,
+      "footprintMB": 102.36127471923828
+     },
+     {
+      "pid": 19130,
+      "rssMB": 109.890625,
+      "footprintMB": 28.360794067382812
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.818584442138672,
+    "jsHeapTotalMB": 29.015625,
+    "rendererRssMB": 253.96875,
+    "rendererFootprintMB": 115.23632049560547,
+    "domNodes": 228,
+    "jsEventListeners": 382,
+    "renderers": [
+     {
+      "pid": 19132,
+      "rssMB": 59.515625,
+      "footprintMB": 11.860519409179688
+     },
+     {
+      "pid": 19133,
+      "rssMB": 253.96875,
+      "footprintMB": 115.23632049560547
+     },
+     {
+      "pid": 19130,
+      "rssMB": 110.21875,
+      "footprintMB": 28.485794067382812
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 599,
+    "zoom": 1804,
+    "drag": 40
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28633
+  },
+  {
+   "lib": "cytoscape",
+   "dataset": "M",
+   "connect": false,
+   "tuned": false,
+   "throttle": 4,
+   "repeat": 3,
+   "counts": {
+    "nodes": 910,
+    "edges": 2410
+   },
+   "layoutColdMs": 4825,
+   "layoutWarmMs": 3869,
+   "layoutComputeMs": 4113,
+   "layoutCompute": "main",
+   "panZoom": {
+    "fps": 119.73329978813665,
+    "p95FrameMs": 10.1799,
+    "frames": 1205
+   },
+   "pan": {
+    "fps": 119.6301820402362,
+    "p95FrameMs": 10.1914,
+    "frames": 603
+   },
+   "zoom": {
+    "fps": 119.83676719418732,
+    "p95FrameMs": 10.178,
+    "frames": 602
+   },
+   "drag": {
+    "fps": 24.95041864976854,
+    "p95FrameMs": 58.334,
+    "frames": 82
+   },
+   "vsyncMs": 8.313,
+   "maxDisplacementPx": 0,
+   "memory": {
+    "jsHeapUsedMB": 27.77962875366211,
+    "jsHeapTotalMB": 30.515625,
+    "rendererRssMB": 245.703125,
+    "rendererFootprintMB": 112.57986450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 19300,
+      "rssMB": 60.046875,
+      "footprintMB": 11.954338073730469
+     },
+     {
+      "pid": 19301,
+      "rssMB": 245.703125,
+      "footprintMB": 112.57986450195312
+     },
+     {
+      "pid": 19298,
+      "rssMB": 110.75,
+      "footprintMB": 28.61077117919922
+     }
+    ]
+   },
+   "memoryAtReady": {
+    "jsHeapUsedMB": 25.947406768798828,
+    "jsHeapTotalMB": 28.015625,
+    "rendererRssMB": 230.625,
+    "rendererFootprintMB": 98.53296661376953,
+    "domNodes": 218,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 19300,
+      "rssMB": 59.484375,
+      "footprintMB": 11.860588073730469
+     },
+     {
+      "pid": 19301,
+      "rssMB": 230.625,
+      "footprintMB": 98.53296661376953
+     },
+     {
+      "pid": 19298,
+      "rssMB": 110.4375,
+      "footprintMB": 28.50139617919922
+     }
+    ]
+   },
+   "memoryDetail": {
+    "jsHeapUsedMB": 27.77962875366211,
+    "jsHeapTotalMB": 30.515625,
+    "rendererRssMB": 245.703125,
+    "rendererFootprintMB": 112.57986450195312,
+    "domNodes": 220,
+    "jsEventListeners": 239,
+    "renderers": [
+     {
+      "pid": 19300,
+      "rssMB": 60.046875,
+      "footprintMB": 11.954338073730469
+     },
+     {
+      "pid": 19301,
+      "rssMB": 245.703125,
+      "footprintMB": 112.57986450195312
+     },
+     {
+      "pid": 19298,
+      "rssMB": 110.75,
+      "footprintMB": 28.61077117919922
+     }
+    ]
+   },
+   "validity": {
+    "cardShownDuringPanZoom": false,
+    "panned": true,
+    "zoomed": true,
+    "zoomRange": [
+     0.5920853646377391,
+     0.7453913114938652
+    ]
+   },
+   "wheelDelta": 46.501079597606086,
+   "inputEvents": {
+    "pan": 598,
+    "zoom": 1804,
+    "drag": 29
+   },
+   "emptyPointDistancePx": 277.47320992872085,
+   "durationMs": 28420
+  }
+ ]
+}

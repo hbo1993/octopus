@@ -34,10 +34,17 @@ describe("production build", () => {
     expect(all.filter((f) => /\.json$/.test(f))).toEqual([])
     for (const file of all.filter((f) => /\.(js|css|html|map)$/.test(f))) {
       const text = readFileSync(file, "utf8")
-      for (const needle of ["__octopusBench", "__bench", "graph-bench", "BenchPage", "Demo Org 0", "xyflow", "ReactFlowCanvas", "layout.worker", "benchMain", "bench.html"]) {
+      for (const needle of ["__octopusBench", "__bench", "graph-bench", "BenchPage", "Demo Org 0", "xyflow", "ReactFlowCanvas", "layout.worker", "benchMain", "bench.html", "__octopusCanvas"]) {
         expect(text.includes(needle), `${path.basename(file)} contains ${needle}`).toBe(false)
       }
     }
+  })
+
+  it("pre-empts Cytoscape's injected stylesheet: a linked same-origin file replaces its inline <style> (§4.9 strict style-src)", () => {
+    const html = readFileSync(path.join(outDir, "index.html"), "utf8")
+    expect(html).toContain('id="__________cytoscape_stylesheet"')
+    expect(all).toContain(path.join(outDir, "cytoscape-container.css"))
+    expect(readFileSync(path.join(outDir, "cytoscape-container.css"), "utf8")).toMatch(/\.__________cytoscape_container\s*\{\s*position:\s*relative;?\s*\}/)
   })
 
   it("fonts are emitted as same-origin files, never inlined as data: URIs (§4.9 CSP font-src 'self')", () => {

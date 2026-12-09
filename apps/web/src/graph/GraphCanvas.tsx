@@ -1,13 +1,13 @@
-import { lazy, Suspense, useImperativeHandle, useRef, type KeyboardEvent, type Ref } from "react"
+import { lazy, Suspense, useEffect, useImperativeHandle, useRef, type FocusEvent, type KeyboardEvent, type Ref } from "react"
 
 import { cn } from "@/lib/utils"
 
 import { CytoscapeCanvas } from "./cytoscape/CytoscapeCanvas"
 import { nearestInDirection } from "./geometry"
 import { canvasKeyAction } from "./keyboard"
-import type { GraphCanvasHandle, GraphCanvasProps } from "./types"
+import type { CanvasSnapshot, GraphCanvasHandle, GraphCanvasProps } from "./types"
 
-export type { CanvasEdge, CanvasNode, GraphCanvasHandle, GraphCanvasProps, GraphElements } from "./types"
+export type { CanvasEdge, CanvasNode, CanvasSnapshot, GraphCanvasHandle, GraphCanvasProps, GraphElements } from "./types"
 export type { KeyCommand } from "./keyboard"
 
 /**
@@ -23,6 +23,8 @@ const ReactFlowCanvas =
   import.meta.env.DEV || import.meta.env.MODE === "bench"
     ? lazy(() => import("./reactflow/ReactFlowCanvas").then((m) => ({ default: m.ReactFlowCanvas })))
     : null
+
+const EMPTY_SNAPSHOT: CanvasSnapshot = { nodeIds: [], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: 1 }
 
 /**
  * Library-agnostic graph canvas (UI_DESIGN §4.2). Owns the focusable widget and keyboard model
@@ -57,9 +59,34 @@ export function GraphCanvas({
       zoomBy: (factor) => impl.current?.zoomBy(factor),
       nodePositions: () => impl.current?.nodePositions() ?? {},
       layoutCompute: () => impl.current?.layoutCompute?.() ?? "n/a",
+      snapshot: () => impl.current?.snapshot?.() ?? EMPTY_SNAPSHOT,
     }),
     [],
   )
+
+  // Dev-only e2e hook (Playwright runs against the dev server). import.meta.env.DEV is statically false in
+  // the app build, so the minifier drops the body and the name from dist (guarded by
+  // bench/productionBuild.test.ts, `pnpm test:build`).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const hook = {
+      snapshot: () => impl.current?.snapshot?.() ?? EMPTY_SNAPSHOT,
+      screenPositionOf: (id: string) => {
+        const p = impl.current?.screenPositionOf(id)
+        const box = widget.current?.getBoundingClientRect()
+        return p && box ? { x: p.x + box.left, y: p.y + box.top } : null
+      },
+      nodePositions: () => impl.current?.nodePositions() ?? {},
+    }
+    window.__octopusCanvas = hook
+    return () => {
+      if (window.__octopusCanvas === hook) delete window.__octopusCanvas
+    }
+  }, [])
+
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) props.on.focusIn?.()
+  }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
@@ -104,6 +131,7 @@ export function GraphCanvas({
       aria-label={label}
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onFocus={onFocus}
       className={cn(
         "relative min-h-0 flex-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
         className,

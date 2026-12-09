@@ -1,9 +1,9 @@
 import { render } from "@testing-library/react"
-import { StrictMode } from "react"
+import { createRef, StrictMode } from "react"
 import { describe, expect, it, vi } from "vitest"
 
 import { seededPositions } from "../seed"
-import type { GraphCanvasProps } from "../types"
+import type { GraphCanvasHandle, GraphCanvasProps } from "../types"
 
 /**
  * Minimal in-memory stand-in for a Cytoscape core: enough of the API the adapter uses to observe
@@ -22,7 +22,7 @@ const fake = vi.hoisted(() => {
     options: Record<string, unknown>
     stopped: boolean
     ran: boolean
-    /** Math.random() as seen inside run() (the fast profile seeds it). */
+    /** Math.random() as seen inside run() (the canvas seeds it for every organic run). */
     randomInRun?: number
     handlers: Record<string, () => void>
   }
@@ -98,6 +98,7 @@ const fake = vi.hoisted(() => {
         }
       },
       fit: () => cy,
+      zoom: () => 1.5,
       layout: (options: Record<string, unknown>) => {
         const layout: FakeLayout = { options, stopped: false, ran: false, handlers: {} }
         state.layouts.push(layout)
@@ -177,7 +178,7 @@ describe("CytoscapeCanvas", () => {
     expect(live.layouts).toHaveLength(1)
     const layout = live.layouts[0]
     expect(layout.ran).toBe(true)
-    expect(layout.options).toMatchObject({ name: "fcose", randomize: false, quality: "default" })
+    expect(layout.options).toMatchObject({ name: "fcose", randomize: true, quality: "default" })
     // Seeded start positions → reproducible layout.
     const start = seededPositions(["n1", "n2"], 5)
     expect(live.records.get("n1")!.pos).toEqual(start.n1)
@@ -314,22 +315,29 @@ describe("CytoscapeCanvas", () => {
     expect(layoutDone.mock.calls[0][0]).toMatchObject({ runToken: 2 })
   })
 
-  it("fast profile: spectral start with Math.random seeded for the run (reproducible), restored afterwards", () => {
-    fake.instances.length = 0
+  it("production layout seeds Math.random only during the run, animated or not", () => {
     const original = Math.random
-    const p = props({ layout: { strategy: "organic", runToken: 1, seed: 11, animate: false, profile: "fast" } })
-    render(<CytoscapeCanvas {...p} />)
-    render(<CytoscapeCanvas {...p} />)
-    const [a, b] = fake.instances.map((i) => i.layouts[0])
-    expect(a.options).toMatchObject({ randomize: true, nodeDimensionsIncludeLabels: true, initialEnergyOnIncremental: 0.05, animate: false })
-    expect(a.randomInRun).toBe(b.randomInRun)
-    expect(Math.random).toBe(original)
+    for (const animate of [true, false]) {
+      fake.instances.length = 0
+      const p = props({ layout: { strategy: "organic", runToken: 1, seed: 11, animate } })
+      render(<CytoscapeCanvas {...p} />)
+      render(<CytoscapeCanvas {...p} />)
+      const [a, b] = fake.instances.map((i) => i.layouts[0])
+      expect(a.options).toMatchObject({ randomize: true, nodeDimensionsIncludeLabels: true, initialEnergyOnIncremental: 0.05, animate })
+      expect(a.randomInRun).toBe(b.randomInRun)
+      expect(Math.random).toBe(original)
+    }
+    // A different seed gives a different start.
+    fake.instances.length = 0
+    render(<CytoscapeCanvas {...props({ layout: { strategy: "organic", runToken: 1, seed: 12, animate: false } })} />)
+    render(<CytoscapeCanvas {...props({ layout: { strategy: "organic", runToken: 1, seed: 11, animate: false } })} />)
+    expect(fake.instances[0].layouts[0].randomInRun).not.toBe(fake.instances[1].layouts[0].randomInRun)
 
     // layoutstop fires inside run(): Math.random is already restored when the callbacks emit.
     fake.flags.syncStop = true
     try {
       const seen: { done?: boolean; positions?: boolean } = {}
-      const p2 = props({ layout: { strategy: "organic", runToken: 2, seed: 11, animate: false, profile: "fast" } })
+      const p2 = props({ layout: { strategy: "organic", runToken: 2, seed: 11, animate: false } })
       render(
         <CytoscapeCanvas
           {...p2}
@@ -345,9 +353,29 @@ describe("CytoscapeCanvas", () => {
     } finally {
       fake.flags.syncStop = false
     }
-    // The production profile is unchanged (and resets fcose's global incremental energy).
-    render(<CytoscapeCanvas {...props()} />)
-    expect(fake.instances.at(-1)!.layouts[0].options).toMatchObject({ randomize: false, nodeDimensionsIncludeLabels: true, initialEnergyOnIncremental: 0.3 })
+  })
+
+  it("snapshot reports rendered ids, selection, active, highlighted and dimmed", () => {
+    fake.instances.length = 0
+    const handle = createRef<GraphCanvasHandle>()
+    const p = props({ positions: { n1: { x: 0, y: 0 }, n2: { x: 150, y: 0 } }, layout: { strategy: "incremental" } })
+    const three = { nodes: [...p.elements.nodes, { id: "n3", label: "Demo C", typeKey: "person", color: null, isDraft: false }], edges: p.elements.edges }
+    render(<CytoscapeCanvas ref={handle} {...p} elements={three} selection={["n2"]} activeId="n1" overlays={{ paths: [["n1", "n2"]], dimOthers: true }} />)
+    const live = fake.instances.at(-1)!
+    // edgehandles ghosts live in the same core while a connection is drawn.
+    live.records.set("ghost", { id: "ghost", group: "nodes", data: { id: "ghost" }, pos: { x: 0, y: 0 }, classes: new Set(["eh-ghost-node", "ov-dim"]) })
+    live.records.set("preview", { id: "preview", group: "edges", data: { id: "preview", source: "n1", target: "ghost" }, pos: { x: 0, y: 0 }, classes: new Set(["eh-ghost-edge", "eh-preview"]) })
+    const snap = handle.current!.snapshot!()
+    expect(snap.nodeIds.sort()).toEqual(["n1", "n2", "n3"])
+    expect(snap.edgeIds).toEqual(["e1"])
+    expect(snap.selection).toEqual(["n2"])
+    expect(snap.activeId).toBe("n1")
+    expect(snap.highlighted.sort()).toEqual(["e1", "n1", "n2"])
+    expect(snap.dimmed).toBe(true)
+    expect(snap.zoom).toBe(1.5)
+
+    live.records.delete("ghost")
+    live.records.delete("preview")
   })
 
   it("re-adds a plain edge whose endpoints changed (Cytoscape cannot move an edge through data())", () => {

@@ -47,6 +47,13 @@ describe("buildStylesheet", () => {
     cy.destroy()
   })
 
+  it("node labels never ellipsise in the library", () => {
+    // nodeLabel truncates at the logical end inside a bidi isolate; Cytoscape's ellipsis would cut RTL names on the wrong side.
+    const cy = headless([{ data: nodeData(node("a")) }])
+    expect(cy.getElementById("a").style("text-wrap")).toBe("none")
+    cy.destroy()
+  })
+
   it("renders the ontology shape", () => {
     const cy = headless([{ data: nodeData(node("a", { shape: "diamond" })) }, { data: nodeData(node("b", { shape: "hexagon" })) }])
     expect(cy.getElementById("a").style("shape")).toBe("diamond")
@@ -56,7 +63,7 @@ describe("buildStylesheet", () => {
 
   it("badges render: up to two glyphs lead the label", () => {
     const cy = headless([{ data: nodeData(node("a", { badges: ["★", "⚑", "◉"] })) }])
-    expect(cy.getElementById("a").style("label")).toBe("★ ⚑ Demo a")
+    expect(cy.getElementById("a").style("label")).toBe("★ ⚑ \u2068Demo a\u2069")
     cy.destroy()
   })
 
@@ -67,10 +74,10 @@ describe("buildStylesheet", () => {
       { data: nodeData(node("i", { claim: "internal" })) },
     ])
     expect(cy.getElementById("p").style("border-style")).toBe("dashed")
-    expect(cy.getElementById("p").style("label")).toBe("Pending · Demo p")
+    expect(cy.getElementById("p").style("label")).toBe("Pending · \u2068Demo p\u2069")
     expect(cy.getElementById("d").style("border-style")).toBe("solid")
-    expect(cy.getElementById("d").style("label")).toBe("⚠ Demo d")
-    expect(cy.getElementById("i").style("label")).toBe("⊘ Demo i")
+    expect(cy.getElementById("d").style("label")).toBe("⚠ \u2068Demo d\u2069")
+    expect(cy.getElementById("i").style("label")).toBe("⊘ \u2068Demo i\u2069")
     expect(cy.getElementById("i").style("label")).not.toMatch(/lock|private/i)
     cy.destroy()
   })

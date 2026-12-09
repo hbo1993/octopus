@@ -77,6 +77,14 @@ The measured subtotal is Cytoscape 45.00 and React Flow 25.71 out of 45. The con
   - React Flow's `cull=0` displacement check covered only 3 datasets (S, M, L), not all 6.
 - Close these gaps in M1.5 acceptance.
 
+**M1.5 status (Task 1, 2026-12-10; plan decisions 1–5).**
+- Tuned fcose is the production profile (`fcoseProfile(nodeCount)`); every Cytoscape organic run seeds `Math.random` around `run()`, animated or not, with a guard test. Cytoscape ignores `GraphLayout.profile`, which remains a bench knob for the React Flow prototype.
+- Worker: none. The app lays out at most 300 nodes, and only on first open without stored positions or an explicit Re-layout. Revisit if S layout exceeds 500 ms at 1× or the visible cap rises above 300.
+- RTL: `nodeLabel` truncates to 32 graphemes at the logical end inside a first-strong isolate (marks stay outside it); the stylesheet no longer ellipsises.
+- Testability: `GraphCanvasHandle.snapshot()` plus a dev-only `window.__octopusCanvas` (absent from the app build, guarded by `test:build`).
+- Strict `style-src`: `public/cytoscape-container.css` linked as `<link id="__________cytoscape_stylesheet">` in `index.html` and `bench.html`.
+- Re-measured (`docs/benchmarks/2026-12-m1-5-canvas-{S,M}.{md,json}`, medians of 3, headed Chrome, AC power, 120 Hz display): S pan+zoom 119.8 fps (gate ≥ 60), S cold layout 226 ms at 1× (gate ≤ 500 ms; ~0.9 s at 4×), M pan+zoom 119.6 fps (gate ≥ 50), M cold layout 1,216 ms at 1× (~4.8 s at 4×, not reachable in the app), displacement 0.00 px, strict CSP 0 violations, renders and lays out. In these runs `tuned=0` and `tuned=1` measure the same Cytoscape settings, since the profile knob is ignored.
+
 **React Flow strengths noted by the reviewer** (to inform any revisit):
 - DOM testability: `data-*` state on nodes and edges, real renders in jsdom, DevTools-debuggable.
 - A DOM `dir` attribute fixes RTL with a small change (`dir="auto"` or `<bdi>` on the name).

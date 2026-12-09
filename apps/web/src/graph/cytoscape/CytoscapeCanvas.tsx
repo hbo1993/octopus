@@ -7,7 +7,7 @@ import type { Point } from "../geometry"
 import { placeIncremental } from "../incremental"
 import { seededPositions } from "../seed"
 import type { StoredPosition } from "../positions"
-import type { CanvasNode, GraphCanvasHandle, GraphCanvasProps } from "../types"
+import type { CanvasNode, CanvasSnapshot, GraphCanvasHandle, GraphCanvasProps } from "../types"
 import { associationEdgeData, edgeData, nodeData, sameData, staleKeys } from "./elements"
 import { fcoseProfile, seedMathRandom } from "./layoutProfiles"
 import { applyOverlays } from "./overlays"
@@ -32,6 +32,24 @@ function stylesheet(props: Pick<GraphCanvasProps, "lod">) {
 
 function roundPos(p: Point) {
   return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }
+}
+
+const isGhost = (ele: { hasClass(c: string): boolean }) =>
+  ele.hasClass("eh-ghost-node") || ele.hasClass("eh-ghost-edge") || ele.hasClass("eh-ghost") || ele.hasClass("eh-preview")
+
+/** Rendered state from the live core (edgehandles ghosts excluded). */
+function snapshotOf(cy: Core | null): CanvasSnapshot {
+  const snap: CanvasSnapshot = { nodeIds: [], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: cy?.zoom() ?? 1 }
+  cy?.elements().forEach((ele) => {
+    if (isGhost(ele)) return
+    const id = ele.id()
+    ;(ele.isNode() ? snap.nodeIds : snap.edgeIds).push(id)
+    if (ele.hasClass("is-selected")) snap.selection.push(id)
+    if (ele.hasClass("is-active")) snap.activeId = id
+    if (ele.hasClass("ov-highlight") || ele.hasClass("ov-path")) snap.highlighted.push(id)
+    if (ele.hasClass("ov-dim")) snap.dimmed = true
+  })
+  return snap
 }
 
 /**
@@ -280,11 +298,11 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         .filter(([id, p]) => p.pinned && wantNodes.has(id))
         .map(([nodeId, p]) => ({ nodeId, position: { x: p.x, y: p.y } }))
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-      const fast = layout.profile === "fast"
-      const animate = !reduceMotion && layout.animate !== false && !fast
-      // Reproducible: fcose 2.2 has no seed option, so start non-pinned nodes from seeded positions
-      // and run with randomize: false (requires quality "default" or "proof"). The fast profile
-      // starts spectrally instead, with Math.random seeded for the synchronous run.
+      const animate = !reduceMotion && layout.animate !== false
+      // Tuned fcose (production, M1.5): a spectral start, which samples Math.random. fcose 2.2 has no seed
+      // option, so Math.random is seeded around the synchronous compute in run() (animation only tweens to the
+      // computed positions afterwards). Non-pinned nodes also start from seeded positions, so an animated run
+      // tweens from a reproducible start instead of the origin.
       const fixedIds = new Set(fixed.map((f) => f.nodeId))
       const start = seededPositions(
         cy.nodes().map((n) => n.id()).filter((id) => !fixedIds.has(id)),
@@ -296,7 +314,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       const run = cy.layout({
         name: "fcose",
-        ...fcoseProfile(layout.profile, cy.nodes().length),
+        ...fcoseProfile(cy.nodes().length),
         animate,
         animationDuration: 400,
         fit: true,
@@ -317,7 +335,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       run.one("layoutstop", () => {
         // Without animation fcose computes and applies synchronously inside run(): this is the compute time.
         const computeMs = animate ? undefined : Math.round(performance.now() - t0)
-        // Fast profile: fcose is done; give Math.random back before fit and the callbacks run.
+        // fcose has computed: give Math.random back before fit and the callbacks run.
         restoreRandom()
         if (runningLayout.current !== run || cyRef.current !== cy) return
         runningLayout.current = null
@@ -330,7 +348,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         latest.current.on.layoutDone?.({ runToken: token, ...(computeMs === undefined ? {} : { ms: computeMs }) })
       })
       t0 = performance.now()
-      if (fast) restoreRandom = seedMathRandom(layout.seed ?? 0)
+      restoreRandom = seedMathRandom(layout.seed ?? 0)
       try {
         run.run()
       } finally {
@@ -363,7 +381,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       if (Object.keys(delta).length) on.positionsChanged(delta)
     }
-  }, [elements, layout.runToken, layout.strategy, layout.seed, layout.animate, layout.profile, maxVisible])
+  }, [elements, layout.runToken, layout.strategy, layout.seed, layout.animate, maxVisible])
 
   // Positions pushed from outside (e.g. restored session); only moves nodes whose stored position differs.
   const { positions } = props
@@ -438,12 +456,15 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         })
         return out
       },
-      // fcose runs on the main thread.
+      // fcose runs on the main thread (M1.5 decision 1: no worker at the app's 300-node cap).
       layoutCompute: () => (layoutRan.current ? "main" : "n/a"),
+      snapshot: () => snapshotOf(cyRef.current),
     }),
     [],
   )
 
-  // Inline style: Cytoscape injects `.__________cytoscape_container { position: relative }`, which would beat a utility class.
+  // Inline style (set through the CSSOM, allowed by a strict style-src): the container class rule from
+  // public/cytoscape-container.css (`position: relative`, linked in index.html so Cytoscape never injects a
+  // <style>) would beat a utility class.
   return <div ref={container} data-testid="graph-canvas-surface" style={{ position: "absolute", inset: 0 }} />
 }

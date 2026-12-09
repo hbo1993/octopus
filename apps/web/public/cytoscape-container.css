@@ -1,0 +1,4 @@
+/* Cytoscape's container rule, served as a same-origin file. The <link id="__________cytoscape_stylesheet"> in
+   the HTML entry points stops Cytoscape from injecting an inline <style>, which a strict style-src blocks
+   (UI_DESIGN §4.9). */
+.__________cytoscape_container { position: relative; }

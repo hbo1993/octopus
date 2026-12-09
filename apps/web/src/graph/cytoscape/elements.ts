@@ -9,13 +9,29 @@ const CLAIM_TEXT: Record<CanvasClaimMark, string> = {
   internal: "⊘",
 }
 
+/** Longest name drawn on the canvas; the full name stays in the accessible list, inspector and path panel. */
+export const MAX_LABEL_GRAPHEMES = 32
+
+const FSI = "\u2068"
+const PDI = "\u2069"
+
+let segmenter: Intl.Segmenter | undefined
+
 /**
- * Cytoscape draws one label per node, so badge glyphs and the claim mark lead the name: they stay
- * visible when a long name is ellipsised. Nodes without marks keep their plain label.
+ * Cytoscape draws one label per node, so badge glyphs and the claim mark lead the name. The name is
+ * truncated here, at its logical end, to MAX_LABEL_GRAPHEMES graphemes (the stylesheet never ellipsises,
+ * since Cytoscape would cut a right-to-left name on the wrong side). A truncated name, or one preceded by
+ * marks, is wrapped in a first-strong isolate so its direction never reorders the marks or the "…".
+ * Short names without marks keep their plain label.
  */
 export function nodeLabel(n: CanvasNode): string {
   const marks = [...(n.badges ?? []).slice(0, MAX_BADGES), ...(n.claim ? [CLAIM_TEXT[n.claim]] : [])]
-  return marks.length ? `${marks.join(" ")} ${n.label}` : n.label
+  segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  const graphemes = [...segmenter.segment(n.label)].map((s) => s.segment)
+  const truncated = graphemes.length > MAX_LABEL_GRAPHEMES
+  if (!truncated && !marks.length) return n.label
+  const name = `${FSI}${truncated ? `${graphemes.slice(0, MAX_LABEL_GRAPHEMES).join("")}…` : n.label}${PDI}`
+  return marks.length ? `${marks.join(" ")} ${name}` : name
 }
 
 /**
