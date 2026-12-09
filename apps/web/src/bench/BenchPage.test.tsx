@@ -55,7 +55,12 @@ function fakeCanvasFor(lib: string) {
 }
 vi.mock("@/graph/cytoscape/CytoscapeCanvas", () => ({ CytoscapeCanvas: fakeCanvasFor("cytoscape") }))
 vi.mock("@/graph/reactflow/ReactFlowCanvas", () => ({ ReactFlowCanvas: fakeCanvasFor("reactflow") }))
-vi.mock("@/graph/preload", () => ({ preloadGraphImplementation: vi.fn(() => Promise.resolve()) }))
+const release = vi.hoisted(() => ({ fn: null as null | ReturnType<typeof import("vitest").vi.fn> }))
+vi.mock("@/graph/preload", async () => {
+  const { vi } = await import("vitest")
+  release.fn = vi.fn()
+  return { holdGraphImplementation: vi.fn(() => release.fn) }
+})
 vi.mock("./params", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./params")>()
   return { ...actual, loadDataset: vi.fn(actual.loadDataset) }
@@ -365,11 +370,15 @@ describe("BenchPage", () => {
   })
 
   it("tuned=1 asks the adapters for the fast layout profile and preloads the implementation", async () => {
-    const { preloadGraphImplementation } = await import("@/graph/preload")
-    const { bench } = await mount("?lib=reactflow&dataset=S&tuned=1")
+    const { holdGraphImplementation } = await import("@/graph/preload")
+    const { bench, view } = await mount("?lib=reactflow&dataset=S&tuned=1")
     expect(bench.tuned).toBe(true)
     expect(canvas.props!.layout.profile).toBe("fast")
-    expect(preloadGraphImplementation).toHaveBeenCalledWith("reactflow", { warmLayout: true })
+    expect(holdGraphImplementation).toHaveBeenCalledWith("reactflow", { warmLayout: true })
+    release.fn!.mockClear()
+    view.unmount()
+    // Unmount releases the hold, which terminates the parked layout worker.
+    expect(release.fn).toHaveBeenCalledTimes(1)
     canvas.props = null
   })
 

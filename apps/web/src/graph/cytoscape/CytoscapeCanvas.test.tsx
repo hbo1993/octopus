@@ -34,6 +34,8 @@ const fake = vi.hoisted(() => {
     emitArgs?: (event: string, ...args: unknown[]) => void
   }
   const instances: FakeCore[] = []
+  /** When true, run() emits layoutstop synchronously (as fcose does without animation). */
+  const flags = { syncStop: false }
 
   function create() {
     const records = new Map<string, Rec>()
@@ -106,6 +108,7 @@ const fake = vi.hoisted(() => {
           run: () => {
             layout.ran = true
             layout.randomInRun = Math.random()
+            if (flags.syncStop) layout.handlers.layoutstop?.()
           },
           stop: () => {
             layout.stopped = true
@@ -119,7 +122,7 @@ const fake = vi.hoisted(() => {
     instances.push(state)
     return cy
   }
-  return { instances, create: Object.assign(create, { use: () => {} }) }
+  return { instances, flags, create: Object.assign(create, { use: () => {} }) }
 })
 
 vi.mock("cytoscape", () => ({ default: fake.create }))
@@ -300,6 +303,27 @@ describe("CytoscapeCanvas", () => {
     expect(a.options).toMatchObject({ randomize: true, nodeDimensionsIncludeLabels: true, initialEnergyOnIncremental: 0.05, animate: false })
     expect(a.randomInRun).toBe(b.randomInRun)
     expect(Math.random).toBe(original)
+
+    // layoutstop fires inside run(): Math.random is already restored when the callbacks emit.
+    fake.flags.syncStop = true
+    try {
+      const seen: { done?: boolean; positions?: boolean } = {}
+      const p2 = props({ layout: { strategy: "organic", runToken: 2, seed: 11, animate: false, profile: "fast" } })
+      render(
+        <CytoscapeCanvas
+          {...p2}
+          on={{
+            ...p2.on,
+            positionsChanged: () => (seen.positions = Math.random === original),
+            layoutDone: () => (seen.done = Math.random === original),
+          }}
+        />,
+      )
+      expect(seen).toEqual({ positions: true, done: true })
+      expect(Math.random).toBe(original)
+    } finally {
+      fake.flags.syncStop = false
+    }
     // The production profile is unchanged (and resets fcose's global incremental energy).
     render(<CytoscapeCanvas {...props()} />)
     expect(fake.instances.at(-1)!.layouts[0].options).toMatchObject({ randomize: false, nodeDimensionsIncludeLabels: true, initialEnergyOnIncremental: 0.3 })
@@ -312,6 +336,27 @@ describe("CytoscapeCanvas", () => {
     const live = fake.instances.at(-1)!
     rerender(<CytoscapeCanvas {...p} elements={{ ...p.elements, edges: [{ id: "e1", source: "n2", target: "n1", label: "leads", symmetric: false }] }} />)
     expect(live.records.get("e1")!.data).toMatchObject({ source: "n2", target: "n1" })
+  })
+
+  it("production path (no layout profile, as the CP3 graph page): dims targets canConnect rejects on ehstart, clears on ehstop", () => {
+    fake.instances.length = 0
+    const canConnect = vi.fn((s: string, t: string) => s === "n1" && t === "n2")
+    const p = props({ interaction: { connect: true, connectMode: true, dragPin: true, canConnect } })
+    expect(p.layout.profile).toBeUndefined()
+    render(
+      <CytoscapeCanvas
+        {...p}
+        elements={{ nodes: [...p.elements.nodes, { id: "n3", label: "Demo C", typeKey: "person", color: null, isDraft: false }], edges: p.elements.edges }}
+      />,
+    )
+    const live = fake.instances.at(-1)!
+    live.emitArgs!("ehstart", {}, { id: () => "n1" })
+    expect(canConnect).toHaveBeenCalledWith("n1", "n3")
+    expect(live.records.get("n3")!.classes.has("connect-invalid")).toBe(true)
+    expect(live.records.get("n2")!.classes.has("connect-invalid")).toBe(false)
+    expect(live.records.get("n1")!.classes.has("connect-invalid")).toBe(false)
+    live.emitArgs!("ehstop", {})
+    expect(live.records.get("n3")!.classes.has("connect-invalid")).toBe(false)
   })
 
   it("dims invalid targets while a connection is dragged and clears them afterwards", () => {

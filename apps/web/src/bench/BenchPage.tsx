@@ -7,7 +7,7 @@ import type { Choice } from "@/features/relationships/relationshipChoices"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
 import type { Point } from "@/graph/geometry"
 import type { StoredPosition } from "@/graph/positions"
-import { preloadGraphImplementation } from "@/graph/preload"
+import { holdGraphImplementation } from "@/graph/preload"
 import { seedFromString } from "@/graph/seed"
 import type { CanvasNode, GraphElements, GraphLayout, GraphOverlays } from "@/graph/types"
 
@@ -70,7 +70,8 @@ export function BenchPage() {
   }, [params.theme, setPreference])
   // Tuned: fetch the lazy implementation and boot its layout worker as early as possible.
   useEffect(() => {
-    if (params.tuned) void preloadGraphImplementation(params.lib, { warmLayout: true })
+    // Released on unmount (and on a library switch, which reloads the page): the parked worker is terminated.
+    if (params.tuned) return holdGraphImplementation(params.lib, { warmLayout: true })
   }, [params.tuned, params.lib])
 
   return (

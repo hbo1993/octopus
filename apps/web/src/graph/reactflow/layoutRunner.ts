@@ -32,6 +32,12 @@ export function prewarmLayoutWorker() {
   prewarmed.postMessage({ requestId: 0, nodeIds: ids, edges: ids.slice(1).map((id, i) => [ids[i], id]), fixed: {}, seed: 1 } satisfies LayoutRequest)
 }
 
+/** Terminate a booted-but-unadopted (prewarmed or parked) worker, e.g. when the bench page goes away. */
+export function terminateParkedLayoutWorker() {
+  prewarmed?.terminate()
+  prewarmed = null
+}
+
 export function createLayoutRunner() {
   let worker: Worker | null = null
   let broken = false

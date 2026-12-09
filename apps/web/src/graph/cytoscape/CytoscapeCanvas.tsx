@@ -9,7 +9,7 @@ import { seededPositions } from "../seed"
 import type { StoredPosition } from "../positions"
 import type { CanvasNode, GraphCanvasHandle, GraphCanvasProps } from "../types"
 import { associationEdgeData, edgeData, nodeData, sameData, staleKeys } from "./elements"
-import { fcoseProfile, withSeededRandom } from "./layoutProfiles"
+import { fcoseProfile, seedMathRandom } from "./layoutProfiles"
 import { applyOverlays } from "./overlays"
 import { buildStylesheet, readCanvasTheme } from "./style"
 
@@ -311,9 +311,12 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       layoutRan.current = true
       let t0 = 0
       const token = layout.runToken
+      let restoreRandom = () => {}
       run.one("layoutstop", () => {
         // Without animation fcose computes and applies synchronously inside run(): this is the compute time.
         const computeMs = animate ? undefined : Math.round(performance.now() - t0)
+        // Fast profile: fcose is done; give Math.random back before fit and the callbacks run.
+        restoreRandom()
         if (runningLayout.current !== run || cyRef.current !== cy) return
         runningLayout.current = null
         cy.fit(undefined, FIT_PADDING)
@@ -325,8 +328,12 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         latest.current.on.layoutDone?.({ runToken: token, ...(computeMs === undefined ? {} : { ms: computeMs }) })
       })
       t0 = performance.now()
-      if (fast) withSeededRandom(layout.seed ?? 0, () => run.run())
-      else run.run()
+      if (fast) restoreRandom = seedMathRandom(layout.seed ?? 0)
+      try {
+        run.run()
+      } finally {
+        restoreRandom()
+      }
       return
     }
     if (runLayout) {

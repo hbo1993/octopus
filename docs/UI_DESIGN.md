@@ -196,6 +196,7 @@ The **accessible list alternative** (`⌥L`, always available) is a DOM tree of 
 #### CP3 baseline notes (M1.0)
 The first implementation (Cytoscape.js behind `GraphCanvas`) deviates from the target above as follows:
 - **Drag-to-connect is a toolbar mode** ("Drag to connect"), not per-node connect handles. While the mode is on, dragging from one node onto another opens the same type picker. `C` / "Connect…" is the single-pointer alternative. Viewers see a disabled "Connect…" with the reason "Viewers can't add relationships" and no drag mode.
+- **Invalid targets dim while dragging** (implemented in M1.1): on drag start the Cytoscape adapter dims (35% opacity) every node the page's `canConnect` rejects for the source, and clears it when the drag ends.
 - **Not built yet:** `⇧E` collapse, `N` new node, lasso multi-select, path view (`P`), relationship-type and other filters, Table view, As-of, perspectives.
 - **`expandRequest`** on the adapter is reserved and unused: expansion comes from `E`, the toolbar and the inspector.
 - The first organic layout is **seeded from the focus id**, so it is reproducible. fcose has no seed option, so the adapter starts from seeded positions with `randomize: false`. Unsaved positions live in session storage per (workspace, focus).

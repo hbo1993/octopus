@@ -10,3 +10,28 @@ export function preloadGraphImplementation(implementation: GraphCanvasImplementa
     if (options.warmLayout) runner.prewarmLayoutWorker()
   })
 }
+
+let holders = 0
+
+/**
+ * Hold the preloaded implementation for the lifetime of a page (bench `&tuned=1`). The returned release
+ * terminates the parked React Flow layout worker once nobody holds it. It is deferred a task, so a canvas
+ * that parks its worker during the same unmount is cleaned up too, and StrictMode's dev remount (release
+ * then acquire) keeps it.
+ */
+export function holdGraphImplementation(implementation: GraphCanvasImplementation, options: { warmLayout?: boolean } = {}): () => void {
+  holders++
+  void preloadGraphImplementation(implementation, options)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    holders--
+    setTimeout(() => {
+      if (holders > 0 || implementation !== "reactflow") return
+      void import("./reactflow/layoutRunner").then((runner) => {
+        if (holders === 0) runner.terminateParkedLayoutWorker()
+      })
+    }, 0)
+  }
+}

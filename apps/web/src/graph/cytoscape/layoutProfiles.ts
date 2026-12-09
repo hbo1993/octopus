@@ -17,16 +17,18 @@ export function fcoseProfile(profile: "default" | "fast" | undefined, nodeCount:
 }
 
 /**
- * Run `fn` with Math.random replaced by a seeded PRNG. fcose's spectral start samples with Math.random
- * and has no seed option; this keeps the "fast" profile reproducible. The layout runs synchronously
- * (animate: false), so nothing else observes the swap.
+ * Replace Math.random with a seeded PRNG and return an idempotent restore. fcose's spectral start samples
+ * with Math.random and has no seed option; this keeps the "fast" profile reproducible. The layout runs
+ * synchronously (animate: false); the canvas restores before emitting any layoutstop callback, so only
+ * fcose's own computation ever sees the seeded generator.
  */
-export function withSeededRandom<T>(seed: number, fn: () => T): T {
+export function seedMathRandom(seed: number): () => void {
   const original = Math.random
   Math.random = seededRandom(seed ^ 0xfc05e)
-  try {
-    return fn()
-  } finally {
+  let restored = false
+  return () => {
+    if (restored) return
+    restored = true
     Math.random = original
   }
 }
