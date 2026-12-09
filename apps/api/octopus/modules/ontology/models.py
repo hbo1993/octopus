@@ -1,4 +1,4 @@
-"""Ontology tables (SQLAlchemy Core descriptions of migration 0003; DDL lives in Alembic).
+"""Ontology tables (SQLAlchemy Core descriptions of migrations 0003, 0006; DDL lives in Alembic).
 
 Used for column references in typed queries; all access is RLS-scoped via ``workspace_session``.
 """
@@ -17,7 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 metadata: Final = MetaData()
 
@@ -80,4 +80,24 @@ property_def = Table(
     Column("version", Integer, nullable=False),
     Column("deprecated_at", DateTime(timezone=True)),
     UniqueConstraint("workspace_id", "node_type_id", "key"),
+)
+
+relationship_type = Table(
+    "relationship_type",
+    metadata,
+    *_shared(),
+    Column("key", Text, nullable=False),
+    Column("label", Text, nullable=False),
+    Column("description", Text),
+    Column("color", Text),
+    Column("forward_label", Text, nullable=False),
+    Column("inverse_label", Text, nullable=False),
+    Column("is_symmetric", Boolean, nullable=False),
+    Column("source_types", ARRAY(UUID(as_uuid=True))),
+    Column("target_types", ARRAY(UUID(as_uuid=True))),
+    Column("allow_self_loop", Boolean, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("archived_at", DateTime(timezone=True)),
+    Column("distribution_default", Text, nullable=False),
+    UniqueConstraint("workspace_id", "key"),
 )

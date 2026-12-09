@@ -1,4 +1,4 @@
-"""Graph instance tables (SQLAlchemy Core descriptions of migration 0003; DDL lives in Alembic)."""
+"""Graph instance tables (Core descriptions of migrations 0003 and 0006; DDL lives in Alembic)."""
 
 from __future__ import annotations
 
@@ -58,5 +58,16 @@ property_value = Table(
     Column("node_type_id", UUID(as_uuid=True), nullable=False),
     Column("value_state", Text, nullable=False),
     Column("value", JSONB),
+    *_claim(),
+)
+
+relationship = Table(
+    "relationship",
+    metadata,
+    *_shared(),
+    Column("relationship_type_id", UUID(as_uuid=True), nullable=False),
+    Column("source_id", UUID(as_uuid=True), nullable=False),
+    Column("target_id", UUID(as_uuid=True), nullable=False),
+    Column("archived_at", DateTime(timezone=True)),
     *_claim(),
 )

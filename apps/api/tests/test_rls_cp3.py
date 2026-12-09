@@ -1,0 +1,242 @@
+"""CP3 isolation and integrity tests (relationship_type, relationship), run as octopus_app."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+
+from octopus.platform.db import workspace_session
+from tests.helpers import OwnerDB
+from tests.test_rls_cp2 import _forged_context as forged_context  # pyright: ignore[reportPrivateUsage]
+
+TABLES = ("relationship_type", "relationship")
+
+
+@dataclass(frozen=True)
+class Seed:
+    user: uuid.UUID
+    ws: uuid.UUID
+    node_type: uuid.UUID
+    node_a: uuid.UUID
+    node_b: uuid.UUID
+    relationship_type: uuid.UUID
+    relationship: uuid.UUID
+
+    def id_of(self, table: str) -> uuid.UUID:
+        return getattr(self, table)
+
+
+async def _seed(owner_db: OwnerDB, name: str, email: str) -> Seed:
+    user = await owner_db.insert_user(email)
+    ws = await owner_db.insert_workspace(name, user)
+    nt, na, nb, rt, rel = (uuid.uuid4() for _ in range(5))
+    p = {"ws": ws, "u": user, "nt": nt, "na": na, "nb": nb, "rt": rt, "rel": rel}
+    async with owner_db.connect(ws, user) as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO node_type (workspace_id, id, key, label, created_by, updated_by) "
+                "VALUES (:ws, :nt, 'person', 'Person', :u, :u)"
+            ),
+            p,
+        )
+        for nid, dn in (("na", "Ada Synthetic"), ("nb", "Bob Synthetic")):
+            await conn.execute(
+                text(
+                    "INSERT INTO node (workspace_id, id, node_type_id, display_name, asserted_by, "
+                    f"created_by, updated_by) VALUES (:ws, :{nid}, :nt, '{dn}', :u, :u, :u)"
+                ),
+                p,
+            )
+        await conn.execute(
+            text(
+                "INSERT INTO relationship_type (workspace_id, id, key, label, forward_label, "
+                "inverse_label, created_by, updated_by) "
+                "VALUES (:ws, :rt, 'reports_to', 'Reports to', 'reports to', 'manages', :u, :u)"
+            ),
+            p,
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "
+                "target_id, asserted_by, created_by, updated_by) "
+                "VALUES (:ws, :rel, :rt, :na, :nb, :u, :u, :u)"
+            ),
+            p,
+        )
+    return Seed(user, ws, nt, na, nb, rt, rel)
+
+
+_INSERTS = {
+    "relationship_type": (
+        "INSERT INTO relationship_type (workspace_id, id, key, label, forward_label, "
+        "inverse_label, created_by, updated_by) "
+        "VALUES (:ws, gen_random_uuid(), 'x', 'X', 'x', 'y', :u, :u)"
+    ),
+    "relationship": (
+        "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, target_id, "
+        "asserted_by, created_by, updated_by) "
+        "VALUES (:ws, gen_random_uuid(), :rt, :na, :nb, :u, :u, :u)"
+    ),
+}
+
+
+def _params(seed: Seed, user: uuid.UUID | None = None) -> dict[str, uuid.UUID]:
+    return {
+        "ws": seed.ws,
+        "u": user or seed.user,
+        "rt": seed.relationship_type,
+        "na": seed.node_a,
+        "nb": seed.node_b,
+    }
+
+
+@pytest.mark.parametrize("table", TABLES)
+async def test_table_invisible_to_non_member_context(owner_db: OwnerDB, table: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    outsider = await owner_db.insert_user("mallory@synthetic.test")
+    async with forged_context(seed.ws, outsider) as s:
+        assert (await s.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
+    with pytest.raises(DBAPIError, match="row-level security"):
+        async with forged_context(seed.ws, outsider) as s:
+            await s.execute(text(_INSERTS[table]), _params(seed, outsider))
+
+
+@pytest.mark.parametrize("table", TABLES)
+async def test_table_cross_workspace_isolated(owner_db: OwnerDB, table: str) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    async with workspace_session(a.ws, a.user) as s:
+        rows = (await s.execute(text(f"SELECT id FROM {table}"))).scalars().all()
+        foreign = (
+            await s.execute(text(f"SELECT id FROM {table} WHERE id = :i"), {"i": b.id_of(table)})
+        ).all()
+    assert rows == [a.id_of(table)]
+    assert foreign == []
+
+
+@pytest.mark.parametrize("table", TABLES)
+async def test_non_member_forged_update_affects_no_rows(owner_db: OwnerDB, table: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    outsider = await owner_db.insert_user("mallory@synthetic.test")
+    async with forged_context(seed.ws, outsider) as s:
+        result = await s.execute(text(f"UPDATE {table} SET updated_by = :o"), {"o": outsider})
+        assert result.rowcount == 0
+    rows = await owner_db.fetch(f"SELECT updated_by FROM {table}", None, seed.ws, seed.user)
+    assert [r["updated_by"] for r in rows] == [seed.user]
+
+
+@pytest.mark.parametrize("table", TABLES)
+async def test_member_cannot_move_row_to_another_workspace(owner_db: OwnerDB, table: str) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    with pytest.raises(DBAPIError, match="row-level security"):
+        async with workspace_session(a.ws, a.user) as s:
+            await s.execute(text(f"UPDATE {table} SET workspace_id = :b"), {"b": b.ws})
+
+
+@pytest.mark.parametrize("table", TABLES)
+async def test_app_role_cannot_delete(owner_db: OwnerDB, table: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    with pytest.raises(DBAPIError, match="permission denied"):
+        async with workspace_session(seed.ws, seed.user) as s:
+            await s.execute(text(f"DELETE FROM {table}"))
+
+
+async def test_composite_fk_rejects_cross_workspace_endpoint(owner_db: OwnerDB) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    params = _params(a) | {"na": b.node_a}
+    with pytest.raises(IntegrityError, match="foreign key"):
+        async with owner_db.connect(a.ws, a.user) as conn:
+            await conn.execute(text(_INSERTS["relationship"]), params)
+
+
+async def test_composite_fk_rejects_cross_workspace_type(owner_db: OwnerDB) -> None:
+    a = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    b = await _seed(owner_db, "Synthetic B", "bob@synthetic.test")
+    params = _params(a) | {"rt": b.relationship_type}
+    with pytest.raises(IntegrityError, match="foreign key"):
+        async with owner_db.connect(a.ws, a.user) as conn:
+            await conn.execute(text(_INSERTS["relationship"]), params)
+
+
+_BAD_CLAIMS = {
+    "assessment": "claim_type = 'assessment'",
+    "pending": "lifecycle = 'pending'",
+    "superseded_without_successor": "lifecycle = 'superseded'",
+    "active_with_successor": "superseded_by_id = id",
+    "archived_without_timestamp": "lifecycle = 'archived'",
+    "timestamp_without_archived": "archived_at = now()",
+}
+
+
+@pytest.mark.parametrize("case", list(_BAD_CLAIMS))
+async def test_relationship_claim_checks_reject_bad_rows(owner_db: OwnerDB, case: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    override = _BAD_CLAIMS[case]
+    if case == "active_with_successor":
+        override = f"superseded_by_id = '{seed.relationship}'"
+    col, _, val = override.partition(" = ")
+    sql = (
+        "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, target_id, "
+        f"asserted_by, created_by, updated_by, {col}) "
+        f"VALUES (:ws, gen_random_uuid(), :rt, :na, :nb, :u, :u, :u, {val})"
+    )
+    with pytest.raises(IntegrityError, match="check constraint"):
+        async with owner_db.connect(seed.ws, seed.user) as conn:
+            await conn.execute(text(sql), _params(seed))
+
+
+@pytest.mark.parametrize("column", ["target_id", "source_id", "relationship_type_id"])
+async def test_relationship_endpoints_immutable(owner_db: OwnerDB, column: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    new_value = {
+        "target_id": seed.node_a,
+        "source_id": seed.node_b,
+        "relationship_type_id": uuid.uuid4(),
+    }[column]
+    with pytest.raises(DBAPIError, match="immutable"):
+        async with workspace_session(seed.ws, seed.user) as s:
+            await s.execute(text(f"UPDATE relationship SET {column} = :v"), {"v": new_value})
+
+
+async def test_relationship_other_columns_remain_updatable(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    async with workspace_session(seed.ws, seed.user) as s:
+        rows = await s.execute(
+            text("UPDATE relationship SET verification = 'verified' RETURNING id")
+        )
+        assert len(rows.all()) == 1
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "is_symmetric = true, forward_label = 'a', inverse_label = 'b'",
+        "is_symmetric = true, source_types = ARRAY[gen_random_uuid()]::uuid[]",
+    ],
+)
+async def test_symmetric_type_checks(owner_db: OwnerDB, extra: str) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    with pytest.raises(IntegrityError, match="check constraint"):
+        async with owner_db.connect(seed.ws, seed.user) as conn:
+            await conn.execute(
+                text(f"UPDATE relationship_type SET {extra}"),
+            )
+
+
+async def test_symmetric_type_with_equal_sets_is_accepted(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    async with owner_db.connect(seed.ws, seed.user) as conn:
+        await conn.execute(
+            text(
+                "UPDATE relationship_type SET is_symmetric = true, forward_label = 'works with', "
+                "inverse_label = 'works with', source_types = ARRAY[:nt]::uuid[], "
+                "target_types = ARRAY[:nt]::uuid[]"
+            ),
+            {"nt": seed.node_type},
+        )
