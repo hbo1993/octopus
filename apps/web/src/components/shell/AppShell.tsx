@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Boxes, House, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
+import { Boxes, House, Link2, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
@@ -19,7 +19,7 @@ import { TopBar, SkipLink } from "./TopBar"
 import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
-type WorkspaceNavPath = "/w/$workspaceId/home" | "/w/$workspaceId/entities" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/audit"
+type WorkspaceNavPath = "/w/$workspaceId/home" | "/w/$workspaceId/entities" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit"
 
 function NavItem({
   to,
@@ -134,6 +134,9 @@ export function AppShell({ workspaceId, children }: { workspaceId: string; child
           </NavItem>
           <NavItem to="/w/$workspaceId/admin/node-types" workspaceId={workspaceId} icon={Shapes}>
             Node types
+          </NavItem>
+          <NavItem to="/w/$workspaceId/admin/relationship-types" workspaceId={workspaceId} icon={Link2}>
+            Relationship types
           </NavItem>
           <NavItem to="/w/$workspaceId/admin/audit" workspaceId={workspaceId} icon={ScrollText}>
             Audit log

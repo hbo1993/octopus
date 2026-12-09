@@ -18,19 +18,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 import { ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
-import { KEY_PATTERN, deriveKey } from "./datatypes"
+import { KEY_PATTERN, NODE_TYPE_COLORS, deriveKey } from "./datatypes"
 import { MutationAlert } from "./MutationAlert"
 
-const NODE_TYPE_COLORS = [
-  { value: "#1343F0", name: "Blue" },
-  { value: "#10b981", name: "Green" },
-  { value: "#f59e0b", name: "Amber" },
-  { value: "#ef4444", name: "Red" },
-  { value: "#8b5cf6", name: "Violet" },
-  { value: "#ec4899", name: "Pink" },
-  { value: "#14b8a6", name: "Teal" },
-  { value: "#64748b", name: "Slate" },
-]
 const LABEL_MAX = 120
 const DESCRIPTION_MAX = 2000
 

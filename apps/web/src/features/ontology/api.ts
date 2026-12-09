@@ -1,7 +1,14 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
-import type { NodeType, NodeTypeCreate, NodeTypeUpdate, PropertyDefCreate, PropertyDefUpdate } from "@/api/types"
+import type {
+  NodeType, NodeTypeCreate, NodeTypeUpdate,
+  PropertyDefCreate,
+  PropertyDefUpdate,
+  RelationshipType,
+  RelationshipTypeCreate,
+  RelationshipTypeUpdate,
+} from "@/api/types"
 import { entityKeys } from "@/features/entities/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 
@@ -11,6 +18,9 @@ import { workspaceKeys } from "@/features/workspaces/api"
  */
 export const ontologyKeys = {
   nodeTypes: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "node-types"] as const,
+  relationshipTypes: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "relationship-types"] as const,
+  relationshipTypesWithArchived: (workspaceId: string) =>
+    [...ontologyKeys.relationshipTypes(workspaceId), "with-archived"] as const,
   nodeTypesWithArchived: (workspaceId: string) => [...ontologyKeys.nodeTypes(workspaceId), "with-archived"] as const,
 }
 
@@ -43,6 +53,7 @@ function useInvalidateOntology(workspaceId: string) {
   const queryClient = useQueryClient()
   return () => {
     void queryClient.invalidateQueries({ queryKey: ontologyKeys.nodeTypes(workspaceId) })
+    void queryClient.invalidateQueries({ queryKey: ontologyKeys.relationshipTypes(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: entityKeys.all(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
   }
@@ -122,5 +133,76 @@ export function useUpdatePropertyDef(workspaceId: string) {
         }),
       ),
     onSuccess: invalidate,
+  })
+}
+
+export function relationshipTypesQueryOptions(workspaceId: string, includeArchived = false) {
+  return queryOptions({
+    queryKey: includeArchived
+      ? ontologyKeys.relationshipTypesWithArchived(workspaceId)
+      : ontologyKeys.relationshipTypes(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/relationship-types", {
+          params: { path: { workspace_id: workspaceId }, query: includeArchived ? { include_archived: true } : {} },
+        }),
+      ),
+    staleTime: 15_000,
+  })
+}
+
+/** Relationship types of the workspace (active only by default); reused by relationship editing UIs. */
+export function useRelationshipTypes(
+  workspaceId: string,
+  options: { includeArchived?: boolean; enabled?: boolean } = {},
+) {
+  return useQuery({
+    ...relationshipTypesQueryOptions(workspaceId, options.includeArchived ?? false),
+    enabled: options.enabled ?? true,
+  })
+}
+
+export function useCreateRelationshipType(workspaceId: string) {
+  const invalidate = useInvalidateOntology(workspaceId)
+  return useMutation({
+    mutationFn: (body: RelationshipTypeCreate) =>
+      unwrap(
+        api.POST("/api/v1/workspaces/{workspace_id}/relationship-types", {
+          params: { path: { workspace_id: workspaceId } },
+          body,
+        }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
+export function useUpdateRelationshipType(workspaceId: string) {
+  const invalidate = useInvalidateOntology(workspaceId)
+  return useMutation({
+    mutationFn: ({ relationshipType, body }: { relationshipType: RelationshipType; body: RelationshipTypeUpdate }) =>
+      unwrap(
+        api.PATCH("/api/v1/workspaces/{workspace_id}/relationship-types/{relationship_type_id}", {
+          params: { path: { workspace_id: workspaceId, relationship_type_id: relationshipType.id } },
+          headers: ifMatch(relationshipType.version),
+          body,
+        }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
+export function useSetRelationshipTypeArchived(workspaceId: string) {
+  const invalidate = useInvalidateOntology(workspaceId)
+  return useMutation({
+    mutationFn: ({ relationshipType, archive }: { relationshipType: RelationshipType; archive: boolean }) => {
+      const params = { path: { workspace_id: workspaceId, relationship_type_id: relationshipType.id } }
+      const headers = ifMatch(relationshipType.version)
+      return unwrap(
+        archive
+          ? api.POST("/api/v1/workspaces/{workspace_id}/relationship-types/{relationship_type_id}/archive", { params, headers })
+          : api.POST("/api/v1/workspaces/{workspace_id}/relationship-types/{relationship_type_id}/restore", { params, headers }),
+      )
+    },
+    onSettled: invalidate,
   })
 }

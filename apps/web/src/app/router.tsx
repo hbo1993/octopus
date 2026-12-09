@@ -15,6 +15,7 @@ import { MembersPage } from "@/features/admin/MembersPage"
 import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
+import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
 import { WorkspaceHome } from "@/features/home/WorkspaceHome"
 import { lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
 import { WorkspacesPage } from "@/features/workspaces/WorkspacesPage"
@@ -158,6 +159,15 @@ const nodeTypesRoute = createRoute({
   },
 })
 
+const relationshipTypesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "relationship-types",
+  component: function RelationshipTypesRouteComponent() {
+    const { workspaceId } = relationshipTypesRoute.useParams()
+    return <RelationshipTypesPage workspaceId={workspaceId} />
+  },
+})
+
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   workspacesRoute,
@@ -166,7 +176,7 @@ export const routeTree = rootRoute.addChildren([
     homeRoute,
     entitiesRoute,
     entityRoute,
-    adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, auditRoute]),
+    adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, relationshipTypesRoute, auditRoute]),
   ]),
 ])
 
