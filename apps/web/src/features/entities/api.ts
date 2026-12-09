@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
 import { isApiError } from "@/api/problem"
@@ -24,35 +24,6 @@ export const entityKeys = {
   list: (workspaceId: string, filters: EntityFilters) => [...entityKeys.all(workspaceId), "list", filters] as const,
   detail: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "detail", nodeId] as const,
   impact: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "impact", nodeId] as const,
-  duplicates: (workspaceId: string, terms: DuplicateTerms) => [...entityKeys.all(workspaceId), "duplicates", terms] as const,
-}
-
-export interface DuplicateTerms {
-  type: string
-  name: string
-  aliases: string[]
-}
-
-/**
- * Active entities of the same type whose name or an alias matches `name` or one of `aliases` (case and
- * spacing ignored, decided by the server). An empty list means no match was found, not that the name is unique.
- */
-export function usePossibleDuplicates(workspaceId: string, terms: DuplicateTerms, { enabled }: { enabled: boolean }) {
-  return useQuery({
-    enabled,
-    queryKey: entityKeys.duplicates(workspaceId, terms),
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/workspaces/{workspace_id}/nodes/possible-duplicates", {
-          params: {
-            path: { workspace_id: workspaceId },
-            query: { type: terms.type, name: terms.name, ...(terms.aliases.length ? { alias: terms.aliases } : {}) },
-          },
-        }),
-      ),
-    staleTime: 0,
-    retry: false,
-  })
 }
 
 export function useNodes(workspaceId: string, filters: EntityFilters, options: { enabled?: boolean } = {}) {
@@ -80,8 +51,8 @@ export function useNodes(workspaceId: string, filters: EntityFilters, options: {
   })
 }
 
-export function useNode(workspaceId: string, nodeId: string) {
-  return useQuery({
+function nodeQuery(workspaceId: string, nodeId: string) {
+  return queryOptions({
     queryKey: entityKeys.detail(workspaceId, nodeId),
     queryFn: () =>
       unwrap(
@@ -91,6 +62,27 @@ export function useNode(workspaceId: string, nodeId: string) {
       ),
     staleTime: 15_000,
     retry: (count, error) => !isApiError(error) && count < 1,
+  })
+}
+
+export function useNode(workspaceId: string, nodeId: string) {
+  return useQuery(nodeQuery(workspaceId, nodeId))
+}
+
+/**
+ * The entities with these ids (for example a 409's `conflicting_ids`), read through the same detail query as
+ * the entity page. `data` is undefined while any is loading or when none could be read; `error` is true when
+ * any could not be read (a since-deleted entity answers 404 like a foreign one).
+ */
+export function useNodesById(workspaceId: string, ids: string[], { enabled }: { enabled: boolean }) {
+  return useQueries({
+    queries: ids.map((id) => ({ ...nodeQuery(workspaceId, id), enabled })),
+    combine: (results) => {
+      const loaded = results.flatMap((r) => (r.data ? [r.data] : []))
+      const error = results.some((r) => r.isError)
+      const pending = results.some((r) => r.isPending)
+      return { data: pending || (error && loaded.length === 0) ? undefined : loaded, error }
+    },
   })
 }
 

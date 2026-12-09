@@ -249,7 +249,7 @@ test("M1.3: duplicate warning, Internal Only, archive cascade, delete preview, t
   await dialog.getByRole("button", { name: "Save", exact: true }).click()
   const warning = dialog.getByRole("alert").filter({ hasText: "Possible duplicate" })
   await expect(warning).toBeVisible()
-  const candidate = warning.getByRole("link", { name: "Demo PM", exact: true })
+  const candidate = warning.getByRole("link", { name: "Demo PM (opens in new tab)", exact: true })
   await expect(candidate).toBeVisible()
   expect(await candidate.getAttribute("href")).toBe(`/w/${workspaceId}/entities/${pmId}`)
   await warning.getByRole("button", { name: "Create anyway" }).click()

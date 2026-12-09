@@ -16,7 +16,7 @@ import type { Distribution } from "@/features/ontology/distribution"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 
 import { AliasesField } from "./AliasesField"
-import { mapFieldErrors, useCreateNode, usePossibleDuplicates, type NodeCreateBody } from "./api"
+import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
 import { DuplicateWarning } from "./DuplicateWarning"
 import { validateDraft, type Draft, type SaveMode } from "./draft"
 import { PropertyField } from "./PropertyField"
@@ -52,8 +52,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const [aliases, setAliases] = useState<string[]>([])
   /** null = the type's default (re-applied when the type changes). */
   const [distributionChoice, setDistributionChoice] = useState<Distribution | null>(null)
-  /** The last body sent; "Create anyway" re-sends exactly it with acknowledge_duplicates. */
-  const [lastBody, setLastBody] = useState<NodeCreateBody | null>(null)
+  /** The save mode of the last submit; "Create anyway" rebuilds the body from the current form with it. */
+  const [lastMode, setLastMode] = useState<SaveMode>("active")
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [submitted, setSubmitted] = useState(false)
   const typeId = useId()
@@ -81,18 +81,13 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
     aliases: touched.has("aliases") ? {} : mapped.aliases,
   }
-  // The server found active entities sharing a name key; the warning stays until the name or aliases change.
-  const duplicate =
-    lastBody !== null &&
-    isApiError(create.error, "confirmation_required") &&
-    create.error.code === "possible_duplicate" &&
-    !touched.has("name") &&
-    !touched.has("aliases")
-  const candidates = usePossibleDuplicates(
-    workspaceId,
-    { type: lastBody?.node_type_key ?? "", name: lastBody?.display_name ?? "", aliases: lastBody?.aliases ?? [] },
-    { enabled: duplicate },
-  )
+  // The server found active entities sharing a name key (409 possible_duplicate). The warning stays until the
+  // type, name or aliases change, since those decide the match; other edits are kept and sent by "Create anyway".
+  const duplicateError = isApiError(create.error, "confirmation_required") && create.error.code === "possible_duplicate"
+  const duplicate = duplicateError && !touched.has("type") && !touched.has("name") && !touched.has("aliases")
+  // Exactly the server's candidates: the 409's conflicting_ids, read by id for their names.
+  const conflictingIds = duplicateError && isApiError(create.error) ? create.error.conflictingIds : []
+  const candidates = useNodesById(workspaceId, conflictingIds, { enabled: duplicate })
 
   const trimmed = displayName.trim()
   const nameError =
@@ -107,12 +102,11 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     return (def ? validateDraft(def, draft, undefined, memberIds) : undefined) ?? server.properties[key]
   }
 
-  const submit = (mode: SaveMode) => {
+  /** The body for the current form state, or null when client-side validation fails (errors are shown). */
+  const buildBody = (mode: SaveMode): NodeCreateBody | null => {
     setSubmitted(true)
-    setTouched(new Set())
-    create.reset()
-    if (!nodeType || !trimmed || trimmed.length > DISPLAY_NAME_MAX) return
-    if (defs.some((d) => validateDraft(d, draftFor(d), undefined, memberIds))) return
+    if (!nodeType || !trimmed || trimmed.length > DISPLAY_NAME_MAX) return null
+    if (defs.some((d) => validateDraft(d, draftFor(d), undefined, memberIds))) return null
     // Only what the form shows is sent: a kept default is the user's choice; Unknown is never sent.
     const properties: Record<string, PropertyInput> = {}
     for (const def of defs) {
@@ -128,11 +122,24 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       // Omitted = the type default, decided by the server; only a stricter choice is sent.
       ...(distribution !== nodeType.distribution_default ? { distribution } : {}),
     }
-    send(body)
+    return body
+  }
+
+  const submit = (mode: SaveMode) => {
+    setTouched(new Set())
+    create.reset()
+    const body = buildBody(mode)
+    if (body) send(body)
+  }
+
+  /** "Create anyway": the current form (including edits made while the warning was open), acknowledged. */
+  const createAnyway = () => {
+    const body = buildBody(lastMode)
+    if (body) send({ ...body, acknowledge_duplicates: true })
   }
 
   const send = (body: NodeCreateBody) => {
-    setLastBody(body)
+    setLastMode(body.mode)
     setPendingMode(body.mode)
     create.mutate(body, {
       onSuccess: (node: Node) => {
@@ -179,6 +186,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
             <Select
               value={typeKey ?? ""}
               onValueChange={(v) => {
+                touch("type")
                 setTypeKey(v)
                 setDrafts({})
                 setDistributionChoice(null)
@@ -260,15 +268,15 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
         </>
       )}
 
-      {duplicate && lastBody ? (
+      {duplicate ? (
         <DuplicateWarning
           workspaceId={workspaceId}
-          candidates={candidates.data?.items}
-          loadError={Boolean(candidates.error)}
+          candidates={candidates.data}
+          loadError={candidates.error}
           pending={create.isPending}
-          onCreateAnyway={() => send({ ...lastBody, acknowledge_duplicates: true })}
+          onCreateAnyway={createAnyway}
         />
-      ) : isApiError(create.error, "confirmation_required") && create.error.code === "possible_duplicate" ? null : (
+      ) : duplicateError ? null : (
         <MutationAlert error={create.error} onReload={() => void types.refetch()} />
       )}
       {server.other.length ? (

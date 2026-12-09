@@ -336,9 +336,8 @@ describe("EntitiesPage", () => {
     })
   })
 
-  it("create shows possible duplicates with links and creates anyway", async () => {
-    const user = userEvent.setup()
-    const EXISTING = "44444444-4444-4444-8444-444444444444"
+  /** POSTs answer 409 possible_duplicate until acknowledged; the candidates are read by id. */
+  function duplicateSetup(existing: { id: string; name: string }) {
     const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
     const inner = fetchMock.getMockImplementation()!
     const posts: Record<string, unknown>[] = []
@@ -349,19 +348,22 @@ describe("EntitiesPage", () => {
         posts.push(body)
         if (!body.acknowledge_duplicates)
           return jsonResponse(
-            { type: "confirmation_required", title: "Confirmation required", status: 409, code: "possible_duplicate", conflicting_ids: [EXISTING] },
+            { type: "confirmation_required", title: "Confirmation required", status: 409, code: "possible_duplicate", conflicting_ids: [existing.id] },
             409,
           )
         return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "demo pm" }, 201)
       }
-      if (url.pathname.endsWith("/nodes/possible-duplicates"))
-        return jsonResponse({
-          items: [
-            { id: EXISTING, display_name: "Demo PM", type: { id: person.id, key: "person", label: "Person" }, matched_on: "display_name", matched_term: "Demo PM" },
-          ],
-        })
+      if (url.pathname.endsWith(`/nodes/${existing.id}`))
+        return jsonResponse({ ...summary(9), id: existing.id, display_name: existing.name, type: { id: person.id, key: "person", label: "Person" } })
       return inner(r)
     })
+    return { fetchMock, posts }
+  }
+
+  it("create shows possible duplicates with links and creates anyway", async () => {
+    const user = userEvent.setup()
+    const EXISTING = "44444444-4444-4444-8444-444444444444"
+    const { fetchMock, posts } = duplicateSetup({ id: EXISTING, name: "Demo PM" })
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
     await user.click(await screen.findByRole("button", { name: /new entity/i }))
     const dialog = await screen.findByRole("dialog")
@@ -371,13 +373,16 @@ describe("EntitiesPage", () => {
     await user.type(within(dialog).getByRole("textbox", { name: /add alias/i }), "D. PM{Enter}")
     await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
 
-    expect(await within(dialog).findByText("Possible duplicate")).toBeInTheDocument()
-    const link = await within(dialog).findByRole("link", { name: "Demo PM" })
+    const warning = await within(dialog).findByRole("alert")
+    expect(warning).toHaveTextContent("Possible duplicate")
+    // The candidates are exactly the 409's conflicting_ids, read by id (no separate duplicate search).
+    const link = await within(warning).findByRole("link", { name: "Demo PM (opens in new tab)" })
     expect(link).toHaveAttribute("href", `/w/${WS}/entities/${EXISTING}`)
-    const check = fetchMock.mock.calls.map(([r]) => new URL(r.url)).find((u) => u.pathname.endsWith("/nodes/possible-duplicates"))!
-    expect(check.searchParams.get("type")).toBe("person")
-    expect(check.searchParams.get("name")).toBe("demo pm")
-    expect(check.searchParams.getAll("alias")).toEqual(["D. PM"])
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(within(warning).getByText("(Person)")).toBeInTheDocument()
+    const paths = fetchMock.mock.calls.map(([r]) => new URL(r.url).pathname)
+    expect(paths.some((p) => p.endsWith("/nodes/possible-duplicates"))).toBe(false)
+    expect(paths).toContain(`/api/v1/workspaces/${WS}/nodes/${EXISTING}`)
     // The input is kept while the warning is shown.
     expect(within(dialog).getByRole("textbox", { name: /display name/i })).toHaveValue("demo pm")
     expect(within(dialog).getByRole("button", { name: "Remove alias D. PM" })).toBeInTheDocument()
@@ -387,6 +392,40 @@ describe("EntitiesPage", () => {
     await waitFor(() => expect(posts).toHaveLength(2))
     expect(posts[1]).toEqual({ ...posts[0], acknowledge_duplicates: true })
     expect(posts[0]).not.toHaveProperty("acknowledge_duplicates")
+  })
+
+  it("Create anyway sends the current form, including edits made while the warning is open", async () => {
+    const user = userEvent.setup()
+    const EXISTING = "44444444-4444-4444-8444-444444444444"
+    const { posts } = duplicateSetup({ id: EXISTING, name: "Synthetic Org" })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Organisation" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Org")
+    const region = within(dialog).getByRole("textbox", { name: /region/i })
+    await user.type(region, "North")
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+    await within(dialog).findByRole("alert")
+    expect(posts).toHaveLength(1)
+
+    // Edits while the warning is open: a property and the distribution.
+    await user.clear(region)
+    await user.type(region, "South")
+    await user.click(within(dialog).getByRole("radio", { name: "Internal only" }))
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Possible duplicate")
+    await user.click(within(dialog).getByRole("button", { name: /create anyway/i }))
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[0].properties).toEqual({ region: { state: "value", value: "North" } })
+    expect(posts[1]).toEqual({
+      node_type_key: "organisation",
+      display_name: "Synthetic Org",
+      properties: { region: { state: "value", value: "South" } },
+      mode: "active",
+      distribution: "internal_only",
+      acknowledge_duplicates: true,
+    })
   })
 
   it("create offers Internal only, defaulting to the type default", async () => {
