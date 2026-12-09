@@ -6,7 +6,9 @@ import type { BenchDataset } from "./types.ts"
 
 afterEach(() => vi.restoreAllMocks())
 
-const gen = (name: BenchDataset["name"]) => generateDataset(name, BENCH_SEED)
+// Generation is O(n²) and L takes seconds: generate each dataset once per module (tests never mutate it).
+const cache = new Map<BenchDataset["name"], BenchDataset>()
+const gen = (name: BenchDataset["name"]) => cache.get(name) ?? cache.set(name, generateDataset(name, BENCH_SEED)).get(name)!
 
 function degrees(d: BenchDataset): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>()
@@ -21,10 +23,11 @@ function degrees(d: BenchDataset): Map<string, Set<string>> {
 describe("graph bench datasets", () => {
   it("same seed produces identical JSON", () => {
     for (const name of DATASET_NAMES) {
-      expect(serializeDataset(gen(name))).toBe(serializeDataset(gen(name)))
+      // A fresh second generation, not the cached one.
+      expect(serializeDataset(generateDataset(name, BENCH_SEED))).toBe(serializeDataset(gen(name)))
     }
     expect(serializeDataset(generateDataset("S", 1))).not.toBe(serializeDataset(generateDataset("S", 2)))
-  })
+  }, 30_000)
 
   it("counts per dataset", () => {
     const counts = (n: BenchDataset["name"]) => {
@@ -100,14 +103,15 @@ describe("graph bench datasets", () => {
 
   it("no Math.random used", () => {
     const spy = vi.spyOn(Math, "random")
-    for (const name of DATASET_NAMES) gen(name)
+    // Fresh generations: the cache would hide a Math.random call.
+    for (const name of DATASET_NAMES) generateDataset(name, BENCH_SEED)
     expect(spy).not.toHaveBeenCalled()
-  })
+  }, 30_000)
 
   it("committed fixtures match the generator", () => {
     for (const name of DATASET_NAMES) {
       const committed = readFileSync(path.join(fixturesDir(), `${name}.json`), "utf8")
       expect(committed).toBe(serializeDataset(gen(name)))
     }
-  })
+  }, 30_000)
 })
