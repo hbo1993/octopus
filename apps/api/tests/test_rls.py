@@ -160,7 +160,20 @@ async def test_every_workspace_table_forces_rls() -> None:
         assert enabled and forced and policies > 0, name
 
 
-TENANT_TABLES = ("workspace", "membership", "membership_change", "notification", "audit_event")
+TENANT_TABLES = (
+    "workspace",
+    "membership",
+    "membership_change",
+    "notification",
+    "audit_event",
+    "distribution_default_downgrade",
+)
+
+_INSERT_DOWNGRADE = (
+    "INSERT INTO distribution_default_downgrade "
+    "(workspace_id, definition_kind, definition_id, reason, actor_id) "
+    "VALUES (:ws, 'node_type', :d, 'Synthetic reason', :u)"
+)
 
 
 async def _raw_app_tx_count(table: str, ws: uuid.UUID, uid: uuid.UUID) -> int:
@@ -208,6 +221,7 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
             ),
             {"ws": ws_a, "u": alice},
         )
+        await conn.execute(text(_INSERT_DOWNGRADE), {"ws": ws_a, "d": uuid.uuid4(), "u": alice})
     # Sanity: the real member sees rows in every table under the same context.
     for table in TENANT_TABLES:
         assert await _raw_app_tx_count(table, ws_a, alice) > 0, table
@@ -235,6 +249,7 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
             "VALUES (:ws, :u, 'user', 'manual', 'membership.add')",
             {"ws": ws_a, "u": mallory},
         ),
+        (_INSERT_DOWNGRADE, {"ws": ws_a, "d": uuid.uuid4(), "u": mallory}),
     ]
     for sql, params in blocked_inserts:
         with pytest.raises(DBAPIError, match="row-level security"):
@@ -261,6 +276,58 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
         "SELECT user_id, role FROM membership WHERE workspace_id = :ws", {"ws": ws_a}, ws_a
     )
     assert rows == [{"user_id": alice, "role": "admin"}]
+
+
+async def test_distribution_default_downgrade_is_isolated_per_workspace(
+    owner_db: OwnerDB,
+) -> None:
+    """Governance reasons of workspace A are invisible to B and cannot be forged as octopus_app."""
+    alice, bob, ws_a, ws_b = await _two_workspaces(owner_db)
+    for ws, actor in ((ws_a, alice), (ws_b, bob)):
+        async with owner_db.connect(ws, actor) as conn:
+            await conn.execute(text(_INSERT_DOWNGRADE), {"ws": ws, "d": uuid.uuid4(), "u": actor})
+    table = "distribution_default_downgrade"
+    # Each member sees exactly their own workspace's row.
+    assert await _raw_app_tx_count(table, ws_a, alice) == 1
+    assert await _raw_app_tx_count(table, ws_b, bob) == 1
+    # A member of B pointing the context at A (where they are not a member) sees nothing.
+    assert await _raw_app_tx_count(table, ws_a, bob) == 0
+    # Even an explicit filter on A's workspace_id from B's context returns nothing.
+    async with app_engine().connect() as conn, conn.begin():
+        await conn.execute(
+            text(
+                "SELECT set_config('app.workspace_id', :ws, true), "
+                "set_config('app.user_id', :uid, true)"
+            ),
+            {"ws": str(ws_b), "uid": str(bob)},
+        )
+        rows = (
+            await conn.execute(text(f"SELECT id FROM {table} WHERE workspace_id = :a"), {"a": ws_a})
+        ).all()
+    assert rows == []
+
+    # INSERT naming a workspace the user is not a member of: rejected, from either context.
+    for ctx_ws in (ws_a, ws_b):
+        with pytest.raises(DBAPIError, match="row-level security"):
+            await _raw_app_tx_execute(
+                _INSERT_DOWNGRADE, {"ws": ws_a, "d": uuid.uuid4(), "u": bob}, ctx_ws, bob
+            )
+    # INSERT whose actor_id is not app.user_id: rejected even for a member of the workspace.
+    with pytest.raises(DBAPIError, match="row-level security"):
+        await _raw_app_tx_execute(
+            _INSERT_DOWNGRADE, {"ws": ws_a, "d": uuid.uuid4(), "u": bob}, ws_a, alice
+        )
+    # The legitimate insert still works, and nothing forged was written.
+    assert (
+        await _raw_app_tx_execute(
+            _INSERT_DOWNGRADE, {"ws": ws_a, "d": uuid.uuid4(), "u": alice}, ws_a, alice
+        )
+        == 1
+    )
+    rows_a = await owner_db.fetch(f"SELECT actor_id FROM {table}", None, ws_a)
+    assert [r["actor_id"] for r in rows_a] == [alice, alice]
+    rows_b = await owner_db.fetch(f"SELECT actor_id FROM {table}", None, ws_b)
+    assert [r["actor_id"] for r in rows_b] == [bob]
 
 
 async def test_membership_bootstrap_is_limited_to_creator_first_admin(owner_db: OwnerDB) -> None:
