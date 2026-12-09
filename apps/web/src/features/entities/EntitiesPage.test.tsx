@@ -112,7 +112,7 @@ describe("EntitiesPage", () => {
     expect(screen.queryByRole("button", { name: /new entity/i })).not.toBeInTheDocument()
   })
 
-  it("editor creates an incomplete entity with the typed values", async () => {
+  it("editor creates an incomplete entity, sending only the typed property values", async () => {
     const user = userEvent.setup()
     const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
@@ -122,7 +122,7 @@ describe("EntitiesPage", () => {
     await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
     await user.click(await screen.findByRole("option", { name: "Organisation" }))
     await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Org New")
-    expect(within(dialog).getByRole("textbox", { name: /region/i })).toBeInTheDocument()
+    await user.type(within(dialog).getByRole("textbox", { name: /region/i }), "Nordics")
     fetchMock.mockImplementation(async (request) => {
       if (request.method === "POST")
         return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: true, display_name: "Synthetic Org New" }, 201)
@@ -132,6 +132,6 @@ describe("EntitiesPage", () => {
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
     const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
-    expect(await post.clone().json()).toEqual({ node_type_key: "organisation", display_name: "Synthetic Org New", properties: {} })
+    expect(await post.clone().json()).toEqual({ node_type_key: "organisation", display_name: "Synthetic Org New", properties: { region: { state: "value", value: "Nordics" } } })
   })
 })

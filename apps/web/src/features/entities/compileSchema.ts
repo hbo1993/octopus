@@ -138,17 +138,14 @@ export function compileProperty(def: PropertyDef): z.ZodType {
 /**
  * Compile property definitions into an object schema over `{ [key]: PropertyInput }`.
  * `draft`: everything optional (saving incomplete entities is allowed).
- * `complete`: properties with `required_for_complete` must carry a value or an explicit Not applicable.
+ * `complete`: properties with `required_for_complete` must be answered: a value, Empty or Not applicable (only Unknown is missing), as on the server.
  */
 export function compileSchema(defs: PropertyDef[], mode: "draft" | "complete"): z.ZodType {
   const shape: Record<string, z.ZodType> = {}
   for (const def of defs) {
     const base = compileProperty(def)
     if (mode === "complete" && def.required_for_complete) {
-      shape[def.key] = base.refine((v) => (v as { state: string }).state !== "empty", {
-        message: "This field is required.",
-        params: { code: "required" },
-      })
+      shape[def.key] = base
     } else {
       shape[def.key] = base.optional()
     }

@@ -37,12 +37,12 @@ export function validateDraft(def: PropertyDef, draft: Draft): string | undefine
   return result.success ? undefined : result.error.issues[0]?.message
 }
 
-/** Required properties with no value (Unknown or Empty) make an entity incomplete. */
+/** Mirrors the server: a required property is answered by value, Empty or Not applicable; only Unknown (absent) is missing. */
 export function missingRequired(defs: PropertyDef[], properties: Record<string, PropertyValue>): PropertyDef[] {
   return defs.filter((d) => {
     if (!d.required_for_complete) return false
     const pv = properties[d.key]
-    return !pv || pv.state === "empty"
+    return !pv
   })
 }
 

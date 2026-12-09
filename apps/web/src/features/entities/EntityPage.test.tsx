@@ -115,6 +115,42 @@ describe("EntityPage", () => {
     expect(sector.getByText(/deprecated/i)).toBeInTheDocument()
   })
 
+  it("incomplete banner lists only Unknown required fields, not Empty ones", async () => {
+    const typed: NodeType = {
+      ...nodeType,
+      properties: [def("alpha", "Alpha", "short_text", { required_for_complete: true }), def("beta", "Beta", "short_text", { required_for_complete: true })],
+    }
+    setup(
+      "editor",
+      (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined),
+      node({ is_draft: true, properties: { beta: { id: "b1", state: "empty", version: 1, conformance: "ok" } } }),
+    )
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    const banner = await screen.findByText(/still needs/i)
+    expect(banner).toHaveTextContent("still needs Alpha.")
+    expect(banner).not.toHaveTextContent("Beta")
+  })
+
+  it("renders https URLs as safe links and unsafe ones as plain text", async () => {
+    const typed: NodeType = { ...nodeType, properties: [def("site", "Site", "url"), def("other", "Other", "url")] }
+    setup(
+      "viewer",
+      (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined),
+      node({
+        properties: {
+          site: { id: "u1", state: "value", value: "https://example.test/a", version: 1, conformance: "ok" },
+          other: { id: "u2", state: "value", value: "javascript:alert(1)", version: 1, conformance: "ok" },
+        },
+      }),
+    )
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    const link = await screen.findByRole("link", { name: "https://example.test/a" })
+    expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    const other = within(screen.getByRole("group", { name: "Other" }))
+    expect(other.getByText("javascript:alert(1)")).toBeInTheDocument()
+    expect(other.queryByRole("link")).not.toBeInTheDocument()
+  })
+
   it("keeps input on version conflict", async () => {
     const user = userEvent.setup()
     let patches = 0

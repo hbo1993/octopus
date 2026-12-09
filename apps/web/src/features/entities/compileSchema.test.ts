@@ -48,6 +48,9 @@ describe("compileSchema", () => {
     expect(compileSchema([required], "draft").safeParse({}).success).toBe(true)
     expect(compileSchema([required], "complete").safeParse({}).success).toBe(false)
     expect(compileSchema([required], "complete").safeParse({ p: { state: "value", value: "x" } }).success).toBe(true)
+    // server rule: Empty and Not applicable both answer a required property
+    expect(compileSchema([required], "complete").safeParse({ p: { state: "empty" } }).success).toBe(true)
+    expect(compileSchema([required], "complete").safeParse({ p: { state: "none" } }).success).toBe(true)
   })
 
   it("never coerces locale numbers", () => {
