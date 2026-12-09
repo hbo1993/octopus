@@ -1,11 +1,11 @@
-"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011; DDL in Alembic)."""
+"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011, 0015; DDL: Alembic)."""
 
 from __future__ import annotations
 
 from typing import Any, Final
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, Table, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import Boolean, Column, Date, DateTime, Integer, MetaData, Table, Text
+from sqlalchemy.dialects.postgresql import DATERANGE, JSONB, UUID
 
 metadata: Final = MetaData()
 
@@ -38,6 +38,18 @@ def _claim() -> list[Column[Any]]:
     ]
 
 
+def _validity() -> list[Column[Any]]:
+    """Business validity bounds (DATA_MODEL §6.1); ``valid_to`` is its period's last day."""
+    return [
+        Column("valid_from", Date),
+        Column("valid_from_precision", Text),
+        Column("valid_from_status", Text, nullable=False),
+        Column("valid_to", Date),
+        Column("valid_to_precision", Text),
+        Column("valid_to_status", Text, nullable=False),
+    ]
+
+
 node = Table(
     "node",
     metadata,
@@ -60,6 +72,7 @@ property_value = Table(
     Column("node_type_id", UUID(as_uuid=True), nullable=False),
     Column("value_state", Text, nullable=False),
     Column("value", JSONB),
+    *_validity(),
     *_claim(),
 )
 
@@ -72,5 +85,7 @@ relationship = Table(
     Column("target_id", UUID(as_uuid=True), nullable=False),
     Column("archived_at", DateTime(timezone=True)),
     Column("archive_batch_id", UUID(as_uuid=True)),
+    *_validity(),
+    Column("validity", DATERANGE),  # generated: unknown and open bounds are both infinite
     *_claim(),
 )

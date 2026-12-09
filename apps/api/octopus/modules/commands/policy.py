@@ -75,6 +75,10 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.restore_relationship": Policy(
         required_role="editor", ai_exposure="confirmation", lock="share"
     ),
+    # Spec 4.2 "Archive / end relationship": editors; AI only behind preview + confirmation.
+    "graph.end_relationship": Policy(
+        required_role="editor", ai_exposure="confirmation", lock="share"
+    ),
 }
 
 

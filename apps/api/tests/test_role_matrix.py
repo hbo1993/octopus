@@ -180,6 +180,12 @@ async def _relationship_cell(
         )
         assert r.status_code == 200, r.text
         rel = r.json()
+    if command == "graph.end_relationship":
+        return await client.post(
+            f"{root}/relationships/{rel['id']}/end",
+            json={"valid_to": {"date": "2026-06-30", "precision": "day"}},
+            headers={**actor.headers, "If-Match": f'"{rel["version"]}"'},
+        )
     action = "archive" if command == "graph.archive_relationship" else "restore"
     return await client.post(
         f"{root}/relationships/{rel['id']}/{action}",

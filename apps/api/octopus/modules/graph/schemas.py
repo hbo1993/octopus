@@ -8,7 +8,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from octopus.modules.ontology.compiler import PropertyInput, PropertyInputs, PropertyPatches
+from octopus.modules.graph.validity import Certainty, DateBound, Validity
+from octopus.modules.ontology.compiler import (
+    MAX_PROPERTIES,
+    PropertyInput,
+    PropertyInputs,
+    PropertyPatches,
+)
 from octopus.platform.text import NoControl
 
 DisplayName = Annotated[
@@ -42,6 +48,25 @@ SaveMode = Annotated[
         )
     ),
 ]
+VALIDITY_DOC = (
+    "Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or "
+    '`{"status": "unknown"}`; `to` is a dated bound, `{"status": "open"}` (still holds) or '
+    '`{"status": "unknown"}`. Unknown is never open-ended and never a date. A non-day precision '
+    "needs the period's first day (`invalid_date`); `from` after `to` is `range_order`."
+)
+PropertyValidities = Annotated[
+    dict[str, Validity],
+    Field(
+        max_length=MAX_PROPERTIES,
+        description=(
+            "Validity of temporal property values, keyed by property key (at most 100). A key "
+            "that is not a temporal property of the type is `not_temporal` (`unknown_property` "
+            "when it is no property at all); a validity without a value being written and "
+            "without an active value is `validity_without_value`. On update an omitted validity "
+            "is kept; a changed validity alone supersedes the value. " + VALIDITY_DOC
+        ),
+    ),
+]
 PROPERTIES_DOC = (
     "Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase "
     "hyphenated UUID; an uppercase UUID is rejected with `invalid_format`."
@@ -66,6 +91,7 @@ class CreateNodeIn(_In):
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str](), description=ALIASES_DOC)
     distribution: Distribution | None = Field(default=None, description=DISTRIBUTION_DOC)
+    property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
     acknowledge_duplicates: bool = Field(
         default=False,
         description=(
@@ -88,6 +114,7 @@ class UpdateNodeIn(_In):
         default=None, description=f"Replaces the whole list; omitted keeps it. {ALIASES_DOC}"
     )
     distribution: Distribution | None = Field(default=None, description=DISTRIBUTION_DOC)
+    property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
 
 
 class TypeRef(BaseModel):
@@ -128,6 +155,11 @@ class PropertyValueOut(BaseModel):
             "Present (true) only on a `user_ref` value whose user is no longer a member of this "
             "workspace. The value is retained; writing that user anew is `not_a_member`."
         ),
+    )
+    validity: Validity | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description="Present only for a temporal property (`is_temporal`). " + VALIDITY_DOC,
     )
 
 
@@ -212,6 +244,20 @@ class CreateRelationshipIn(_In):
     relationship_type_key: RelationshipTypeKeyStr
     source_id: UUID
     target_id: UUID
+    validity: Validity | None = Field(
+        default=None, description="Omitted = unknown start, open end. " + VALIDITY_DOC
+    )
+
+
+class EndRelationshipIn(_In):
+    valid_to: DateBound = Field(
+        description=(
+            "The day or period in which the relationship stopped being true. Always dated: an "
+            "unknown end is already the meaning of `to: unknown`. Before the start is "
+            "`range_order`; an already known end is `relationship_already_ended` (correct it "
+            "instead)."
+        )
+    )
 
 
 class RelationshipTypeRef(BaseModel):
@@ -227,6 +273,12 @@ class EndpointRef(BaseModel):
     type_key: str
 
 
+ENDED_DOC = (
+    "True when the validity has a known end before today (database date, UTC). The relationship "
+    "stays `active`: it is history, shown in as-of views and hidden on the graph canvas."
+)
+
+
 class RelationshipOut(BaseModel):
     id: UUID
     type: RelationshipTypeRef
@@ -236,6 +288,8 @@ class RelationshipOut(BaseModel):
     label_from_target: str
     lifecycle: str
     version: int
+    validity: Validity
+    ended: bool = Field(description=ENDED_DOC)
     claim: ClaimOut
     created_at: datetime
     updated_at: datetime
@@ -267,6 +321,16 @@ class NodeRelationshipOut(BaseModel):
     other: OtherNodeRef
     lifecycle: str
     version: int
+    validity: Validity
+    ended: bool = Field(description=ENDED_DOC)
+    as_of_certainty: Certainty | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "Present only on an `as_of` list: `definite`, or `possible` when the row relies on "
+            "an unknown bound or `as_of` falls inside a coarse bound's own period."
+        ),
+    )
 
 
 class NeighbourhoodNode(BaseModel):
@@ -289,7 +353,8 @@ class NeighbourhoodEdge(BaseModel):
 
 
 class GraphEdges(BaseModel):
-    """Active relationships whose both endpoints are among the requested (active) node IDs."""
+    """Active, not ended relationships whose both endpoints are among the requested (active)
+    node IDs."""
 
     edges: list[NeighbourhoodEdge]
 

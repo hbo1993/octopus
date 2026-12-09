@@ -6,7 +6,8 @@
 # as were the graph.* rows (create/update: editor, direct_eligible; archive/restore: editor,
 # confirmation). graph.delete_node (editor, confirmation) is transcribed from §4.2 "Delete
 # (error correction)" in M1.3 and accepted under the product owner's standing authorization;
-# the PO must still review that row.
+# the PO must still review that row. graph.end_relationship (editor, confirmation) is
+# transcribed from §4.2 "Archive / end relationship" in M1.4; PO must review.
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -141,6 +142,12 @@ commands:
     editor: allow
     admin: allow
   graph.restore_relationship:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.end_relationship:
     requires: workspace_role
     ai: confirmation
     viewer: deny

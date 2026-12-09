@@ -14,6 +14,8 @@ import { useMembers } from "@/features/admin/api"
 import { useNodeTypes } from "@/features/ontology/api"
 import type { Distribution } from "@/features/ontology/distribution"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
+import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
+import { ValidityField } from "@/features/relationships/ValidityField"
 
 import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
@@ -55,6 +57,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   /** The save mode of the last submit; "Create anyway" rebuilds the body from the current form with it. */
   const [lastMode, setLastMode] = useState<SaveMode>("active")
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  /** Dates of temporal property values, by key; untouched = Unknown → Open-ended (not sent). */
+  const [validities, setValidities] = useState<Record<string, ValidityDraft>>({})
   const [submitted, setSubmitted] = useState(false)
   const typeId = useId()
   const nameId = useId()
@@ -80,6 +84,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     displayName: touched.has("name") ? undefined : mapped.displayName,
     properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
     aliases: touched.has("aliases") ? {} : mapped.aliases,
+    validity: Object.fromEntries(Object.entries(mapped.validity).filter(([k]) => !touched.has(`v:${k}`))),
   }
   // The server found active entities sharing a name key (409 possible_duplicate). The warning stays until the
   // type, name or aliases change, since those decide the match; other edits are kept and sent by "Create anyway".
@@ -109,9 +114,15 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     if (defs.some((d) => validateDraft(d, draftFor(d), undefined, memberIds))) return null
     // Only what the form shows is sent: a kept default is the user's choice; Unknown is never sent.
     const properties: Record<string, PropertyInput> = {}
+    const dates: Record<string, Validity> = {}
     for (const def of defs) {
       const draft = draftFor(def)
       if (draft !== null) properties[def.key] = draft
+      const v = validities[def.key]
+      if (draft !== null && def.is_temporal && v && !sameValidity(v, draftOf(null))) {
+        if (validityProblem(v)) return null
+        dates[def.key] = toValidity(v)
+      }
     }
     const body: NodeCreateBody = {
       node_type_key: nodeType.key,
@@ -119,6 +130,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       properties,
       mode,
       ...(aliases.length ? { aliases } : {}),
+      ...(Object.keys(dates).length ? { property_validity: dates } : {}),
       // Omitted = the type default, decided by the server; only a stricter choice is sent.
       ...(distribution !== nodeType.distribution_default ? { distribution } : {}),
     }
@@ -189,6 +201,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                 touch("type")
                 setTypeKey(v)
                 setDrafts({})
+                setValidities({})
                 setDistributionChoice(null)
                 setSubmitted(false)
               }}
@@ -232,20 +245,37 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
               <p className="text-sm text-muted-foreground">{nodeType.label} has no properties defined yet.</p>
             ) : (
               <div className="divide-y rounded-lg border" aria-label={`Properties of ${nodeType.label}`}>
-                {defs.map((def) => (
-                  <PropertyField
-                    key={def.id}
-                    def={def}
-                    draft={draftFor(def)}
-                    onChange={(d) => {
-                      touch(`p:${def.key}`)
-                      setDrafts((prev) => ({ ...prev, [def.key]: d }))
-                    }}
-                    error={fieldError(def.key, draftFor(def))}
-                    showError={submitted}
-                    members={members}
-                  />
-                ))}
+                {defs.map((def) => {
+                  const validity = validities[def.key] ?? draftOf(null)
+                  return (
+                    <div key={def.id}>
+                      <PropertyField
+                        def={def}
+                        draft={draftFor(def)}
+                        onChange={(d) => {
+                          touch(`p:${def.key}`)
+                          setDrafts((prev) => ({ ...prev, [def.key]: d }))
+                        }}
+                        error={fieldError(def.key, draftFor(def))}
+                        showError={submitted}
+                        members={members}
+                      />
+                      {def.is_temporal && draftFor(def) !== null ? (
+                        <div className="px-4 pb-3">
+                          <ValidityField
+                            label={`${def.label} validity`}
+                            value={validity}
+                            onChange={(next) => {
+                              touch(`v:${def.key}`)
+                              setValidities((prev) => ({ ...prev, [def.key]: next }))
+                            }}
+                            error={(submitted ? validityProblem(validity) : undefined) ?? server.validity[def.key]}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                })}
               </div>
             )
           ) : null}

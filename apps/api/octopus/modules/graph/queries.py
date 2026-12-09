@@ -7,6 +7,7 @@ import binascii
 import hashlib
 import json
 from collections.abc import Sequence
+from datetime import date
 from typing import Any, cast
 from uuid import UUID
 
@@ -42,6 +43,14 @@ from octopus.modules.graph.schemas import (
     RelationshipTypeRef,
     StyledTypeRef,
     TypeRef,
+)
+from octopus.modules.graph.validity import (
+    ENDED_SQL,
+    VALIDITY_COLUMNS_SQL,
+    VALIDITY_FIELDS,
+    as_of_certainty,
+    cols_of,
+    from_columns,
 )
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import DomainError, NotFound, ValidationFailed
@@ -99,8 +108,10 @@ _NODE_COLS = (
 
 # Active, non-deprecated property values of the given nodes (one query for a node or a page).
 _ACTIVE_VALUES_SQL = text(
-    "SELECT pv.node_id, pv.id, pv.value_state, pv.value, pv.version, pv.conformance, "
-    "pd.key, pd.datatype, pd.options, "
+    "SELECT pv.node_id, pv.id, pv.value_state, pv.value, pv.version, pv.conformance, "  # noqa: S608
+    "pd.key, pd.datatype, pd.options, pd.is_temporal, "
+    + "".join(f"pv.{f}, " for f in VALIDITY_FIELDS)
+    +
     # user_ref: is the stored user still a member of *this* workspace?
     "(pd.datatype = 'user_ref' AND pv.value_state = 'value' AND NOT EXISTS ("
     "SELECT 1 FROM membership m WHERE m.workspace_id = pv.workspace_id "
@@ -194,6 +205,7 @@ def _property_out(v: Any) -> PropertyValueOut:
         conformance=v["conformance"],
         deprecated_option=deprecated,
         former_member=True if v["former_member"] else None,
+        validity=from_columns(v) if v["is_temporal"] else None,
     )
 
 
@@ -419,9 +431,10 @@ async def fetch_relationship(
         (
             await session.execute(
                 text(
-                    "SELECT r.id, r.source_id, r.target_id, r.lifecycle, r.version, "
+                    "SELECT r.id, r.source_id, r.target_id, r.lifecycle, r.version, "  # noqa: S608
                     "r.claim_type, r.origin, r.verification, r.distribution, r.asserted_by, "
                     "r.recorded_at, r.created_at, r.updated_at, "
+                    f"{VALIDITY_COLUMNS_SQL}, {ENDED_SQL} AS ended, "
                     "rt.id AS rt_id, rt.key AS rt_key, rt.label AS rt_label, "
                     "rt.is_symmetric, rt.forward_label, rt.inverse_label, "
                     "s.display_name AS s_name, st.key AS s_type, "
@@ -459,6 +472,8 @@ async def fetch_relationship(
         label_from_target=row["inverse_label"],
         lifecycle=row["lifecycle"],
         version=row["version"],
+        validity=from_columns(row),
+        ended=row["ended"],
         claim=ClaimOut(
             claim_type=row["claim_type"],
             origin=row["origin"],
@@ -479,12 +494,26 @@ async def get_relationship(ctx: WorkspaceContext, relationship_id: UUID) -> Rela
         return await fetch_relationship(s, ctx.workspace_id, relationship_id)
 
 
+def _check_as_of(include_archived: bool, as_of: date | None) -> None:
+    if as_of is not None and include_archived:
+        raise ValidationFailed(
+            "As-of views show active relationships only",
+            code="as_of_excludes_archived",
+            errors=[{"loc": ["query", "as_of"], "code": "as_of_excludes_archived"}],
+        )
+
+
 async def list_node_relationships(
-    ctx: WorkspaceContext, node_id: UUID, *, include_archived: bool
+    ctx: WorkspaceContext, node_id: UUID, *, include_archived: bool, as_of: date | None = None
 ) -> list[NodeRelationshipOut]:
+    """The node's relationships; with ``as_of`` only those valid on that day (business validity,
+    active only), each marked ``definite`` or ``possible``."""
+    _check_as_of(include_archived, as_of)
     # Unpaged in CP3 (paging deferred to CP4): bounded by a statement timeout instead.
     try:
-        return await _list_node_relationships(ctx, node_id, include_archived=include_archived)
+        return await _list_node_relationships(
+            ctx, node_id, include_archived=include_archived, as_of=as_of
+        )
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
             raise TraversalTimeout() from None
@@ -492,7 +521,7 @@ async def list_node_relationships(
 
 
 async def _list_node_relationships(
-    ctx: WorkspaceContext, node_id: UUID, *, include_archived: bool
+    ctx: WorkspaceContext, node_id: UUID, *, include_archived: bool, as_of: date | None
 ) -> list[NodeRelationshipOut]:
     async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
         assert ctx.workspace_id is not None
@@ -506,21 +535,33 @@ async def _list_node_relationships(
         ).scalar_one_or_none()
         if exists is None:
             raise NotFound()
-        return await _incident_relationships(s, ws, node_id, include_archived=include_archived)
+        return await incident_relationships(
+            s, ws, node_id, include_archived=include_archived, as_of=as_of
+        )
 
 
-async def _incident_relationships(
-    s: AsyncSession, ws: UUID, node_id: UUID, *, include_archived: bool
+async def incident_relationships(
+    s: AsyncSession,
+    ws: UUID,
+    node_id: UUID,
+    *,
+    include_archived: bool,
+    as_of: date | None = None,
 ) -> list[NodeRelationshipOut]:
     """The node's relationships from its point of view, sorted by label, other name, id.
 
     ``include_archived=False`` keeps only active relationships between two active nodes; with
-    ``True`` every lifecycle is returned (the impact preview relies on that)."""
+    ``True`` every lifecycle is returned (the impact preview relies on that). ``as_of`` (only
+    without ``include_archived``) keeps the rows whose business validity contains that day and
+    sets ``as_of_certainty``; rows with unknown bounds are kept and marked ``possible``, never
+    dropped. Shared by the HTTP route and (later) AI read tools."""
+    _check_as_of(include_archived, as_of)
     rows = (
         (
             await s.execute(
                 text(
-                    "SELECT r.id, r.source_id, r.lifecycle, r.version, rt.id AS rt_id, "
+                    "SELECT r.id, r.source_id, r.lifecycle, r.version, rt.id AS rt_id, "  # noqa: S608
+                    f"{VALIDITY_COLUMNS_SQL}, {ENDED_SQL} AS ended, "
                     "rt.key AS rt_key, rt.is_symmetric, rt.forward_label, rt.inverse_label, "
                     "o.id AS o_id, o.display_name AS o_name, "
                     "ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
@@ -536,9 +577,10 @@ async def _incident_relationships(
                     "AND ot.id = o.node_type_id "
                     "WHERE r.workspace_id = :ws AND (r.source_id = :n OR r.target_id = :n) "
                     "AND (:inc OR (r.lifecycle = 'active' AND me.lifecycle = 'active' "
-                    "AND o.lifecycle = 'active'))"
+                    "AND o.lifecycle = 'active')) "
+                    "AND (CAST(:d AS date) IS NULL OR r.validity @> CAST(:d AS date))"
                 ),
-                {"ws": ws, "n": node_id, "inc": include_archived},
+                {"ws": ws, "n": node_id, "inc": include_archived, "d": as_of},
             )
         )
         .mappings()
@@ -546,6 +588,9 @@ async def _incident_relationships(
     )
     out: list[NodeRelationshipOut] = []
     for r in rows:
+        certainty = None if as_of is None else as_of_certainty(cols_of(r), as_of)
+        if as_of is not None and certainty is None:  # the range test above already excludes it
+            continue
         if r["is_symmetric"]:
             direction, label = "symmetric", r["forward_label"]
         elif r["source_id"] == node_id:  # a self-loop reads as outgoing
@@ -567,6 +612,9 @@ async def _incident_relationships(
                 ),
                 lifecycle=r["lifecycle"],
                 version=r["version"],
+                validity=from_columns(r),
+                ended=r["ended"],
+                as_of_certainty=certainty,
             )
         )
     out.sort(key=lambda x: (x.label.lower(), x.other.display_name.lower(), str(x.id)))
@@ -598,7 +646,7 @@ async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: 
     ).scalar_one_or_none()
     if version is None:
         raise NotFound()
-    rels = await _incident_relationships(session, workspace_id, node_id, include_archived=True)
+    rels = await incident_relationships(session, workspace_id, node_id, include_archived=True)
     return NodeImpact(
         node_id=node_id,
         version=version,
@@ -632,17 +680,21 @@ MAX_NODES = 300  # neighbourhood ``limit`` and edges ``ids`` upper bound
 MAX_EDGES = 5000  # hard bound on edges returned among at most MAX_NODES nodes
 
 
+# The canvas shows current facts: active relationships that have not ended (plan M1.4 decision
+# 5). Ended relationships stay listed on the entity page and in as-of views.
+_SHOWN = f"r.lifecycle = 'active' AND NOT {ENDED_SQL}"
 _EDGES_OF = (
-    "SELECT r.source_id AS n, r.target_id AS o, r.relationship_type_id AS t FROM relationship r "
+    "SELECT r.source_id AS n, r.target_id AS o, r.relationship_type_id AS t "  # noqa: S608
+    "FROM relationship r "
     "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.target_id "
     "AND x.lifecycle = 'active' "
-    "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+    f"WHERE r.workspace_id = :ws AND {_SHOWN} "
     "AND r.source_id = ANY(CAST(:ids AS uuid[])) "
     "UNION ALL "
     "SELECT r.target_id, r.source_id, r.relationship_type_id FROM relationship r "
     "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.source_id "
     "AND x.lifecycle = 'active' "
-    "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+    f"WHERE r.workspace_id = :ws AND {_SHOWN} "
     "AND r.target_id = ANY(CAST(:ids AS uuid[]))"
 )
 _TYPE_FILTER = "(CAST(:types AS uuid[]) IS NULL OR e.t = ANY(CAST(:types AS uuid[])))"
@@ -779,11 +831,12 @@ async def get_neighbourhood(
                 (
                     await s.execute(
                         text(
-                            "SELECT r.id, r.source_id, r.target_id, rt.key, rt.forward_label, "
+                            "SELECT r.id, r.source_id, r.target_id, rt.key, "  # noqa: S608
+                            "rt.forward_label, "
                             "rt.inverse_label, rt.is_symmetric FROM relationship r "
                             "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
                             "AND rt.id = r.relationship_type_id "
-                            "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+                            f"WHERE r.workspace_id = :ws AND {_SHOWN} "
                             "AND r.source_id = ANY(:ids) AND r.target_id = ANY(:ids) "
                             "AND (CAST(:types AS uuid[]) IS NULL "
                             "OR r.relationship_type_id = ANY(CAST(:types AS uuid[]))) "
@@ -837,7 +890,7 @@ def _edge(e: Any) -> NeighbourhoodEdge:
 
 
 async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphEdges:
-    """Active relationships among ``node_ids`` (both endpoints listed and active).
+    """Active, not ended relationships among ``node_ids`` (both endpoints listed and active).
 
     The graph view calls this with every node it shows, so links between nodes that arrived
     from different neighbourhood responses are not lost. Unknown and foreign IDs simply match
@@ -857,7 +910,8 @@ async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphE
                 (
                     await s.execute(
                         text(
-                            "SELECT r.id, r.source_id, r.target_id, rt.key, rt.forward_label, "
+                            "SELECT r.id, r.source_id, r.target_id, rt.key, "  # noqa: S608
+                            "rt.forward_label, "
                             "rt.inverse_label, rt.is_symmetric FROM relationship r "
                             "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
                             "AND rt.id = r.relationship_type_id "
@@ -865,7 +919,7 @@ async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphE
                             "AND sn.id = r.source_id AND sn.lifecycle = 'active' "
                             "JOIN node tn ON tn.workspace_id = r.workspace_id "
                             "AND tn.id = r.target_id AND tn.lifecycle = 'active' "
-                            "WHERE r.workspace_id = :ws AND r.lifecycle = 'active' "
+                            f"WHERE r.workspace_id = :ws AND {_SHOWN} "
                             "AND r.source_id = ANY(CAST(:ids AS uuid[])) "
                             "AND r.target_id = ANY(CAST(:ids AS uuid[])) "
                             "ORDER BY r.id LIMIT :lim"

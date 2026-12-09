@@ -242,7 +242,7 @@ def _check_money(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | N
     return None
 
 
-def _parse_date(value: Any) -> tuple[date, str] | None:
+def parse_date(value: Any) -> tuple[date, str] | None:
     """A ``{"date", "precision"}`` value as (date, precision), or None when it is malformed."""
     if not isinstance(value, dict):
         return None
@@ -265,7 +265,7 @@ def _parse_date(value: Any) -> tuple[date, str] | None:
     return parsed, cast("str", precision)
 
 
-def _period_end(start: date, precision: str) -> date:
+def period_end(start: date, precision: str) -> date:
     """Last day of the precision period starting at ``start`` (a parsed, valid date value)."""
     if precision == "day":
         return start
@@ -276,7 +276,7 @@ def _period_end(start: date, precision: str) -> date:
 def _check_date(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | None:
     if not isinstance(value, dict):
         return "invalid_type"
-    parsed = _parse_date(value)
+    parsed = parse_date(value)
     if parsed is None:
         return "invalid_date"
     allowed = constraints.get("precisions")
@@ -290,7 +290,7 @@ def _range_bound(value: Any, statuses: tuple[str, ...]) -> tuple[date, str] | st
     if isinstance(value, dict) and set(cast("dict[Any, Any]", value)) == {"status"}:
         status = cast("dict[str, Any]", value)["status"]
         return status if isinstance(status, str) and status in statuses else None
-    return _parse_date(value)
+    return parse_date(value)
 
 
 def _check_date_range(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
@@ -304,7 +304,7 @@ def _check_date_range(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
     if start is None or end is None:
         return "invalid_bound"
     # from <= to compares the first day of from's period with the last day of to's period.
-    if isinstance(start, tuple) and isinstance(end, tuple) and start[0] > _period_end(*end):
+    if isinstance(start, tuple) and isinstance(end, tuple) and start[0] > period_end(*end):
         return "range_order"
     return None
 

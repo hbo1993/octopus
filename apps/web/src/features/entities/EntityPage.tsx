@@ -28,6 +28,9 @@ import { useMembers } from "@/features/admin/api"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
+import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
+import { ValidityField } from "@/features/relationships/ValidityField"
+import { ValidityText } from "@/features/relationships/ValidityText"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { AliasesField } from "./AliasesField"
@@ -89,6 +92,8 @@ function EntityView({
   const [nameEdit, setNameEdit] = useState<string | null>(null)
   /** null = not edited; the list replaces the stored aliases when it differs. */
   const [aliasEdit, setAliasEdit] = useState<string[] | null>(null)
+  /** Edited validity of temporal properties, by key; compared with the stored validity on save. */
+  const [validityEdits, setValidityEdits] = useState<Record<string, ValidityDraft>>({})
   /** Marking the record Internal Only (an upgrade). The reverse is an administrator governance action. */
   const [markInternal, setMarkInternal] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -119,8 +124,10 @@ function EntityView({
     displayName: touched.has("name") ? undefined : mapped.displayName,
     properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
     aliases: touched.has("aliases") ? {} : mapped.aliases,
+    validity: Object.fromEntries(Object.entries(mapped.validity).filter(([k]) => !touched.has(`v:${k}`))),
   }
 
+  const validityFor = (def: PropertyDef): ValidityDraft => validityEdits[def.key] ?? draftOf(node.properties[def.key]?.validity)
   const draftFor = (def: PropertyDef): Draft => (def.key in edits ? edits[def.key] : draftFromServer(node.properties[def.key]))
   const trimmedName = (nameEdit ?? node.display_name).trim()
   const nameError =
@@ -132,6 +139,7 @@ function EntityView({
     setEdits({})
     setNameEdit(null)
     setAliasEdit(null)
+    setValidityEdits({})
     setMarkInternal(false)
     setSubmitted(false)
     setTouched(new Set())
@@ -147,6 +155,11 @@ function EntityView({
       return
     }
     if (changed.some((d) => validateDraft(d, edits[d.key], node.properties[d.key], memberIds))) return
+    // Dates are sent for temporal properties that keep a value and whose validity changed.
+    const datedChanges = defs.filter(
+      (d) => d.is_temporal && d.key in validityEdits && draftFor(d) !== null && !sameValidity(validityEdits[d.key], draftOf(node.properties[d.key]?.validity)),
+    )
+    if (datedChanges.some((d) => validityProblem(validityEdits[d.key]))) return
     const body: NodeUpdate = { mode }
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (aliasEdit !== null && !sameList(aliasEdit, node.aliases)) body.aliases = aliasEdit
@@ -156,9 +169,21 @@ function EntityView({
       for (const d of changed) properties[d.key] = edits[d.key]
       body.properties = properties
     }
+    if (datedChanges.length) {
+      const dates: Record<string, Validity> = {}
+      for (const d of datedChanges) dates[d.key] = toValidity(validityEdits[d.key])
+      body.property_validity = dates
+    }
     // Nothing to send unless the save changes the record's draft state (e.g. Save promotes a draft).
     const modeChanges = mode === "active" ? node.is_draft : !node.saved_as_draft
-    if (body.display_name === undefined && body.properties === undefined && body.aliases === undefined && body.distribution === undefined && !modeChanges)
+    if (
+      body.display_name === undefined &&
+      body.properties === undefined &&
+      body.property_validity === undefined &&
+      body.aliases === undefined &&
+      body.distribution === undefined &&
+      !modeChanges
+    )
       return stopEditing()
     setPendingMode(mode)
     update.mutate(
@@ -185,7 +210,7 @@ function EntityView({
     )
   }
 
-  const dirty = nameEdit !== null || aliasEdit !== null || markInternal || Object.keys(edits).length > 0
+  const dirty = nameEdit !== null || aliasEdit !== null || markInternal || Object.keys(edits).length > 0 || Object.keys(validityEdits).length > 0
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
@@ -304,20 +329,36 @@ function EntityView({
           <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
             {defs.map((def) => {
               const draft = draftFor(def)
+              const validity = validityFor(def)
               return (
-                <PropertyField
-                  key={def.id}
-                  def={def}
-                  draft={draft}
-                  stored={node.properties[def.key]}
-                  onChange={(d) => {
-                    touch(`p:${def.key}`)
-                    setEdits((prev) => ({ ...prev, [def.key]: d }))
-                  }}
-                  error={(def.key in edits ? validateDraft(def, draft, node.properties[def.key], memberIds) : undefined) ?? server.properties[def.key]}
-                  showError={submitted}
-                  members={members}
-                />
+                <div key={def.id}>
+                  <PropertyField
+                    def={def}
+                    draft={draft}
+                    stored={node.properties[def.key]}
+                    onChange={(d) => {
+                      touch(`p:${def.key}`)
+                      setEdits((prev) => ({ ...prev, [def.key]: d }))
+                    }}
+                    error={(def.key in edits ? validateDraft(def, draft, node.properties[def.key], memberIds) : undefined) ?? server.properties[def.key]}
+                    showError={submitted}
+                    members={members}
+                  />
+                  {/* A temporal value carries dates; they apply only while it has a value (Unknown has no row). */}
+                  {def.is_temporal && draft !== null ? (
+                    <div className="px-4 pb-3">
+                      <ValidityField
+                        label={`${def.label} validity`}
+                        value={validity}
+                        onChange={(next) => {
+                          touch(`v:${def.key}`)
+                          setValidityEdits((prev) => ({ ...prev, [def.key]: next }))
+                        }}
+                        error={(submitted && def.key in validityEdits ? validityProblem(validity) : undefined) ?? server.validity[def.key]}
+                      />
+                    </div>
+                  ) : null}
+                </div>
               )
             })}
           </div>
@@ -449,8 +490,9 @@ function ReadRow({ def, value, members }: { def: PropertyDef; value: Node["prope
         {def.required_for_complete ? <Badge variant="secondary">Required</Badge> : null}
         {def.is_personal_data ? <Badge variant="outline">Personal data</Badge> : null}
       </div>
-      <div className="min-w-0 text-sm">
+      <div className="flex min-w-0 flex-col gap-0.5 text-sm">
         <PropertyValueView def={def} value={value} members={members} />
+        {def.is_temporal && value?.validity ? <ValidityText validity={value.validity} /> : null}
       </div>
     </div>
   )

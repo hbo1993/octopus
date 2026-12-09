@@ -6,6 +6,7 @@ import type { Node, NodeCreate, NodeUpdate, PropertyDef } from "@/api/types"
 import { graphKeys } from "@/features/graph/keys"
 import { ifMatch } from "@/features/ontology/api"
 import { relationshipKeys } from "@/features/relationships/keys"
+import { VALIDITY_CODE_COPY } from "@/features/relationships/validity"
 import { workspaceKeys } from "@/features/workspaces/api"
 
 export interface EntityFilters {
@@ -194,6 +195,8 @@ export interface MappedFieldErrors {
   properties: Record<string, string>
   /** Errors located at ["aliases", i], by alias position. */
   aliases: Record<number, string>
+  /** Errors located at ["property_validity", key, ...], by property key. */
+  validity: Record<string, string>
   /** Errors located elsewhere (e.g. node_type_key); shown as a general message. */
   other: string[]
 }
@@ -225,17 +228,23 @@ const INVALID_FORMAT_COPY: Partial<Record<PropertyDef["datatype"], string>> = {
  * type's property definitions) make datatype-dependent copy possible; without them the server `msg` is used.
  */
 export function mapFieldErrors(error: unknown, defs: readonly Pick<PropertyDef, "key" | "datatype">[] = []): MappedFieldErrors {
-  const mapped: MappedFieldErrors = { properties: {}, aliases: {}, other: [] }
+  const mapped: MappedFieldErrors = { properties: {}, aliases: {}, validity: {}, other: [] }
   if (!isApiError(error, "validation_failed")) return mapped
   for (const { loc, code, msg } of error.fieldErrors) {
     const path = loc[0] === "body" ? loc.slice(1) : loc
     const datatype = path[0] === "properties" ? defs.find((d) => d.key === path[1])?.datatype : undefined
-    const copy = code === "invalid_format" ? (datatype && INVALID_FORMAT_COPY[datatype]) : CODE_COPY[code]
+    const copy =
+      path[0] === "property_validity"
+        ? VALIDITY_CODE_COPY[code]
+        : code === "invalid_format"
+          ? datatype && INVALID_FORMAT_COPY[datatype]
+          : CODE_COPY[code]
     const message = copy || msg || "This isn't valid."
     const aliasIndex = path[0] === "aliases" && path.length === 2 && /^\d+$/.test(String(path[1])) ? Number(path[1]) : null
     if (path[0] === "display_name") mapped.displayName ??= message
     else if (aliasIndex !== null) mapped.aliases[aliasIndex] ??= message
     else if (path[0] === "properties" && typeof path[1] === "string") mapped.properties[path[1]] ??= message
+    else if (path[0] === "property_validity" && typeof path[1] === "string") mapped.validity[path[1]] ??= message
     else mapped.other.push(message)
   }
   return mapped

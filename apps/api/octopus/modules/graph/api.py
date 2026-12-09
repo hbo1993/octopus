@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from octopus.modules.graph.commands import (
     CreateNode,
     CreateRelationship,
     DeleteNode,
+    EndRelationship,
     RestoreNode,
     RestoreRelationship,
     UpdateNode,
@@ -23,6 +25,7 @@ from octopus.modules.graph.commands import (
     handle_create_node,
     handle_create_relationship,
     handle_delete_node,
+    handle_end_relationship,
     handle_restore_node,
     handle_restore_relationship,
     handle_update_node,
@@ -33,6 +36,7 @@ from octopus.modules.graph.schemas import (
     DeletedNodeOut,
     DeleteNodeIn,
     DuplicateCandidates,
+    EndRelationshipIn,
     GraphEdges,
     Neighbourhood,
     NodeImpact,
@@ -114,6 +118,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         mode=body.mode,
         aliases=body.aliases,
         distribution=body.distribution,
+        property_validity=body.property_validity,
         acknowledge_duplicates=body.acknowledge_duplicates,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_create_node)).value
@@ -130,6 +135,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         mode=body.mode,
         aliases=body.aliases,
         distribution=body.distribution,
+        property_validity=body.property_validity,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_update_node)).value
     return out
@@ -185,6 +191,7 @@ async def create_relationship(body: CreateRelationshipIn, ctx: Member) -> Relati
         relationship_type_key=body.relationship_type_key,
         source_id=body.source_id,
         target_id=body.target_id,
+        validity=body.validity,
     )
     out: RelationshipOut = (await dispatch(ctx, cmd, handle_create_relationship)).value
     return out
@@ -201,6 +208,21 @@ async def archive_relationship(
     return out
 
 
+@router.post("/relationships/{relationship_id}/end", dependencies=[CsrfProtected])
+async def end_relationship(
+    relationship_id: UUID, body: EndRelationshipIn, request: Request, ctx: Member
+) -> RelationshipOut:
+    """It stopped being true: sets the validity's end in place. Not a delete and not an archive:
+    the relationship stays active, in history and in as-of views."""
+    cmd = EndRelationship(
+        relationship_id=relationship_id,
+        expected_version=parse_if_match(request),
+        valid_to=body.valid_to,
+    )
+    out: RelationshipOut = (await dispatch(ctx, cmd, handle_end_relationship)).value
+    return out
+
+
 @router.post("/relationships/{relationship_id}/restore", dependencies=[CsrfProtected])
 async def restore_relationship(
     relationship_id: UUID, request: Request, ctx: Member
@@ -214,9 +236,32 @@ async def restore_relationship(
 
 @router.get("/nodes/{node_id}/relationships")
 async def list_node_relationships(
-    node_id: UUID, ctx: Member, include_archived: Annotated[bool, Query()] = False
+    node_id: UUID,
+    ctx: Member,
+    include_archived: Annotated[bool, Query()] = False,
+    as_of: Annotated[
+        str | None,
+        Query(
+            pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            description=(
+                "One ISO day. Lists the active relationships whose business validity contains "
+                "it, each with `as_of_certainty`. Rows with unknown bounds are included as "
+                "`possible`. Not combinable with `include_archived` (`as_of_excludes_archived`)."
+            ),
+        ),
+    ] = None,
 ) -> list[NodeRelationshipOut]:
-    return await queries.list_node_relationships(ctx, node_id, include_archived=include_archived)
+    day: date | None = None
+    if as_of is not None:
+        try:
+            day = date.fromisoformat(as_of)
+        except ValueError:
+            raise ValidationFailed(
+                errors=[{"loc": ["query", "as_of"], "code": "invalid_date"}]
+            ) from None
+    return await queries.list_node_relationships(
+        ctx, node_id, include_archived=include_archived, as_of=day
+    )
 
 
 @router.get("/graph/neighbourhood")

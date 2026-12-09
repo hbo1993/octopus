@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -8,6 +8,7 @@ import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test
 
 import type { NodeRelationship } from "./api"
 import { RelationshipsSection } from "./RelationshipsSection"
+import { todayIso } from "./validity"
 
 const WS = "33333333-3333-4333-8333-333333333333"
 const PM_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -62,6 +63,8 @@ function row(overrides: Partial<NodeRelationship> = {}): NodeRelationship {
     other: { id: PROJECT_ID, display_name: "Education Ontology", type: { ...PROJECT, color: "#336699" } },
     lifecycle: "active",
     version: 3,
+    validity: { from: { status: "unknown" }, to: { status: "open" } },
+    ended: false,
     ...overrides,
   }
 }
@@ -368,5 +371,166 @@ describe("RelationshipsSection", () => {
     await user.type(await screen.findByRole("searchbox"), "e")
     const list = await screen.findByRole("list", { name: "Search results" })
     expect(within(list).getAllByRole("button")).toHaveLength(2)
+  })
+  describe("business validity (G07)", () => {
+    const FDE_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+    const pastRow = row({
+      id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd3",
+      validity: { from: { date: "2026-03-01", precision: "month" }, to: { date: "2026-06-01", precision: "month" } },
+      ended: true,
+    })
+
+    it("rows show validity and an Ended tag", async () => {
+      setup([row(), pastRow])
+      await mount(pm, true)
+      const group = await screen.findByRole("group", { name: "leads" })
+      const items = within(group).getAllByRole("listitem")
+      const current = items.find((li) => li.id === `relationship-${REL_ID}`)!
+      const past = items.find((li) => li.id === `relationship-${pastRow.id}`)!
+      expect(current).toHaveTextContent("Unknown → open")
+      expect(within(current).queryByText("Ended")).not.toBeInTheDocument()
+      expect(past).toHaveTextContent("Mar 2026 → Jun 2026")
+      expect(within(past).getByText("Ended")).toBeInTheDocument()
+      // An ended (or already dated) relationship offers no second End.
+      expect(within(past).queryByRole("button", { name: /end relationship/i })).not.toBeInTheDocument()
+    })
+
+    it("connect form sends validity", async () => {
+      const posts: Request[] = []
+      setup([], (request) => {
+        if (request.method === "POST" && new URL(request.url).pathname.endsWith("/relationships")) {
+          posts.push(request)
+          return jsonResponse({ id: REL_ID }, 201)
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await user.click(await screen.findByRole("button", { name: /connect/i }))
+      await user.type(await screen.findByRole("searchbox"), "Edu")
+      await user.click(await screen.findByRole("button", { name: /Education Ontology/ }))
+      await user.click(await screen.findByRole("radio", { name: /Demo PM leads Education Ontology/ }))
+      const start = screen.getByRole("combobox", { name: "Start of Validity" })
+      const end = screen.getByRole("combobox", { name: "End of Validity" })
+      expect(start).toHaveValue("unknown")
+      expect(end).toHaveValue("open")
+      expect(within(start).getAllByRole("option").map((o) => o.textContent)).toEqual(["Date", "Unknown"])
+      expect(within(end).getAllByRole("option").map((o) => o.textContent)).toEqual(["Date", "Open-ended", "Unknown"])
+      await user.selectOptions(start, "date")
+      fireEvent.change(screen.getByLabelText("Start date of Validity"), { target: { value: "2026-03-17" } })
+      await user.selectOptions(screen.getByRole("combobox", { name: "Start precision of Validity" }), "month")
+      await user.selectOptions(end, "unknown")
+      await user.click(screen.getByRole("button", { name: "Connect" }))
+      await waitFor(() => expect(posts).toHaveLength(1))
+      expect(await bodyOf(posts[0])).toEqual({
+        relationship_type_key: "leads",
+        source_id: PM_ID,
+        target_id: PROJECT_ID,
+        validity: { from: { date: "2026-03-01", precision: "month" }, to: { status: "unknown" } },
+      })
+    })
+
+    it("connect form blocks a dated bound without a date", async () => {
+      const posts: Request[] = []
+      setup([], (request) => {
+        if (request.method === "POST" && new URL(request.url).pathname.endsWith("/relationships")) {
+          posts.push(request)
+          return jsonResponse({ id: REL_ID }, 201)
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await user.click(await screen.findByRole("button", { name: /connect/i }))
+      await user.type(await screen.findByRole("searchbox"), "Edu")
+      await user.click(await screen.findByRole("button", { name: /Education Ontology/ }))
+      await user.click(await screen.findByRole("radio", { name: /Demo PM leads Education Ontology/ }))
+      await user.selectOptions(screen.getByRole("combobox", { name: "End of Validity" }), "date")
+      await user.click(screen.getByRole("button", { name: "Connect" }))
+      expect(await screen.findByText(/Enter a date, or choose Unknown/)).toBeInTheDocument()
+      expect(posts).toHaveLength(0)
+    })
+
+    it("end relationship sends valid_to with If-Match and is separate from delete", async () => {
+      const ends: Request[] = []
+      setup([row()], (request) => {
+        if (request.method === "POST" && request.url.endsWith(`/relationships/${REL_ID}/end`)) {
+          ends.push(request)
+          return jsonResponse({}, 200)
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await user.click(await screen.findByRole("button", { name: /end relationship with education ontology/i }))
+      const dialog = await screen.findByRole("dialog", { name: "End relationship" })
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument() // not the archive confirmation
+      expect(dialog).toHaveTextContent("It stopped being true. It stays in history and in as-of views.")
+      expect(dialog).toHaveTextContent("Demo PM leads Education Ontology")
+      expect(within(dialog).getByLabelText("End date")).toHaveValue(todayIso())
+      expect(within(dialog).getByRole("combobox", { name: "End precision" })).toHaveValue("day")
+      await user.click(within(dialog).getByRole("button", { name: "End relationship" }))
+      await waitFor(() => expect(ends).toHaveLength(1))
+      expect(ends[0].headers.get("If-Match")).toBe('"3"')
+      expect(await bodyOf(ends[0])).toEqual({ valid_to: { date: todayIso(), precision: "day" } })
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    })
+
+    it("end relationship shows the server's reason", async () => {
+      setup([row()], (request) => {
+        if (request.method === "POST" && request.url.endsWith(`/relationships/${REL_ID}/end`)) {
+          return jsonResponse(
+            { type: "validation_failed", title: "Validation failed", status: 422, code: "range_order", errors: [{ loc: ["body", "valid_to"], code: "range_order", msg: "x" }] },
+            422,
+          )
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, true)
+      await user.click(await screen.findByRole("button", { name: /end relationship with education ontology/i }))
+      const dialog = await screen.findByRole("dialog", { name: "End relationship" })
+      await user.click(within(dialog).getByRole("button", { name: "End relationship" }))
+      expect(await within(dialog).findByText(/can't end before it started/i)).toBeInTheDocument()
+    })
+
+    it("as-of shows a banner and marks unknown dates", async () => {
+      const definite = row({
+        id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd4",
+        other: { id: FDE_ID, display_name: "Demo FDE A", type: { ...PERSON, color: null } },
+        validity: { from: { date: "2026-03-01", precision: "day" }, to: { status: "open" } },
+        as_of_certainty: "definite",
+      })
+      const possible = row({ as_of_certainty: "possible" })
+      const fetchMock = setup([], (request) => {
+        const url = new URL(request.url)
+        if (url.pathname.endsWith("/relationships") && request.method === "GET") {
+          return jsonResponse(url.searchParams.get("as_of") ? [definite, possible] : [row()])
+        }
+      })
+      const user = userEvent.setup()
+      await mount(pm, false)
+      await screen.findByRole("group", { name: "leads" })
+      expect(screen.queryByText(/Viewing as of/)).not.toBeInTheDocument()
+      fireEvent.change(screen.getByLabelText("As of"), { target: { value: "2026-03-15" } })
+      expect(await screen.findByText("Viewing as of 15 Mar 2026")).toBeInTheDocument()
+      const asOfCall = fetchMock.mock.calls.map(([r]) => new URL(r.url)).find((u) => u.searchParams.get("as_of") === "2026-03-15")
+      expect(asOfCall?.searchParams.get("include_archived")).toBe("false")
+      await waitFor(() => expect(within(screen.getByRole("group", { name: "leads" })).getAllByRole("listitem")).toHaveLength(2))
+      const items = within(screen.getByRole("group", { name: "leads" })).getAllByRole("listitem")
+      const possibleItem = items.find((li) => li.id === `relationship-${REL_ID}`)!
+      const definiteItem = items.find((li) => li.id === `relationship-${definite.id}`)!
+      expect(within(possibleItem).getByText("Unknown dates")).toBeInTheDocument()
+      expect(within(definiteItem).queryByText("Unknown dates")).not.toBeInTheDocument()
+      // Archived rows cannot be combined with an as-of view.
+      expect(screen.queryByRole("checkbox", { name: /show archived/i })).not.toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Clear" }))
+      await waitFor(() => expect(screen.queryByText(/Viewing as of/)).not.toBeInTheDocument())
+      await waitFor(() => expect(within(screen.getByRole("group", { name: "leads" })).getAllByRole("listitem")).toHaveLength(1))
+      expect(screen.getByLabelText("As of")).toHaveValue("")
+    })
+
+    it("viewer sees no End action", async () => {
+      setup([row()])
+      await mount(pm, false)
+      await screen.findByRole("group", { name: "leads" })
+      expect(screen.queryByRole("button", { name: /end relationship/i })).not.toBeInTheDocument()
+    })
   })
 })

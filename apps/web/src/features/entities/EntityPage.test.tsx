@@ -763,6 +763,50 @@ describe("EntityPage", () => {
       })
     })
 
+    it("temporal property shows and edits its validity", async () => {
+      const typed: NodeType = {
+        ...nodeType,
+        properties: [def("title", "Title", "short_text", { is_temporal: true }), def("motto", "Motto", "short_text", { display_order: 2 })],
+      }
+      const stored = node({
+        properties: {
+          title: {
+            id: "t1",
+            state: "value",
+            value: "Programme lead",
+            version: 1,
+            conformance: "ok",
+            validity: { from: { date: "2026-03-01", precision: "month" }, to: { status: "open" } },
+          },
+          motto: { id: "t2", state: "value", value: "Synthetic", version: 1, conformance: "ok" },
+        },
+      })
+      const user = userEvent.setup()
+      const fetchMock = setup("editor", (request) => (request.method === "PATCH" ? jsonResponse(stored) : withType(typed)(request)), stored)
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      const title = await screen.findByRole("group", { name: "Title" })
+      expect(title).toHaveTextContent("Programme lead")
+      expect(title).toHaveTextContent("Mar 2026 → open")
+      expect(screen.getByRole("group", { name: "Motto" })).not.toHaveTextContent("→")
+
+      await user.click(screen.getByRole("button", { name: /^edit$/i }))
+      const dates = within(screen.getByRole("group", { name: "Title validity" }))
+      expect(dates.getByRole("combobox", { name: "Start of Title validity" })).toHaveValue("date")
+      expect(dates.getByRole("combobox", { name: "Start precision of Title validity" })).toHaveValue("month")
+      expect(dates.getByRole("combobox", { name: "End of Title validity" })).toHaveValue("open")
+      expect(screen.queryByRole("group", { name: "Motto validity" })).not.toBeInTheDocument()
+      await user.selectOptions(dates.getByRole("combobox", { name: "End of Title validity" }), "date")
+      await user.type(dates.getByLabelText("End date of Title validity"), "2026-06-30")
+      await user.click(screen.getByRole("button", { name: /^save$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json()).toEqual({
+        mode: "active",
+        property_validity: {
+          title: { from: { date: "2026-03-01", precision: "month" }, to: { date: "2026-06-30", precision: "day" } },
+        },
+      })
+    })
+
     it("renders former member flag", async () => {
       const typed: NodeType = { ...nodeType, properties: [def("owner", "Owner", "user_ref"), def("lead", "Lead", "user_ref", { display_order: 2 })] }
       setup(

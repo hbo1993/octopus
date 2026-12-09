@@ -2,20 +2,8 @@ import type { Member, PropertyDef, PropertyValue } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { formatMoney } from "@/lib/currencies"
 
+import { formatDateValue } from "./dates"
 import { STATE_LABEL } from "./draft"
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-function formatDateValue(date: string, precision: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-  if (!m) return date
-  const [, y, mo, d] = m
-  const month = MONTHS[Number(mo) - 1] ?? mo
-  if (precision === "year") return y
-  if (precision === "quarter") return `Q${Math.floor((Number(mo) - 1) / 3) + 1} ${y}`
-  if (precision === "month") return `${month} ${y}`
-  return `${Number(d)} ${month} ${y}`
-}
 
 type Bound = { date?: string; precision?: string; status?: string }
 

@@ -123,9 +123,20 @@ _MESSAGES: Final = {
     "too_many_properties": "Too many properties.",
     "too_many_constraints": "Too many constraints.",
     "unknown_icon": "Icon is not in the curated icon set.",
+    "invalid_date": "Date or precision is invalid.",
+    "invalid_bound": "This bound is not allowed here.",
+    "range_order": "The start must not be after the end.",
 }
 _CUSTOM_CODES: Final = frozenset(
-    {"invalid_characters", "too_many_properties", "too_many_constraints", "unknown_icon"}
+    {
+        "invalid_characters",
+        "too_many_properties",
+        "too_many_constraints",
+        "unknown_icon",
+        "invalid_date",
+        "invalid_bound",
+        "range_order",
+    }
 )
 _SAFE_LOC: Final = re.compile(r"[A-Za-z0-9_.\-]{1,63}")
 

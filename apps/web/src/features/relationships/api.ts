@@ -8,6 +8,7 @@ import { graphKeys } from "@/features/graph/keys"
 import { workspaceKeys } from "@/features/workspaces/api"
 
 import { relationshipKeys } from "./keys"
+import type { Validity } from "./validity"
 
 export type NodeRelationship = components["schemas"]["NodeRelationshipOut"]
 export type Relationship = components["schemas"]["RelationshipOut"]
@@ -15,19 +16,23 @@ export interface RelationshipCreate {
   relationship_type_key: string
   source_id: string
   target_id: string
+  /** Omitted = unknown start, open end (the server's default). */
+  validity?: Validity
 }
 
 export { relationshipKeys } from "./keys"
 
-export function useNodeRelationships(workspaceId: string, nodeId: string, includeArchived = false) {
+/** The node's relationships; with `asOf` (YYYY-MM-DD) only those valid that day, each with `as_of_certainty`. */
+export function useNodeRelationships(workspaceId: string, nodeId: string, includeArchived = false, asOf?: string) {
+  const day = asOf || null
   return useQuery({
-    queryKey: relationshipKeys.list(workspaceId, nodeId, includeArchived),
+    queryKey: relationshipKeys.list(workspaceId, nodeId, includeArchived, day),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/relationships", {
           params: {
             path: { workspace_id: workspaceId, node_id: nodeId },
-            query: { include_archived: includeArchived },
+            query: { include_archived: includeArchived, ...(day ? { as_of: day } : {}) },
           },
         }),
       ),
@@ -73,12 +78,36 @@ export function useSetRelationshipArchived(workspaceId: string) {
   })
 }
 
+/** "It stopped being true": a dated end set in place (never a delete). Every list and graph view is refreshed. */
+export function useEndRelationship(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ relationship, validTo }: { relationship: { id: string; version: number }; validTo: { date: string; precision: string } }) =>
+      unwrap(
+        api.POST("/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/end", {
+          params: { path: { workspace_id: workspaceId, relationship_id: relationship.id } },
+          headers: ifMatch(relationship.version),
+          body: { valid_to: validTo as { date: string; precision: "day" | "month" | "quarter" | "year" } },
+        }),
+      ),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: relationshipKeys.all(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
+    },
+  })
+}
+
 const CODE_COPY: Record<string, string> = {
   endpoint_not_allowed: "This relationship type doesn't allow these two kinds of entity.",
   self_loop_not_allowed: "An entity can't be connected to itself with this relationship type.",
   node_archived: "One of these entities is archived. Restore it first.",
   relationship_type_archived: "This relationship type has been archived.",
   duplicate_relationship: "These entities are already connected this way.",
+  relationship_archived: "This relationship is archived. Restore it first.",
+  relationship_already_ended: "This relationship already has an end date.",
+  range_order: "A relationship can't end before it started.",
+  invalid_date: "Enter a valid date for the chosen precision.",
 }
 
 /** Inline message for a relationship 422, keyed by the server's machine-readable code. */

@@ -15,6 +15,8 @@ import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { relationshipErrorCode, relationshipErrorCopy, useCreateRelationship, type Relationship } from "./api"
 import { relationshipChoices, type Choice } from "./relationshipChoices"
 import { TypeChip } from "./TypeChip"
+import { draftOf, sameValidity, toValidity, validityProblem, type ValidityDraft } from "./validity"
+import { ValidityField } from "./ValidityField"
 
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -87,6 +89,9 @@ function ConnectForm({
   const [search, setSearch] = useState("")
   const [target, setTarget] = useState<ConnectEndpoint | null>(preset)
   const [chosen, setChosen] = useState<string | null>(null)
+  /** Defaults to Unknown → Open-ended: it holds now, the start is not known. */
+  const [validity, setValidity] = useState<ValidityDraft>(() => draftOf(null))
+  const [submitted, setSubmitted] = useState(false)
   const q = useDebounced(search, SEARCH_DEBOUNCE_MS)
   const results = useNodes(workspaceId, { type: null, q, includeArchived: false }, { enabled: !preset && !target && q.trim().length > 0 })
   const searchId = useId()
@@ -109,9 +114,16 @@ function ConnectForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!selected || create.isPending) return
+    setSubmitted(true)
+    if (!selected || create.isPending || validityProblem(validity)) return
     create.mutate(
-      { relationship_type_key: selected.typeKey, source_id: selected.sourceId, target_id: selected.targetId },
+      {
+        relationship_type_key: selected.typeKey,
+        source_id: selected.sourceId,
+        target_id: selected.targetId,
+        // Omitted = the server's default (unknown start, open end); only a changed validity is sent.
+        ...(sameValidity(validity, draftOf(null)) ? {} : { validity: toValidity(validity) }),
+      },
       {
         onSuccess: (relationship) => {
           toast.success("Relationship recorded")
@@ -256,6 +268,19 @@ function ConnectForm({
             </div>
           </fieldset>
         )
+      ) : null}
+
+      {target && choices.length > 0 ? (
+        <ValidityField
+          label="Validity"
+          value={validity}
+          onChange={(next) => {
+            setValidity(next)
+            create.reset()
+          }}
+          error={submitted ? validityProblem(validity) : undefined}
+          hint="When it was true. Unknown and Open-ended mean it holds now and its start is not known."
+        />
       ) : null}
 
       {error && !isApiError(error, "unauthenticated") ? (

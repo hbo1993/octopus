@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
-import { Archive, ArchiveRestore, Network, Plus } from "lucide-react"
-import { useMemo, useState } from "react"
+import { Archive, ArchiveRestore, CalendarX, Network, Plus } from "lucide-react"
+import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -18,12 +18,16 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { formatDateValue } from "@/features/entities/dates"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { Skeleton } from "@/components/ui/skeleton"
 
 import { relationshipErrorCopy, useNodeRelationships, useSetRelationshipArchived, type NodeRelationship } from "./api"
 import { ConnectDialog } from "./ConnectDialog"
+import { EndRelationshipDialog } from "./EndRelationshipDialog"
 import { TypeChip } from "./TypeChip"
+import { ValidityText } from "./ValidityText"
 
 export function RelationshipsSection({
   workspaceId,
@@ -36,13 +40,19 @@ export function RelationshipsSection({
 }) {
   const readOnly = node.lifecycle === "archived"
   const [showArchived, setShowArchived] = useState(false)
-  // An archived entity's relationships are hidden by the server; don't ask for archived rows then.
-  const includeArchived = showArchived && !readOnly
-  const query = useNodeRelationships(workspaceId, node.id, includeArchived)
+  /** "As of" day (YYYY-MM-DD) on business validity; "" = the current list. */
+  const [asOf, setAsOf] = useState("")
+  const asOfId = useId()
+  const viewingAsOf = Boolean(asOf) && !readOnly
+  // An archived entity's relationships are hidden by the server; don't ask for archived rows then. An as-of view
+  // lists active relationships only (the server rejects the combination).
+  const includeArchived = showArchived && !readOnly && !viewingAsOf
+  const query = useNodeRelationships(workspaceId, node.id, includeArchived, viewingAsOf ? asOf : undefined)
   const archive = useSetRelationshipArchived(workspaceId)
   const restore = useSetRelationshipArchived(workspaceId)
   const [connecting, setConnecting] = useState(false)
   const [pending, setPending] = useState<NodeRelationship | null>(null)
+  const [ending, setEnding] = useState<NodeRelationship | null>(null)
   const [restoreFailed, setRestoreFailed] = useState<{ row: NodeRelationship; error: unknown } | null>(null)
   const editable = canEdit && !readOnly
 
@@ -90,19 +100,38 @@ export function RelationshipsSection({
       </div>
 
       {readOnly ? null : (
-        <label className="flex w-fit items-center gap-2 text-sm text-muted-foreground">
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            checked={showArchived}
-            onChange={(e) => {
-              setShowArchived(e.target.checked)
-              setRestoreFailed(null)
-            }}
-          />
-          Show archived
-        </label>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <label htmlFor={asOfId}>As of</label>
+            <Input id={asOfId} type="date" className="h-8 w-44" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+          </div>
+          {viewingAsOf ? null : (
+            <label className="flex w-fit items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={showArchived}
+                onChange={(e) => {
+                  setShowArchived(e.target.checked)
+                  setRestoreFailed(null)
+                }}
+              />
+              Show archived
+            </label>
+          )}
+        </div>
       )}
+
+      {viewingAsOf ? (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span role="status">Viewing as of {formatDateValue(asOf, "day")}</span>
+            <Button size="sm" variant="outline" onClick={() => setAsOf("")}>
+              Clear
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {restoreFailed && !isApiError(restoreFailed.error, "unauthenticated") ? (
         <Alert variant="destructive" role="alert">
@@ -140,6 +169,10 @@ export function RelationshipsSection({
           <Network aria-hidden className="size-4" /> Relationships are hidden while this entity is archived — restore the entity to see
           them.
         </p>
+      ) : groups.length === 0 && viewingAsOf ? (
+        <p className="flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
+          <Network aria-hidden className="size-4" /> No recorded relationship was valid on {formatDateValue(asOf, "day")}.
+        </p>
       ) : groups.length === 0 ? (
         <p className="flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
           <Network aria-hidden className="size-4" /> No relationships recorded yet
@@ -163,6 +196,12 @@ export function RelationshipsSection({
                     </Link>
                     <span className="text-xs text-muted-foreground">{r.other.type.label}</span>
                     {r.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
+                    <ValidityText validity={r.validity} ended={r.ended} />
+                    {r.as_of_certainty === "possible" ? (
+                      <Badge variant="outline" title="Its dates are unknown or too coarse to tell whether it held that day.">
+                        Unknown dates
+                      </Badge>
+                    ) : null}
                     <span className="ml-auto flex items-center gap-1">
                       <Link
                         to="/w/$workspaceId/graph"
@@ -184,14 +223,27 @@ export function RelationshipsSection({
                           <ArchiveRestore aria-hidden /> Restore
                         </Button>
                       ) : editable ? (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Archive relationship with ${r.other.display_name}`}
-                          onClick={() => setPending(r)}
-                        >
-                          <Archive aria-hidden />
-                        </Button>
+                        <>
+                          {"date" in r.validity.to ? null : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`End relationship with ${r.other.display_name}`}
+                              title="End: it stopped being true"
+                              onClick={() => setEnding(r)}
+                            >
+                              <CalendarX aria-hidden />
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Archive relationship with ${r.other.display_name}`}
+                            onClick={() => setPending(r)}
+                          >
+                            <Archive aria-hidden />
+                          </Button>
+                        </>
                       ) : null}
                     </span>
                   </li>
@@ -203,6 +255,16 @@ export function RelationshipsSection({
       )}
 
       {editable && connecting ? <ConnectDialog workspaceId={workspaceId} from={node} open onOpenChange={setConnecting} /> : null}
+
+      {editable && ending ? (
+        <EndRelationshipDialog
+          workspaceId={workspaceId}
+          relationship={ending}
+          subjectName={node.display_name}
+          onClose={() => setEnding(null)}
+          onReload={() => void query.refetch()}
+        />
+      ) : null}
 
       <AlertDialog open={pending !== null} onOpenChange={(o) => {
           if (!o) {

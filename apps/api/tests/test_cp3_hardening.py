@@ -214,7 +214,7 @@ async def test_query_layer_enforces_bounds(env: Env) -> None:
 
 
 def test_create_relationship_command_validates_key() -> None:
-    ok = {"source_id": uuid.uuid4(), "target_id": uuid.uuid4()}
+    ok: dict[str, Any] = {"source_id": uuid.uuid4(), "target_id": uuid.uuid4()}
     for bad in ("Bad Key", "x" * 64, "1abc", "a-b", ""):
         with pytest.raises(ValidationError):
             CreateRelationship(relationship_type_key=bad, **ok)

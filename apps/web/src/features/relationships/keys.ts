@@ -4,6 +4,6 @@ import { workspaceKeys } from "@/features/workspaces/api"
 export const relationshipKeys = {
   all: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "node-relationships"] as const,
   forNode: (workspaceId: string, nodeId: string) => [...relationshipKeys.all(workspaceId), nodeId] as const,
-  list: (workspaceId: string, nodeId: string, includeArchived: boolean) =>
-    [...relationshipKeys.forNode(workspaceId, nodeId), { includeArchived }] as const,
+  list: (workspaceId: string, nodeId: string, includeArchived: boolean, asOf: string | null = null) =>
+    [...relationshipKeys.forNode(workspaceId, nodeId), { includeArchived, asOf }] as const,
 }

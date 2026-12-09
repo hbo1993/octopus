@@ -18,17 +18,9 @@ import { CURRENCY_CODES } from "@/lib/currencies"
 import { cn } from "@/lib/utils"
 import { PERSONAL_DATA_REMINDER } from "@/features/ontology/PropertyDefDialog"
 
-import { normalise, snapDate, STATE_LABEL, type Draft } from "./draft"
-
-const PRECISIONS = [
-  { value: "day", label: "Day" },
-  { value: "month", label: "Month" },
-  { value: "quarter", label: "Quarter" },
-  { value: "year", label: "Year" },
-] as const
-
-const NATIVE_SELECT =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:bg-input/30"
+import { DateRangeRows, DateWithPrecision } from "./DateRangeRows"
+import { BLANK_DATE, NATIVE_SELECT, type Bound, type DateValue } from "./dates"
+import { normalise, STATE_LABEL, type Draft } from "./draft"
 
 interface ControlProps {
   id: string
@@ -47,55 +39,6 @@ interface ControlProps {
 export interface MembersState {
   data?: readonly Member[]
   error?: boolean
-}
-
-type DateValue = { date: string; precision: string }
-type Bound = DateValue | { status: string }
-const BLANK_DATE: DateValue = { date: "", precision: "day" }
-
-function isDateBound(bound: Bound | undefined): bound is DateValue {
-  return bound !== undefined && "date" in bound
-}
-
-/** Date input plus precision select; snaps the date to the start of its period. */
-function DateWithPrecision({
-  value,
-  onChange,
-  dateProps,
-  precisionLabel,
-  describedBy,
-}: {
-  value: DateValue
-  onChange: (value: DateValue) => void
-  dateProps: Record<string, unknown>
-  precisionLabel: string
-  /** Hint and error ids of the field, so every part of a compound control announces the error. */
-  describedBy?: string
-}) {
-  return (
-    <>
-      <Input
-        {...dateProps}
-        type="date"
-        className="w-44"
-        value={value.date}
-        onChange={(e) => onChange({ date: snapDate(e.target.value, value.precision), precision: value.precision })}
-      />
-      <select
-        aria-label={precisionLabel}
-        aria-describedby={describedBy}
-        className={cn(NATIVE_SELECT, "w-32")}
-        value={value.precision}
-        onChange={(e) => onChange({ date: snapDate(value.date, e.target.value), precision: e.target.value })}
-      >
-        {PRECISIONS.map((p) => (
-          <option key={p.value} value={p.value}>
-            {p.label}
-          </option>
-        ))}
-      </select>
-    </>
-  )
 }
 
 /** Names for the member picker; the email is added only where two members share a display name. */
@@ -265,60 +208,17 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
       )
     case "date_range": {
       const r = (value as { from?: Bound; to?: Bound } | undefined) ?? {}
-      const from: Bound = r.from ?? BLANK_DATE
-      const to: Bound = r.to ?? BLANK_DATE
-      const set = (nextFrom: Bound, nextTo: Bound) => onChange(normalise({ state: "value", value: { from: nextFrom, to: nextTo } }))
-      const kindOf = (b: Bound) => (isDateBound(b) ? "date" : b.status)
-      const fromBound = (kind: string): Bound => (kind === "date" ? BLANK_DATE : { status: kind })
-      const row = (side: "Start" | "End", bound: Bound, kinds: { value: string; label: string }[], update: (b: Bound) => void, first: boolean) => (
-        <div className="flex flex-wrap items-center gap-2">
-          <span aria-hidden className="w-9 text-xs text-muted-foreground">
-            {side}
-          </span>
-          <select
-            {...(first ? common : { onBlur, "aria-invalid": invalid || undefined, "aria-describedby": describedBy })}
-            aria-label={`${side} of ${def.label}`}
-            className={cn(NATIVE_SELECT, "w-32")}
-            value={kindOf(bound)}
-            onChange={(e) => update(fromBound(e.target.value))}
-          >
-            {kinds.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-          {isDateBound(bound) ? (
-            <DateWithPrecision
-              value={bound}
-              onChange={update}
-              dateProps={{
-                "aria-label": `${side} date of ${def.label}`,
-                "aria-invalid": invalid || undefined,
-                "aria-describedby": describedBy,
-                onBlur,
-              }}
-              precisionLabel={`${side} precision of ${def.label}`}
-              describedBy={describedBy}
-            />
-          ) : null}
-        </div>
-      )
       return (
-        <div className="flex flex-col gap-2">
-          {row("Start", from, [{ value: "date", label: "Date" }, { value: "unknown", label: "Unknown" }], (b) => set(b, to), true)}
-          {row(
-            "End",
-            to,
-            [
-              { value: "date", label: "Date" },
-              { value: "open", label: "Open-ended" },
-              { value: "unknown", label: "Unknown" },
-            ],
-            (b) => set(from, b),
-            false,
-          )}
-        </div>
+        <DateRangeRows
+          from={r.from ?? BLANK_DATE}
+          to={r.to ?? BLANK_DATE}
+          onChange={(from, to) => onChange(normalise({ state: "value", value: { from, to } }))}
+          label={def.label}
+          firstProps={common}
+          invalid={invalid}
+          describedBy={describedBy}
+          onBlur={onBlur}
+        />
       )
     }
     case "user_ref": {

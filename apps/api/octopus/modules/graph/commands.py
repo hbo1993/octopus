@@ -31,6 +31,16 @@ validator, authorization from the command bus. Rules:
   may upgrade ``standard`` -> ``internal_only`` (audited as ``distribution``); the reverse is 403
   for every role and origin, before any write: it belongs to the manual-only administrator
   command ``governance.downgrade_distribution`` (DATA_MODEL section 12, deferred).
+* Temporal values (plan M1.4 decision 9): ``property_validity`` maps temporal property keys to
+  a ``Validity``. A key that is no property is ``unknown_property``, a non-temporal one
+  ``not_temporal``, and a validity with neither a value being written nor an active value
+  ``validity_without_value`` (all at ``["property_validity", key]``, before any write). On update
+  an omitted validity is copied from the current row; a changed validity alone supersedes the
+  value (same value, new validity), audited under the property key.
+* Relationship validity (decisions 3 and 6): create stores ``to_columns(validity)`` (omitted =
+  unknown -> open; audited as ``validity`` only when given). ``graph.end_relationship`` sets a
+  dated ``valid_to`` in place (audited as ``valid_to``): never a delete, the lifecycle stays
+  ``active`` so the relationship remains in history and in as-of views.
 """
 
 from __future__ import annotations
@@ -59,7 +69,18 @@ from octopus.modules.graph.schemas import (
     DisplayName,
     Distribution,
     Fingerprint,
+    PropertyValidities,
     RelationshipTypeKeyStr,
+)
+from octopus.modules.graph.validity import (
+    RANGE_ORDER_MSG,
+    VALIDITY_COLUMNS_SQL,
+    VALIDITY_PARAMS_SQL,
+    DateBound,
+    Validity,
+    ValidityCols,
+    cols_of,
+    to_columns,
 )
 from octopus.modules.ontology.compiler import (
     CompiledType,
@@ -67,6 +88,7 @@ from octopus.modules.ontology.compiler import (
     PropertyInputs,
     PropertyPatches,
     get_compiled,
+    period_end,
 )
 from octopus.platform.errors import (
     ConfirmationRequired,
@@ -88,6 +110,7 @@ class CreateNode(Command):
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str]())
     distribution: Distribution | None = None  # None = the node type's default
+    property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
     acknowledge_duplicates: bool = False
 
 
@@ -102,6 +125,7 @@ class UpdateNode(Command):
     mode: SaveMode = "active"
     aliases: Aliases | None = None  # None keeps the list; a list replaces it
     distribution: Distribution | None = None  # None keeps it; only an upgrade is accepted
+    property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
 
 
 class ArchiveNode(Command):
@@ -171,6 +195,7 @@ async def _member_ids(session: AsyncSession, ws: UUID, compiled: CompiledType) -
 class _Def:
     id: UUID
     distribution: str  # max(property_def default, node_type default); internal_only > standard
+    is_temporal: bool = False
 
 
 async def _defs(session: AsyncSession, ws: UUID, node_type_id: UUID) -> dict[str, _Def]:
@@ -178,7 +203,7 @@ async def _defs(session: AsyncSession, ws: UUID, node_type_id: UUID) -> dict[str
         await session.execute(
             text(
                 "SELECT pd.key, pd.id, "
-                "GREATEST(pd.distribution_default, nt.distribution_default)::text "
+                "GREATEST(pd.distribution_default, nt.distribution_default)::text, pd.is_temporal "
                 "FROM property_def pd JOIN node_type nt "
                 "ON nt.workspace_id = pd.workspace_id AND nt.id = pd.node_type_id "
                 "WHERE pd.workspace_id = :ws AND pd.node_type_id = :nt "
@@ -187,15 +212,47 @@ async def _defs(session: AsyncSession, ws: UUID, node_type_id: UUID) -> dict[str
             {"ws": ws, "nt": node_type_id},
         )
     ).all()
-    return {r[0]: _Def(r[1], r[2]) for r in rows}
+    return {r[0]: _Def(r[1], r[2], r[3]) for r in rows}
+
+
+def _validity_error(key: str, code: str, msg: str) -> dict[str, Any]:
+    return {"loc": ["property_validity", key], "code": code, "msg": msg}
+
+
+def _check_property_validity(
+    validity: dict[str, Validity],
+    defs: dict[str, _Def],
+    writing: dict[str, Any],
+    active: dict[str, Any],
+) -> None:
+    """Validity keys must be temporal definitions with a value (written now or active, not
+    cleared by this write). Call before any write; every error is reported."""
+    errors: list[dict[str, Any]] = []
+    for key in validity:
+        if key not in defs:
+            errors.append(_validity_error(key, "unknown_property", "Unknown property."))
+        elif not defs[key].is_temporal:
+            errors.append(
+                _validity_error(key, "not_temporal", "This property does not carry dates.")
+            )
+        elif (writing.get(key) is None) and (key in writing or key not in active):
+            errors.append(
+                _validity_error(
+                    key, "validity_without_value", "Dates need a value for this property."
+                )
+            )
+    if errors:
+        raise ValidationFailed(errors=errors)
 
 
 _INSERT_VALUE = text(
-    "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "
-    "value_state, value, lifecycle, version, distribution, created_by, updated_by, asserted_by) "
+    "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "  # noqa: S608
+    "value_state, value, lifecycle, version, distribution, created_by, updated_by, asserted_by, "
+    f"{VALIDITY_COLUMNS_SQL}) "
     "VALUES (:ws, :id, :def, :node, :node_type, :state, CAST(:value AS jsonb), "
     "CAST(:lifecycle AS claim_lifecycle), :version, "
-    "GREATEST(CAST(:dist AS distribution), CAST(:floor AS distribution)), :uid, :uid, :uid)"
+    "GREATEST(CAST(:dist AS distribution), CAST(:floor AS distribution)), :uid, :uid, :uid, "
+    f"{VALIDITY_PARAMS_SQL})"
 )
 
 
@@ -210,6 +267,7 @@ async def _insert_value(
     lifecycle: str = "active",
     version: int = 1,
     floor: str = "standard",
+    validity: ValidityCols | None = None,
 ) -> UUID:
     new_id = uuid4()
     await session.execute(
@@ -227,6 +285,7 @@ async def _insert_value(
             "dist": definition.distribution,
             "floor": floor,
             "uid": ctx.user_id,
+            **(validity or to_columns(None)).as_params(),
         },
     )
     return new_id
@@ -320,6 +379,7 @@ async def handle_create_node(
         )
     _check_alias_keys(*await _name_keys(session, cmd.display_name, cmd.aliases))
     defs = await _defs(session, ws, nt["id"])
+    _check_property_validity(cmd.property_validity, defs, dict(parsed), {})
     if not cmd.acknowledge_duplicates and (
         candidates := await find_possible_duplicates(
             session, ws, nt["id"], [cmd.display_name, *cmd.aliases]
@@ -352,7 +412,15 @@ async def handle_create_node(
     )
     for key, value in sorted(parsed.items()):
         assert value is not None  # create inputs cannot be None
-        await _insert_value(session, ctx, node_id, nt["id"], defs[key], value.model_dump())
+        await _insert_value(
+            session,
+            ctx,
+            node_id,
+            nt["id"],
+            defs[key],
+            value.model_dump(),
+            validity=to_columns(cmd.property_validity.get(key)),
+        )
     await _insert_aliases(session, ctx, node_id, cmd.aliases)
     return CommandResult(
         value=await fetch_node(session, ws, node_id),
@@ -399,6 +467,8 @@ async def _active_values(
                 text(
                     "SELECT pv.id, pv.property_def_id, pv.value_state, pv.value, pv.version, "
                     "pv.distribution::text AS distribution, "
+                    "pv.valid_from, pv.valid_from_precision, pv.valid_from_status, "
+                    "pv.valid_to, pv.valid_to_precision, pv.valid_to_status, "
                     "pd.key FROM property_value pv JOIN property_def pd "
                     "ON pd.workspace_id = pv.workspace_id AND pd.id = pv.property_def_id "
                     "WHERE pv.workspace_id = :ws AND pv.node_id = :n AND pv.lifecycle = 'active' "
@@ -422,21 +492,35 @@ async def _apply(
     current: dict[str, Any] | None,
     wanted: Parsed | None,
     definition: _Def,
+    validity: Validity | None = None,
 ) -> bool:
-    """Apply one property change; returns True if anything changed."""
+    """Apply one property change; returns True if anything changed.
+
+    For a temporal definition the validity is part of the claim: ``validity=None`` keeps the
+    current row's (unknown -> open for a new row); a different validity with the same value
+    still supersedes. Non-temporal values keep the column defaults."""
     if wanted is None:  # clear to unknown
         if current is None:
             return False
         await _set_lifecycle(session, ctx, current["id"], "archived", None)
         return True
+    if not definition.is_temporal:
+        new_cols = to_columns(None)
+    elif validity is not None:
+        new_cols = to_columns(validity)
+    else:
+        new_cols = cols_of(current) if current is not None else to_columns(None)
     if (
         current is not None
         and current["value_state"] == wanted["state"]
         and _same(wanted["state"], current["value"], wanted.get("value"))
+        and (not definition.is_temporal or cols_of(current) == new_cols)
     ):
         return False
     if current is None:
-        await _insert_value(session, ctx, node_id, node_type_id, definition, wanted)
+        await _insert_value(
+            session, ctx, node_id, node_type_id, definition, wanted, validity=new_cols
+        )
         return True
     # Supersede. The active-row unique index and the superseded<->superseded_by_id CHECK/FK
     # cannot both hold at once, so: insert the new row parked as archived, retire the old row
@@ -451,6 +535,7 @@ async def _apply(
         lifecycle="archived",
         version=current["version"] + 1,
         floor=current["distribution"],
+        validity=new_cols,
     )
     await _set_lifecycle(session, ctx, current["id"], "superseded", new_id)
     await _set_lifecycle(session, ctx, new_id, "active", None)
@@ -530,11 +615,15 @@ async def handle_update_node(
                     ]
                 )
     defs = await _defs(session, ws, node["node_type_id"])
+    _check_property_validity(cmd.property_validity, defs, dict(parsed), active)
 
     changed: list[str] = []
-    for key in sorted(parsed):
-        value = parsed[key]
-        wanted = None if value is None else value.model_dump()
+    for key in sorted(set(parsed) | set(cmd.property_validity)):
+        if key in parsed:
+            value = parsed[key]
+            wanted = None if value is None else value.model_dump()
+        else:  # validity alone: the same value, re-asserted with new dates
+            wanted = {"state": active[key]["value_state"], "value": active[key]["value"]}
         if await _apply(
             session,
             ctx,
@@ -544,6 +633,7 @@ async def handle_update_node(
             active.get(key),
             wanted,
             defs[key],
+            cmd.property_validity.get(key),
         ):
             changed.append(key)
             if wanted is None:
@@ -797,6 +887,16 @@ class CreateRelationship(Command):
     relationship_type_key: RelationshipTypeKeyStr
     source_id: UUID
     target_id: UUID
+    validity: Validity | None = None  # None = unknown start, open end
+
+
+class EndRelationship(Command):
+    """It stopped being true: a dated end set in place (never a delete or an archive)."""
+
+    name: ClassVar[str] = "graph.end_relationship"
+    relationship_id: UUID
+    expected_version: int
+    valid_to: DateBound
 
 
 class ArchiveRelationship(Command):
@@ -949,9 +1049,10 @@ async def handle_create_relationship(
     rel_id = uuid4()
     await _write_unique(
         session,
-        "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "
-        "target_id, distribution, created_by, updated_by, asserted_by) "
-        "VALUES (:ws, :id, :rt, :s, :t, CAST(:dist AS distribution), :uid, :uid, :uid)",
+        "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
+        f"target_id, distribution, created_by, updated_by, asserted_by, {VALIDITY_COLUMNS_SQL}) "
+        "VALUES (:ws, :id, :rt, :s, :t, CAST(:dist AS distribution), :uid, :uid, :uid, "
+        f"{VALIDITY_PARAMS_SQL})",
         {
             "ws": ws,
             "id": rel_id,
@@ -960,13 +1061,77 @@ async def handle_create_relationship(
             "t": target,
             "dist": rt["distribution"],
             "uid": ctx.user_id,
+            **to_columns(cmd.validity).as_params(),
         },
         (rt["id"], source, target, None),
     )
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),
         target_ids=[rel_id],
-        field_keys=[],
+        field_keys=["validity"] if cmd.validity is not None else [],
+    )
+
+
+async def handle_end_relationship(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: EndRelationship
+) -> CommandResult:
+    """Set a dated end on an active relationship whose end is not yet known.
+
+    The row is locked ``FOR UPDATE`` (version check, then state, then order against the stored
+    start). An already known end is ``relationship_already_ended`` (a correction is an edit, not
+    a second end); an archived relationship is ``relationship_archived``. Unknown -> dated and
+    open -> dated are both accepted. ``valid_to`` is stored as its period's last day."""
+    ws = _ws(ctx)
+    row = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, lifecycle, version, valid_from, valid_from_status, "
+                    "valid_to_status FROM relationship "
+                    "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                ),
+                {"ws": ws, "id": cmd.relationship_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    if row["version"] != cmd.expected_version:
+        raise VersionConflict(current_version=row["version"])
+    if row["lifecycle"] == "archived":
+        raise ValidationFailed("Relationship is archived", code="relationship_archived")
+    if row["valid_to_status"] == "known":
+        raise ValidationFailed(
+            "This relationship already has an end; correct it instead",
+            code="relationship_already_ended",
+        )
+    end = period_end(cmd.valid_to.date, cmd.valid_to.precision)
+    if row["valid_from_status"] == "known" and row["valid_from"] > end:
+        raise ValidationFailed(
+            RANGE_ORDER_MSG,
+            code="range_order",
+            errors=[{"loc": ["body", "valid_to"], "code": "range_order", "msg": RANGE_ORDER_MSG}],
+        )
+    await session.execute(
+        text(
+            "UPDATE relationship SET valid_to = :end, valid_to_precision = :precision, "
+            "valid_to_status = 'known', version = version + 1, updated_at = now(), "
+            "updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+        ),
+        {
+            "end": end,
+            "precision": cmd.valid_to.precision,
+            "uid": ctx.user_id,
+            "ws": ws,
+            "id": cmd.relationship_id,
+        },
+    )
+    return CommandResult(
+        value=await fetch_relationship(session, ws, cmd.relationship_id),
+        target_ids=[cmd.relationship_id],
+        field_keys=["valid_to"],
     )
 
 

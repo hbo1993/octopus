@@ -405,6 +405,15 @@
             "description": "Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.",
             "title": "Properties",
             "type": "object"
+          },
+          "property_validity": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Validity"
+            },
+            "description": "Validity of temporal property values, keyed by property key (at most 100). A key that is not a temporal property of the type is `not_temporal` (`unknown_property` when it is no property at all); a validity without a value being written and without an active value is `validity_without_value`. On update an omitted validity is kept; a changed validity alone supersedes the value. Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{\"status\": \"unknown\"}`; `to` is a dated bound, `{\"status\": \"open\"}` (still holds) or `{\"status\": \"unknown\"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`.",
+            "maxProperties": 100,
+            "title": "Property Validity",
+            "type": "object"
           }
         },
         "required": [
@@ -535,6 +544,17 @@
             "format": "uuid",
             "title": "Target Id",
             "type": "string"
+          },
+          "validity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Validity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted = unknown start, open end. Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{\"status\": \"unknown\"}`; `to` is a dated bound, `{\"status\": \"open\"}` (still holds) or `{\"status\": \"unknown\"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`."
           }
         },
         "required": [
@@ -755,6 +775,33 @@
         "title": "CreateWorkspaceIn",
         "type": "object"
       },
+      "DateBound": {
+        "additionalProperties": false,
+        "description": "A known bound: the first day of its period and the period's precision.",
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "precision": {
+            "enum": [
+              "day",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Precision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "precision"
+        ],
+        "title": "DateBound",
+        "type": "object"
+      },
       "DeleteNodeIn": {
         "additionalProperties": false,
         "properties": {
@@ -869,6 +916,20 @@
         "title": "EmptyInput",
         "type": "object"
       },
+      "EndRelationshipIn": {
+        "additionalProperties": false,
+        "properties": {
+          "valid_to": {
+            "$ref": "#/components/schemas/DateBound",
+            "description": "The day or period in which the relationship stopped being true. Always dated: an unknown end is already the meaning of `to: unknown`. Before the start is `range_order`; an already known end is `relationship_already_ended` (correct it instead)."
+          }
+        },
+        "required": [
+          "valid_to"
+        ],
+        "title": "EndRelationshipIn",
+        "type": "object"
+      },
       "EndpointRef": {
         "properties": {
           "display_name": {
@@ -918,7 +979,7 @@
         "type": "object"
       },
       "GraphEdges": {
-        "description": "Active relationships whose both endpoints are among the requested (active) node IDs.",
+        "description": "Active, not ended relationships whose both endpoints are among the requested (active)\nnode IDs.",
         "properties": {
           "edges": {
             "items": {
@@ -1324,6 +1385,22 @@
       },
       "NodeRelationshipOut": {
         "properties": {
+          "as_of_certainty": {
+            "anyOf": [
+              {
+                "enum": [
+                  "definite",
+                  "possible"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present only on an `as_of` list: `definite`, or `possible` when the row relies on an unknown bound or `as_of` falls inside a coarse bound's own period.",
+            "title": "As Of Certainty"
+          },
           "direction": {
             "enum": [
               "outgoing",
@@ -1332,6 +1409,11 @@
             ],
             "title": "Direction",
             "type": "string"
+          },
+          "ended": {
+            "description": "True when the validity has a known end before today (database date, UTC). The relationship stays `active`: it is history, shown in as-of views and hidden on the graph canvas.",
+            "title": "Ended",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -1352,6 +1434,9 @@
           "relationship_type": {
             "$ref": "#/components/schemas/RelationshipTypeKey"
           },
+          "validity": {
+            "$ref": "#/components/schemas/Validity"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -1364,7 +1449,9 @@
           "direction",
           "other",
           "lifecycle",
-          "version"
+          "version",
+          "validity",
+          "ended"
         ],
         "title": "NodeRelationshipOut",
         "type": "object"
@@ -1588,6 +1675,21 @@
           "state"
         ],
         "title": "NoneInput",
+        "type": "object"
+      },
+      "OpenBound": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "open",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "OpenBound",
         "type": "object"
       },
       "OptionIn": {
@@ -1838,6 +1940,17 @@
             "title": "State",
             "type": "string"
           },
+          "validity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Validity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present only for a temporal property (`is_temporal`). Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{\"status\": \"unknown\"}`; `to` is a dated bound, `{\"status\": \"open\"}` (still holds) or `{\"status\": \"unknown\"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`."
+          },
           "value": {
             "description": "Present only when state is `value`. A `user_ref` value is a lowercase UUID string (uppercase input is rejected with `invalid_format`).",
             "title": "Value"
@@ -1865,6 +1978,11 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "ended": {
+            "description": "True when the validity has a known end before today (database date, UTC). The relationship stays `active`: it is history, shown in as-of views and hidden on the graph canvas.",
+            "title": "Ended",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -1897,6 +2015,9 @@
             "title": "Updated At",
             "type": "string"
           },
+          "validity": {
+            "$ref": "#/components/schemas/Validity"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -1911,6 +2032,8 @@
           "label_from_target",
           "lifecycle",
           "version",
+          "validity",
+          "ended",
           "claim",
           "created_at",
           "updated_at"
@@ -2209,6 +2332,21 @@
         "title": "TypeRef",
         "type": "object"
       },
+      "UnknownBound": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "unknown",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "UnknownBound",
+        "type": "object"
+      },
       "UpdateNodeIn": {
         "additionalProperties": false,
         "description": "Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep.",
@@ -2301,6 +2439,15 @@
             },
             "description": "Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.",
             "title": "Properties",
+            "type": "object"
+          },
+          "property_validity": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Validity"
+            },
+            "description": "Validity of temporal property values, keyed by property key (at most 100). A key that is not a temporal property of the type is `not_temporal` (`unknown_property` when it is no property at all); a validity without a value being written and without an active value is `validity_without_value`. On update an omitted validity is kept; a changed validity alone supersedes the value. Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{\"status\": \"unknown\"}`; `to` is a dated bound, `{\"status\": \"open\"}` (still holds) or `{\"status\": \"unknown\"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`.",
+            "maxProperties": 100,
+            "title": "Property Validity",
             "type": "object"
           }
         },
@@ -2835,6 +2982,43 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Validity": {
+        "additionalProperties": false,
+        "description": "Business validity of a claim. ``to`` is shown as the first day of its period.",
+        "properties": {
+          "from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateBound"
+              },
+              {
+                "$ref": "#/components/schemas/UnknownBound"
+              }
+            ],
+            "title": "From"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateBound"
+              },
+              {
+                "$ref": "#/components/schemas/OpenBound"
+              },
+              {
+                "$ref": "#/components/schemas/UnknownBound"
+              }
+            ],
+            "title": "To"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "Validity",
         "type": "object"
       },
       "ValueInput": {
@@ -4526,6 +4710,25 @@
               "title": "Include Archived",
               "type": "boolean"
             }
+          },
+          {
+            "description": "One ISO day. Lists the active relationships whose business validity contains it, each with `as_of_certainty`. Rows with unknown bounds are included as `possible`. Not combinable with `include_archived` (`as_of_excludes_archived`).",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One ISO day. Lists the active relationships whose business validity contains it, each with `as_of_certainty`. Rows with unknown bounds are included as `possible`. Not combinable with `include_archived` (`as_of_excludes_archived`).",
+              "title": "As Of"
+            }
           }
         ],
         "responses": {
@@ -5044,6 +5247,70 @@
           }
         },
         "summary": "Archive Relationship",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/end": {
+      "post": {
+        "description": "It stopped being true: sets the validity's end in place. Not a delete and not an archive:\nthe relationship stays active, in history and in as-of views.",
+        "operationId": "end_relationship_api_v1_workspaces__workspace_id__relationships__relationship_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndRelationshipIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Relationship",
         "tags": [
           "graph"
         ]
