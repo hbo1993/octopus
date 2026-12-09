@@ -130,9 +130,18 @@ def test_errors_never_echo_values() -> None:
 
 def test_errors_never_echo_values_even_for_unknown_keys() -> None:
     compiled = compile_validator(TYPE_ID, [_spec("p", "short_text")])
+    value = "ZZ-distinct-value-731"
+    key = "zz_distinct_key_731"
     with pytest.raises(ValidationFailed) as exc:
-        compiled.validate_inputs({"p": {"state": "value", "value": 5}, "zz": None})
-    assert "5" not in str(exc.value.extra["errors"][0]["msg"])
+        compiled.validate_inputs(
+            {"p": {"state": "value", "value": 5}, key: {"state": "value", "value": value}}
+        )
+    errors = exc.value.extra["errors"]
+    assert {e["code"] for e in errors} == {"invalid_type", "unknown_property"}
+    for e in errors:
+        assert set(e) == {"loc", "code", "msg"}
+    assert value not in str(errors)
+    assert key not in str(errors[0]) or errors[0]["loc"][1] == key  # values never; keys only in loc
 
 
 _OPTS = [
@@ -260,7 +269,56 @@ async def test_get_compiled_skips_deprecated_defs_and_reads_options(owner_db: Ow
         )
     async with workspace_session(ws, user) as s:
         compiled = await get_compiled(s, ws, nt)
-    assert OptionSpec.model_validate(_OPTS[0]).key == "a"
+    assert compiled.keys == {"title", "role"}
+    assert "gone" not in compiled.keys
+    assert isinstance(OptionSpec.model_validate(_OPTS[0]), OptionSpec)
+    props = compiled.json_schema()["properties"]
+    assert props["role"]["title"] == "Role"
     compiled.validate_inputs({"role": {"state": "value", "value": "a"}})
     with pytest.raises(ValidationFailed):
         compiled.validate_inputs({"gone": {"state": "value", "value": "x"}})
+
+
+def test_json_schema_per_mode() -> None:
+    compiled = compile_validator(
+        TYPE_ID,
+        [
+            _spec("title", "short_text", required_for_complete=True),
+            _spec("score", "percentage"),
+            _spec("kind", "single_select", options=_OPTS),
+            _spec("tags", "multi_select", options=_OPTS),
+            _spec("start", "date"),
+            _spec("site", "url"),
+            _spec("active", "boolean"),
+        ],
+    )
+    draft, complete = compiled.json_schema("draft"), compiled.json_schema("complete")
+    assert set(draft["properties"]) == {"title", "score", "kind", "tags", "start", "site", "active"}
+    assert not draft.get("required")
+    assert complete["required"] == ["title"]
+
+    def value_schema(schema: dict[str, Any], key: str) -> dict[str, Any]:
+        node = schema["properties"][key]
+        if "anyOf" in node:
+            node = next(n for n in node["anyOf"] if "discriminator" in n)
+        ref = node["discriminator"]["mapping"]["value"]
+        return schema["$defs"][ref.rsplit("/", 1)[1]]["properties"]["value"]
+
+    assert value_schema(draft, "title")["maxLength"] == 500
+    assert value_schema(draft, "score")["pattern"] == "^-?[0-9]+(\\.[0-9]+)?$"
+    assert value_schema(draft, "kind")["enum"] == ["a"]
+    assert value_schema(draft, "tags")["type"] == "array"
+    assert value_schema(draft, "start")["required"] == ["date", "precision"]
+    assert value_schema(draft, "site")["format"] == "uri"
+    assert value_schema(draft, "active")["type"] == "boolean"
+
+
+def test_complete_mode_requires_required_properties() -> None:
+    compiled = compile_validator(
+        TYPE_ID, [_spec("title", "short_text", required_for_complete=True)]
+    )
+    compiled.validate_inputs({})
+    with pytest.raises(ValidationFailed) as exc:
+        compiled.validate_inputs({}, mode="complete")
+    assert exc.value.extra["errors"][0]["code"] == "required"
+    compiled.validate_inputs({"title": {"state": "none"}}, mode="complete")

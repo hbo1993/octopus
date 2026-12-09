@@ -1531,5 +1531,58 @@
   },
   "valid": false,
   "code": "invalid_type"
+ },
+ {
+  "datatype": "number",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "١٢"
+  },
+  "valid": false,
+  "code": "invalid_format"
+ },
+ {
+  "datatype": "number",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "11111111111111111111111111111111111111111"
+  },
+  "valid": false,
+  "code": "too_long"
+ },
+ {
+  "datatype": "percentage",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "١٢"
+  },
+  "valid": false,
+  "code": "invalid_format"
+ },
+ {
+  "datatype": "percentage",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "11111111111111111111111111111111111111111"
+  },
+  "valid": false,
+  "code": "too_long"
+ },
+ {
+  "datatype": "date",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "date": "٢٠٢٦-٠٢-١٥",
+    "precision": "day"
+   }
+  },
+  "valid": false,
+  "code": "invalid_date"
  }
 ]

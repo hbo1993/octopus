@@ -17,7 +17,18 @@ from typing import Annotated, Any, Final, Literal, cast
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    WithJsonSchema,
+    create_model,
+)
+from pydantic_core import PydanticCustomError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,10 +48,11 @@ Datatype = Literal[
 ]
 DEFAULT_MAX_LENGTH: Final = {"short_text": 500, "long_text": 20000}
 MAX_URL_LENGTH: Final = 2048
+MAX_DECIMAL_LENGTH: Final = 40
 CACHE_SIZE: Final = 256
 
-_DECIMAL_RE: Final = re.compile(r"^-?\d+(\.\d+)?$")
-_DATE_RE: Final = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
+_DATE_RE: Final = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _PRECISIONS: Final = ("day", "month", "quarter", "year")
 _QUARTER_MONTHS: Final = (1, 4, 7, 10)
 
@@ -99,6 +111,8 @@ class _Ctx:
 def _decimal(value: Any) -> tuple[Decimal | None, str | None]:
     if not isinstance(value, str):
         return None, "invalid_type"
+    if len(value) > MAX_DECIMAL_LENGTH:
+        return None, "too_long"
     if not _DECIMAL_RE.fullmatch(value):
         return None, "invalid_format"
     return Decimal(value), None
@@ -229,6 +243,7 @@ _CHECKERS: Final[dict[str, Checker]] = {
 
 _MESSAGES: Final = {
     "unknown_property": "Property is not defined for this type.",
+    "required": "Property is required.",
     "invalid_input": "Input must be an object with state value, empty or none.",
     "invalid_type": "Value has the wrong type.",
     "invalid_format": "Value is not in the canonical format.",
@@ -246,55 +261,125 @@ def _error(loc: list[str], code: str) -> dict[str, Any]:
     return {"loc": ["properties", *loc], "code": code, "msg": _MESSAGES.get(code, code)}
 
 
+Mode = Literal["draft", "complete"]
+_Parsed = ValueInput | EmptyInput | NoneInput
+
+
+def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
+    """JSON Schema of the canonical value encoding for a datatype (documentation only)."""
+    c = spec.constraints
+    dt = spec.datatype
+    if dt in ("short_text", "long_text"):
+        limit = c.get("max_length", DEFAULT_MAX_LENGTH[dt])
+        return {"type": "string", "maxLength": limit}
+    if dt in ("number", "percentage"):
+        return {"type": "string", "pattern": _DECIMAL_RE.pattern, "maxLength": MAX_DECIMAL_LENGTH}
+    if dt == "boolean":
+        return {"type": "boolean"}
+    if dt == "date":
+        return {
+            "type": "object",
+            "properties": {
+                "date": {"type": "string", "pattern": _DATE_RE.pattern},
+                "precision": {"enum": list(_PRECISIONS)},
+            },
+            "required": ["date", "precision"],
+            "additionalProperties": False,
+        }
+    keys = [o.key for o in spec.options if not o.deprecated]
+    if dt == "single_select":
+        return {"type": "string", "enum": keys}
+    if dt == "multi_select":
+        return {"type": "array", "items": {"type": "string", "enum": keys}, "uniqueItems": True}
+    return {"type": "string", "format": "uri", "maxLength": MAX_URL_LENGTH}
+
+
+def _field_validator(spec: PropertyDefSpec, options: Mapping[str, OptionSpec]) -> Any:
+    checker = _CHECKERS[spec.datatype]
+
+    def check(parsed: Any, info: ValidationInfo) -> Any:
+        if isinstance(parsed, ValueInput):
+            context = cast("dict[str, Any]", info.context or {})
+            existing = cast("Mapping[str, Any]", context.get("existing") or {})
+            code = checker(parsed.value, spec.constraints, _Ctx(options, existing.get(spec.key)))
+            if code is not None:
+                raise PydanticCustomError(code, _MESSAGES.get(code, code))  # pyright: ignore[reportArgumentType]
+        return parsed
+
+    return AfterValidator(check)
+
+
+def _build_model(spec_list: Sequence[PropertyDefSpec], mode: Mode) -> type[BaseModel]:
+    fields: dict[str, Any] = {}
+    for i, spec in enumerate(spec_list):
+        value_model = create_model(
+            f"Value{i}",
+            __base__=ValueInput,
+            value=(Annotated[Any, WithJsonSchema(_value_schema(spec))], ...),
+        )
+        union: Any = Annotated[
+            value_model | EmptyInput | NoneInput,  # pyright: ignore[reportGeneralTypeIssues]
+            Field(discriminator="state"),
+            _field_validator(spec, {o.key: o for o in spec.options}),
+        ]
+        info = Field(alias=spec.key, title=spec.label, description=spec.datatype)
+        if mode == "complete" and spec.required_for_complete:
+            fields[f"f{i}"] = (union, info)
+        else:
+            fields[f"f{i}"] = (
+                union | None,
+                Field(None, alias=spec.key, title=spec.label, description=spec.datatype),
+            )
+    return create_model(
+        f"Properties_{mode}",
+        __config__=ConfigDict(extra="forbid", populate_by_name=False),
+        **fields,
+    )
+
+
 class CompiledType:
     def __init__(self, node_type_id: UUID, defs: Sequence[PropertyDefSpec]) -> None:
         self.node_type_id = node_type_id
         self._defs: dict[str, PropertyDefSpec] = {d.key: d for d in defs if d.deprecated_at is None}
-        self._options: dict[str, dict[str, OptionSpec]] = {
-            d.key: {o.key: o for o in d.options} for d in self._defs.values()
-        }
         self.required_keys: frozenset[str] = frozenset(
             d.key for d in self._defs.values() if d.required_for_complete
         )
+        active = list(self._defs.values())
+        self._models: dict[str, type[BaseModel]] = {
+            "draft": _build_model(active, "draft"),
+            "complete": _build_model(active, "complete"),
+        }
+        self._field_of = {d.key: f"f{i}" for i, d in enumerate(active)}
 
     @property
     def keys(self) -> frozenset[str]:
         return frozenset(self._defs)
+
+    def json_schema(self, mode: Mode = "draft") -> dict[str, Any]:
+        """JSON Schema of the properties object (for AI describe_type and API docs)."""
+        return self._models[mode].model_json_schema(by_alias=True)
 
     def validate_inputs(
         self,
         inputs: Mapping[str, Any],
         *,
         existing: Mapping[str, Any] | None = None,
-    ) -> dict[str, ValueInput | EmptyInput | NoneInput | None]:
+        mode: Mode = "draft",
+    ) -> dict[str, _Parsed | None]:
         """Validate inputs keyed by property key. ``None`` means clear to unknown.
 
         ``existing`` maps keys to their current JSON values; an unchanged deprecated option
         passes. Raises ValidationFailed with all errors (location and code, never values).
         """
-        errors: list[dict[str, Any]] = []
-        out: dict[str, ValueInput | EmptyInput | NoneInput | None] = {}
-        for key, raw in inputs.items():
-            spec = self._defs.get(key)
-            if spec is None:
-                errors.append(_error([key], "unknown_property"))
-                continue
-            if raw is None:
-                out[key] = None
-                continue
-            try:
-                parsed = _INPUT_ADAPTER.validate_python(raw)
-            except ValidationError:
-                errors.append(_error([key], "invalid_input"))
-                continue
-            out[key] = parsed
-            if isinstance(parsed, ValueInput):
-                ctx = _Ctx(self._options[key], (existing or {}).get(key))
-                code = _CHECKERS[spec.datatype](parsed.value, spec.constraints, ctx)
-                if code is not None:
-                    errors.append(_error([key, "value"], code))
-        if errors:
-            raise ValidationFailed(errors=errors)
+        try:
+            model = self._models[mode].model_validate(
+                dict(inputs), context={"existing": existing or {}}
+            )
+        except ValidationError as exc:
+            raise ValidationFailed(errors=_translate(exc)) from None
+        out: dict[str, _Parsed | None] = {}
+        for key in inputs:
+            out[key] = getattr(model, self._field_of[key])
         return out
 
     def is_complete(self, active: Mapping[str, Any]) -> bool:
@@ -304,6 +389,28 @@ class CompiledType:
         dict with ``"state"``). A missing key is unknown, which does not count as an answer.
         """
         return all(key in active for key in self.required_keys)
+
+
+def _translate(exc: ValidationError) -> list[dict[str, Any]]:
+    """Reduce pydantic errors to loc/code/msg. Never copies ``input`` or ``ctx``."""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, ...]] = set()
+    for err in exc.errors(include_input=False, include_context=False, include_url=False):
+        loc = [str(part) for part in err["loc"]]
+        kind = err["type"]
+        if kind in _MESSAGES and kind not in ("required", "invalid_input", "unknown_property"):
+            code, where = kind, [loc[0], "value"]
+        elif kind == "extra_forbidden" and len(loc) == 1:
+            code, where = "unknown_property", [loc[0]]
+        elif kind == "missing" and len(loc) == 1:
+            code, where = "required", [loc[0]]
+        else:
+            code, where = "invalid_input", [loc[0]]
+        if tuple(where) in seen:
+            continue
+        seen.add(tuple(where))
+        out.append(_error(where, code))
+    return out
 
 
 def compile_validator(node_type_id: UUID, defs: Sequence[PropertyDefSpec]) -> CompiledType:
