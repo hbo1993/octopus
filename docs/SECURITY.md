@@ -150,6 +150,13 @@ flowchart LR
 - Provider-side retention depends on contract terms (U3).
 - The direct-execution allowlist is the main injection-sensitive surface; keep it small and evaluated.
 
+## 12a. CP2 review fixes (API)
+- **Log hygiene:** every SQLAlchemy engine uses `hide_parameters=True`, so bound parameters (personal data) never reach error text or logs.
+- **Input hygiene:** C0 control characters and lone surrogates are rejected (`invalid_characters`, 422) in names, labels, descriptions, option labels, text values and search/filter parameters; PostgreSQL would otherwise answer 500 for NUL.
+- **Size limits:** request bodies are capped at 256 KiB (413 Problem Details, `validation_failed`, detail "Request body too large", enforced on Content-Length and on received bytes); `properties` maps at 100 entries, property-definition `constraints` at 5 keys.
+- **No echo:** request-validation errors carry a stable code and a fixed message only; location segments longer than 63 characters or not plain are replaced by `<key>`; constraint names are not echoed.
+- **Integrity:** a property value's definition must belong to its node's type (composite FKs, migration 0005).
+
 ## 13. CP1 security review — deferred items
 Fixed in CP1: stale role in governance commands (M1), membership-aware RLS (M2), fail-closed environment guards (M3), `email_verified` enforcement (M4), session replacement on login (L1), query-string-free access logs (L5), generic 500 Problem Details (L6). Deliberately deferred, to be scheduled before any non-local deployment:
 - **L3** — rate limiting for `/auth/*` and write endpoints (per user and per workspace).

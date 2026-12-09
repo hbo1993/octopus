@@ -345,6 +345,7 @@ Each definition row has `version` for optimistic concurrency. Every committed de
 | url | `"https://…"` | http/https only, no rendering of remote content |
 | user_ref | `"<user uuid>"` | member at write time; former members retained |
 
+- **Write hygiene (CP2 review).** `number`/`percentage` strings are stored canonical (no leading zeros, no trailing fractional zeros, `-0` becomes `0`), so `"1.0"` and `"1"` are the same value. A `value` state with `""`/whitespace-only text, an empty URL or `[]` is rejected with `use_empty_state` (send `empty`). Text values and labels reject C0 control characters and lone surrogates (`invalid_characters`); only `long_text` values and descriptions allow TAB, LF and CR. URLs with userinfo (`user:pass@`) are rejected.
 - **Unknown, empty and explicit none** (`property_value.value_state`):
   - unknown = **no active row** (the default; never stored as a sentinel)
   - `empty` = known to be blank (for example, no selected options)
@@ -405,6 +406,9 @@ CREATE TABLE node_alias (workspace_id, id, node_id, alias text NOT NULL, is_pers
 CREATE TABLE property_value (
   workspace_id, id, property_def_id uuid NOT NULL,
   node_id uuid, relationship_id uuid,                    -- exclusive arc: owner
+  node_type_id uuid,                                     -- CP2 (migration 0005): NOT NULL while node_id is the only owner; composite FKs
+                                                         -- (workspace_id, node_id, node_type_id) -> node and (workspace_id, property_def_id, node_type_id)
+                                                         -- -> property_def keep a value's definition inside its node's type
   value_state text NOT NULL CHECK (value_state IN ('value','empty','none')), value jsonb,
   <validity columns §6.1>,                               -- only when property_def.is_temporal
   <claim columns>,
