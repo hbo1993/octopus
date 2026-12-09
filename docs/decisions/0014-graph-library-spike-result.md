@@ -1,6 +1,6 @@
 # ADR-0014: Graph library spike result — Cytoscape.js confirmed
 
-- **Status:** Proposed (2026-12-09). The subjective scores are provisional until the product owner confirms them; the ADR becomes Accepted then.
+- **Status:** Accepted (product owner, 2026-12-09). Proposed 2026-12-09; the product owner confirmed the independent reviewer's subjective scores unchanged.
 - **Related:** [ADR-0010](0010-graph-visualization-library.md) (decided by this spike), [UI_DESIGN.md §5](../UI_DESIGN.md#5-graph-library-spike-m11) (criteria, weights, decision rule), [ARCHITECTURE.md §10](../ARCHITECTURE.md#10-initial-performance-targets-to-validate-in-m1) (fps targets), [benchmark results](../benchmarks/2026-12-graph-spike.md) ([raw JSON](../benchmarks/2026-12-graph-spike.json)), [spike plan](../superpowers/plans/2026-12-09-m1-1-graph-library-spike.md), UX tasks and rubric in `apps/web/src/bench/tasks.md`
 
 ## Context
@@ -37,22 +37,22 @@ React Flow is shown in its best configuration (`cull=0`, control run). The adapt
 **Scoring rulings** (recorded by the controller for this spike):
 1. **Measured criteria** get full weight when the budget is met. For lower-is-better criteria, points fall linearly to 0 at 2× the budget: `points = weight × clamp(1 − (value − budget) / budget, 0, 1)`. For fps (higher is better), points are full at or above the budget and fall linearly to 0 at half the budget: `points = weight × clamp((value − budget/2) / (budget/2), 0, 1)`.
 2. **Layout** is the mean of the S and M sub-scores, using 1× figures. For every measured criterion, React Flow uses its best configuration (`cull=0`, control run). Cytoscape figures come from the main run, except memory, which comes from the control run (it is the only session that measured both the at-ready and post-interaction footprints for every configuration). Memory uses the post-interaction renderer footprint.
-3. **Subjective criteria** score `weight × score / 5`. The scores come from an independent reviewer, not the implementer, using the `tasks.md` rubric, the screenshots and both codebases. They are **provisional until the product owner confirms them**.
+3. **Subjective criteria** score `weight × score / 5`. The scores come from an independent reviewer, not the implementer, using the `tasks.md` rubric, the screenshots and both codebases. The product owner confirmed them unchanged on 2026-12-09.
 4. React Flow fails the hard fps gates. Its weighted score is shown for transparency only.
 
 | Criterion | Weight | Budget | Cytoscape.js value | Cy points | React Flow value | RF points |
 |---|---|---|---|---|---|---|
 | Pan/zoom fps at 1k visible (M) | 20 | ≥ 50 fps | 119.7 fps | 20.00 | 31.7 fps | 5.36 |
 | Initial layout time S / M | 15 | ≤ 0.5 s / ≤ 2 s | 241 ms / 1,230 ms (1.00 / 1.00) | 15.00 | 528 ms / 1,018 ms (0.944 / 1.00) | 14.58 |
-| Drag-to-connect and inline creation *(provisional)* | 20 | — | 4 / 5 | 16.00 | 4 / 5 | 16.00 |
-| Node card richness *(provisional)* | 15 | — | 3 / 5 | 9.00 | 3 / 5 | 9.00 |
-| Keyboard / a11y *(provisional)* | 10 | — | 4 / 5 | 8.00 | 4 / 5 | 8.00 |
+| Drag-to-connect and inline creation *(confirmed)* | 20 | — | 4 / 5 | 16.00 | 4 / 5 | 16.00 |
+| Node card richness *(confirmed)* | 15 | — | 3 / 5 | 9.00 | 3 / 5 | 9.00 |
+| Keyboard / a11y *(confirmed)* | 10 | — | 4 / 5 | 8.00 | 4 / 5 | 8.00 |
 | Bundle size added (gz) | 5 | ≤ 200 KB | 176.2 KB | 5.00 | 104.8 KB | 5.00 |
 | Memory at L (cap 1,500), renderer footprint | 5 | ≤ 300 MB | 156 MB | 5.00 | 554 MB | 0.77 |
-| Dev ergonomics *(provisional)* | 10 | — | 3 / 5 | 6.00 | 4 / 5 | 8.00 |
+| Dev ergonomics *(confirmed)* | 10 | — | 3 / 5 | 6.00 | 4 / 5 | 8.00 |
 | **Total** | **100** | | | **84.00** | | **66.71** (ineligible: fails fps gates) |
 
-The measured subtotal is Cytoscape 45.00 and React Flow 25.71 out of 45. The provisional subjective subtotal is Cytoscape 39.00 and React Flow 41.00 out of 55.
+The measured subtotal is Cytoscape 45.00 and React Flow 25.71 out of 45. The confirmed subjective subtotal is Cytoscape 39.00 and React Flow 41.00 out of 55.
 
 **Sensitivity.** The ranking does not depend on borderline choices:
 - Scoring React Flow memory at ready (491 MB) instead of after interaction gives React Flow 67.76.

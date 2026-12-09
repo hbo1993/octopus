@@ -1,6 +1,6 @@
 # ADR-0010: Graph visualization — chosen by objective spike, behind an adapter
 
-- **Status:** Accepted (product owner, 2026-12-08) — library choice decided by spike M1.1; result in [ADR-0014](0014-graph-library-spike-result.md) (Proposed: Cytoscape.js confirmed, pending product-owner confirmation of the subjective scores)
+- **Status:** Accepted (product owner, 2026-12-08) — library choice decided by spike M1.1; result in [ADR-0014](0014-graph-library-spike-result.md) (Accepted 2026-12-09: Cytoscape.js confirmed)
 - **Related:** ARCHITECTURE.md §5.3, UI_DESIGN.md
 
 ## Context
