@@ -20,6 +20,11 @@ export interface StyleOptions {
 }
 
 const NODE_FONT_SIZE = 12
+/**
+ * Pixel backstop for node labels. nodeLabel already caps names at 32 graphemes; this only bounds wide scripts
+ * and emoji. Generous enough that 32 Latin graphemes plus marks stay on one line at 12 px Inter.
+ */
+export const LABEL_MAX_WIDTH_PX = 280
 const EDGE_FONT_SIZE = 11
 
 const FALLBACK: CanvasTheme = {
@@ -76,8 +81,12 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
         "text-valign": "bottom",
         "text-halign": "center",
         "text-margin-y": 6,
-        // nodeLabel truncates at the logical end inside a bidi isolate; the library must not ellipsise (RTL).
-        "text-wrap": "none",
+        // nodeLabel truncates at the logical end inside a bidi isolate; the library must not ellipsise (it would
+        // cut RTL names on the wrong side). Over the px backstop a label wraps at whitespace only: Cytoscape's
+        // "ellipsis" and "anywhere" modes split by UTF-16 code unit and would break emoji.
+        "text-wrap": "wrap",
+        "text-overflow-wrap": "whitespace",
+        "text-max-width": `${LABEL_MAX_WIDTH_PX}px`,
         "text-background-color": theme.surface,
         "text-background-opacity": 0.85,
         "text-background-padding": "2px",

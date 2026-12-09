@@ -19,7 +19,8 @@ let segmenter: Intl.Segmenter | undefined
 
 /**
  * Cytoscape draws one label per node, so badge glyphs and the claim mark lead the name. The name is
- * truncated here, at its logical end, to MAX_LABEL_GRAPHEMES graphemes (the stylesheet never ellipsises,
+ * truncated here, at its logical end, to MAX_LABEL_GRAPHEMES graphemes, trailing whitespace trimmed before the
+ * "…" (the stylesheet never ellipsises,
  * since Cytoscape would cut a right-to-left name on the wrong side). A truncated name, or one preceded by
  * marks, is wrapped in a first-strong isolate so its direction never reorders the marks or the "…".
  * Short names without marks keep their plain label.
@@ -30,7 +31,7 @@ export function nodeLabel(n: CanvasNode): string {
   const graphemes = [...segmenter.segment(n.label)].map((s) => s.segment)
   const truncated = graphemes.length > MAX_LABEL_GRAPHEMES
   if (!truncated && !marks.length) return n.label
-  const name = `${FSI}${truncated ? `${graphemes.slice(0, MAX_LABEL_GRAPHEMES).join("")}…` : n.label}${PDI}`
+  const name = `${FSI}${truncated ? `${graphemes.slice(0, MAX_LABEL_GRAPHEMES).join("").trimEnd()}…` : n.label}${PDI}`
   return marks.length ? `${marks.join(" ")} ${name}` : name
 }
 

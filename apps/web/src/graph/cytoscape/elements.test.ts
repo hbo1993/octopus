@@ -46,6 +46,31 @@ describe("nodeLabel", () => {
     expect(label.endsWith("عبد الرحمن\u2069")).toBe(true)
   })
 
+  it("truncates long LTR names at the end inside an isolate", () => {
+    const name = "Demo Consultant Alexandria Montgomery Sm" // synthetic, 40 graphemes
+    expect(graphemes(name)).toBe(40)
+    expect(nodeLabel({ ...base, label: name })).toBe("\u2068Demo Consultant Alexandria Montg…\u2069")
+  })
+
+  it("trims trailing whitespace before the ellipsis", () => {
+    // The 32nd grapheme is a space: no "word …".
+    const name = "Demo Programme Office Lead Kent Region Team" // synthetic
+    expect(name[31]).toBe(" ")
+    expect(nodeLabel({ ...base, label: name })).toBe("\u2068Demo Programme Office Lead Kent…\u2069")
+  })
+
+  it("counts an emoji ZWJ sequence as one grapheme and never splits it", () => {
+    const family = "\u{1F469}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}"
+    const name = `${family} ` + "Demo Team ".repeat(4) // 1 + 1 + 40 = 42 graphemes
+    const label = nodeLabel({ ...base, label: name })
+    expect(label.startsWith(`\u2068${family} Demo`)).toBe(true)
+    expect(label.endsWith("…\u2069")).toBe(true)
+    expect(graphemes(label.slice(1, label.indexOf("…")))).toBeLessThanOrEqual(MAX_LABEL_GRAPHEMES)
+    // A family exactly at the cut stays whole: 31 Latin graphemes then the ZWJ sequence as the 32nd.
+    const atCut = nodeLabel({ ...base, label: `${"x".repeat(31)}${family}${"y".repeat(5)}` })
+    expect(atCut).toBe(`\u2068${"x".repeat(31)}${family}…\u2069`)
+  })
+
   it("returns a short name without marks unchanged", () => {
     expect(nodeLabel({ ...base, label: "Demo PM" })).toBe("Demo PM")
   })

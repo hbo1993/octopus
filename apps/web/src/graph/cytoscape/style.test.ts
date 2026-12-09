@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { CanvasNode } from "../types"
 import { associationEdgeData, nodeData } from "./elements"
 import { applyOverlays } from "./overlays"
-import { buildStylesheet, readCanvasTheme } from "./style"
+import { buildStylesheet, LABEL_MAX_WIDTH_PX, readCanvasTheme } from "./style"
 
 const node = (id: string, extra: Partial<CanvasNode> = {}): CanvasNode => ({
   id,
@@ -50,7 +50,13 @@ describe("buildStylesheet", () => {
   it("node labels never ellipsise in the library", () => {
     // nodeLabel truncates at the logical end inside a bidi isolate; Cytoscape's ellipsis would cut RTL names on the wrong side.
     const cy = headless([{ data: nodeData(node("a")) }])
-    expect(cy.getElementById("a").style("text-wrap")).toBe("none")
+    const n = cy.getElementById("a")
+    expect(n.style("text-wrap")).not.toBe("ellipsis")
+    // Pixel backstop: wrap at whitespace only (Cytoscape's "anywhere" and "ellipsis" split by UTF-16 unit and
+    // would break emoji); generous enough that 32 Latin graphemes stay on one line.
+    expect(n.style("text-wrap")).toBe("wrap")
+    expect(n.style("text-overflow-wrap")).toBe("whitespace")
+    expect(parseFloat(n.style("text-max-width"))).toBe(LABEL_MAX_WIDTH_PX)
     cy.destroy()
   })
 
