@@ -568,6 +568,19 @@ async def _set_relationship_archived(
             code="relationship_archived" if archive else "relationship_not_archived",
         )
     if not archive:
+        archived_type = (
+            await session.execute(
+                text(
+                    "SELECT archived_at FROM relationship_type "
+                    "WHERE workspace_id = :ws AND id = :id FOR SHARE"
+                ),
+                {"ws": ws, "id": row["relationship_type_id"]},
+            )
+        ).scalar_one()
+        if archived_type is not None:
+            raise ValidationFailed(
+                "Relationship type is archived", code="relationship_type_archived"
+            )
         ends = (
             await session.execute(
                 text(

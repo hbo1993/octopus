@@ -134,7 +134,13 @@ async def test_type_filter(env: Env) -> None:
     await env.link(works["key"], a, c)
     assert ids((await env.nb(a, types="knows")).json()) == {a, b}
     assert ids((await env.nb(a, types="knows,works")).json()) == {a, b, c}
-    assert ids((await env.nb(a, types="nonexistent")).json()) == {a}
+    r = await env.nb(a, types="knows,nonexistent")  # unknown is not zero
+    assert r.status_code == 422 and r.json()["type"] == "validation_failed"
+    assert r.json()["code"] == "unknown_relationship_type"
+    assert r.json()["errors"][0]["loc"] == ["query", "types"]
+    r = await env.nb(a, types=",".join(f"k{i}" for i in range(51)))
+    assert r.status_code == 422 and r.json()["code"] == "too_many_filters"
+    assert r.json()["errors"][0]["loc"] == ["query", "types"]
     body = (await env.nb(a, types="works")).json()
     assert [e["type_key"] for e in body["edges"]] == ["works"]
 
@@ -163,7 +169,7 @@ async def test_neighbourhood_caps_and_hub_guard(env: Env) -> None:
     far = await env.node("Far")
     await env.link(rt["key"], str(leaves[0]), far)
     assert far not in ids((await env.nb(root, depth=2)).json())
-    # but focusing the hub itself expands it (depth 1), truncated by the default cap
+    # but focusing the hub itself expands it (depth 1); 211 nodes is under the 300 cap
     body = (await env.nb(hub)).json()
     assert len(body["nodes"]) == 211 and body["truncated"] is False
 
@@ -247,3 +253,29 @@ async def test_viewer_can_read_neighbourhood(client: AsyncClient, env: Env) -> N
     assert r.status_code == 201, r.text
     r = await env.nb(a, who=viewer)
     assert r.status_code == 200 and ids(r.json()) == {a, b}
+
+
+async def test_limit_above_300_rejected(env: Env) -> None:
+    a = await env.node("A")
+    r = await env.nb(a, limit=301)
+    assert r.status_code == 422 and r.json()["type"] == "validation_failed"
+    assert (await env.nb(a, limit=300)).status_code == 200
+
+
+async def test_traversal_timeout_is_503_without_detail(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt = await env.rel_type("Knows")
+    a, b = await env.node("A"), await env.node("B")
+    await env.link(rt["key"], a, b)
+    from octopus.modules.graph import queries
+
+    edges: str = getattr(queries, "_EDGES_OF")  # noqa: B009
+    slow = edges.replace(
+        "WHERE r.workspace_id", "WHERE pg_sleep(0.2) IS NOT NULL AND r.workspace_id"
+    )
+    monkeypatch.setattr(queries, "_EDGES_OF", slow)
+    monkeypatch.setattr(queries, "TIMEOUT_SQL", "SET LOCAL statement_timeout = '50ms'")
+    r = await env.nb(a)
+    assert r.status_code == 503 and r.json()["type"] == "traversal_timeout"
+    assert set(r.json()) == {"type", "title", "status"}

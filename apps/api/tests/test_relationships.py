@@ -372,3 +372,18 @@ async def test_audit_keys_only(env: Env, owner_db: OwnerDB) -> None:
     ]
     assert [list(r["field_keys"]) for r in rows] == [[], ["lifecycle"]]
     assert all([str(t) for t in r["target_ids"]] == [rel["id"]] for r in rows)
+
+
+async def test_restore_rejected_when_type_archived(env: Env) -> None:
+    person = await env.node_type("Person")
+    a, b = await env.node(person["key"], "Ada"), await env.node(person["key"], "Bo")
+    rt = await env.rel_type()
+    rel = (await env.create(rt["key"], a["id"], b["id"])).json()
+    archived = (await env.act(rel, "archive")).json()
+    r = await env.client.post(
+        f"{env.root}/relationship-types/{rt['id']}/archive",
+        headers={**env.admin.headers, "If-Match": f'"{rt["version"]}"'},
+    )
+    assert r.status_code == 200, r.text
+    r = await env.act(archived, "restore")
+    assert r.status_code == 422 and r.json()["code"] == "relationship_type_archived"

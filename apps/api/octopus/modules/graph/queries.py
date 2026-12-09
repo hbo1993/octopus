@@ -354,6 +354,7 @@ async def list_node_relationships(
 # --- Neighbourhood -------------------------------------------------------------------------
 
 HUB_LIMIT = 200
+TIMEOUT_SQL = "SET LOCAL statement_timeout = '2s'"
 TOTAL_NODES_BOUND = 2000
 MAX_TYPE_FILTERS = 50
 
@@ -395,9 +396,10 @@ async def _traverse(
         rows = (
             await s.execute(
                 text(
-                    f"SELECT DISTINCT e.o FROM ({_EDGES_OF}) e WHERE {_TYPE_FILTER}"  # noqa: S608
+                    f"SELECT DISTINCT e.o FROM ({_EDGES_OF}) e WHERE {_TYPE_FILTER} "  # noqa: S608
+                    "ORDER BY e.o LIMIT :bound"
                 ),
-                {"ws": ws, "ids": frontier, "types": types},
+                {"ws": ws, "ids": frontier, "types": types, "bound": TOTAL_NODES_BOUND + 2},
             )
         ).all()
         frontier = list[UUID]()
@@ -435,12 +437,16 @@ async def get_neighbourhood(
     limit: int,
 ) -> Neighbourhood:
     if type_keys is not None and len(type_keys) > MAX_TYPE_FILTERS:
-        raise ValidationFailed("Too many relationship type filters")
+        raise ValidationFailed(
+            "Too many relationship type filters",
+            code="too_many_filters",
+            errors=[{"loc": ["query", "types"], "code": "too_many_filters"}],
+        )
     try:
         async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
             assert ctx.workspace_id is not None
             ws = ctx.workspace_id
-            await s.execute(text("SET LOCAL statement_timeout = '2s'"))
+            await s.execute(text(TIMEOUT_SQL))
             lifecycle = (
                 await s.execute(
                     text("SELECT lifecycle FROM node WHERE workspace_id = :ws AND id = :id"),
@@ -453,18 +459,22 @@ async def get_neighbourhood(
                 raise ValidationFailed("Node is archived", code="node_archived")
             types: list[UUID] | None = None
             if type_keys is not None:
-                types = [
-                    r[0]
-                    for r in (
-                        await s.execute(
-                            text(
-                                "SELECT id FROM relationship_type "
-                                "WHERE workspace_id = :ws AND key = ANY(:keys)"
-                            ),
-                            {"ws": ws, "keys": type_keys},
-                        )
-                    ).all()
-                ]
+                found = (
+                    await s.execute(
+                        text(
+                            "SELECT id, key FROM relationship_type "
+                            "WHERE workspace_id = :ws AND key = ANY(:keys)"
+                        ),
+                        {"ws": ws, "keys": type_keys},
+                    )
+                ).all()
+                if {r[1] for r in found} != set(type_keys):  # unknown is not zero
+                    raise ValidationFailed(
+                        "Unknown relationship type",
+                        code="unknown_relationship_type",
+                        errors=[{"loc": ["query", "types"], "code": "unknown_relationship_type"}],
+                    )
+                types = [r[0] for r in found]
             reached = await _traverse(s, ws, focus, depth, types)
             ordered = sorted(reached, key=lambda n: (reached[n], str(n)))
             kept = ordered[:limit]

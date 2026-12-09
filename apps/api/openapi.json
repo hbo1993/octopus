@@ -2327,7 +2327,7 @@
             "required": false,
             "schema": {
               "default": 300,
-              "maximum": 500,
+              "maximum": 300,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"

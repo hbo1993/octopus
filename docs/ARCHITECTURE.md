@@ -226,7 +226,7 @@ See `AI_DESIGN.md` and ADR-0011. Summary: our loop is short, but the *policy* ar
 - **Resource groups:** `ontology/*`, `nodes`, `relationships`, `evidence`, `groups`, `perspectives`, `search`, `graph/neighborhood`, `graph/paths`, `change-sets`, `commands:batch`, `ai/conversations`, `ai/conversations/{id}/messages` (SSE), `capture`, `insights`, `audit`, `egress/*`, `admin/*`, `events` (SSE change feed).
 - **Concurrency:** every mutable resource has `version`; writes send `If-Match`; mismatch → `409` with current state.
 - **Idempotency:** mutating requests accept `Idempotency-Key`; Change Set apply is idempotent by construction.
-- **Errors:** RFC 9457 Problem Details, with stable `type` codes (`validation_failed`, `version_conflict`, `forbidden_action`, `not_found`, `confirmation_required`, `ai_unavailable`). Non-members always get `404`.
+- **Errors:** RFC 9457 Problem Details, with stable `type` codes (`validation_failed`, `version_conflict`, `forbidden_action`, `not_found`, `confirmation_required`, `ai_unavailable`, `traversal_timeout` (503: traversal exceeded its time budget; narrow depth or filters)). Non-members always get `404`.
 - **Pagination:** cursor-based.
 - See `DATA_MODEL.md` §API for resource shapes.
 
