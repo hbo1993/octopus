@@ -366,9 +366,22 @@ describe("NodeTypesPage", () => {
       expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
 
       await user.click(within(dialog).getByRole("checkbox", { name: /confirm/i }))
+      // The reason is required too (SEC04): nothing is sent until it is given.
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      const reason = within(dialog).getByRole("textbox", { name: /^reason/i })
+      expect(await within(dialog).findByText("A reason is required.")).toBeInTheDocument()
+      expect(reason).toHaveFocus()
+      expect(reason).toHaveAccessibleDescription(/All administrators are notified.*A reason is required\./)
+      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
+      await user.type(reason, "  Synthetic reason: no client-sensitive notes  ")
+      expect(within(dialog).queryByText("A reason is required.")).not.toBeInTheDocument()
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
       await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
-      expect((await patchBodies(fetchMock))[0]).toMatchObject({ distribution_default: "standard", confirm: true })
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({
+        distribution_default: "standard",
+        confirm: true,
+        reason: "Synthetic reason: no client-sensitive notes",
+      })
     })
 
     it("upgrading to internal only needs no confirmation", async () => {
@@ -653,8 +666,13 @@ describe("NodeTypesPage", () => {
 
       await user.click(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i }))
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      expect(await within(dialog).findByText("A reason is required.")).toBeInTheDocument()
+      expect(within(dialog).getByRole("textbox", { name: /^reason/i })).toHaveFocus()
+      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
+      await user.type(within(dialog).getByRole("textbox", { name: /^reason/i }), "Synthetic reason: no client-sensitive notes")
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
       await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
-      expect((await patchBodies(fetchMock))[0]).toEqual({ distribution_default: "standard", confirm: true })
+      expect((await patchBodies(fetchMock))[0]).toEqual({ distribution_default: "standard", confirm: true, reason: "Synthetic reason: no client-sensitive notes" })
     })
   })
 })

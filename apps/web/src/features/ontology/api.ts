@@ -223,6 +223,8 @@ export interface OntologyFieldErrors {
   default_value?: string
   icon?: string
   distribution_default?: string
+  /** Downgrade reason (422 `required` at ["body", "reason"]). */
+  reason?: string
 }
 
 const CONSTRAINT_NAMES = new Set(["max_length", "min", "max", "step", "currencies", "precisions"])
@@ -247,6 +249,7 @@ export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): On
     } else if (loc[0] === "default_value") out.default_value ??= message
     else if (loc[0] === "icon") out.icon ??= message
     else if (loc[0] === "distribution_default") out.distribution_default ??= message
+    else if (loc[0] === "reason") out.reason ??= message
   }
   return out
 }
@@ -254,6 +257,10 @@ export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): On
 /** True when any message of `errors` is shown on a field. */
 export function hasFieldErrors(errors: OntologyFieldErrors): boolean {
   return Boolean(
-    Object.keys(errors.constraints).length || errors.default_value || errors.icon || errors.distribution_default,
+    Object.keys(errors.constraints).length ||
+      errors.default_value ||
+      errors.icon ||
+      errors.distribution_default ||
+      errors.reason,
   )
 }

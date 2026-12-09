@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils"
 
 import { CONFIRM_DOWNGRADE_MESSAGE, hasFieldErrors, ontologyFieldErrors, ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
 import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
-import { isDowngrade, type Distribution } from "./distribution"
+import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./distribution"
 import { DistributionDefaultField } from "./DistributionDefaultField"
 import { IconPicker } from "./IconPicker"
 import { MutationAlert } from "./MutationAlert"
@@ -75,8 +75,9 @@ function NodeTypeForm({
   const [iconTouched, setIconTouched] = useState(false)
   const [distribution, setDistribution] = useState<Distribution>(nodeType?.distribution_default ?? "standard")
   const [confirmed, setConfirmed] = useState(false)
+  const [reason, setReason] = useState("")
   const [customKey, setCustomKey] = useState<string | null>(null)
-  const [errors, setErrors] = useState<{ label?: string; key?: string; distribution?: string }>({})
+  const [errors, setErrors] = useState<{ label?: string; key?: string; distribution?: string; reason?: string }>({})
   const ids = {
     label: useId(),
     labelError: useId(),
@@ -88,6 +89,7 @@ function NodeTypeForm({
     iconNotice: useId(),
     iconError: useId(),
     confirm: useId(),
+    reason: useId(),
   }
   const downgrade = isDowngrade(nodeType?.distribution_default, distribution)
   const server = ontologyFieldErrors(mutation.error, downgrade)
@@ -104,9 +106,11 @@ function NodeTypeForm({
     if (!editing && customKey !== null && !KEY_PATTERN.test(customKey))
       next.key = "Start with a lowercase letter; use only a-z, 0-9 and _ (max 63)."
     if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
+    if (downgrade && !reason.trim()) next.reason = DOWNGRADE_REASON_MESSAGE
     setErrors(next)
-    if (next.label || next.key || next.distribution) {
-      document.getElementById(next.label ? ids.label : next.key ? ids.key : ids.confirm)?.focus()
+    if (next.label || next.key || next.distribution || next.reason) {
+      const target = next.label ? ids.label : next.key ? ids.key : next.distribution ? ids.confirm : ids.reason
+      document.getElementById(target)?.focus()
       return
     }
     const done = (saved: NodeType) => {
@@ -118,6 +122,7 @@ function NodeTypeForm({
       // Only a deliberate icon change is sent, so re-saving a type with an unsupported stored icon never touches it.
       if (iconTouched && (icon !== nodeType.icon || nodeType.icon_unrecognised)) body.icon = icon as IconKey | null
       if (distribution !== nodeType.distribution_default) body.distribution_default = distribution
+      if (downgrade) body.reason = reason.trim()
       update.mutate({ nodeType, body }, { onSuccess: done })
     } else {
       create.mutate(
@@ -288,6 +293,14 @@ function NodeTypeForm({
         }}
         error={errors.distribution ?? server.distribution_default}
         confirmInputId={ids.confirm}
+        reason={reason}
+        onReasonChange={(next) => {
+          setReason(next)
+          if (next.trim()) setErrors((prev) => ({ ...prev, reason: undefined }))
+          if (server.reason) mutation.reset()
+        }}
+        reasonError={errors.reason ?? server.reason}
+        reasonInputId={ids.reason}
       />
 
       <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />

@@ -27,7 +27,7 @@ import {
   useUpdateRelationshipType,
 } from "./api"
 import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
-import { isDowngrade, type Distribution } from "./distribution"
+import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./distribution"
 import { DistributionDefaultField } from "./DistributionDefaultField"
 import { EndpointPicker, RelationshipSentence, type EndpointOption, type EndpointSelection } from "./EndpointPicker"
 import { MutationAlert } from "./MutationAlert"
@@ -95,8 +95,10 @@ function RelationshipTypeForm({
   const [target, setTarget] = useState<EndpointSelection>(initialSelection(relationshipType?.target_types))
   const [distribution, setDistribution] = useState<Distribution>(relationshipType?.distribution_default ?? "standard")
   const [confirmed, setConfirmed] = useState(false)
+  const [reason, setReason] = useState("")
   const [errors, setErrors] = useState<{
     distribution?: string
+    reason?: string
     label?: string
     key?: string
     forward?: string
@@ -111,6 +113,7 @@ function RelationshipTypeForm({
     keyHint: useId(),
     keyError: useId(),
     confirm: useId(),
+    reason: useId(),
     forward: useId(),
     forwardError: useId(),
     inverse: useId(),
@@ -163,11 +166,12 @@ function RelationshipTypeForm({
     if (!symmetric && !target.any && target.ids.length === 0) next.target = "Choose at least one type, or Any type."
     if (!symmetric && !target.any && target.ids.length > MAX_ENDPOINTS) next.target = `Choose at most ${MAX_ENDPOINTS} types.`
     if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
+    if (downgrade && !reason.trim()) next.reason = DOWNGRADE_REASON_MESSAGE
     setErrors(next)
-    const order: (keyof typeof next)[] = ["label", "key", "forward", "inverse", "source", "target", "distribution"]
+    const order: (keyof typeof next)[] = ["label", "key", "forward", "inverse", "source", "target", "distribution", "reason"]
     const first = order.find((k) => next[k])
     if (first) {
-      const fieldIds = { label: ids.label, key: ids.key, forward: ids.forward, inverse: ids.inverse, source: ids.source, target: ids.target, distribution: ids.confirm } as Record<string, string>
+      const fieldIds = { label: ids.label, key: ids.key, forward: ids.forward, inverse: ids.inverse, source: ids.source, target: ids.target, distribution: ids.confirm, reason: ids.reason } as Record<string, string>
       if (fieldIds[first]) document.getElementById(fieldIds[first])?.focus()
       return
     }
@@ -194,6 +198,7 @@ function RelationshipTypeForm({
             target_any: effectiveTarget.any && relationshipType.target_types !== null,
             ...(distribution !== relationshipType.distribution_default ? { distribution_default: distribution } : {}),
             confirm: downgrade,
+            ...(downgrade ? { reason: reason.trim() } : {}),
           },
         },
         { onSuccess: done },
@@ -431,6 +436,14 @@ function RelationshipTypeForm({
         }}
         error={errors.distribution ?? server.distribution_default}
         confirmInputId={ids.confirm}
+        reason={reason}
+        onReasonChange={(next) => {
+          setReason(next)
+          if (next.trim()) setErrors((prev) => ({ ...prev, reason: undefined }))
+          if (server.reason) mutation.reset()
+        }}
+        reasonError={errors.reason ?? server.reason}
+        reasonInputId={ids.reason}
       />
 
       <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />

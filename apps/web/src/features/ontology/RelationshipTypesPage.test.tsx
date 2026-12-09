@@ -201,9 +201,45 @@ describe("RelationshipTypesPage", () => {
 
     await user.click(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i }))
     await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+    expect(await within(dialog).findByText("A reason is required.")).toBeInTheDocument()
+    expect(within(dialog).getByRole("textbox", { name: /^reason/i })).toHaveFocus()
+    expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
+    await user.type(within(dialog).getByRole("textbox", { name: /^reason/i }), "Synthetic reason: no client-sensitive notes")
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
     await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
     const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
-    expect(await patch.clone().json()).toMatchObject({ distribution_default: "standard", confirm: true })
+    expect(await patch.clone().json()).toMatchObject({ distribution_default: "standard", confirm: true, reason: "Synthetic reason: no client-sensitive notes" })
+  })
+
+  it("shows a server reason_required error on the reason field", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const internal = { ...leads, distribution_default: "internal_only" as const }
+    const fetchMock = vi.fn(async (request: Request) =>
+      request.method === "PATCH"
+        ? jsonResponse(
+            {
+              type: "validation_failed",
+              title: "Validation failed",
+              status: 422,
+              errors: [{ loc: ["body", "reason"], code: "required", msg: "Field is required." }],
+            },
+            422,
+          )
+        : jsonResponse([internal]),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [internal]) })
+
+    await user.click(await screen.findByRole("button", { name: /edit leads/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("radio", { name: "Standard" }))
+    await user.click(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i }))
+    const reason = within(dialog).getByRole("textbox", { name: /^reason/i })
+    await user.type(reason, "Synthetic reason: no client-sensitive notes")
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+    await waitFor(() => expect(reason).toHaveAccessibleDescription(/Field is required\./))
+    expect(reason).toHaveAttribute("aria-invalid", "true")
   })
 
   it("an unexpected confirmation_required offers a reload instead of a missing checkbox", async () => {

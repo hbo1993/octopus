@@ -1,14 +1,17 @@
 import { useId } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 
-import { DOWNGRADE_COPY, isDowngrade, type Distribution } from "./distribution"
+import { DOWNGRADE_COPY, DOWNGRADE_REASON_MAX, isDowngrade, type Distribution } from "./distribution"
 
 /**
  * Distribution default of a type or property definition (ADR-0002). Internal Only is a distribution
  * classification, not access control: copy never says private or restricted. Going from Internal
- * Only back to Standard shows an inline confirmation; the form sends `confirm: true` only once it
- * is ticked.
+ * Only back to Standard shows an inline confirmation and a required reason (SEC04, ADR-0002); the
+ * form sends `confirm: true` and `reason` only once both are given. The reason is kept in a
+ * governance record and every administrator is notified; it never goes into the audit log.
  */
 export function DistributionDefaultField({
   value,
@@ -18,6 +21,10 @@ export function DistributionDefaultField({
   onConfirmedChange,
   error,
   confirmInputId,
+  reason = "",
+  onReasonChange,
+  reasonError,
+  reasonInputId,
 }: {
   value: Distribution
   onChange: (value: Distribution) => void
@@ -29,11 +36,21 @@ export function DistributionDefaultField({
   error?: string
   /** Id for the confirmation checkbox, so the form can move focus to it. */
   confirmInputId?: string
+  /** Reason for the downgrade (required with the confirmation). */
+  reason?: string
+  onReasonChange?: (reason: string) => void
+  /** Client or server message for the reason. */
+  reasonError?: string
+  /** Id for the reason textarea, so the form can move focus to it. */
+  reasonInputId?: string
 }) {
   const uid = useId()
   const hintId = `${uid}-hint`
   const errorId = `${uid}-error`
   const confirmId = confirmInputId ?? `${uid}-confirm`
+  const reasonId = reasonInputId ?? `${uid}-reason`
+  const reasonHintId = `${uid}-reason-hint`
+  const reasonErrorId = `${uid}-reason-error`
   const downgrade = isDowngrade(initial, value)
   const choices: { value: Distribution; label: string }[] = [
     { value: "standard", label: "Standard" },
@@ -81,6 +98,29 @@ export function DistributionDefaultField({
               />
               Confirm the change to Standard
             </label>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={reasonId} className="text-foreground">
+                Reason
+              </Label>
+              <Textarea
+                id={reasonId}
+                value={reason}
+                rows={2}
+                maxLength={DOWNGRADE_REASON_MAX}
+                onChange={(e) => onReasonChange?.(e.target.value)}
+                aria-required
+                aria-invalid={reasonError ? true : undefined}
+                aria-describedby={[reasonHintId, reasonError ? reasonErrorId : null].filter(Boolean).join(" ")}
+              />
+              <span id={reasonHintId} className="text-xs text-muted-foreground">
+                Required. All administrators are notified. Kept in the governance record, not in the audit log.
+              </span>
+              {reasonError ? (
+                <p id={reasonErrorId} className="text-xs text-destructive">
+                  {reasonError}
+                </p>
+              ) : null}
+            </div>
           </AlertDescription>
         </Alert>
       ) : null}

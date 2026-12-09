@@ -32,7 +32,7 @@ import {
   isSelectType,
 } from "./datatypes"
 import { DefaultValueField } from "./DefaultValueField"
-import { isDowngrade, type Distribution } from "./distribution"
+import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./distribution"
 import { DistributionDefaultField } from "./DistributionDefaultField"
 import { MutationAlert } from "./MutationAlert"
 import { OptionsEditor } from "./OptionsEditor"
@@ -89,13 +89,16 @@ function PropertyForm({
   const [deprecateKeys, setDeprecateKeys] = useState<string[]>([])
   const [distribution, setDistribution] = useState<Distribution>(property?.distribution_default ?? "standard")
   const [confirmed, setConfirmed] = useState(false)
+  const [reason, setReason] = useState("")
   const [constraintDraft, setConstraintDraft] = useState<ConstraintDraft>(() =>
     property ? constraintDraftFrom(property.constraints) : emptyConstraintDraft(),
   )
   const storedDefault: Draft = property?.default_value ?? null
   const [defaultDraft, setDefaultDraft] = useState<Draft>(storedDefault)
   const [submitted, setSubmitted] = useState(false)
-  const [errors, setErrors] = useState<{ label?: string; key?: string; options?: string; distribution?: string }>({})
+  const [errors, setErrors] = useState<{ label?: string; key?: string; options?: string; distribution?: string; reason?: string }>(
+    {},
+  )
   const formRef = useRef<HTMLFormElement>(null)
   const ids = {
     label: useId(),
@@ -109,6 +112,7 @@ function PropertyForm({
     personal: useId(),
     personalHint: useId(),
     confirm: useId(),
+    reason: useId(),
   }
 
   const key = customKey ?? deriveKey(label)
@@ -158,6 +162,7 @@ function PropertyForm({
     }
     if (selectType && added.length + activeSaved === 0) next.options = "Add at least one option."
     if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
+    if (downgrade && !reason.trim()) next.reason = DOWNGRADE_REASON_MESSAGE
     setErrors(next)
     setSubmitted(true)
     const clientDefaultError = validateDraft(editedDef, defaultDraft)
@@ -166,10 +171,10 @@ function PropertyForm({
       if (target) document.getElementById(target)?.focus()
       return
     }
-    if (Object.keys(built.errors).length > 0 || clientDefaultError || next.distribution) {
+    if (Object.keys(built.errors).length > 0 || clientDefaultError || next.distribution || next.reason) {
       // Messages are already rendered inline; move focus to the first invalid control.
-      if (next.distribution && Object.keys(built.errors).length === 0 && !clientDefaultError)
-        document.getElementById(ids.confirm)?.focus()
+      if ((next.distribution || next.reason) && Object.keys(built.errors).length === 0 && !clientDefaultError)
+        document.getElementById(next.distribution ? ids.confirm : ids.reason)?.focus()
       else setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0)
       return
     }
@@ -191,7 +196,14 @@ function PropertyForm({
       if (!sameDraft(defaultDraft, storedDefault)) body.default_value = defaultDraft
       if (distribution !== property.distribution_default) body.distribution_default = distribution
       if (Object.keys(body).length === 0) return close()
-      update.mutate({ nodeTypeId: nodeType.id, property, body: { ...body, confirm: downgrade } }, { onSuccess: done })
+      update.mutate(
+        {
+          nodeTypeId: nodeType.id,
+          property,
+          body: { ...body, confirm: downgrade, ...(downgrade ? { reason: reason.trim() } : {}) },
+        },
+        { onSuccess: done },
+      )
     } else {
       add.mutate(
         {
@@ -380,6 +392,14 @@ function PropertyForm({
         }}
         error={errors.distribution ?? server.distribution_default}
         confirmInputId={ids.confirm}
+        reason={reason}
+        onReasonChange={(next) => {
+          setReason(next)
+          if (next.trim()) setErrors((prev) => ({ ...prev, reason: undefined }))
+          clearServerError(server.reason)
+        }}
+        reasonError={errors.reason ?? server.reason}
+        reasonInputId={ids.reason}
       />
 
       <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />
