@@ -8,9 +8,15 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext, dispatch
+from octopus.modules.commands.bus import (
+    Command,
+    CommandResult,
+    Handler,
+    WorkspaceContext,
+    dispatch,
+)
 from octopus.platform.audit import append_audit
-from octopus.platform.errors import ForbiddenAction, NotFound
+from octopus.platform.errors import ForbiddenAction, NotFound, VersionConflict
 from tests.helpers import OwnerDB
 
 
@@ -153,3 +159,51 @@ def test_lock_modes_in_policy() -> None:
             assert policy.lock == "update", name
         else:
             assert policy.lock == "key_share", name
+
+
+def _rename_then_raise(sqlstate: str) -> Handler[RenameProbe]:
+    async def handler(
+        session: AsyncSession, ctx: WorkspaceContext, cmd: RenameProbe
+    ) -> CommandResult:
+        await _rename(session, ctx, cmd)
+        await session.execute(
+            text(
+                "DO $$ BEGIN RAISE EXCEPTION 'synthetic concurrency failure' "
+                f"USING ERRCODE = '{sqlstate}'; END $$"
+            )
+        )
+        raise AssertionError("unreachable")
+
+    return handler
+
+
+@pytest.mark.parametrize("sqlstate", ["40P01", "40001"])
+async def test_deadlock_and_serialization_failure_map_to_version_conflict(
+    owner_db: OwnerDB, sqlstate: str
+) -> None:
+    """A deadlock or serialization failure is a lost race: 409 version_conflict, no retry."""
+    admin = await owner_db.insert_user("admin@synthetic.test")
+    ws = await owner_db.insert_workspace("Synthetic Original", admin)
+
+    with pytest.raises(VersionConflict):
+        await dispatch(
+            _ctx(ws, admin),
+            RenameProbe(new_name="Synthetic Changed"),
+            _rename_then_raise(sqlstate),
+        )
+    rows = await owner_db.fetch("SELECT name FROM workspace WHERE id = :ws", {"ws": ws}, ws)
+    assert rows[0]["name"] == "Synthetic Original"
+    assert await owner_db.fetch("SELECT id FROM audit_event", workspace_id=ws) == []
+
+
+async def test_other_database_errors_are_not_mapped(owner_db: OwnerDB) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    admin = await owner_db.insert_user("admin@synthetic.test")
+    ws = await owner_db.insert_workspace("Synthetic Original", admin)
+    with pytest.raises(DBAPIError):
+        await dispatch(
+            _ctx(ws, admin),
+            RenameProbe(new_name="Synthetic Changed"),
+            _rename_then_raise("22012"),  # division_by_zero
+        )

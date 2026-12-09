@@ -66,6 +66,18 @@ class Unauthenticated(DomainError):
     title = "Authentication required"
 
 
+# Lost races reported by PostgreSQL: deadlock_detected and serialization_failure. The command's
+# transaction has been rolled back, so the caller sees the same answer as a stale If-Match.
+CONCURRENCY_SQLSTATES: Final = frozenset({"40P01", "40001"})
+
+
+def is_concurrency_failure(exc: BaseException) -> bool:
+    """True when a driver error carries a deadlock or serialization-failure SQLSTATE."""
+    orig = getattr(exc, "orig", None)
+    code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return code in CONCURRENCY_SQLSTATES
+
+
 def problem_response(
     type_: str, status: int, title: str, detail: str | None = None, **extra: Any
 ) -> JSONResponse:

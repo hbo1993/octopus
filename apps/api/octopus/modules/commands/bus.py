@@ -11,6 +11,10 @@ read sees the committed result of any concurrent removal or demotion (no stale-r
 FOR SHARE additionally conflicts with the plain UPDATE of workspace.ontology_revision made by
 every ontology command, so graph writes and ontology changes serialize per workspace (FOR KEY
 SHARE would not: it does not conflict with a non-key UPDATE).
+
+A deadlock (40P01) or serialization failure (40001), raised by a statement or at commit, becomes
+409 version_conflict: the transaction is already rolled back, and the client refreshes and
+retries as it does for a stale If-Match. The server never retries on its own.
 """
 
 from __future__ import annotations
@@ -22,13 +26,20 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octopus.modules.commands.policy import POLICY, Role, role_allows
+from octopus.modules.commands.policy import POLICY, Policy, Role, role_allows
 from octopus.platform.audit import append_audit
 from octopus.platform.config import get_settings
 from octopus.platform.db import current_workspace_context, workspace_session
-from octopus.platform.errors import ForbiddenAction, NotFound, Unauthenticated
+from octopus.platform.errors import (
+    ForbiddenAction,
+    NotFound,
+    Unauthenticated,
+    VersionConflict,
+    is_concurrency_failure,
+)
 
 
 class WorkspaceContext(BaseModel):
@@ -108,7 +119,17 @@ async def dispatch[C: Command](ctx: WorkspaceContext, cmd: C, handler: Handler[C
     policy = POLICY.get(cmd.name)
     if policy is None:
         raise ForbiddenAction("Unknown command")
+    try:
+        return await _run(ctx, cmd, handler, policy)
+    except DBAPIError as exc:
+        if is_concurrency_failure(exc):
+            raise VersionConflict() from exc
+        raise
 
+
+async def _run[C: Command](
+    ctx: WorkspaceContext, cmd: C, handler: Handler[C], policy: Policy
+) -> CommandResult:
     async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
         if policy.required_role == "org_creator":
             if not await _is_org_creator(session, ctx.user_id):
