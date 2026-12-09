@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
+
+from octopus.platform.db import app_engine
 
 TENANT_TABLES = (
     "notification",
@@ -116,3 +118,21 @@ class OwnerDB:
 
 def make_owner_db(url: str) -> OwnerDB:
     return OwnerDB(create_async_engine(url, hide_parameters=True))
+
+
+def forged_context(ws: uuid.UUID, user: uuid.UUID) -> AbstractAsyncContextManager[AsyncConnection]:
+    """Raw app-role transaction with a forged context (workspace_session refuses non-members)."""
+
+    @asynccontextmanager
+    async def ctx() -> AsyncGenerator[AsyncConnection]:
+        async with app_engine().begin() as conn:
+            await conn.execute(
+                text(
+                    "SELECT set_config('app.workspace_id', :w, true), "
+                    "set_config('app.user_id', :u, true)"
+                ),
+                {"w": str(ws), "u": str(user)},
+            )
+            yield conn
+
+    return ctx()

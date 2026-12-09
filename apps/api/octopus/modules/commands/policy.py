@@ -45,6 +45,10 @@ POLICY: Final[dict[str, Policy]] = {
             "restore_node_type",
             "add_property_def",
             "update_property_def",
+            "create_relationship_type",
+            "update_relationship_type",
+            "archive_relationship_type",
+            "restore_relationship_type",
         )
     },
     # Entity commands: editors act directly; archive/restore need confirmation when AI-driven.

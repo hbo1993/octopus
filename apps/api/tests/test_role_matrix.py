@@ -50,6 +50,28 @@ async def _setup(client: AsyncClient, role: str) -> tuple[str, SignedInUser]:
     return ws, admin
 
 
+async def _relationship_type_cell(
+    client: AsyncClient, command: str, root: str, admin: SignedInUser, actor: SignedInUser
+) -> Any:
+    base = f"{root}/relationship-types"
+    r = await client.post(
+        base, json={"label": "Fixture Rel", "forward_label": "rel"}, headers=admin.headers
+    )
+    rt = r.json()
+    version = rt["version"]
+    if command == "ontology.restore_relationship_type":
+        r = await client.post(
+            f"{base}/{rt['id']}/archive", headers={**admin.headers, "If-Match": f'"{version}"'}
+        )
+        assert r.status_code == 200
+        version = r.json()["version"]
+    hdr = {**actor.headers, "If-Match": f'"{version}"'}
+    if command == "ontology.update_relationship_type":
+        return await client.patch(f"{base}/{rt['id']}", json={"label": "New"}, headers=hdr)
+    action = "archive" if command == "ontology.archive_relationship_type" else "restore"
+    return await client.post(f"{base}/{rt['id']}/{action}", headers=hdr)
+
+
 ONTOLOGY_COMMANDS = sorted(c for c in load_matrix() if c.startswith("ontology."))
 
 
@@ -63,7 +85,8 @@ async def test_ontology_role_matrix_api_cells(
 ) -> None:
     admin = await create_test_session("admin@synthetic.test")
     ws, actor = await _setup(client, role)
-    base = f"/api/v1/workspaces/{ws}/node-types"
+    root = f"/api/v1/workspaces/{ws}"
+    base = f"{root}/node-types"
     # Fixture state is created by an admin regardless of the actor's role.
     r = await client.post(base, json={"label": "Fixture Type"}, headers=admin.headers)
     assert r.status_code == 201
@@ -89,6 +112,14 @@ async def test_ontology_role_matrix_api_cells(
         assert r.status_code == 200
         hdr = {**actor.headers, "If-Match": f'"{r.json()["version"]}"'}
         r = await client.post(f"{base}/{nt['id']}/restore", headers=hdr)
+    elif command == "ontology.create_relationship_type":
+        r = await client.post(
+            f"{root}/relationship-types",
+            json={"label": "Rel", "forward_label": "rel"},
+            headers=actor.headers,
+        )
+    elif command.endswith("_relationship_type"):
+        r = await _relationship_type_cell(client, command, root, admin, actor)
     elif command == "ontology.add_property_def":
         r = await client.post(
             f"{base}/{nt['id']}/properties",

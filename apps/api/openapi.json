@@ -388,6 +388,120 @@
         "title": "CreateNodeTypeIn",
         "type": "object"
       },
+      "CreateRelationshipTypeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_self_loop": {
+            "default": false,
+            "title": "Allow Self Loop",
+            "type": "boolean"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "forward_label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Forward Label",
+            "type": "string"
+          },
+          "inverse_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inverse Label"
+          },
+          "is_symmetric": {
+            "default": false,
+            "title": "Is Symmetric",
+            "type": "boolean"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "source_type_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type Ids"
+          },
+          "target_type_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type Ids"
+          }
+        },
+        "required": [
+          "label",
+          "forward_label"
+        ],
+        "title": "CreateRelationshipTypeIn",
+        "type": "object"
+      },
       "CreateWorkspaceIn": {
         "additionalProperties": false,
         "properties": {
@@ -423,6 +537,30 @@
           "state"
         ],
         "title": "EmptyInput",
+        "type": "object"
+      },
+      "EndpointTypeOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "label"
+        ],
+        "title": "EndpointTypeOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -933,6 +1071,122 @@
         "title": "PropertyValueOut",
         "type": "object"
       },
+      "RelationshipTypeOut": {
+        "properties": {
+          "allow_self_loop": {
+            "title": "Allow Self Loop",
+            "type": "boolean"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "forward_label": {
+            "title": "Forward Label",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inverse_label": {
+            "title": "Inverse Label",
+            "type": "string"
+          },
+          "is_symmetric": {
+            "title": "Is Symmetric",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EndpointTypeOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Types"
+          },
+          "target_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EndpointTypeOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Types"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "label",
+          "description",
+          "color",
+          "forward_label",
+          "inverse_label",
+          "is_symmetric",
+          "source_types",
+          "target_types",
+          "allow_self_loop",
+          "version",
+          "archived_at"
+        ],
+        "title": "RelationshipTypeOut",
+        "type": "object"
+      },
       "TypeRef": {
         "properties": {
           "id": {
@@ -1148,6 +1402,105 @@
           }
         },
         "title": "UpdatePropertyDefIn",
+        "type": "object"
+      },
+      "UpdateRelationshipTypeIn": {
+        "additionalProperties": false,
+        "description": "Loosening only: endpoints can be added or opened to any type, never narrowed.",
+        "properties": {
+          "add_source_type_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Add Source Type Ids",
+            "type": "array"
+          },
+          "add_target_type_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Add Target Type Ids",
+            "type": "array"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "forward_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forward Label"
+          },
+          "inverse_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inverse Label"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "source_any": {
+            "default": false,
+            "title": "Source Any",
+            "type": "boolean"
+          },
+          "target_any": {
+            "default": false,
+            "title": "Target Any",
+            "type": "boolean"
+          }
+        },
+        "title": "UpdateRelationshipTypeIn",
         "type": "object"
       },
       "ValidationError": {
@@ -2525,6 +2878,283 @@
         "summary": "Restore Node",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationship-types": {
+      "get": {
+        "operationId": "list_relationship_types_api_v1_workspaces__workspace_id__relationship_types_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RelationshipTypeOut"
+                  },
+                  "title": "Response List Relationship Types Api V1 Workspaces  Workspace Id  Relationship Types Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Relationship Types",
+        "tags": [
+          "ontology"
+        ]
+      },
+      "post": {
+        "operationId": "create_relationship_type_api_v1_workspaces__workspace_id__relationship_types_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRelationshipTypeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Relationship Type",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationship-types/{relationship_type_id}": {
+      "patch": {
+        "operationId": "update_relationship_type_api_v1_workspaces__workspace_id__relationship_types__relationship_type_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRelationshipTypeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Relationship Type",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationship-types/{relationship_type_id}/archive": {
+      "post": {
+        "operationId": "archive_relationship_type_api_v1_workspaces__workspace_id__relationship_types__relationship_type_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Relationship Type",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationship-types/{relationship_type_id}/restore": {
+      "post": {
+        "operationId": "restore_relationship_type_api_v1_workspaces__workspace_id__relationship_types__relationship_type_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Relationship Type",
+        "tags": [
+          "ontology"
         ]
       }
     },

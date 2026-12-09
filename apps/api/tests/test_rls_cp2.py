@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.ext.asyncio import AsyncConnection
 
-from octopus.platform.db import app_engine, workspace_session
-from tests.helpers import OwnerDB
+from octopus.platform.db import workspace_session
+from tests.helpers import OwnerDB, forged_context
 
 TABLES = ("node_type", "property_def", "node", "property_value")
 
@@ -92,32 +89,14 @@ _INSERTS = {
 }
 
 
-def _forged_context(ws: uuid.UUID, user: uuid.UUID) -> AbstractAsyncContextManager[AsyncConnection]:
-    """Raw app-role transaction with a forged context (workspace_session refuses non-members)."""
-
-    @asynccontextmanager
-    async def ctx() -> AsyncGenerator[AsyncConnection]:
-        async with app_engine().begin() as conn:
-            await conn.execute(
-                text(
-                    "SELECT set_config('app.workspace_id', :w, true), "
-                    "set_config('app.user_id', :u, true)"
-                ),
-                {"w": str(ws), "u": str(user)},
-            )
-            yield conn
-
-    return ctx()
-
-
 @pytest.mark.parametrize("table", TABLES)
 async def test_table_invisible_to_non_member_context(owner_db: OwnerDB, table: str) -> None:
     seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
     outsider = await owner_db.insert_user("mallory@synthetic.test")
-    async with _forged_context(seed.ws, outsider) as s:
+    async with forged_context(seed.ws, outsider) as s:
         assert (await s.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
     with pytest.raises(DBAPIError, match="row-level security"):
-        async with _forged_context(seed.ws, outsider) as s:
+        async with forged_context(seed.ws, outsider) as s:
             await s.execute(
                 text(_INSERTS[table]),
                 {
@@ -324,7 +303,7 @@ async def test_node_archived_check_ties_lifecycle_and_archived_at(
 async def test_non_member_forged_update_affects_no_rows(owner_db: OwnerDB, table: str) -> None:
     seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
     outsider = await owner_db.insert_user("mallory@synthetic.test")
-    async with _forged_context(seed.ws, outsider) as s:
+    async with forged_context(seed.ws, outsider) as s:
         result = await s.execute(text(f"UPDATE {table} SET updated_by = :o"), {"o": outsider})
         assert result.rowcount == 0
     rows = await owner_db.fetch(f"SELECT updated_by FROM {table}", None, seed.ws, seed.user)

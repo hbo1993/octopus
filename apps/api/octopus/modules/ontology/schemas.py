@@ -142,3 +142,68 @@ class NodeTypeOut(BaseModel):
     version: int
     archived_at: datetime | None
     properties: list[PropertyDefOut]
+
+
+MAX_ENDPOINT_TYPES = 100
+
+
+class CreateRelationshipTypeIn(_In):
+    key: Key | None = None
+    label: Label
+    description: Description | None = None
+    color: Color | None = None
+    forward_label: Label
+    inverse_label: Label | None = None
+    is_symmetric: bool = False
+    source_type_ids: list[UUID] | None = Field(default=None, max_length=MAX_ENDPOINT_TYPES)
+    target_type_ids: list[UUID] | None = Field(default=None, max_length=MAX_ENDPOINT_TYPES)
+    allow_self_loop: bool = False
+
+
+class UpdateRelationshipTypeIn(_In):
+    """Loosening only: endpoints can be added or opened to any type, never narrowed."""
+
+    label: Label | None = None
+    description: Description | None = None
+    color: Color | None = None
+    forward_label: Label | None = None
+    inverse_label: Label | None = None
+    add_source_type_ids: list[UUID] = Field(
+        default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
+    )
+    add_target_type_ids: list[UUID] = Field(
+        default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
+    )
+    source_any: bool = False
+    target_any: bool = False
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> UpdateRelationshipTypeIn:
+        if not self.model_fields_set:
+            raise ValueError("at least one field is required")
+        for name in ("label", "forward_label", "inverse_label"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class EndpointTypeOut(BaseModel):
+    id: UUID
+    key: str
+    label: str
+
+
+class RelationshipTypeOut(BaseModel):
+    id: UUID
+    key: str
+    label: str
+    description: str | None
+    color: str | None
+    forward_label: str
+    inverse_label: str
+    is_symmetric: bool
+    source_types: list[EndpointTypeOut] | None
+    target_types: list[EndpointTypeOut] | None
+    allow_self_loop: bool
+    version: int
+    archived_at: datetime | None

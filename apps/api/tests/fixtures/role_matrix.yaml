@@ -72,6 +72,30 @@ commands:
     viewer: deny
     editor: deny
     admin: allow
+  ontology.create_relationship_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.update_relationship_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.archive_relationship_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.restore_relationship_type:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
   graph.create_node:
     requires: workspace_role
     ai: direct_eligible

@@ -25,7 +25,11 @@ from octopus.modules.ontology.compiler import (
     MAX_PROPERTIES,
     build_compiled,
 )
-from octopus.modules.ontology.queries import fetch_node_type, fetch_property_def
+from octopus.modules.ontology.queries import (
+    fetch_node_type,
+    fetch_property_def,
+    fetch_relationship_type,
+)
 from octopus.modules.ontology.schemas import (
     MAX_CONSTRAINT_KEYS,
     Color,
@@ -39,6 +43,7 @@ from octopus.modules.ontology.schemas import (
 from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 
 MAX_NODE_TYPES: Final = 100
+MAX_RELATIONSHIP_TYPES: Final = 100
 MAX_PROPERTY_DEFS: Final = MAX_PROPERTIES
 MAX_OPTIONS: Final = 200
 MAX_TEXT_LENGTH: Final = 20000
@@ -530,4 +535,281 @@ async def handle_update_property_def(
         value=await fetch_property_def(session, ws, cmd.node_type_id, cmd.property_def_id),
         target_ids=[cmd.node_type_id, cmd.property_def_id],
         field_keys=changed,
+    )
+
+
+class CreateRelationshipType(Command):
+    name: ClassVar[str] = "ontology.create_relationship_type"
+    key: str | None = None
+    label: Label
+    description: Description | None = None
+    color: Color | None = None
+    forward_label: Label
+    inverse_label: Label | None = None
+    is_symmetric: bool = False
+    source_type_ids: list[UUID] | None = None
+    target_type_ids: list[UUID] | None = None
+    allow_self_loop: bool = False
+
+
+class UpdateRelationshipType(Command):
+    """Loosening only. Only fields in ``model_fields_set`` change; endpoints can be added or
+    opened to any node type, never removed, and symmetry cannot be toggled."""
+
+    name: ClassVar[str] = "ontology.update_relationship_type"
+    relationship_type_id: UUID
+    expected_version: int
+    label: Label | None = None
+    description: Description | None = None
+    color: Color | None = None
+    forward_label: Label | None = None
+    inverse_label: Label | None = None
+    add_source_type_ids: list[UUID] = Field(default_factory=lambda: list[UUID]())
+    add_target_type_ids: list[UUID] = Field(default_factory=lambda: list[UUID]())
+    source_any: bool = False
+    target_any: bool = False
+
+
+class ArchiveRelationshipType(Command):
+    name: ClassVar[str] = "ontology.archive_relationship_type"
+    relationship_type_id: UUID
+    expected_version: int
+
+
+class RestoreRelationshipType(Command):
+    name: ClassVar[str] = "ontology.restore_relationship_type"
+    relationship_type_id: UUID
+    expected_version: int
+
+
+def _dedupe(ids: list[UUID]) -> list[UUID]:
+    return list(dict.fromkeys(ids))
+
+
+async def _check_endpoint_types(session: AsyncSession, ws: UUID, ids: list[UUID]) -> None:
+    """Every ID must be an active node type of this workspace. Array elements have no FK, so this
+    is the only integrity check; foreign and missing IDs are indistinguishable (404)."""
+    if not ids:
+        return
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, archived_at FROM node_type "
+                    "WHERE workspace_id = :ws AND id = ANY(:ids) FOR SHARE"
+                ),
+                {"ws": ws, "ids": ids},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if {r["id"] for r in rows} != set(ids):
+        raise NotFound()
+    if any(r["archived_at"] is not None for r in rows):
+        raise ValidationFailed("Endpoint node type is archived", code="node_type_archived")
+
+
+async def _relationship_type_row(
+    session: AsyncSession, ws: UUID, relationship_type_id: UUID, expected: int
+) -> Any:
+    return await _locked_row(
+        session,
+        "relationship_type",
+        "workspace_id = :ws AND id = :id",
+        {"ws": ws, "id": relationship_type_id},
+        expected,
+    )
+
+
+async def handle_create_relationship_type(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: CreateRelationshipType
+) -> CommandResult:
+    ws = _ws(ctx)
+    await _bump_revision(session, ws)
+    keys = set(
+        (
+            await session.execute(
+                text("SELECT key FROM relationship_type WHERE workspace_id = :ws"), {"ws": ws}
+            )
+        ).scalars()
+    )
+    if len(keys) >= MAX_RELATIONSHIP_TYPES:
+        raise ValidationFailed(
+            f"A workspace can have at most {MAX_RELATIONSHIP_TYPES} relationship types"
+        )
+    key = (
+        _explicit_key(cmd.key, keys, "relationship type")
+        if cmd.key is not None
+        else derive_key(cmd.label, keys, "relationship")
+    )
+    source = None if cmd.source_type_ids is None else _dedupe(cmd.source_type_ids)
+    target = None if cmd.target_type_ids is None else _dedupe(cmd.target_type_ids)
+    inverse = cmd.inverse_label if cmd.inverse_label is not None else cmd.forward_label
+    if cmd.is_symmetric:
+        if inverse != cmd.forward_label:
+            raise ValidationFailed("Symmetric types need equal forward and inverse labels")
+        if (source is None) != (target is None) or set(source or []) != set(target or []):
+            raise ValidationFailed("Symmetric types need identical source and target types")
+        target = source
+    await _check_endpoint_types(session, ws, (source or []) + (target or []))
+    type_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO relationship_type (workspace_id, id, key, label, description, color, "
+            "forward_label, inverse_label, is_symmetric, source_types, target_types, "
+            "allow_self_loop, created_by, updated_by) "
+            "VALUES (:ws, :id, :key, :label, :description, :color, :fwd, :inv, :sym, "
+            "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, :uid, :uid)"
+        ),
+        {
+            "ws": ws,
+            "id": type_id,
+            "key": key,
+            "label": cmd.label,
+            "description": cmd.description,
+            "color": cmd.color,
+            "fwd": cmd.forward_label,
+            "inv": inverse,
+            "sym": cmd.is_symmetric,
+            "src": source,
+            "tgt": target,
+            "loop": cmd.allow_self_loop,
+            "uid": ctx.user_id,
+        },
+    )
+    fields = ["key", "label", "forward_label", "inverse_label"] + [
+        f for f in ("description", "color") if getattr(cmd, f) is not None
+    ]
+    if cmd.is_symmetric:
+        fields.append("is_symmetric")
+    if source is not None:
+        fields.append("source_types")
+    if target is not None:
+        fields.append("target_types")
+    if cmd.allow_self_loop:
+        fields.append("allow_self_loop")
+    return CommandResult(
+        value=await fetch_relationship_type(session, ws, type_id),
+        target_ids=[type_id],
+        field_keys=fields,
+    )
+
+
+def _loosen(
+    current: list[UUID] | None, add: list[UUID], make_any: bool
+) -> tuple[list[UUID] | None, bool]:
+    """Return (new list, changed). Adding to an 'any' endpoint would narrow it: rejected."""
+    if make_any and add:
+        raise ValidationFailed("Cannot both add endpoint types and allow any type")
+    if make_any:
+        return None, current is not None
+    if not add:
+        return current, False
+    if current is None:
+        raise ValidationFailed("Endpoint already allows any node type; it cannot be narrowed")
+    merged = _dedupe(current + add)
+    return merged, len(merged) != len(current)
+
+
+async def handle_update_relationship_type(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: UpdateRelationshipType
+) -> CommandResult:
+    ws = _ws(ctx)
+    await _bump_revision(session, ws)
+    row = await _relationship_type_row(session, ws, cmd.relationship_type_id, cmd.expected_version)
+    fs = cmd.model_fields_set
+    simple = [
+        f for f in ("label", "description", "color", "forward_label", "inverse_label") if f in fs
+    ]
+    touches_ends = bool(
+        cmd.add_source_type_ids or cmd.add_target_type_ids or cmd.source_any or cmd.target_any
+    )
+    if not simple and not touches_ends:
+        raise ValidationFailed("At least one field is required")
+    for f in ("label", "forward_label", "inverse_label"):
+        if f in simple and getattr(cmd, f) is None:
+            raise ValidationFailed(f"{f} cannot be cleared")
+    values: dict[str, Any] = {f: getattr(cmd, f) for f in simple}
+    symmetric: bool = row["is_symmetric"]
+    if symmetric:
+        forward = values.get("forward_label", row["forward_label"])
+        if "inverse_label" in values and values["inverse_label"] != forward:
+            raise ValidationFailed("Symmetric types need equal forward and inverse labels")
+        if "forward_label" in values:
+            values["inverse_label"] = forward
+    changed = list(values)
+
+    add_src, add_tgt = _dedupe(cmd.add_source_type_ids), _dedupe(cmd.add_target_type_ids)
+    if symmetric and (set(add_src) != set(add_tgt) or cmd.source_any != cmd.target_any):
+        raise ValidationFailed("Symmetric types need identical source and target types")
+    await _check_endpoint_types(session, ws, add_src + add_tgt)
+    src, src_changed = _loosen(row["source_types"], add_src, cmd.source_any)
+    tgt, tgt_changed = _loosen(row["target_types"], add_tgt, cmd.target_any)
+    if symmetric:
+        tgt = src
+    sets = [f"{f} = :{f}" for f in values]
+    params: dict[str, Any] = dict(values)
+    if src_changed or tgt_changed:
+        sets += ["source_types = CAST(:src AS uuid[])", "target_types = CAST(:tgt AS uuid[])"]
+        params |= {"src": src, "tgt": tgt}
+        changed += [
+            f for f, did in (("source_types", src_changed), ("target_types", tgt_changed)) if did
+        ]
+    if sets:
+        await session.execute(
+            text(
+                f"UPDATE relationship_type SET {', '.join(sets)}, "  # noqa: S608 - fixed names
+                "version = version + 1, updated_at = now(), updated_by = :uid "
+                "WHERE workspace_id = :ws AND id = :id"
+            ),
+            {**params, "uid": ctx.user_id, "ws": ws, "id": cmd.relationship_type_id},
+        )
+    return CommandResult(
+        value=await fetch_relationship_type(session, ws, cmd.relationship_type_id),
+        target_ids=[cmd.relationship_type_id],
+        field_keys=changed,
+    )
+
+
+async def _set_rt_archived(
+    session: AsyncSession, ctx: WorkspaceContext, type_id: UUID, expected: int, archive: bool
+) -> CommandResult:
+    ws = _ws(ctx)
+    await _bump_revision(session, ws)
+    row = await _relationship_type_row(session, ws, type_id, expected)
+    if (row["archived_at"] is not None) == archive:
+        raise ValidationFailed(
+            "Relationship type is already archived"
+            if archive
+            else "Relationship type is not archived"
+        )
+    await session.execute(
+        text(
+            "UPDATE relationship_type SET archived_at = CASE WHEN :archive THEN now() END, "
+            "version = version + 1, updated_at = now(), updated_by = :uid "
+            "WHERE workspace_id = :ws AND id = :id"
+        ),
+        {"archive": archive, "uid": ctx.user_id, "ws": ws, "id": type_id},
+    )
+    return CommandResult(
+        value=await fetch_relationship_type(session, ws, type_id),
+        target_ids=[type_id],
+        field_keys=["archived_at"],
+    )
+
+
+async def handle_archive_relationship_type(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ArchiveRelationshipType
+) -> CommandResult:
+    return await _set_rt_archived(
+        session, ctx, cmd.relationship_type_id, cmd.expected_version, True
+    )
+
+
+async def handle_restore_relationship_type(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: RestoreRelationshipType
+) -> CommandResult:
+    return await _set_rt_archived(
+        session, ctx, cmd.relationship_type_id, cmd.expected_version, False
     )

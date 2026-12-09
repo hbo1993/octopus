@@ -10,8 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from octopus.platform.db import workspace_session
-from tests.helpers import OwnerDB
-from tests.test_rls_cp2 import _forged_context as forged_context  # pyright: ignore[reportPrivateUsage]
+from tests.helpers import OwnerDB, forged_context
 
 TABLES = ("relationship_type", "relationship")
 

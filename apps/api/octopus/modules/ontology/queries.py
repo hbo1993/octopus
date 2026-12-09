@@ -9,7 +9,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import WorkspaceContext
-from octopus.modules.ontology.schemas import NodeTypeOut, OptionOut, PropertyDefOut
+from octopus.modules.ontology.schemas import (
+    EndpointTypeOut,
+    NodeTypeOut,
+    OptionOut,
+    PropertyDefOut,
+    RelationshipTypeOut,
+)
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import NotFound
 
@@ -111,3 +117,70 @@ async def list_node_types(ctx: WorkspaceContext, include_archived: bool) -> list
     async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
         assert ctx.workspace_id is not None
         return await _fetch_types(s, ctx.workspace_id, include_archived, None)
+
+
+_RT_COLS = (
+    "id, key, label, description, color, forward_label, inverse_label, is_symmetric, "
+    "source_types, target_types, allow_self_loop, version, archived_at"
+)
+
+
+async def _fetch_relationship_types(
+    session: AsyncSession, workspace_id: UUID, include_archived: bool, only: UUID | None
+) -> list[RelationshipTypeOut]:
+    rows = (
+        (
+            await session.execute(
+                text(
+                    f"SELECT {_RT_COLS} FROM relationship_type "  # noqa: S608 - fixed literals
+                    "WHERE workspace_id = :ws "
+                    "AND (CAST(:only AS uuid) IS NULL OR id = CAST(:only AS uuid)) "
+                    "AND (:inc OR archived_at IS NULL) ORDER BY lower(label), key"
+                ),
+                {"ws": workspace_id, "only": only, "inc": include_archived},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    nt = {
+        r["id"]: EndpointTypeOut(id=r["id"], key=r["key"], label=r["label"])
+        for r in (
+            await session.execute(
+                text("SELECT id, key, label FROM node_type WHERE workspace_id = :ws"),
+                {"ws": workspace_id},
+            )
+        )
+        .mappings()
+        .all()
+    }
+
+    def ends(ids: list[UUID] | None) -> list[EndpointTypeOut] | None:
+        if ids is None:
+            return None
+        return [nt[i] for i in ids if i in nt]
+
+    out: list[RelationshipTypeOut] = []
+    for r in rows:
+        d = dict(r)
+        d["source_types"] = ends(d["source_types"])
+        d["target_types"] = ends(d["target_types"])
+        out.append(RelationshipTypeOut(**d))
+    return out
+
+
+async def fetch_relationship_type(
+    session: AsyncSession, workspace_id: UUID, relationship_type_id: UUID
+) -> RelationshipTypeOut:
+    found = await _fetch_relationship_types(session, workspace_id, True, relationship_type_id)
+    if not found:
+        raise NotFound()
+    return found[0]
+
+
+async def list_relationship_types(
+    ctx: WorkspaceContext, include_archived: bool
+) -> list[RelationshipTypeOut]:
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+        assert ctx.workspace_id is not None
+        return await _fetch_relationship_types(s, ctx.workspace_id, include_archived, None)

@@ -13,24 +13,35 @@ from octopus.modules.ontology import queries
 from octopus.modules.ontology.commands import (
     AddPropertyDef,
     ArchiveNodeType,
+    ArchiveRelationshipType,
     CreateNodeType,
+    CreateRelationshipType,
     RestoreNodeType,
+    RestoreRelationshipType,
     UpdateNodeType,
     UpdatePropertyDef,
+    UpdateRelationshipType,
     handle_add_property_def,
     handle_archive_node_type,
+    handle_archive_relationship_type,
     handle_create_node_type,
+    handle_create_relationship_type,
     handle_restore_node_type,
+    handle_restore_relationship_type,
     handle_update_node_type,
     handle_update_property_def,
+    handle_update_relationship_type,
 )
 from octopus.modules.ontology.schemas import (
     AddPropertyDefIn,
     CreateNodeTypeIn,
+    CreateRelationshipTypeIn,
     NodeTypeOut,
     PropertyDefOut,
+    RelationshipTypeOut,
     UpdateNodeTypeIn,
     UpdatePropertyDefIn,
+    UpdateRelationshipTypeIn,
 )
 from octopus.modules.workspaces.api import Member
 from octopus.platform.http import parse_if_match
@@ -103,4 +114,55 @@ async def update_property_def(
         **body.model_dump(exclude_unset=True),
     )
     out: PropertyDefOut = (await dispatch(ctx, cmd, handle_update_property_def)).value
+    return out
+
+
+@router.get("/relationship-types")
+async def list_relationship_types(
+    ctx: Member, include_archived: Annotated[bool, Query()] = False
+) -> list[RelationshipTypeOut]:
+    return await queries.list_relationship_types(ctx, include_archived)
+
+
+@router.post("/relationship-types", status_code=201, dependencies=[CsrfProtected])
+async def create_relationship_type(
+    body: CreateRelationshipTypeIn, ctx: Member
+) -> RelationshipTypeOut:
+    cmd = CreateRelationshipType(**body.model_dump())
+    out: RelationshipTypeOut = (await dispatch(ctx, cmd, handle_create_relationship_type)).value
+    return out
+
+
+@router.patch("/relationship-types/{relationship_type_id}", dependencies=[CsrfProtected])
+async def update_relationship_type(
+    relationship_type_id: UUID, body: UpdateRelationshipTypeIn, request: Request, ctx: Member
+) -> RelationshipTypeOut:
+    cmd = UpdateRelationshipType(
+        relationship_type_id=relationship_type_id,
+        expected_version=parse_if_match(request),
+        **body.model_dump(exclude_unset=True),
+    )
+    out: RelationshipTypeOut = (await dispatch(ctx, cmd, handle_update_relationship_type)).value
+    return out
+
+
+@router.post("/relationship-types/{relationship_type_id}/archive", dependencies=[CsrfProtected])
+async def archive_relationship_type(
+    relationship_type_id: UUID, request: Request, ctx: Member
+) -> RelationshipTypeOut:
+    cmd = ArchiveRelationshipType(
+        relationship_type_id=relationship_type_id, expected_version=parse_if_match(request)
+    )
+    out: RelationshipTypeOut = (await dispatch(ctx, cmd, handle_archive_relationship_type)).value
+    return out
+
+
+@router.post("/relationship-types/{relationship_type_id}/restore", dependencies=[CsrfProtected])
+async def restore_relationship_type(
+    relationship_type_id: UUID, request: Request, ctx: Member
+) -> RelationshipTypeOut:
+    cmd = RestoreRelationshipType(
+        relationship_type_id=relationship_type_id, expected_version=parse_if_match(request)
+    )
+    out: RelationshipTypeOut = (await dispatch(ctx, cmd, handle_restore_relationship_type)).value
     return out
