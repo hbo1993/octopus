@@ -33,7 +33,10 @@ async def _post(client: AsyncClient, url: str, body: dict[str, Any], admin: Sign
 async def load_dge_ontology(client: AsyncClient, ws: str, admin: SignedInUser) -> dict[str, str]:
     """Create every node type, property and relationship type; return key -> id.
 
-    Node and relationship type keys map directly; properties map as `<type_key>.<property_key>`.
+    Node and relationship type keys map directly; properties map as `<type_key>.<property_key>`
+    and association participant roles as `<type_key>.participants.<role_key>`. Node type flags,
+    `is_temporal`, context types, cardinality and duplicate policy are sent as written in the
+    fixture; participant defs are posted after the relationship types they are bound to.
     """
     data = read_dge_ontology()
     root = f"/api/v1/workspaces/{ws}"
@@ -44,7 +47,7 @@ async def load_dge_ontology(client: AsyncClient, ws: str, admin: SignedInUser) -
         ids[key] = value
 
     for node_type in data["node_types"]:
-        body = {k: v for k, v in node_type.items() if k != "properties"}
+        body = {k: v for k, v in node_type.items() if k not in ("properties", "participants")}
         created = await _post(client, f"{root}/node-types", body, admin)
         assert created["key"] == node_type["key"]
         remember(node_type["key"], str(created["id"]))
@@ -54,12 +57,24 @@ async def load_dge_ontology(client: AsyncClient, ws: str, admin: SignedInUser) -
             remember(f"{node_type['key']}.{prop['key']}", str(out["id"]))
 
     for rel_type in data["relationship_types"]:
-        body = {k: v for k, v in rel_type.items() if k not in ("source_types", "target_types")}
+        lists = ("source_types", "target_types", "context_types")
+        body = {k: v for k, v in rel_type.items() if k not in lists}
         for side in ("source", "target"):
             keys = rel_type.get(f"{side}_types")
             body[f"{side}_type_ids"] = None if keys is None else [ids[k] for k in keys]
+        if (context := rel_type.get("context_types")) is not None:
+            body["context_type_ids"] = [ids[k] for k in context]
         created = await _post(client, f"{root}/relationship-types", body, admin)
         assert created["key"] == rel_type["key"]
         remember(rel_type["key"], str(created["id"]))
+
+    for node_type in data["node_types"]:
+        type_id = ids[node_type["key"]]
+        for part in node_type.get("participants", []):
+            body = {k: v for k, v in part.items() if k != "relationship_type"}
+            body["relationship_type_id"] = ids[part["relationship_type"]]
+            out = await _post(client, f"{root}/node-types/{type_id}/participants", body, admin)
+            assert out["role_key"] == part["role_key"]
+            remember(f"{node_type['key']}.participants.{part['role_key']}", str(out["id"]))
 
     return ids

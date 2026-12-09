@@ -187,7 +187,7 @@
 - Produces `RelationshipTypeOut.context_types: list[EndpointTypeOut] | None`, `.max_per_source: int | None`, `.max_per_target: int | None`, `.cardinality_scope: CardinalityScope`, `.duplicate_policy: DuplicatePolicy`.
 - Produces the TS types through `gen:api`; `RelationshipTypeDialog` uses `EndpointPicker` with a new prop `filter?: (t: NodeType) => boolean` for context types.
 
-- [ ] **Step 1: Write the failing API tests** in `test_ontology_rules.py`:
+- [x] **Step 1: Write the failing API tests** in `test_ontology_rules.py`:
   - `test_node_type_flags_round_trip`: create with `is_context_capable: true`, and GET returns both flags; PATCH `is_association: true` gives 200 with the audit `field_keys == ["is_association"]`.
   - `test_context_types_must_be_context_capable`: `context_type_ids=[person]` (not capable) gives 422 `context_type_not_capable` at `["body","context_type_ids",0]`; `[project]` after flagging project gives 201 with `context_types[0].key == "project"`.
   - `test_cannot_unflag_context_type_in_use`: PATCH project `is_context_capable: false` gives 422 `context_type_in_use` with `conflicting_ids == [<reports_to id>]`; the flag stays true.
@@ -209,22 +209,22 @@
   - `test_defaults_for_new_relationship_types`: `duplicate_policy == "flag_overlapping"`, `cardinality_scope == "global"`, both max `null`, `context_types` `null`.
   - `test_rule_fields_audit_keys_only`: the audit rows carry the field keys and no labels or numbers.
   - In `test_migration_0014.py`: seed a 0013-era relationship type, upgrade, and it has `duplicate_policy == 'reject_overlapping'`; downgrade, then upgrade again.
-- [ ] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_ontology_rules.py tests/test_migration_0014.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_ontology_rules.py tests/test_migration_0014.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Migration 0014 in the 0008 style: columns, CHECKs (decision 1), backfill.
   - Validate context types in `_check_endpoint_types`'s style, plus the `is_context_capable` check.
   - Loosening comparisons use the fixed orders in decision 1 (a module-level tuple per order).
   - `_fetch_relationship_types` resolves `context_types` like endpoints.
-- [ ] **Step 4: Write the failing vitest cases:**
+- [x] **Step 4: Write the failing vitest cases:**
   - `NodeTypesPage.test.tsx`:
     - `type editor shows context-capable and association flags`: checkboxes "Context-capable" (hint "Relationships can name this as their context, for example a project") and "Association"; the PATCH body carries the flag;
     - `add property offers validity dates only on create`: the checkbox "Values have validity dates" appears in the add dialog, not in the edit dialog.
   - `RelationshipTypesPage.test.tsx`:
     - `relationship type editor sets context types, cardinality and duplicate policy`: the context picker lists only context-capable types; the inputs "At most per source" and "At most per target" (empty = no limit) and the selects "Scope" and "Duplicates" ("Allow", "Flag overlapping (default)", "Reject overlapping"); the POST body matches.
     - `tightening_requires_migration maps to the field`: the copy "Narrowing this rule needs a migration (not available yet)."
-- [ ] **Step 5: Implement the dialogs** with the existing shadcn components and `ontologyFieldErrors`. Viewers and editors see them read-only, as today.
-- [ ] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/ontology && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 7: Commit** `feat(ontology): context types, cardinality, duplicate policy, type flags, temporal flag`.
+- [x] **Step 5: Implement the dialogs** with the existing shadcn components and `ontologyFieldErrors`. Viewers and editors see them read-only, as today.
+- [x] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/ontology && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 7: Commit** `feat(ontology): context types, cardinality, duplicate policy, type flags, temporal flag`.
 
 ### Task 2: Business validity, end relationship and as-of (G07, G02 "end"), temporal property values
 
@@ -256,7 +256,7 @@
   - `EndRelationshipDialog({workspaceId, relationship, onClose})`.
   - `useEndRelationship(workspaceId)`, and `useNodeRelationships(workspaceId, nodeId, includeArchived?, asOf?: string)`.
 
-- [ ] **Step 1: Write the failing unit tests** in `test_validity.py`:
+- [x] **Step 1: Write the failing unit tests** in `test_validity.py`:
   - `test_to_columns_normalises_periods`: month "2026-06-01" in `to` stores `2026-06-30`; `from_columns` returns `{"date":"2026-06-01","precision":"month"}`.
   - `test_validity_rejects_bad_input`: `Validity.model_validate` raises for `from {"status":"open"}` (the error loc starts with `"from"`); `"2026-03-15"` with month precision raises error type `invalid_date`; `from` May and `to` April (same year) raise `range_order`.
   - `test_as_of_precision_boundaries`. For "Mar 2026 → Jun 2026" (months):
@@ -267,7 +267,7 @@
     - 2026-07-01 → `None`.
 
     "Unknown → open" on 2020-01-01 is `possible`. "1 Mar 2026 (day) → open" on 2026-03-01 is `definite`.
-- [ ] **Step 2: Write the failing API tests** in `test_relationship_time.py`:
+- [x] **Step 2: Write the failing API tests** in `test_relationship_time.py`:
   - `test_create_with_validity_round_trips`: POST with month bounds gives 201 and echoes `validity`, and the audit `field_keys` contain `"validity"`; omitted validity gives `{"from":{"status":"unknown"},"to":{"status":"open"}}`.
   - `test_end_relationship_rules` (the person rejoins; see Review Focus 3):
     - end with `valid_to` day 2026-06-30 gives 200, lifecycle still `active`, `ended == true`, audit `field_keys == ["valid_to"]`;
@@ -283,13 +283,13 @@
   - `test_as_of_with_include_archived_rejected`: 422 `as_of_excludes_archived`.
   - `test_end_foreign_relationship_404` and `test_viewer_cannot_end` (403).
   - Add the `graph.end_relationship` row to `role_matrix.yaml` (viewer deny, editor allow, admin allow, ai confirmation; the header comment notes "transcribed from §4.2 'Archive / end relationship' in M1.4; PO must review"), and an end branch to `test_graph_role_matrix_api_cells`.
-- [ ] **Step 3: Write the failing API tests** in `test_temporal_properties.py`:
+- [x] **Step 3: Write the failing API tests** in `test_temporal_properties.py`:
   - `test_temporal_value_carries_validity`: on a temporal `title` property, create with `property_validity.title` gives the value's `validity`; a non-temporal key gives 422 `not_temporal` at `["property_validity","budget"]`; an absent key in `properties` gives `validity_without_value`.
   - `test_update_validity_alone_supersedes_value`: PATCH only `property_validity.title` gives a new value `id`, the same `value`, the new validity, and the audit `field_keys` contain `"title"`; PATCH `properties.title` alone keeps the validity.
   - `test_non_temporal_values_have_no_validity_key`: GET node, and the non-temporal `budget` value JSON has no `validity` key; the temporal `title` value has one.
   - In `test_migration_0015.py`: upgrade on seeded relationships and values, which all read as unknown/open; downgrade, then upgrade again.
-- [ ] **Step 4: Run them.** Run `uv --directory apps/api run pytest tests/test_validity.py tests/test_relationship_time.py tests/test_temporal_properties.py tests/test_migration_0015.py tests/test_role_matrix.py -q`. Expected: FAIL.
-- [ ] **Step 5: Implement.**
+- [x] **Step 4: Run them.** Run `uv --directory apps/api run pytest tests/test_validity.py tests/test_relationship_time.py tests/test_temporal_properties.py tests/test_migration_0015.py tests/test_role_matrix.py -q`. Expected: FAIL.
+- [x] **Step 5: Implement.**
   - Migration 0015 in the 0008 style.
   - `validity.py` per Interfaces.
   - Create writes `to_columns(cmd.validity)`.
@@ -297,7 +297,7 @@
   - `incident_relationships` adds `AND r.lifecycle='active' AND r.validity @> CAST(:d AS date)` when `as_of` is set, and computes certainty in Python.
   - The neighbourhood and edge queries add the "not ended" predicate (decision 5).
   - `_apply` in node commands compares validity for temporal definitions and copies it when it is omitted.
-- [ ] **Step 6: Write the failing vitest cases:**
+- [x] **Step 6: Write the failing vitest cases:**
   - `ValidityText.test.tsx`: `distinguishes unknown from open-ended` (the four renderings in Interfaces).
   - `RelationshipsSection.test.tsx`:
     - `rows show validity and an Ended tag`;
@@ -306,9 +306,9 @@
     - `as-of shows a banner and marks unknown dates`: the date input "As of" refetches with `as_of`, the banner reads "Viewing as of 15 Mar 2026" with "Clear", and possible rows carry "Unknown dates";
     - `viewer sees no End action`.
   - `EntityPage.test.tsx`: `temporal property shows and edits its validity`.
-- [ ] **Step 7: Implement** `DateRangeRows` (a pure extraction; the existing `PropertyField` tests stay green unchanged), `ValidityField`, `ValidityText`, `EndRelationshipDialog`, the as-of control in `RelationshipsSection`, and validity rows under temporal properties in the create dialog and on the entity page. Keep the loading, empty, error and permission-denied states.
-- [ ] **Step 8: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/relationships src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 9: Commit** `feat(graph): business validity, end relationship, as-of and temporal properties (G07)`.
+- [x] **Step 7: Implement** `DateRangeRows` (a pure extraction; the existing `PropertyField` tests stay green unchanged), `ValidityField`, `ValidityText`, `EndRelationshipDialog`, the as-of control in `RelationshipsSection`, and validity rows under temporal properties in the create dialog and on the entity page. Keep the loading, empty, error and permission-denied states.
+- [x] **Step 8: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/relationships src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 9: Commit** `feat(graph): business validity, end relationship, as-of and temporal properties (G07)`.
 
 ### Task 3: Context node, edit, delete, and cardinality/duplicate enforcement (G02, S08)
 
@@ -335,7 +335,7 @@
 - Produces routes `PATCH …/relationships/{id}` and `POST …/relationships/{id}/delete` (both `If-Match`, CSRF).
 - Produces in web: `useUpdateRelationship(workspaceId)`, `useDeleteRelationship(workspaceId)`, `ContextNodePicker({workspaceId, contextTypeIds, value, onChange})`, `EditRelationshipDialog`, `DeleteRelationshipDialog`.
 
-- [ ] **Step 1: Write the failing API tests** in `test_relationship_rules.py`:
+- [x] **Step 1: Write the failing API tests** in `test_relationship_rules.py`:
   - `test_reports_to_per_context_node` (the DATA_MODEL §6.3 example): REPORTS_TO with max 1 per source, `per_context_node`, context types [project].
     - Demo FDE A → Demo PM in Education Ontology gives 201.
     - A second one to Demo Director in Education Ontology with overlapping validity gives 422 `cardinality_violation`, `conflicting_ids == [first]`, `scope == "per_context_node"`, `side == "source"`, `max == 1`.
@@ -361,7 +361,7 @@
   - `test_concurrent_cardinality_one_wins` and `test_concurrent_reject_overlapping_one_wins`: two connections create concurrently; exactly one gets 201 and the other gets 422 or 409.
   - In `test_cp3_hardening.py`: remove `test_partial_unique_index_rejects_second_active` and `test_unique_violation_maps_to_duplicate_relationship`; the two concurrent tests above replace them (decision 8).
   - In `test_relationships.py`: the existing duplicate tests create their type with `duplicate_policy: "reject_overlapping"`, and keep their 422 assertions.
-- [ ] **Step 2: Write the failing API tests** in `test_relationship_edit_delete.py`:
+- [x] **Step 2: Write the failing API tests** in `test_relationship_edit_delete.py`:
   - `test_update_validity_and_context`:
     - PATCH `validity` gives 200, `version + 1`, audit `field_keys == ["validity"]`;
     - PATCH `context_node_id: null` clears it (`["context_node_id"]`);
@@ -379,14 +379,14 @@
     - `test_context_fk_rejects_cross_workspace_node`.
   - In `test_migration_0016.py`: upgrade, downgrade and upgrade on seeded relationships; the downgrade with two active same-pair rows raises.
   - `role_matrix.yaml`: add the rows `graph.update_relationship` and `graph.delete_relationship` (viewer deny, editor allow, admin allow, ai confirmation; PO review noted) and their branches in `test_graph_role_matrix_api_cells`.
-- [ ] **Step 3: Run them.** Run `uv --directory apps/api run pytest tests/test_relationship_rules.py tests/test_relationship_edit_delete.py tests/test_relationships.py tests/test_cp3_hardening.py tests/test_rls_cp3.py tests/test_migration_0016.py tests/test_role_matrix.py -q`. Expected: FAIL.
-- [ ] **Step 4: Implement.**
+- [x] **Step 3: Run them.** Run `uv --directory apps/api run pytest tests/test_relationship_rules.py tests/test_relationship_edit_delete.py tests/test_relationships.py tests/test_cp3_hardening.py tests/test_rls_cp3.py tests/test_migration_0016.py tests/test_role_matrix.py -q`. Expected: FAIL.
+- [x] **Step 4: Implement.**
   - Migration 0016: the column, the FK, the index, the function in the 0013 `_function`/`_apply` style, and `DROP INDEX relationship_active_unique_idx`.
   - `rules.py` per Interfaces.
   - Create, update, `restore_relationship` and the `restore_node` cascade call `lock_relationship_anchors` once with every item, then `check_relationship_rules` per item in `id` order.
   - `possible_duplicate_ids` is a correlated `ARRAY(… LIMIT 10)` on active rows whose type policy is not `allow`, in `fetch_relationship` and `incident_relationships`.
   - `handle_delete_node` checks context use under the node's `FOR UPDATE` lock, before calling `octopus_delete_node`.
-- [ ] **Step 5: Write the failing vitest cases** in `RelationshipsSection.test.tsx`:
+- [x] **Step 5: Write the failing vitest cases** in `RelationshipsSection.test.tsx`:
   - `connect form offers a context node only for types with context types`: the picker searches the listed types only, and its label reads "Context (optional)";
   - `row shows "in <context>"`;
   - `cardinality_violation shows the server message and links the conflicting relationship`;
@@ -396,9 +396,9 @@
   - `viewer sees no Edit or Delete`.
 
   In `EntityPage.test.tsx`: `delete entity explains context use`, where the impact has `context_relationship_count: 2` and the dialog says "This entity is the context of 2 relationships. Change or delete them first." with the delete button disabled.
-- [ ] **Step 6: Implement** `ContextNodePicker` (reusing `useNodes` with a type filter), `EditRelationshipDialog`, `DeleteRelationshipDialog` and the row actions. Map `cardinality_violation` and `duplicate_relationship` in `relationshipErrorCopy`. All of it keyboard operable.
-- [ ] **Step 7: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/relationships src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 8: Commit** `feat(graph): context node, relationship edit and delete, cardinality and duplicate policies (G02, S08)`.
+- [x] **Step 6: Implement** `ContextNodePicker` (reusing `useNodes` with a type filter), `EditRelationshipDialog`, `DeleteRelationshipDialog` and the row actions. Map `cardinality_violation` and `duplicate_relationship` in `relationshipErrorCopy`. All of it keyboard operable.
+- [x] **Step 7: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/relationships src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 8: Commit** `feat(graph): context node, relationship edit and delete, cardinality and duplicate policies (G02, S08)`.
 
 ### Task 4: Association node types and participants (S07)
 
@@ -419,7 +419,7 @@
 - Produces `queries.association_collapse(s, ws, node_ids: list[UUID]) -> dict[UUID, CollapseRef]`.
 - Produces in web: `toCanvasElements(view, iconByTypeId, options?: {collapseAssociations?: boolean})`; `ParticipantsEditor({workspaceId, nodeType})`; `ParticipantsField({workspaceId, nodeType, value, onChange, errors})`.
 
-- [ ] **Step 1: Write the failing API tests** in `test_associations.py`:
+- [x] **Step 1: Write the failing API tests** in `test_associations.py`:
   - `test_participant_defs_validation`:
     - on a non-association type, 422 `not_an_association`;
     - a symmetric relationship type gives `participant_type_symmetric`;
@@ -441,14 +441,14 @@
   - `test_participant_routes_admin_only_and_isolated`: editor 403; a foreign node type gives 404.
   - Add `association_participant_def` to `TENANT_TABLES` and to `test_rls_cp3.TABLES`. Add the rows `ontology.add_participant_def` and `ontology.update_participant_def` to `role_matrix.yaml` (admin only, ai confirmation) and their branches in `test_ontology_role_matrix_api_cells`.
   - In `test_migration_0017.py`: upgrade, downgrade, upgrade.
-- [ ] **Step 2: Run** `uv --directory apps/api run pytest tests/test_associations.py tests/test_migration_0017.py tests/test_rls.py tests/test_rls_cp3.py tests/test_role_matrix.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** `uv --directory apps/api run pytest tests/test_associations.py tests/test_migration_0017.py tests/test_rls.py tests/test_rls_cp3.py tests/test_role_matrix.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Migration 0017.
   - The participant commands bump `ontology_revision` like the other ontology commands.
   - `handle_create_node` resolves participants against the type's defs (an unknown role gives 422 `unknown_participant_role` at `["participants",i,"role_key"]`), derives the name and the distribution, inserts the node, then the relationships through the rule checker.
   - `fetch_node` adds participants and `missing_participants` in one query.
   - `get_neighbourhood` calls `association_collapse` for the association nodes it returns.
-- [ ] **Step 4: Write the failing vitest cases:**
+- [x] **Step 4: Write the failing vitest cases:**
   - `NodeTypesPage.test.tsx`: `association type edits participant roles`. Role, label, relationship type (only non-symmetric types whose source allows this type), Required, and "Display as edge: end 1 / end 2"; the POST body matches.
   - `EntitiesPage.test.tsx`: `creating an association picks participants and may leave the name blank`. The name hint is "Leave blank to name it after its participants", and one picker per role searches the role's allowed target types.
   - `EntityPage.test.tsx`: `association shows participants and an Incomplete banner`, with the copy "Incomplete — missing: Assignee".
@@ -456,9 +456,9 @@
     - `collapses an association only when both endpoints are in view`: `CanvasNode.association` is set and the two edges are dropped; with one endpoint missing, it is unchanged;
     - `does not collapse when collapseAssociations is false`.
   - `GraphPage.test.tsx`: `toggle expands and collapses associations`, a button with `aria-pressed`.
-- [ ] **Step 5: Implement** `ParticipantsEditor`, `ParticipantsField`, the entity page participants block and banner, `toCanvasElements` collapse and the graph toggle.
-- [ ] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/ontology src/features/entities src/features/graph && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 7: Commit** `feat: association node types, participants, derived names and collapsed display (S07)`.
+- [x] **Step 5: Implement** `ParticipantsEditor`, `ParticipantsField`, the entity page participants block and banner, `toCanvasElements` collapse and the graph toggle.
+- [x] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/ontology src/features/entities src/features/graph && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 7: Commit** `feat: association node types, participants, derived names and collapsed display (S07)`.
 
 ### Task 5: DGE time scenarios, the M1.4 e2e and docs
 
@@ -470,7 +470,7 @@
 - Consumes all routes from Tasks 1–4.
 - Produces `tests/dge.py` `load_dge_ontology(client, ws, admin) -> dict[str, str]`, with the same signature. It now also sends the node type flags, `is_temporal`, `context_types` (keys resolved to IDs), the cardinality fields and the duplicate policy, and posts participant defs after the relationship types. Participant IDs map as `<type_key>.participants.<role_key>`.
 
-- [ ] **Step 1: Extend the fixture and write the failing tests.**
+- [x] **Step 1: Extend the fixture and write the failing tests.**
   - `ontology.json` (synthetic labels only, no person names):
     - `project` gets `is_context_capable: true`;
     - add node types `ai_use_case` (icon `lightbulb`) and `assignment` (icon `link-2`, `is_association: true`, properties `role` single-select fde/pm/super_user, `allocation` percentage, `period` date_range, and participants `assignee` via `assigned_person`, required, slot 1, and `project` via `assigned_to`, required, slot 2);
@@ -481,20 +481,20 @@
     - `test_scenario_who_led_in_march` (check 2): LEADS rows for two people on "Education AI Use Case" in disjoint periods. `as_of=2026-03-15` returns exactly the March leader, `definite`.
     - `test_reports_to_per_project_cardinality`: the second REPORTS_TO in the same project and period gives 422 `cardinality_violation`; one in another project gives 201.
     - `test_collaborates_with_stored_once_shown_from_both_ends` (S03): one row; both endpoints list it with the label "collaborates with" and `direction == "symmetric"`.
-- [ ] **Step 2: Run** `uv --directory apps/api run pytest tests/test_dge_relationships_time.py tests/test_projects_as_entities.py -q`. Expected: FAIL until the loader is extended, then PASS. These tests prove Tasks 1–4, so no product code is expected here. If one fails for a product reason, fix it in the owning task's files and say so in the commit.
-- [ ] **Step 3: Write the Playwright spec `m1-4.spec.ts`** (synthetic users `admin14`, `editor14`, `viewer14`), following the `m1-3.spec.ts` helpers.
+- [x] **Step 2: Run** `uv --directory apps/api run pytest tests/test_dge_relationships_time.py tests/test_projects_as_entities.py -q`. Expected: FAIL until the loader is extended, then PASS. These tests prove Tasks 1–4, so no product code is expected here. If one fails for a product reason, fix it in the owning task's files and say so in the commit.
+- [x] **Step 3: Write the Playwright spec `m1-4.spec.ts`** (synthetic users `admin14`, `editor14`, `viewer14`), following the `m1-3.spec.ts` helpers.
   - **Ontology:** the admin flags Project context-capable, creates REPORTS_TO with context Project, at most 1 per source, scope "Per context node", and an Assignment association with two participant roles.
   - **Validity and as-of:** the editor connects Demo PM — leads → Education Ontology with Start Mar 2026 and End Open-ended. The row reads "Mar 2026 → open". Setting As of 15 Feb 2026 hides it; 15 Apr 2026 shows it.
   - **End vs delete:** the editor ends the relationship, and the row shows "Ended". The editor deletes a second relationship through "Delete relationship (entered in error)"; it is gone after reload.
   - **Cardinality:** a second REPORTS_TO in the same project shows the violation with a link to the existing relationship.
   - **Association:** the editor creates an Assignment with both participants and no name. The entity page shows "Demo FDE A – Education Ontology". The graph shows one collapsed edge, and "Expand associations" shows the node.
   - **Viewer:** no Connect, End, Edit or Delete; a forced `POST …/relationships/{id}/end` returns 403.
-- [ ] **Step 4: Run all checks:**
+- [x] **Step 4: Run all checks:**
   - `make test lint typecheck`;
   - `pnpm --dir apps/web test`, `lint`, `typecheck`, `build` and `test:build`;
   - the e2e: `OCTOPUS_CI_E2E=1 ./scripts/ci.sh`, or start the stack and run `pnpm --dir apps/web exec playwright test`.
   - Expected: all pass, including `cp2`, `cp3`, `m1-2` and `m1-3`. Copy updates are allowed; no assertion may be weakened.
-- [ ] **Step 5: Update the docs:**
+- [x] **Step 5: Update the docs:**
   - `docs/DATA_MODEL.md`:
     - §3.1: the node type flags, the relationship type rule columns, `is_temporal` and `association_participant_def` as built (no `min_count`/`max_count`: `required` plus the type's max), each with an "As built in M1.4" note;
     - §5.3: `context_node_id` without `ON DELETE` (delete is blocked by `node_used_as_context`), the shared rule checker replacing the handler list, association display and the read-time `missing_participants` (replacing the `is_draft` wording);
@@ -522,7 +522,7 @@
     - list and canvas markers (M1.5/M1.10).
   - `README.md`: add an "M1.4 (relationships and time)" bullet after M1.3.
   - Tick every checkbox in this plan.
-- [ ] **Step 6: Commit** `feat: DGE relationship and time scenarios, M1.4 e2e and docs`.
+- [x] **Step 6: Commit** `feat: DGE relationship and time scenarios, M1.4 e2e and docs`.
 
 ## Self-review notes
 

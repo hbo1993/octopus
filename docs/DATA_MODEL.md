@@ -278,15 +278,20 @@ CREATE TABLE property_def (
   UNIQUE (workspace_id, node_type_id, key), UNIQUE (workspace_id, relationship_type_id, key)
 );
 
+-- As built in M1.4 (migration 0017). No min_count/max_count: `required` says whether a role must
+-- have an active participant; the maximum is the bound relationship type's max_per_source.
 CREATE TABLE association_participant_def (
   workspace_id, id, node_type_id uuid NOT NULL,          -- must be is_association
-  role_key text NOT NULL, label text NOT NULL,
-  relationship_type_id uuid NOT NULL,                     -- association node is the source
-  min_count int NOT NULL DEFAULT 0, max_count int,        -- required ⇔ min_count ≥ 1
-  display_slot smallint CHECK (display_slot IN (1,2)),    -- collapsed-edge endpoints
-  distribution_default distribution NOT NULL DEFAULT 'standard',
-  UNIQUE (workspace_id, node_type_id, role_key), UNIQUE (workspace_id, node_type_id, display_slot)
+  role_key text NOT NULL CHECK (role_key ~ '^[a-z][a-z0-9_]{0,62}$'),   -- immutable
+  label text NOT NULL CHECK (char_length(label) BETWEEN 1 AND 120),
+  relationship_type_id uuid NOT NULL,                     -- association node is the source; immutable
+  required boolean NOT NULL DEFAULT true,
+  display_slot smallint CHECK (display_slot IN (1,2)),    -- collapsed-edge ends and derived-name order
+  version int NOT NULL DEFAULT 1, created_*, updated_*,
+  UNIQUE (workspace_id, node_type_id, role_key), UNIQUE (workspace_id, node_type_id, display_slot),
+  UNIQUE (workspace_id, node_type_id, relationship_type_id)   -- one role per relationship type
 );
+-- distribution_default (template export, §12) is not built yet; it arrives with templates.
 
 CREATE TABLE badge_def (..., icon, color, distribution_default distribution NOT NULL DEFAULT 'standard',
   applies_to_node_types uuid[], applies_to_relationship_types uuid[]);  -- NULL = all
@@ -309,6 +314,13 @@ CREATE TABLE ontology_revision (workspace_id, id, revision bigint,  -- monotonic
 ```
 Endpoint lists are stored as `uuid[]` and validated in the handler against `node_type` in the same workspace. Arrays are used here because these are small metadata lists that are read with the type.
 
+**As built in M1.4 (migrations 0014 and 0017; plan M1.4 decisions 1, 2 and 10).**
+- **Node type flags.** `node_type.is_context_capable` and `node_type.is_association` (`boolean NOT NULL DEFAULT false`) are set by administrators on create and update. Turning `is_context_capable` off while a relationship type lists the type as a context gives 422 `context_type_in_use`, with `conflicting_ids` naming those relationship types. Turning `is_association` off while participant roles exist gives 422 `association_has_participants`. `display_name_rule`, `staleness_days` and `match_keys` are not built (display-name templates M1.9, staleness M3.2, match keys M3.1).
+- **Relationship type rule columns.** `context_types uuid[]` (`NULL` = context not allowed, otherwise 1–100 IDs; each must be an active, context-capable node type, else 422 `context_type_not_capable` at `["body","context_type_ids",i]`); `max_per_source` and `max_per_target` (1–1000, `NULL` = unbounded); `cardinality_scope` (default `global`); `duplicate_policy` (default `flag_overlapping`). CHECKs: `per_context_node` needs `context_types` (422 `scope_requires_context`), and a symmetric type takes no max (422 `cardinality_not_supported_for_symmetric`). The API takes `context_type_ids` and returns `context_types` as `{id, key, label}` refs. Migration 0014 backfilled existing types with `duplicate_policy='reject_overlapping'`, the CP3 behaviour, without an UPDATE (column default, then the default switched). `strength_*`, `expected_for` and `staleness_days` are not built (M1.7, M4.0, M3.2).
+- **Rule edits loosen only (§10, spec §5.7).** Adding context types, raising or clearing a max, moving the scope `global → per_active_period → per_context_node` and the policy `reject_overlapping → flag_overlapping → allow` are allowed. Anything else is 422 `tightening_requires_migration` (M1.9 migration previews).
+- **`property_def.is_temporal`** (`boolean NOT NULL DEFAULT false`) is set on create only. It is not a field of the update payload, so an attempt to change it is `extra_forbidden`; changing it later is an M1.9 migration. Values of a temporal property carry validity (§6.1).
+- **Participant roles** (`POST …/node-types/{id}/participants`, `PATCH …/node-types/{id}/participants/{participant_id}`; commands `ontology.add_participant_def` and `ontology.update_participant_def`, admin, `confirmation`). The node type must be an association (422 `not_an_association`); the relationship type must be active and not symmetric (`participant_type_symmetric`), its source must be "any" or include the association type (`participant_source_mismatch`), and no other role of the type may use it (`participant_type_in_use`). At most 20 roles per type (`too_many_participants`). Label, `required` and `display_slot` are editable; role key and relationship type are not. Removing a role or changing its relationship type is an M1.9 migration (`octopus_app` has no DELETE on the table). `NodeTypeOut.participants` lists the roles.
+
 **M1.2 definition rules (implemented; plan decisions 2–6).**
 - **`node_type.icon`** is `null` (no icon) or one of the curated keys in `fixtures/validation/icon_keys.json` (loaded by the API as `octopus/platform/icons.py` and by the web as `GRAPH_ICON_KEYS`); anything else is `422` code `unknown_icon`. A stored value outside the set is kept, never rewritten, and is read back as `icon: null` plus `icon_unrecognised: true`; re-saving the type without touching the icon succeeds. The icon is display only: entity lists, entity pages and the live graph draw it next to (never instead of) the type label.
 - **`distribution_default`** on `node_type`, `relationship_type` and `property_def` is set by administrators through the existing `ontology.*` commands and returned on read. A **definition-default downgrade** (`internal_only` → `standard`) stays on the update commands (`ontology.update_node_type`, `ontology.update_property_def`, `ontology.update_relationship_type`) and is manual only (an AI-origin request gets `403 forbidden_action`, even with `confirm`). It needs `confirm: true` (otherwise `409 confirmation_required`) and a non-empty `reason` of at most 500 characters (otherwise `422 validation_failed`, `loc ["body","reason"]`, code `required`, or `too_short`/`too_long` from the shared `Reason` type; the same contract as `reason` on `membership.add`). The reason is stored in the append-only governance table `distribution_default_downgrade (workspace_id, id, definition_kind, definition_id, reason, actor_id, at)` (migration 0010; `octopus_app` has SELECT/INSERT only, RLS as `membership_change`), and every workspace administrator gets a notification of kind `ontology.distribution_downgraded` with the definition ID as subject, exactly as `membership.add` records `membership_change.reason` and notifies admins. The audit event records the field keys `distribution_default` and `reason`, never the reason text or the values. A `reason` sent with any other change is ignored. The downgrade affects new records only. The record-level downgrade flow (`governance.downgrade_distribution`, §12) remains M1.12.
@@ -318,7 +330,8 @@ Endpoint lists are stored as `uuid[]` and validated in the handler against `node
 
 ### 3.2 DGE example (synthetic)
 `REPORTS_TO`: forward "reports to", inverse "manages", Person → Person, `context_types=[Project]`, `max_per_source=1`, `cardinality_scope='per_context_node'`, strength `none`.
-`Assignment` node type: `is_association=true`. Participants: `assignee` via `ASSIGNED_PERSON` (min 1, slot 1) and `project` via `ASSIGNED_TO` (min 1, slot 2). Properties: `role` (single_select: fde, pm, super_user), `allocation` (percentage), `period` (date_range).
+`Assignment` node type: `is_association=true`. Participants: `assignee` via `ASSIGNED_PERSON` (required, slot 1) and `project` via `ASSIGNED_TO` (required, slot 2). Properties: `role` (single_select: fde, pm, super_user), `allocation` (percentage), `period` (date_range).
+The committed synthetic fixture `fixtures/synthetic/dge/ontology.json` carries exactly these, plus `LEADS` (Person → Project or AI Use Case), `EMPLOYED_BY`, `CONTRIBUTES_TO` and the symmetric `COLLABORATES_WITH`; `apps/api/tests/test_dge_relationships_time.py` proves Appendix A scenario checks 1 and 2 on it (M1.4).
 
 ### 3.3 Versioning
 Each definition row has `version` for optimistic concurrency. Every committed definition change writes an `ontology_revision` snapshot and bumps the workspace `ontology_revision` counter. Compiled validators (§4) are cached by `(workspace_id, ontology_revision)`. Values reference definitions by **ID**, never by label, and API payloads use the stable `key`.
@@ -443,7 +456,8 @@ CREATE TABLE relationship (
   FOREIGN KEY (workspace_id, source_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace_id, target_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace_id, context_node_id) REFERENCES node(workspace_id, id)
-      ON DELETE SET NULL (context_node_id)                -- PG15+ column list; preview lists these
+      -- As built in M1.4 (migration 0016): no ON DELETE action. graph.delete_node refuses first
+      -- with 422 node_used_as_context, so a context never vanishes under a relationship.
 );
 
 CREATE TABLE badge_assignment (workspace_id, id, badge_def_id, node_id, relationship_id, <claim columns>,
@@ -456,15 +470,20 @@ CREATE TABLE "group" (workspace_id, id, name text NOT NULL, description text,
 CREATE TABLE group_member (workspace_id, group_id, node_id, added_by, added_at,
   PRIMARY KEY (workspace_id, group_id, node_id));          -- composite FKs to group and node, cascade
 ```
-Handler-enforced rules, all under the advisory lock in §6.3:
-- endpoint types are in the allowed lists
-- the context node's type is in `context_types`
-- self-loop policy
-- for symmetric types, `source_id < target_id` (stored once and shown from both ends)
-- strength key or range against the scale, and strength rejected when the scale is `none` (S04)
-- for AI-origin writes, strength is set only when the user stated it (ADR-0006), recorded through `strength_basis`
+**Shared rule checker (as built in M1.4, `graph/rules.py`).** One checker validates every relationship write: create, update, individual restore, the `graph.restore_node` cascade and association create-with-participants. Future imports and Change Sets (ADR-0004) go through the same commands. Under the sorted advisory locks of §6.3 it checks, in order:
+- endpoint types are in the allowed lists (`endpoint_not_allowed`);
+- self-loop policy (`self_loop_not_allowed`);
+- context: allowed only when the type has `context_types` and the context node's type is listed, otherwise 422 `context_not_allowed` at `["body","context_node_id"]`; a newly set context must be active (`node_archived`). Archiving a context node keeps existing references (the row shows "(archived)");
+- cardinality (`cardinality_violation`, §6.3);
+- duplicates under `reject_overlapping` (`duplicate_relationship`, §6.3).
 
-**Association display.** An Assignment is a normal node with `ASSIGNED_PERSON` and `ASSIGNED_TO` edges. The collapsed edge is a query-time projection between the slot-1 and slot-2 participants. An association missing a required participant gets `is_draft=true` with issue `missing_participant:assignee`.
+For symmetric types `source_id < target_id` (stored once and shown from both ends). Still to come: strength key or range against the scale, and strength rejected when the scale is `none` (S04, M1.7); for AI-origin writes, strength set only when the user stated it (ADR-0006), recorded through `strength_basis`.
+
+**Association display (as built in M1.4, migration 0017).** An Assignment is a normal node with `ASSIGNED_PERSON` and `ASSIGNED_TO` edges (the association is the source).
+- **Create.** `graph.create_node` takes `participants: [{role_key, node_id}]` (at most 20; association types only, else 422 `not_an_association` at `["participants"]`; an unknown role is `unknown_participant_role`). In one transaction it creates the node and one relationship per participant through the rule checker; a rule violation is reported at `["participants", i, "node_id"]` and nothing is written. The audit event lists the node and every relationship in `target_ids`, with `field_keys` including `participants`.
+- **Incomplete flag.** `NodeOut.missing_participants` lists the required role keys without an *active* participant relationship (ended ones still count). It is computed at read time and never stored in `is_draft`, so it cannot go stale when a relationship is ended, deleted or archived. `NodeOut.participants` lists `{role_key, label, node, relationship_id}`.
+- **Derived display name.** `display_name` is optional on create for association types only (others: 422 `required` at `["display_name"]`). When omitted it is derived once as `"<slot 1 name> – <slot 2 name>"` (en dash), which needs exactly one participant in each slot (otherwise 422 `display_name_required`). It is then an ordinary, editable name. **No laundering (§12):** if either slot participant is Internal Only, the association is created `internal_only`.
+- **Collapsed edge.** `NeighbourhoodNode.collapse = {source_id, target_id, edge_ids}` (read function `association_collapse`) is set when the association has exactly one active participant in each display slot; otherwise `null` and it shows as a node. The client collapses only when both ends are in view and never the focused node.
 
 **As built in M1.3 (migrations 0011 and 0012).**
 - `node.archive_batch_id` and `relationship.archive_batch_id` name the cascade unit of one `graph.archive_node`. The node and every relationship that was active when it was archived share one fresh batch ID. A CHECK (`archive_batch_id IS NULL OR lifecycle = 'archived'`) keeps a batch on archived rows only. Relationships archived on their own (`graph.archive_relationship`) carry no batch, and `graph.restore_relationship` clears it. Restore semantics are in §5.6.
@@ -533,6 +552,12 @@ Dimension-only changes are in place with a snapshot:
 
 End relationship = set `valid_to` in place with snapshot (`reason='end'`). Delete = hard delete + tombstone (§13).
 
+**End, edit and delete relationships (as built in M1.4, migrations 0015 and 0016; plan decision 6).** All three are editor commands with `ai_exposure="confirmation"` and `lock="share"`, and require `If-Match`. `claim_history` and supersede for relationship edits are still M1.6 (G12); until then the audit event, which holds field keys only, is the record.
+- **End** (`POST …/relationships/{id}/end`, `graph.end_relationship`) sets `valid_to` in place from a dated bound (`{date, precision}`); lifecycle stays `active`, so the relationship stays visible as of past dates. "Ended on an unknown date" is not representable. A known end already set gives 422 `relationship_already_ended` (correct it with edit); an end before `valid_from` gives `range_order` at `["body","valid_to"]`; an archived relationship gives `relationship_archived`. Audit `field_keys = ["valid_to"]`.
+- **Edit** (`PATCH …/relationships/{id}`, `graph.update_relationship`) corrects `validity` and/or `context_node_id` in place. Fields not sent are kept, `context_node_id: null` clears the context and `validity: null` is 422. Type and endpoints stay immutable (retarget = delete + create). The rule checker reruns with the row itself excluded. Editing a relationship whose type is archived is allowed (a correction makes no new instance); create and individual restore still refuse an archived type. A no-op writes no audit event. It is `confirmation` because every field it changes overwrites a claim (ADR-0006).
+- **Delete** (`POST …/relationships/{id}/delete`, `graph.delete_relationship`, error correction) needs `confirm: true`, otherwise 409 `confirmation_required`, code `preview_required`; the preview is the relationship as read at the `If-Match` version. The hard delete runs through `octopus_delete_relationship(uuid) RETURNS boolean`, a `SECURITY DEFINER` function in the 0013 style (member of the active workspace plus `editor`/`admin` role, pinned `search_path`, EXECUTE for `octopus_app` only); `octopus_app` still has no DELETE grant. Archived relationships can be deleted. The audit event has the relationship ID in `target_ids`. Tombstones are M3.4; undo is M1.11.
+- **Node delete and contexts.** Deleting a node that is the context of any relationship gives 422 `node_used_as_context` with `conflicting_ids` (at most 10); nothing changes. `node_impact` carries `context_relationship_count` (outside the fingerprint) so the dialog can explain before the user confirms.
+
 **Archive cascade and node delete (M1.3, migration 0011).**
 - Archive: `graph.archive_node` gives the node a fresh `archive_batch_id` and archives every *active* incident relationship into it.
 - Restore: `graph.restore_node` reactivates the batch's relationships whose other endpoint is active. A relationship whose other endpoint is still archived moves to that node's batch, so it returns exactly when both ends are active. A relationship never moves to a NULL batch: an archived neighbour without a batch first gets a fresh one. Batch reassignment changes no lifecycle, so it bumps no version and is not audited; the restore audit event lists only the node and the relationships it reactivated.
@@ -562,7 +587,9 @@ validity daterange GENERATED ALWAYS AS (daterange(
    CASE WHEN valid_from_status = 'known' THEN valid_from END,
    CASE WHEN valid_to_status = 'known' THEN valid_to + 1 END, '[)')) STORED
 ```
-- Imprecise dates are normalised: `valid_from` is stored as the first day of its period and `valid_to` as the last day. For example, "March 2026" is stored as 2026-03-01 to 2026-03-31.
+- **As built in M1.4 (migration 0015).** `relationship` and `property_value` both have the six columns, with precision as `text CHECK IN ('day','month','quarter','year')` and CHECKs that a status is `known` exactly when its date and precision are set and that a known start is not after a known end. Only `relationship` has the generated `validity` range; `property_value` has none (as-of on properties is M1.10). The existing rows were backfilled by the defaults as unknown → open, without an UPDATE. The API shape is the M1.2 `date_range` JSON (`{"from": {date, precision} | {"status":"unknown"}, "to": {date, precision} | {"status":"open"} | {"status":"unknown"}}`) with the same `invalid_date` and `range_order` rules; omitted on create it defaults to unknown → open.
+- **Temporal property values.** `graph.create_node` and `graph.update_node` take `property_validity: {key: validity}`. A key that is not a temporal definition of the type gives 422 `not_temporal`, an unknown key `unknown_property` (both at `["property_validity", key]`), and a validity with no value written and no active value `validity_without_value`. On update an omitted validity is copied from the current row; a changed validity alone supersedes the row with the same value. One active value per property remains ("the current value with its validity"); several values over time wait for M1.6/M3.2. `PropertyValueOut.validity` is present only for temporal definitions.
+- Imprecise dates are normalised: `valid_from` is stored as the first day of its period and `valid_to` as the last day. For example, "March 2026" is stored as 2026-03-01 to 2026-03-31. Output converts `valid_to` back to its period's first day, so input and output round-trip.
 - Unknown and open bounds both become infinite in `validity`. The status columns keep them apart for display and for certainty.
 - **System time** is `recorded_at`, `created_at` and `updated_at`, plus `claim_history` and `audit_event`. There is no bitemporal engine (ADR-0003), and no feature may depend on keeping deleted personal data.
 
@@ -578,6 +605,12 @@ WHERE r.workspace_id = :ws AND r.relationship_type_id = :leads AND r.target_id =
   AND r.lifecycle = 'active' AND r.validity && daterange(:d_start, :d_end, '[]');
 ```
 Superseded rows are excluded from "as of" because of the lifecycle filter. "As of" works on business validity, not on system time. Rows that rely on an unknown bound come back as "possible", and the AI reports them as unknowns.
+
+**As built in M1.4 (single day).** `GET …/nodes/{id}/relationships?as_of=YYYY-MM-DD` keeps `lifecycle='active'` rows with `validity @> as_of` and adds `as_of_certainty` to each row:
+- `possible` when a bound is unknown, or when `as_of` falls inside a coarse bound's own period (for example "from March 2026" asked on 10 March);
+- otherwise `definite`.
+
+Rows with unknown bounds are included and marked, never dropped; the UI tags them "Uncertain on this day". `as_of` together with `include_archived=true` gives 422 `as_of_excludes_archived` at `["query","as_of"]`. **"Ended"** (`ended` on relationship rows) means `valid_to_status='known' AND valid_to < current_date`; the database session timezone is pinned to UTC, so a relationship ended on day D counts as ended from D+1 (UTC). The neighbourhood and edge-set queries hide ended relationships (the canvas shows the present). Period questions ("during March") are M2 read tools over the same predicate; as-of on the graph with an "include unknown validity" toggle is M1.10.
 
 ### 6.3 Cardinality and duplicate enforcement
 **Choice: handler validation under `pg_advisory_xact_lock`** at READ COMMITTED, not exclusion constraints and not SERIALIZABLE.
@@ -595,6 +628,15 @@ Superseded rows are excluded from "as of" because of the lifecycle filter. "As o
 - Why not exclusion constraints: they only cover max = 1 and need type rules copied onto rows. They would also block keeping legacy rows after a cardinality is tightened (spec §5.7 requires keep and flag). SERIALIZABLE would add retry storms during Change Set apply, whereas advisory locks serialise only the affected anchor.
 
 Example: REPORTS_TO(Demo FDE A → Demo PM, context Education Ontology). A second active REPORTS_TO from Demo FDE A with the same context and overlapping validity is rejected. One with context "Other Project" is accepted.
+
+**As built in M1.4 (migration 0016; plan decision 8).**
+- **Lock keys.** `rules.lock_relationship_anchors` takes `pg_advisory_xact_lock(hashtextextended(key, 0))` for every key in sorted order: the pair key `<ws>:<type>:<low id>:<high id>` always, `<ws>:<type>:src:<source id>` when `max_per_source` is set and `<ws>:<type>:tgt:<target id>` when `max_per_target` is set. Multi-row commands (restore cascade, association create) lock all keys first, then check rows in `id` order; any violation fails the whole command.
+- **The 0007 unique index is gone.** Migration 0016 dropped `relationship_active_unique_idx` (one active relationship per type and pair), because S08 and Appendix A need several active same-pair rows (other periods, other contexts). The checker is the only enforcement; two concurrent writers on one anchor serialize on the lock (proven with two connections). The 0016 downgrade recreates the index and fails loudly if duplicates exist. Deadlocks and serialization failures answer 409 `version_conflict` in `dispatch()`.
+- **Unknown bounds are infinite**, so they always overlap: a rule can never be bypassed by leaving dates unknown.
+- **`global` counts ended rows too**: they are still `active` claims. A time-varying role should use `per_active_period`.
+- **Errors.** A cardinality violation is 422 `cardinality_violation` with `conflicting_ids` and the extras `scope`, `side` (`source` | `target`) and `max`. A duplicate under `reject_overlapping` is 422 `duplicate_relationship` with `conflicting_ids`. A duplicate is the same type, the same (canonical) endpoints, the same context and overlapping validity.
+- **Flag.** Under `flag_overlapping` the write succeeds and `RelationshipOut` / `NodeRelationshipOut` expose `possible_duplicate_ids` (at most 10), computed at read time, so the flag disappears by itself when the other row ends, moves or is deleted. No `conformance_issues` column is written.
+- **Not yet:** cardinality on symmetric types; the contradiction marker in Change Sets (M1.8); keep-and-flag after tightening (M1.9 migrations).
 
 ---
 
@@ -907,7 +949,11 @@ Properties are absent when unknown. `GET …/nodes/{id}/properties/{key}/history
   "claim": {"claim_type": "fact", "verification": "unverified"},
   "properties": {} }
 // 201 → { "id": "r-91…", "label_from_source": "reports to", "label_from_target": "manages", "version": 1, ... }
-// 409 cardinality_violation → { "type": ".../cardinality_violation", "conflicting_ids": ["r-12…"], "scope": "per_context_node" }
+// 422 → { "type": "validation_failed", "code": "cardinality_violation", "conflicting_ids": ["r-12…"],
+//         "scope": "per_context_node", "side": "source", "max": 1 }   (as built in M1.4; ARCHITECTURE §1a error types)
+// As built in M1.4 the HTTP routes are POST …/relationships (create), PATCH …/relationships/{id} (edit),
+// POST …/relationships/{id}/end, …/delete, …/archive, …/restore, and GET …/nodes/{id}/relationships?as_of=YYYY-MM-DD.
+// `strength`, `claim` and `properties` are not accepted yet (M1.7, M1.6).
 ```
 
 ```json
@@ -938,7 +984,7 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 | Table | Index |
 |---|---|
 | node | PK; `(ws, node_type_id) WHERE active AND merged_into_id IS NULL`; `(ws, updated_at DESC)` (recent changes); `(ws, coalesce(last_confirmed_at, recorded_at))` (staleness); `(ws, verification) WHERE verification <> 'verified'` |
-| relationship | PK; `(ws, source_id, relationship_type_id) WHERE active`; `(ws, target_id, relationship_type_id) WHERE active`; `(ws, context_node_id) WHERE context_node_id IS NOT NULL`; GiST `(ws, relationship_type_id, validity)` (btree_gist); `(ws, updated_at DESC)` |
+| relationship | PK; `(ws, source_id, relationship_type_id) WHERE active`; `(ws, target_id, relationship_type_id) WHERE active`; `(ws, context_node_id) WHERE context_node_id IS NOT NULL`; GiST `(ws, relationship_type_id, validity)` (btree_gist); `(ws, updated_at DESC)`. **As built in M1.4:** no GiST index and no `btree_gist` yet; anchor queries use the existing `(ws, source_id)` / `(ws, target_id)` partial indexes and evaluate `validity &&` on that small set (GiST in the M1.12 performance pass, if measured). The 0007 `relationship_active_unique_idx` was dropped in 0016 (§6.3) |
 | property_value | `(ws, node_id, property_def_id) WHERE active`; `(ws, relationship_id, property_def_id) WHERE active`; `(ws, property_def_id)` (migrations, conformance); `(ws, superseded_by_id)`; `(ws) WHERE conformance='non_conforming'` |
 | node_alias / node_search | `(ws, node_id)`; GIN trgm on `term_norm`; GIN FTS on `term` |
 | evidence / evidence_link | GIN `body_tsv`; one index per arc column `(ws, node_id)` … `(ws, assessment_id)`; `(ws, evidence_id)` |
@@ -995,7 +1041,7 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 - **CP2 implementation choice (provisional), property edits.** Only label, description, required-for-complete, display order, personal-data flag, adding and deprecating options are editable; datatype changes, option removal and constraint tightening wait for M1.9 migrations.
 - **CP2 implementation choice (provisional), reserved keys.** Property keys `display_name` and `lifecycle` are reserved and unavailable as property keys.
 - **CP2 implementation choice (provisional), ontology serialization.** `graph.*` commands take `FOR SHARE` on the workspace row so they serialize with ontology changes.
-- **CP3 implementation choice (provisional), scope deferrals.** CP3 ships relationships with type, direction, forward/inverse labels and endpoint rules only. Validity/as-of dates, the context node, cardinality, duplicate policies beyond "identical active relationship" (`duplicate_relationship`), end-versus-delete semantics and associations move to M1.4; strength moves to M1.7. Relationship properties are deferred, so the exclusive-arc work on `property_value` (relationship-side composite FKs, partial unique indexes, exclusive-arc CHECK, owner-kind generalisation of the compiler cache) moves to M1.4. New relationship write commands already use `lock="share"` under `graph.*` names.
+- **CP3 implementation choice (provisional), scope deferrals.** Done in M1.4: validity and as-of, the context node, cardinality scopes, duplicate policies, end versus delete and associations (§3.1, §5.3, §5.6, §6). Strength stays M1.7. Relationship properties and the exclusive-arc work on `property_value` moved to M1.7 with strength (M1.4 decision 11).
 - **CP3 implementation choice (provisional), node archive.** Done in M1.3: archiving a node now archives its active relationships in one batch, and restoring brings them back (§5.3, §5.6). Migration 0011 backfilled CP3-era archived nodes into batches.
 - **M1.3 implementation choice (provisional), archive cascade.** One `archive_batch_id` per node archive. Restore reactivates batch relationships whose other end is active and moves the rest into the other end's batch, so no relationship is orphaned. Relationships archived on their own stay archived. Batch reassignment on restore is not audited (no lifecycle change).
 - **M1.3 implementation choice (provisional), delete with preview.** `graph.delete_node` requires the `node_impact` fingerprint (`preview_required` / `preview_stale`, both 409 `confirmation_required`). Hard delete via the `SECURITY DEFINER` `octopus_delete_node`; `octopus_app` keeps no DELETE grant on claim tables. The `graph.delete_node` = editor row was transcribed from spec §4.2 and awaits product-owner review. Tombstone deferred to M3.4.
@@ -1006,7 +1052,20 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 - **CP3 implementation choice (provisional), relationship-type edits.** Edits are loosening-only: label, description, colour, forward/inverse labels, adding allowed endpoint types and opening an end to any type. Tightening, and changing symmetric or self-loop, wait for M1.9 migrations.
 - **CP3 implementation choice (provisional), API errors.** A neighbourhood traversal that exceeds its time budget returns 503 with error type `traversal_timeout` (the UI offers depth 1 or retry). An unknown relationship-type key in a filter returns 422. Restoring a relationship whose type is archived is rejected.
 - **CP3 implementation choice (provisional), graph edge set.** `GET /graph/edges?ids=` (1–300 node IDs, member read) returns the active relationships whose both endpoints are listed and active, in the neighbourhood edge shape. The graph view calls it with every node in view so links between nodes from different neighbourhood responses are shown. Unknown and foreign IDs match nothing (no 404, no oracle). Neighbourhood and edge-set queries return at most 5,000 edges (`ORDER BY id LIMIT`). Depth (1–2), limit (1–300) and the ID count are enforced in the shared query layer as well as at HTTP.
-- **CP3 implementation choice (provisional), integrity backstops (0007).** A partial unique index allows one active relationship per (workspace, type, source, target), which also covers symmetric pairs because they are stored in canonical order. The command layer keeps its per-pair advisory lock and pre-check. A unique violation on create or restore returns the same 422 `duplicate_relationship` with `conflicting_ids`. `superseded_by_id` cannot reference its own row, and `relationship_type.key` and `is_symmetric` are immutable (trigger).
+- **CP3 implementation choice (provisional), integrity backstops (0007).** Done in M1.4: the partial unique index was dropped in migration 0016 and replaced by the shared rule checker under sorted advisory locks (§6.3), because several active same-pair rows are now legitimate. `superseded_by_id` still cannot reference its own row, and `relationship_type.key` and `is_symmetric` stay immutable (trigger).
+- **M1.4 implementation choices (provisional; plan `docs/superpowers/plans/2026-12-10-m1-4-relationships-time.md`, decisions 1–12).**
+  1. Relationship type rules: `context_types`, `max_per_source`/`max_per_target` (1–1000), `cardinality_scope`, `duplicate_policy` (default `flag_overlapping`; existing types backfilled `reject_overlapping`); edits loosen only (`tightening_requires_migration`). Cardinality on symmetric types, "expected for" (M4.0) and strength (M1.7) deferred.
+  2. Node type flags `is_context_capable` and `is_association` (guarded by `context_type_in_use` and `association_has_participants`); `property_def.is_temporal` set on create only.
+  3. Validity as six columns plus the generated range on `relationship`; API in the M1.2 `date_range` shape; `valid_to` stored as the period's last day; default unknown → open.
+  4. No GiST index and no `btree_gist` (M1.12 if measured).
+  5. Single-day `as_of` on the entity relationship list with `definite`/`possible` certainty; "Ended" against the UTC database date; graph and neighbourhood hide ended rows. Graph as-of, period queries (M2) and property as-of (M1.10) deferred.
+  6. End sets `valid_to` in place; edit corrects validity/context in place (archived type allowed); delete needs `confirm: true` and runs through `octopus_delete_relationship`. All three editor, `confirmation`. `claim_history`/supersede for relationships (M1.6), undo (M1.11), tombstones (M3.4) deferred.
+  7. Context node with a composite FK and no `ON DELETE`; node delete refuses with `node_used_as_context`.
+  8. One rule checker for every write path; the 0007 unique index dropped; unknown bounds overlap; `global` counts ended rows; `possible_duplicate_ids` read-time.
+  9. Temporal property values: validity columns on `property_value` without a range, `property_validity` map on create/update, one active value per property.
+  10. Associations: `association_participant_def` (no min/max counts; `required` plus the type's max), atomic create-with-participants, read-time `missing_participants`, derived display names (exactly one participant per slot; Internal Only inherited), collapsed display (focused node never collapsed; toggle "Collapse associations" with `aria-pressed`). Participant removal, display-name templates (M1.9) and derived-name recompute (M1.6) deferred.
+  11. Relationship properties deferred to M1.7.
+  12. Also deferred: relationship record distribution (M1.6), relationship list paging, the `relationships:validate` dry run (M1.5) and list/canvas markers for possible duplicates and incomplete associations (M1.5/M1.10).
 - **CP3 implementation choice (provisional), ontology revision on no-op edits.** A relationship-type PATCH that changes nothing still bumps `workspace.ontology_revision` by one. The bump runs first because it is the serialization lock, so ontology commands and `lock="share"` graph writes queue behind it. A no-op writes no audit event and leaves the type's `version` unchanged.
 - **Deferred to CP4: relationship list paging.** `GET /nodes/{id}/relationships` is unpaged in CP3. It is bounded by a 2 s statement timeout, which returns 503 `traversal_timeout`.
 - **Deferred after CP2 reviews.** AI overwrite/clear classification for `graph.update_node` before any AI tool (ADR-0006, M2); DB shape CHECKs, colour allowlist and frozen claim history (M1.6/M1.9); signed, filter-bound list cursors; proxy-level body limit and rate limits before any deployment; fixture error-code parity and axe accessibility checks (M1 hardening).

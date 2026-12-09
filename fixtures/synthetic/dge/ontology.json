@@ -1,5 +1,5 @@
 {
-  "description": "Synthetic DGE reference ontology (W03). Labels only; no person names, no real data. Loaded through the normal ontology commands.",
+  "description": "Synthetic DGE reference ontology (W03, Appendix A). Labels only; no person names, no real data. Loaded through the normal ontology commands.",
   "node_types": [
     {
       "key": "person",
@@ -28,11 +28,54 @@
       "key": "project",
       "label": "Project",
       "icon": "folder-kanban",
+      "is_context_capable": true,
       "properties": [
         {
           "key": "budget_available_until",
           "label": "Budget available until",
           "datatype": "date"
+        }
+      ]
+    },
+    {
+      "key": "ai_use_case",
+      "label": "AI Use Case",
+      "icon": "lightbulb",
+      "properties": []
+    },
+    {
+      "key": "assignment",
+      "label": "Assignment",
+      "icon": "link-2",
+      "is_association": true,
+      "properties": [
+        {
+          "key": "role",
+          "label": "Role",
+          "datatype": "single_select",
+          "options": [
+            { "key": "fde", "label": "FDE" },
+            { "key": "pm", "label": "PM" },
+            { "key": "super_user", "label": "Super user" }
+          ]
+        },
+        { "key": "allocation", "label": "Allocation", "datatype": "percentage" },
+        { "key": "period", "label": "Period", "datatype": "date_range" }
+      ],
+      "participants": [
+        {
+          "role_key": "assignee",
+          "label": "Assignee",
+          "relationship_type": "assigned_person",
+          "required": true,
+          "display_slot": 1
+        },
+        {
+          "role_key": "project",
+          "label": "Project",
+          "relationship_type": "assigned_to",
+          "required": true,
+          "display_slot": 2
         }
       ]
     }
@@ -52,7 +95,51 @@
       "forward_label": "leads",
       "inverse_label": "led by",
       "source_types": ["person"],
+      "target_types": ["project", "ai_use_case"]
+    },
+    {
+      "key": "reports_to",
+      "label": "Reports to",
+      "forward_label": "reports to",
+      "inverse_label": "manages",
+      "source_types": ["person"],
+      "target_types": ["person"],
+      "context_types": ["project"],
+      "max_per_source": 1,
+      "cardinality_scope": "per_context_node"
+    },
+    {
+      "key": "employed_by",
+      "label": "Employed by",
+      "forward_label": "employed by",
+      "inverse_label": "employs",
+      "source_types": ["person"],
+      "target_types": ["organization"]
+    },
+    {
+      "key": "assigned_person",
+      "label": "Assigned person",
+      "forward_label": "assignment of",
+      "inverse_label": "has assignment",
+      "source_types": ["assignment"],
+      "target_types": ["person"]
+    },
+    {
+      "key": "assigned_to",
+      "label": "Assigned to",
+      "forward_label": "assigned to",
+      "inverse_label": "has assignment",
+      "source_types": ["assignment"],
       "target_types": ["project"]
+    },
+    {
+      "key": "collaborates_with",
+      "label": "Collaborates with",
+      "forward_label": "collaborates with",
+      "inverse_label": "collaborates with",
+      "is_symmetric": true,
+      "source_types": ["person"],
+      "target_types": ["person"]
     }
   ]
 }
