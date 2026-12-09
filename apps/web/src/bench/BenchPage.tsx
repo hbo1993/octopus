@@ -86,6 +86,11 @@ function BenchToolbar({ params, children }: { params: BenchParams; children?: Re
   )
 }
 
+interface LayoutTimes {
+  cold: number | null
+  warm: number | null
+}
+
 interface PositionWaiter {
   ids: Set<string>
   resolve(): void
@@ -94,21 +99,24 @@ interface PositionWaiter {
 function BenchCanvas({ params }: { params: BenchParams }) {
   const { resolved, setPreference } = useTheme()
   const handle = useRef<GraphCanvasHandle>(null)
+  const surface = useRef<HTMLDivElement>(null)
   const [dataset, setDataset] = useState<BenchDataset | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [elements, setElements] = useState<GraphElements>({ nodes: [], edges: [] })
   const [positions, setPositions] = useState<Record<string, StoredPosition>>({})
-  const [layout, setLayout] = useState<GraphLayout>({ strategy: "organic" })
+  // Both libraries lay out without animation on the bench, so layout times are comparable.
+  const [layout, setLayout] = useState<GraphLayout>({ strategy: "organic", animate: false })
   const [selection, setSelection] = useState<string[]>([])
   const [activeEdge, setActiveEdge] = useState<string | undefined>(undefined)
   const [overlays, setOverlays] = useState<GraphOverlays>({})
-  const [layoutMs, setLayoutMs] = useState<number | null>(null)
+  const [layoutMs, setLayoutMs] = useState<LayoutTimes>({ cold: null, warm: null })
   const [displacement, setDisplacement] = useState<number | null>(null)
   const [streaming, setStreaming] = useState(false)
   const [announcement, setAnnouncement] = useState("")
 
   const elementsRef = useRef(elements)
-  const layoutMsRef = useRef(0)
+  const layoutMsRef = useRef<LayoutTimes>({ cold: null, warm: null })
+  const connects = useRef<[string, string][]>([])
   const layoutWaiter = useRef<{ t0: number; resolve(ms: number): void } | null>(null)
   const positionWaiters = useRef<PositionWaiter[]>([])
   const addBatch = useRef(0)
@@ -160,10 +168,19 @@ function BenchCanvas({ params }: { params: BenchParams }) {
     // A finished organic layout reports every rendered node at once; incremental deltas only the new ones.
     if (waiter && keys.length >= renderedCounts(elementsRef.current).nodes) {
       layoutWaiter.current = null
-      const ms = Math.round(performance.now() - waiter.t0)
-      layoutMsRef.current = ms
-      setLayoutMs(ms)
-      waiter.resolve(ms)
+      // Same end point for every library: the frame after the final positions were applied and painted
+      // (the second rAF callback runs after the first paint that includes them).
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const ms = Math.round(performance.now() - waiter.t0)
+          const prev = layoutMsRef.current
+          // The first layout after load is "cold" (includes any remaining lazy chunk load and worker boot).
+          const next = prev.cold === null ? { cold: ms, warm: null } : { ...prev, warm: ms }
+          layoutMsRef.current = next
+          setLayoutMs(next)
+          waiter.resolve(ms)
+        }),
+      )
     }
     positionWaiters.current = positionWaiters.current.filter((w) => {
       for (const k of keys) w.ids.delete(k)
@@ -252,7 +269,14 @@ function BenchCanvas({ params }: { params: BenchParams }) {
         edges: renderedCounts(elementsRef.current).edges,
         ...domCounts(params.lib),
       }),
-      layoutMs: () => layoutMsRef.current,
+      layoutMs: () => ({ cold: layoutMsRef.current.cold ?? 0, warm: layoutMsRef.current.warm }),
+      layoutCompute: () => handle.current?.layoutCompute?.() ?? "n/a",
+      connectRequests: () => [...connects.current],
+      screenPositionOf: (id) => {
+        const p = handle.current?.screenPositionOf(id)
+        const box = surface.current?.getBoundingClientRect()
+        return p && box ? { x: box.left + p.x, y: box.top + p.y } : null
+      },
       runLayout: startLayout,
       addNodes,
       setTheme: (t) => setPreference(t),
@@ -275,6 +299,19 @@ function BenchCanvas({ params }: { params: BenchParams }) {
     return out
   }, [elements])
   const edgesById = useMemo(() => new Map(elements.edges.map((e) => [e.id, e])), [elements])
+
+  /** Endpoint filter from the ontology rules: some relationship type allows source type → target type. */
+  const canConnect = useCallback(
+    (sourceId: string, targetId: string) => {
+      const s = nodesById.get(sourceId)
+      const t = nodesById.get(targetId)
+      if (!dataset || !s || !t) return false
+      return dataset.ontology.relationshipTypes.some(
+        (r) => (r.sourceTypes === null || r.sourceTypes.includes(s.typeKey)) && (r.targetTypes === null || r.targetTypes.includes(t.typeKey)),
+      )
+    },
+    [dataset, nodesById],
+  )
 
   const describeNode = useCallback(
     (id: string) => {
@@ -355,11 +392,12 @@ function BenchCanvas({ params }: { params: BenchParams }) {
         </Button>
         <span className="ml-auto font-mono text-xs text-muted-foreground" data-testid="bench-stats">
           {counts.nodes} nodes · {counts.edges} edges {total && `(${total}, cap ${params.cap})`} · layout{" "}
-          {layoutMs === null ? "…" : `${layoutMs} ms`}
+          {layoutMs.cold === null ? "…" : `cold ${layoutMs.cold} ms`}
+          {layoutMs.warm === null ? "" : ` · warm ${layoutMs.warm} ms`}
           {displacement === null ? "" : ` · add Δ ${displacement.toFixed(1)} px`}
         </span>
       </BenchToolbar>
-      <div className="relative flex min-h-0 flex-1">
+      <div ref={surface} className="relative flex min-h-0 flex-1">
         <GraphCanvas
           ref={handle}
           implementation={params.lib}
@@ -370,14 +408,18 @@ function BenchCanvas({ params }: { params: BenchParams }) {
           layout={layout}
           selection={selection}
           activeId={activeEdge ?? selection.at(-1)}
-          interaction={{ connect: false, dragPin: true, lasso: true }}
+          // &connect=1: the CP3 "drag to connect" mode on both libraries, targets filtered by the ontology rules.
+          interaction={{ connect: params.connect, connectMode: params.connect, canConnect, dragPin: true, lasso: true }}
           overlays={overlays}
           // The bench pre-caps by BFS (toCanvasElements); growth from addNodes/live stream stays visible.
           lod={{ labelZoomThreshold: params.lod, maxVisible: Number.POSITIVE_INFINITY }}
           on={{
             select,
             activate: (id) => select([id]),
-            connectRequest: () => {},
+            connectRequest: (source, target) => {
+              connects.current.push([source, target])
+              setAnnouncement(`Connect request: ${nodesById.get(source)?.label ?? source} to ${nodesById.get(target)?.label ?? target}`)
+            },
             positionsChanged: onPositionsChanged,
             expandRequest: () => {},
             keyCommand: onKeyCommand,

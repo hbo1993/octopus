@@ -2,7 +2,7 @@ import { Handle, Position, useConnection, type NodeProps } from "@xyflow/react"
 import { createElement, memo, useContext } from "react"
 
 import type { CanvasClaimMark, CanvasNodeShape } from "../../types"
-import { NODE_SIZE, SOURCE_HANDLE, TARGET_HANDLE, type OntologyNode as OntologyNodeType } from "../elements"
+import { CONNECT_ALL_HANDLE, CONNECT_HANDLE, NODE_SIZE, SOURCE_HANDLE, TARGET_HANDLE, type OntologyNode as OntologyNodeType } from "../elements"
 import { iconInk, ontologyIcon } from "../icons"
 import { NodeInteractionContext } from "../interaction"
 
@@ -24,7 +24,7 @@ const CLAIM: Record<CanvasClaimMark, { glyph: string; text: string }> = {
   internal: { glyph: "⊘", text: "Internal only" },
 }
 
-function OntologyNodeView({ id, data, selected }: NodeProps<OntologyNodeType>) {
+function OntologyNodeView({ id, data }: NodeProps<OntologyNodeType>) {
   const interaction = useContext(NodeInteractionContext)
   // Re-renders only when a connection drag starts or ends (the selector returns a stable string/null).
   const dragFrom = useConnection((c) => (c.inProgress ? c.fromNode.id : null))
@@ -42,7 +42,7 @@ function OntologyNodeView({ id, data, selected }: NodeProps<OntologyNodeType>) {
       data-claim={data.claim}
       data-draft={data.draft || undefined}
       data-pinned={data.pinned || undefined}
-      data-selected={selected || undefined}
+      data-selected={data.selected || undefined}
       data-active={data.active || undefined}
       data-overlay={data.overlay ?? undefined}
       data-halo={data.halo || undefined}
@@ -73,9 +73,9 @@ function OntologyNodeView({ id, data, selected }: NodeProps<OntologyNodeType>) {
       {interaction.connect ? (
         interaction.connectMode ? (
           // Connect mode: the whole node starts a connection (like the Cytoscape draw mode).
-          <Handle id="connect-all" type="source" position={Position.Top} className="on-handle-all" aria-label="Drag to connect" />
+          <Handle id={CONNECT_ALL_HANDLE} type="source" position={Position.Top} className="on-handle-all" aria-label="Drag to connect" />
         ) : (
-          <Handle id="connect" type="source" position={Position.Right} className="on-handle-dot" aria-label="Drag to connect" />
+          <Handle id={CONNECT_HANDLE} type="source" position={Position.Right} className="on-handle-dot" aria-label="Drag to connect" />
         )
       ) : null}
     </div>

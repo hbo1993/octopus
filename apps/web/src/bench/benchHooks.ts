@@ -12,7 +12,18 @@ export interface OctopusBench {
   dataset: string
   /** nodes/edges = model counts; domNodes/domEdges = elements mounted in the DOM (React Flow culls off-screen ones). */
   visibleCounts(): { nodes: number; edges: number; domNodes?: number; domEdges?: number }
-  layoutMs(): number
+  /**
+   * Layout time from the runToken change to the frame after the final positions were painted.
+   * cold = first layout after load (includes any remaining lazy chunk load and worker boot);
+   * warm = the latest runLayout() on the loaded graph (null until one ran).
+   */
+  layoutMs(): { cold: number; warm: number | null }
+  /** Where the last organic layout ran; "main" for a React Flow canvas means the worker silently fell back. */
+  layoutCompute(): "worker" | "main" | "n/a"
+  /** Drag-to-connect requests received (bench param &connect=1). */
+  connectRequests(): [string, string][]
+  /** Viewport (client) coordinates of a node, for scripted pointer gestures. */
+  screenPositionOf(id: string): { x: number; y: number } | null
   runLayout(): Promise<number>
   addNodes(n: number): Promise<{ maxDisplacementPx: number }>
   setTheme(t: "light" | "dark"): void

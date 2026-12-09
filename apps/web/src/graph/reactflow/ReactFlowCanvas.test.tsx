@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import { createRef } from "react"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
+import { GraphCanvas } from "../GraphCanvas"
 import type { StoredPosition } from "../positions"
 import type { GraphCanvasHandle, GraphCanvasProps } from "../types"
 import { edgeGeometry } from "./edgeGeometry"
@@ -218,5 +219,19 @@ describe("ReactFlowCanvas", () => {
     // Spread out: no two nodes collapse onto each other.
     const pts = Object.values(first.positions)
     for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y)).toBeGreaterThan(30)
+  })
+
+  it("only the GraphCanvas widget is an application region; React Flow adds no live region or instructions", async () => {
+    render(<GraphCanvas implementation="reactflow" label="Demo graph" {...baseProps()} />)
+    await screen.findByTestId("rf-node-a")
+    await waitFor(() => expect(document.querySelectorAll('[role="application"]')).toHaveLength(1))
+    expect(screen.getByRole("application", { name: "Demo graph" })).toHaveAttribute("aria-roledescription", "graph")
+    const surface = screen.getByTestId("graph-canvas-surface")
+    expect(surface.querySelector('[role="application"]')).toBeNull()
+    expect(surface.querySelector("[aria-live]")).toBeNull()
+    // React Flow keeps its hidden instruction divs, but their text (about its own, disabled keyboard model) is blanked.
+    const descs = Array.from(surface.querySelectorAll('[id^="react-flow__node-desc"], [id^="react-flow__edge-desc"]'))
+    descs.forEach((desc) => expect(desc).toHaveTextContent(/^$/))
+    expect(surface.querySelector(".react-flow")).toHaveAttribute("aria-hidden", "true")
   })
 })

@@ -10,6 +10,9 @@ const HALF = NODE_SIZE / 2
 /** Handle ids: one centred source and target handle, so edges run centre to centre. */
 export const SOURCE_HANDLE = "s"
 export const TARGET_HANDLE = "t"
+/** Drag-to-connect handles: a dot on the right (shown on hover) and, in connect mode, the whole node. */
+export const CONNECT_HANDLE = "connect"
+export const CONNECT_ALL_HANDLE = "connect-all"
 
 export type OverlayState = "highlight" | "path" | "dim" | null
 
@@ -22,6 +25,11 @@ export interface OntologyNodeData extends Record<string, unknown> {
   badges: string[]
   claim?: CanvasClaimMark
   draft: boolean
+  /**
+   * Selection lives in data, not in React Flow's `node.selected`: React Flow drags every selected node
+   * together, while the contract (and Cytoscape) moves and pins only the grabbed node.
+   */
+  selected: boolean
   pinned: boolean
   active: boolean
   overlay: OverlayState
@@ -53,6 +61,9 @@ export type OntologyEdge = Edge<OntologyEdgeData, "ontology">
 const HANDLES: NonNullable<Node["handles"]> = [
   { id: SOURCE_HANDLE, type: "source", position: Position.Top, x: HALF - 0.5, y: HALF, width: 1, height: 0 },
   { id: TARGET_HANDLE, type: "target", position: Position.Top, x: HALF - 0.5, y: HALF, width: 1, height: 0 },
+  // Declared handles replace DOM measurement, so a connection can only start from a handle listed here.
+  { id: CONNECT_HANDLE, type: "source", position: Position.Right, x: NODE_SIZE - 2, y: HALF - 6, width: 12, height: 12 },
+  { id: CONNECT_ALL_HANDLE, type: "source", position: Position.Top, x: 0, y: 0, width: NODE_SIZE, height: NODE_SIZE },
 ]
 
 const MEASURED = { width: NODE_SIZE, height: NODE_SIZE }
@@ -77,7 +88,6 @@ export function toFlowNode(n: CanvasNode, s: NodeState, draggable: boolean): Ont
     // fitView and culling of never-mounted nodes under onlyRenderVisibleElements).
     measured: MEASURED,
     handles: HANDLES,
-    selected: s.selected,
     draggable,
     data: {
       label: n.label,
@@ -88,6 +98,7 @@ export function toFlowNode(n: CanvasNode, s: NodeState, draggable: boolean): Ont
       badges: (n.badges ?? []).slice(0, MAX_BADGES),
       claim: n.claim,
       draft: n.isDraft,
+      selected: s.selected,
       pinned: s.pinned,
       active: s.active,
       overlay: s.overlay,

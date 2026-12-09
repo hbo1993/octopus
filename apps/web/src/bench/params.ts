@@ -11,6 +11,8 @@ export interface BenchParams {
   cap: number
   /** lod.labelZoomThreshold; 0 disables label LOD. */
   lod: number
+  /** &connect=1: drag-to-connect mode on (both libraries). */
+  connect: boolean
 }
 
 export function parseBenchSearch(search: string): BenchParams {
@@ -26,6 +28,7 @@ export function parseBenchSearch(search: string): BenchParams {
     ...(theme ? { theme } : {}),
     cap: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 1500,
     lod: q.has("lod") && Number.isFinite(lod) && lod >= 0 ? lod : 0.4,
+    connect: q.get("connect") === "1",
   }
 }
 

@@ -39,6 +39,7 @@ export function GraphCanvas({
       screenPositionOf: (id) => impl.current?.screenPositionOf(id) ?? null,
       zoomBy: (factor) => impl.current?.zoomBy(factor),
       nodePositions: () => impl.current?.nodePositions() ?? {},
+      layoutCompute: () => impl.current?.layoutCompute?.() ?? "n/a",
     }),
     [],
   )

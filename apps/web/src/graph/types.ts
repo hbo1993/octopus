@@ -53,6 +53,8 @@ export interface GraphLayout {
   runToken?: number
   /** Seed for reproducible organic layouts (same seed + same elements → same layout). */
   seed?: number
+  /** false = apply the final layout without animating (benchmarks). Reduced motion always disables it. Default true. */
+  animate?: boolean
 }
 
 export interface GraphCanvasCallbacks {
@@ -111,4 +113,6 @@ export interface GraphCanvasHandle {
   zoomBy(factor: number): void
   /** Current model positions of all nodes (library-agnostic keyboard navigation reads these). */
   nodePositions(): Record<string, Point>
+  /** Where the last organic layout ran ("n/a" before any). Diagnostic, so a silent worker fallback is visible. */
+  layoutCompute?(): "worker" | "main" | "n/a"
 }

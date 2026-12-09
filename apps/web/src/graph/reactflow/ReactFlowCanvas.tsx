@@ -20,6 +20,17 @@ import { OntologyNode } from "./nodes/OntologyNode"
 const nodeTypes: NodeTypes = { ontology: OntologyNode }
 const edgeTypes: EdgeTypes = { ontology: OntologyEdge }
 
+/**
+ * React Flow's built-in instruction texts ("Press enter or space to select a node. Press delete…") and
+ * keyboard-move announcements describe its own keyboard model, which is off here; blank them.
+ */
+const ARIA_LABELS = {
+  "node.a11yDescription.default": "",
+  "node.a11yDescription.keyboardDisabled": "",
+  "node.a11yDescription.ariaLiveMessage": () => "",
+  "edge.a11yDescription.default": "",
+}
+
 /** Same padding as the Cytoscape implementation, so labels stay inside after fit. */
 const FIT_PADDING = "72px"
 const MIN_ZOOM = 0.15
@@ -56,6 +67,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
   const runner = useRef<LayoutRunner | null>(null)
   const pendingReport = useRef<Record<string, StoredPosition> | null>(null)
   const box = useRef<Set<string> | null>(null)
+  const compute = useRef<"worker" | "main" | "n/a">("n/a")
 
   useEffect(() => {
     latest.current = props
@@ -132,8 +144,9 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
         ?.run({ requestId, nodeIds, edges: view.specs.map((e) => [e.source, e.target]), fixed, seed })
         .then((res) => {
           if (!model.isCurrentRequest(res.requestId)) return
+          compute.current = runner.current?.usesWorker() ? "worker" : "main"
           // Diagnostic for the bench: simulation time inside the worker vs. the end-to-end layoutMs.
-          container.current?.setAttribute("data-layout-compute", `${res.computeMs}ms/${res.ticks}ticks/${runner.current?.usesWorker() ? "worker" : "main"}`)
+          container.current?.setAttribute("data-layout-compute", `${res.computeMs}ms/${res.ticks}ticks/${compute.current}`)
           const pinned = latest.current.positions
           for (const [id, p] of Object.entries(res.positions)) if (model.has(id)) model.set(id, p)
           const delta: Record<string, StoredPosition> = {}
@@ -159,14 +172,13 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
     if (changed) model.commit()
   }, [model, view, layout.runToken, layout.strategy, layout.seed])
 
-  // A finished organic layout is reported once its positions are committed to React Flow
-  // (the bench measures runToken change → this report).
+  // A finished organic layout is reported once its positions are committed to React Flow and the
+  // viewport is fitted (like Cytoscape: positions applied, cy.fit, then the report).
   useEffect(() => {
     const delta = pendingReport.current
     if (!delta) return
     pendingReport.current = null
-    void rf.fitView({ padding: FIT_PADDING, maxZoom: MAX_ZOOM, minZoom: MIN_ZOOM })
-    latest.current.on.positionsChanged(delta)
+    void rf.fitView({ padding: FIT_PADDING, maxZoom: MAX_ZOOM, minZoom: MIN_ZOOM }).finally(() => latest.current.on.positionsChanged(delta))
   }, [version, rf])
 
   // Positions pushed from outside (e.g. restored session): only moves nodes whose stored position differs.
@@ -246,10 +258,16 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
   )
   useEffect(() => applyLod(rf.getZoom()), [applyLod, rf])
 
-  // React Flow hard-codes role="application" on its wrapper (not overridable by props). The GraphCanvas
-  // widget is already the one application region with the keyboard model, so neutralise the nested one.
+  // React Flow hard-codes role="application" on its wrapper (not overridable by props) and labels edges
+  // with raw ids ("Edge from n1 to n2", role=img). The GraphCanvas widget is the one application region:
+  // it owns the keyboard model and live region, and the accessible list is the screen-reader path, so
+  // the library's DOM is presentational and hidden from assistive tech (as Cytoscape's canvas is).
+  // With disableKeyboardA11y React Flow renders no aria-live region; its hidden instruction texts are blanked
+  // through ariaLabelConfig (ARIA_LABELS).
   useEffect(() => {
-    container.current?.querySelector(".react-flow")?.setAttribute("role", "presentation")
+    const wrapper = container.current?.querySelector(".react-flow")
+    wrapper?.setAttribute("role", "presentation")
+    wrapper?.setAttribute("aria-hidden", "true")
   })
 
   // Keep the viewport centre fixed when panels open/close, so the user's context doesn't slide off-canvas.
@@ -289,6 +307,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
         void rf.zoomTo(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rf.getZoom() * factor)))
       },
       nodePositions: () => model.snapshot(),
+      layoutCompute: () => compute.current,
     }),
     [rf, model],
   )
@@ -327,6 +346,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
               const ids = box.current
               box.current = null
               if (!ids?.size) return
+              model.invalidateNodes(ids)
               const { selection, on } = latest.current
               on.select([...new Set([...selection, ...ids])])
             }}
@@ -338,12 +358,14 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
             connectionRadius={28}
             nodesDraggable={dragPin}
             elementsSelectable
+            selectNodesOnDrag={false}
             selectionKeyCode={interaction.lasso ? "Shift" : null}
             multiSelectionKeyCode={null}
             deleteKeyCode={null}
             panActivationKeyCode={null}
             // The GraphCanvas widget owns focus and the keyboard model (shared keyboard.ts / geometry.ts).
             disableKeyboardA11y
+            ariaLabelConfig={ARIA_LABELS}
             nodesFocusable={false}
             edgesFocusable={false}
             zoomOnDoubleClick={false}

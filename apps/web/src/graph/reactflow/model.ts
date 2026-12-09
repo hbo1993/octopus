@@ -85,6 +85,14 @@ export class FlowModel {
   }
 
   /**
+   * Drop cached node objects so React Flow re-adopts them from scratch (its lasso marks internal nodes
+   * selected; re-adopting clears that, so a later drag still moves only the grabbed node).
+   */
+  invalidateNodes(ids: Iterable<string>) {
+    for (const id of ids) this.nodeCache.delete(id)
+  }
+
+  /**
    * React Flow nodes for the drawn plain nodes that have a position.
    */
   flowNodes(nodes: CanvasNode[], s: DerivedState): OntologyNode[] {
@@ -110,7 +118,6 @@ export class FlowModel {
         prev &&
         prev.position.x === position.x &&
         prev.position.y === position.y &&
-        prev.selected === fresh.selected &&
         prev.draggable === fresh.draggable &&
         sameData(prev.data, fresh.data)
           ? prev

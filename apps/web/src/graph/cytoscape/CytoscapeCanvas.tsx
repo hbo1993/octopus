@@ -45,6 +45,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   const latest = useRef(props)
   const lastRunToken = useRef<number | undefined>(undefined)
   const runningLayout = useRef<Layouts | null>(null)
+  const layoutRan = useRef(false)
 
   useEffect(() => {
     latest.current = props
@@ -271,7 +272,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         name: "fcose",
         quality: "default",
         randomize: false,
-        animate: !reduceMotion,
+        animate: !reduceMotion && layout.animate !== false,
         animationDuration: 400,
         fit: true,
         padding: FIT_PADDING,
@@ -283,6 +284,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       } as cytoscape.LayoutOptions)
       runningLayout.current?.stop()
       runningLayout.current = run
+      layoutRan.current = true
       run.one("layoutstop", () => {
         if (runningLayout.current !== run || cyRef.current !== cy) return
         runningLayout.current = null
@@ -317,7 +319,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       if (Object.keys(delta).length) on.positionsChanged(delta)
     }
-  }, [elements, layout.runToken, layout.strategy, layout.seed, maxVisible])
+  }, [elements, layout.runToken, layout.strategy, layout.seed, layout.animate, maxVisible])
 
   // Positions pushed from outside (e.g. restored session); only moves nodes whose stored position differs.
   const { positions } = props
@@ -392,6 +394,8 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         })
         return out
       },
+      // fcose runs on the main thread.
+      layoutCompute: () => (layoutRan.current ? "main" : "n/a"),
     }),
     [],
   )

@@ -15,7 +15,7 @@ import { claimMark, renderedCounts, toCanvasElements } from "./styleMap"
  * fcose's layoutstop); new nodes without a position get one incrementally (existing ones never move).
  */
 const canvas = vi.hoisted(() => ({ props: null as GraphCanvasProps | null, positions: {} as Record<string, { x: number; y: number }> }))
-const FakeCanvas = vi.hoisted(() => ({ lib: "" }))
+const FakeCanvas = vi.hoisted(() => ({ lib: "", compute: "n/a" as "worker" | "main" | "n/a" }))
 function fakeCanvasFor(lib: string) {
   return ({ ref, ...props }: GraphCanvasProps & { ref?: React.Ref<GraphCanvasHandle> }) => {
     canvas.props = props
@@ -26,6 +26,7 @@ function fakeCanvasFor(lib: string) {
       screenPositionOf: (id: string) => canvas.positions[id] ?? null,
       zoomBy: () => {},
       nodePositions: () => ({ ...canvas.positions }),
+      layoutCompute: () => FakeCanvas.compute,
     }))
     const { runToken } = props.layout
     useEffect(() => {
@@ -51,6 +52,7 @@ vi.mock("@/graph/cytoscape/CytoscapeCanvas", () => ({ CytoscapeCanvas: fakeCanva
 vi.mock("@/graph/reactflow/ReactFlowCanvas", () => ({ ReactFlowCanvas: fakeCanvasFor("reactflow") }))
 
 afterEach(() => {
+  FakeCanvas.compute = "n/a"
   canvas.props = null
   canvas.positions = {}
   window.history.replaceState(null, "", "/")
@@ -160,8 +162,15 @@ describe("bench hooks helpers", () => {
 
 describe("BenchPage", () => {
   it("parses search params with safe defaults", () => {
-    expect(parseBenchSearch("")).toEqual({ lib: "cytoscape", dataset: "M", cap: 1500, lod: 0.4 })
-    expect(parseBenchSearch("?lib=reactflow&dataset=hub&theme=dark&cap=200&lod=0")).toEqual({ lib: "reactflow", dataset: "hub", theme: "dark", cap: 200, lod: 0 })
+    expect(parseBenchSearch("")).toEqual({ lib: "cytoscape", dataset: "M", cap: 1500, lod: 0.4, connect: false })
+    expect(parseBenchSearch("?lib=reactflow&dataset=hub&theme=dark&cap=200&lod=0&connect=1")).toEqual({
+      lib: "reactflow",
+      dataset: "hub",
+      theme: "dark",
+      cap: 200,
+      lod: 0,
+      connect: true,
+    })
     expect(parseBenchSearch("?dataset=evil&cap=-3")).toMatchObject({ dataset: "M", cap: 1500 })
   })
 
@@ -173,7 +182,17 @@ describe("BenchPage", () => {
     const bench = window.__octopusBench!
     await bench.ready
     expect(bench.dataset).toBe("S")
-    expect(bench.layoutMs()).toBeGreaterThanOrEqual(0)
+    // The first layout is cold; no warm run yet. Layouts run without animation on the bench.
+    expect(bench.layoutMs().cold).toBeGreaterThanOrEqual(0)
+    expect(bench.layoutMs().warm).toBeNull()
+    expect(canvas.props!.layout.animate).toBe(false)
+    expect(canvas.props!.interaction.connect).toBe(false)
+    let relayout!: Promise<number>
+    await act(async () => {
+      relayout = bench.runLayout()
+    })
+    const warm = await act(async () => relayout)
+    expect(bench.layoutMs().warm).toBe(warm)
     const counts = bench.visibleCounts()
     expect(counts.nodes).toBe(renderedCounts(canvas.props!.elements).nodes)
     expect(canvas.props!.interaction.lasso).toBe(true)
@@ -202,5 +221,33 @@ describe("BenchPage", () => {
     const counts = bench.visibleCounts()
     expect(counts.nodes).toBe(renderedCounts(canvas.props!.elements).nodes)
     expect(counts).toHaveProperty("domNodes")
+  })
+
+  it("propagates where the layout ran, so a silent worker fallback is visible", async () => {
+    FakeCanvas.compute = "worker"
+    window.history.replaceState(null, "", "/__bench?lib=reactflow&dataset=S")
+    render(<BenchPage />)
+    await waitFor(() => expect(window.__octopusBench).toBeDefined())
+    const bench = window.__octopusBench!
+    await bench.ready
+    expect(bench.layoutCompute()).toBe("worker")
+    FakeCanvas.compute = "main"
+    expect(bench.layoutCompute()).toBe("main")
+  })
+
+  it("connect=1 turns on drag-to-connect with ontology endpoint rules and records requests", async () => {
+    window.history.replaceState(null, "", "/__bench?lib=cytoscape&dataset=S&connect=1")
+    render(<BenchPage />)
+    await waitFor(() => expect(window.__octopusBench).toBeDefined())
+    const bench = window.__octopusBench!
+    await bench.ready
+    const { interaction, elements, on } = canvas.props!
+    expect(interaction).toMatchObject({ connect: true, connectMode: true })
+    const [a, b] = elements.nodes
+    expect(typeof interaction.canConnect?.(a.id, b.id)).toBe("boolean")
+    expect(interaction.canConnect?.(a.id, "missing")).toBe(false)
+    act(() => on.connectRequest(a.id, b.id))
+    expect(bench.connectRequests()).toEqual([[a.id, b.id]])
+    expect(screen.getByTestId("bench-live")).toHaveTextContent(`Connect request: ${a.label} to ${b.label}`)
   })
 })
