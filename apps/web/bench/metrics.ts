@@ -351,7 +351,7 @@ type Column = { label: string; lib: string; get: (dataset: string, throttle: num
 function columns(results: BenchResults): Column[] {
   const best = bestReactFlowCull(results)
   const cols: Column[] = LIBS.map((lib) => ({
-    label: `${LIB_LABEL[lib]}${lib === "reactflow" ? " (adapter default)" : ""}`,
+    label: `${LIB_LABEL[lib]}${lib === "reactflow" ? " (adapter default)" : ""} (main run; memory: control run)`,
     lib,
     get: (d: string, t: number) => find(results, lib, d, t),
     // Memory: the control run's L sample has both the at-ready and the post-interaction figure.
@@ -360,7 +360,7 @@ function columns(results: BenchResults): Column[] {
   }))
   if (best !== undefined) {
     cols.push({
-      label: `React Flow (best control: cull=${best ? 1 : 0})`,
+      label: `React Flow (best control: cull=${best ? 1 : 0}) (control run)`,
       lib: "reactflow",
       get: (d: string, t: number) => findControl(results, "reactflow", d, t, { cull: best }),
       // Above 150 nodes the default culls, so cull=1 at L is the default L run.
@@ -378,7 +378,7 @@ const budget = (within: boolean | null, value: string) => (within === null ? `n/
  */
 export function hardGateTable(results: BenchResults, throttle = 1): string {
   const cols = columns(results)
-  const lines = [`| Hard gate | Gate (must pass) | ${cols.map((c) => c.label).join(" | ")} |`, `|---|---|${cols.map(() => "---|").join("")}`]
+  const lines = [`| Hard gate | Gate (must pass) | ${cols.map((c) => c.label.replace("; memory: control run", "")).join(" | ")} |`, `|---|---|${cols.map(() => "---|").join("")}`]
   const row = (criterion: string, gate: string, cell: (c: Column) => string) => lines.push(`| ${criterion} | ${gate} | ${cols.map(cell).join(" | ")} |`)
   const fps = (dataset: string, gate: number) => (c: Column) => {
     const s = c.get(dataset, throttle)
@@ -389,7 +389,7 @@ export function hardGateTable(results: BenchResults, throttle = 1): string {
   row("Works under the §4.9 CSP (no `unsafe-eval`)", "Yes", (c) => (c.source === "control run" ? "same as adapter default (culling does not affect CSP)" : cspCell(results, c.lib)))
   row("Incremental add: displacement of existing nodes", "0 px", (c) => {
     const xs = ["S", "M", "L", "hub", "parallel", "labels"].map((d) => c.get(d, throttle)?.maxDisplacementPx).filter((x): x is number => x !== undefined)
-    return xs.length ? verdict(Math.max(...xs) < GATES.displacementPx, `max ${Math.max(...xs).toFixed(2)} px over ${xs.length} datasets`) : "n/a (not run)"
+    return xs.length ? verdict(Math.max(...xs) < GATES.displacementPx, `max ${Math.max(...xs).toFixed(2)} px over ${xs.length} datasets${c.source === "control run" ? ` (S, M${xs.length > 2 ? ", L" : ""} only: a weaker check than the 6-dataset columns)` : ""}`) : "n/a (not run)"
   })
   row("Keyboard navigation and a11y overlay feasibility", "Feasible", () => "Task 6 (not measured)")
   return lines.join("\n")
@@ -517,6 +517,20 @@ function bundleTables(b: BundleResult): string {
 }
 
 /** The full markdown report (docs/benchmarks/2026-12-graph-spike.md). */
+/** Session-to-session spread: React Flow M 1× pan+zoom fps, main run (default) vs control run (cull=1 = default). */
+function sessionNote(results: BenchResults): string {
+  const main = find(results, "reactflow", "M", 1)
+  const ctrl = findControl(results, "reactflow", "M", 1, { cull: true })
+  const mainL = find(results, "reactflow", "L", 1)
+  const ctrlL = findControl(results, "reactflow", "L", 1, {})
+  if (!main || !ctrl) return ""
+  const diff = (Math.abs(ctrl.panZoom.fps - main.panZoom.fps) / main.panZoom.fps) * 100
+  return `**Sessions.** Columns tagged "(main run)" and "(control run)" come from two measurement sessions on the same machine and Chrome version. The same React Flow configuration (default culling, M, 1×) measured ${f1(main.panZoom.fps)} fps in the main run and ${f1(ctrl.panZoom.fps)} fps in the control run, a ${diff.toFixed(0)}% difference${mainL && ctrlL ? `; React Flow L footprint after interaction was ${f0(mainL.memory.rendererFootprintMB)} MB (main) vs ${f0(ctrlL.memory.rendererFootprintMB)} MB (control)` : ""}. Treat session-to-session variance for React Flow as roughly that large. No hard-gate fps verdict is close enough to its threshold for it to flip.`
+}
+
+const P95_NOTE =
+  "**p95 method differs by column.** Main-run pan+zoom p95 is the larger of the two windows' p95 (method at the time; traces are not stored, so it cannot be recomputed). Control-run p95 pools the frame intervals of both windows (`fpsFromWindows`). fps (the gated value) is computed the same way in both."
+
 export function renderReport(results: BenchResults, extra: { machine: string; method: string; reproduce: string; caveats: string; validity: string }): string {
   return [
     "# M1.1 graph library spike: benchmark measurements",
@@ -537,6 +551,10 @@ export function renderReport(results: BenchResults, extra: { machine: string; me
     "",
     hardGateTable(results, 1),
     "",
+    P95_NOTE,
+    "",
+    sessionNote(results),
+    "",
     "## Weighted criteria with budgets, 1×",
     "",
     "Within/over budget, not PASS/FAIL: these rows carry weight in the decision rule. Memory comes from the control run's L samples (both at-ready and post-interaction footprints measured there).",
@@ -552,6 +570,8 @@ export function renderReport(results: BenchResults, extra: { machine: string; me
     budgetTable(results, 4),
     "",
     "## Weighted criteria: measured values (not scored)",
+    "",
+    "Main-run figures. Memory here (and in \"All scenarios\") is the main run's post-interaction footprint, so it differs from the control-run memory in the budget table (different sessions; see Sessions above).",
     "",
     weightedTable(results),
     "",
@@ -570,6 +590,8 @@ export function renderReport(results: BenchResults, extra: { machine: string; me
         ]
       : []),
     "## All scenarios, tuned settings (`tuned=1`, medians of 3)",
+    "",
+    "Main run. Where a figure differs from the budget or control tables (e.g. React Flow L memory), the difference is between sessions, not settings.",
     "",
     detailTable(results.scenarios),
     "",
