@@ -24,3 +24,6 @@ Candid stakeholder assessments and internal notes must not reach clients or thir
 - **+** One enforcement point at egress paths, easy to test.
 - **−** Relies on users classifying correctly; mitigated by definition-level defaults and assessments being always Internal Only.
 - **−** Classification propagation in AI output requires tracking inputs per response.
+
+## Implementation notes
+- **M1.2 (2026-12-09), definition defaults.** Downgrading a node type, property definition or relationship type `distribution_default` from Internal Only to Standard stays on the existing `ontology.update_*` commands. It is administrator-only, manual only (AI-origin requests get `403`, even with confirmation), needs `confirm: true` and a non-empty reason, records the reason in the append-only `distribution_default_downgrade` governance table (not in the audit log, which records the field keys `distribution_default` and `reason` only), and notifies every administrator. This reuses the `membership.add` pattern (`membership_change.reason` plus admin notifications). It affects new records only; existing records keep their classification. The record-level downgrade (`governance.downgrade_distribution`) remains M1.12. See DATA_MODEL §3.1 and §12.
