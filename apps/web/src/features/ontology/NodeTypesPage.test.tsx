@@ -19,7 +19,7 @@ const nodeType: NodeType = {
   label: "Organisation",
   description: null,
   icon: null,
-  icon_unrecognised: false,
+  icon_unrecognised: false, is_association: false, is_context_capable: false,
   distribution_default: "standard",
   color: "#1343F0",
   archived_at: null,
@@ -34,7 +34,7 @@ const nodeType: NodeType = {
       required_for_complete: false,
       is_personal_data: false,
       distribution_default: "standard",
-      default_value: null,
+      default_value: null, is_temporal: false,
       options: [{ key: "energy", label: "Energy", order: 1, deprecated: false }],
       constraints: {},
       display_order: 1,
@@ -673,6 +673,110 @@ describe("NodeTypesPage", () => {
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
       await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
       expect((await patchBodies(fetchMock))[0]).toEqual({ distribution_default: "standard", confirm: true, reason: "Synthetic reason: no client-sensitive notes" })
+    })
+  })
+
+  describe("M1.4 ontology rules", () => {
+    it("type editor shows context-capable and association flags", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...nodeType, is_context_capable: true, version: 4 }) : jsonResponse([nodeType]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      const contextFlag = within(dialog).getByRole("checkbox", { name: "Context-capable" })
+      expect(contextFlag).not.toBeChecked()
+      expect(contextFlag).toHaveAccessibleDescription("Relationships can name this as their context, for example a project")
+      const association = within(dialog).getByRole("checkbox", { name: "Association" })
+      expect(association).not.toBeChecked()
+      await user.click(contextFlag)
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+      const body = await patch.clone().json()
+      expect(body).toMatchObject({ is_context_capable: true })
+      expect(body).not.toHaveProperty("is_association") // unchanged flags are not sent
+    })
+
+    it("type editor sends both flags on create", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "POST" ? jsonResponse({ ...nodeType, key: "assignment", is_association: true }, 201) : jsonResponse([nodeType]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /new node type/i }))
+      const dialog = await screen.findByRole("dialog")
+      await user.type(within(dialog).getByLabelText(/^label/i), "Assignment")
+      await user.click(within(dialog).getByRole("checkbox", { name: "Association" }))
+      await user.click(within(dialog).getByRole("button", { name: /create node type/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+      expect(await post.clone().json()).toMatchObject({ is_association: true, is_context_capable: false })
+    })
+
+    it("maps context_type_in_use to the context-capable flag", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const flagged = { ...nodeType, is_context_capable: true }
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (request: Request) =>
+          request.method === "PATCH"
+            ? jsonResponse(
+                {
+                  type: "validation_failed",
+                  title: "Validation failed",
+                  status: 422,
+                  code: "context_type_in_use",
+                  conflicting_ids: ["99999999-9999-4999-8999-999999999991"],
+                  errors: [{ loc: ["body", "is_context_capable"], code: "context_type_in_use", msg: "Relationship types use this node type as a context type." }],
+                },
+                422,
+              )
+            : jsonResponse([flagged]),
+        ),
+      )
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [flagged]) })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      const contextFlag = within(dialog).getByRole("checkbox", { name: "Context-capable" })
+      await user.click(contextFlag)
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() =>
+        expect(contextFlag).toHaveAccessibleDescription(/Relationship types use this node type as their context\. Remove it from them first\./),
+      )
+      expect(contextFlag).toHaveAttribute("aria-invalid", "true")
+    })
+
+    it("add property offers validity dates only on create", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "POST" ? jsonResponse({ ...nodeType.properties[0], key: "title", is_temporal: true }, 201) : jsonResponse([nodeType]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
+      await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
+      let dialog = await screen.findByRole("dialog")
+      await user.type(within(dialog).getByLabelText(/^label/i), "Title")
+      await user.click(within(dialog).getByRole("checkbox", { name: "Values have validity dates" }))
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+      expect(await post.clone().json()).toMatchObject({ label: "Title", is_temporal: true })
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+      await user.click(await screen.findByRole("button", { name: /edit property sector/i }))
+      dialog = await screen.findByRole("dialog")
+      expect(within(dialog).queryByRole("checkbox", { name: "Values have validity dates" })).not.toBeInTheDocument()
     })
   })
 })

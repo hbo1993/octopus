@@ -1,10 +1,12 @@
 import { useId } from "react"
 
-import type { EndpointType } from "@/api/types"
+import type { EndpointType, NodeType } from "@/api/types"
 
 /** One selectable node type; `locked` rows are existing endpoints that edit mode cannot remove. */
 export interface EndpointOption extends EndpointType {
   archived?: boolean
+  /** The full node type, when the option comes from the active list (used by `filter`). */
+  nodeType?: NodeType
 }
 
 export interface EndpointSelection {
@@ -15,6 +17,8 @@ export interface EndpointSelection {
 /**
  * Multi-select of node types or "Any type". `lockedIds` (edit mode) can't be unchecked, and
  * `anyLocked` means the endpoint is already open to any type, so nothing can be narrowed.
+ * `filter` hides node types it rejects (locked rows always stay); `allowAny={false}` drops the
+ * "Any type" choice (context types are always a list) and `emptyText` explains an empty list.
  */
 export function EndpointPicker({
   legend,
@@ -27,6 +31,9 @@ export function EndpointPicker({
   id,
   status = "ready",
   onRetry,
+  filter,
+  allowAny = true,
+  emptyText,
 }: {
   legend: string
   options: EndpointOption[]
@@ -39,23 +46,31 @@ export function EndpointPicker({
   /** State of the node-type list backing the options. */
   status?: "ready" | "loading" | "error"
   onRetry?: () => void
+  filter?: (t: NodeType) => boolean
+  allowAny?: boolean
+  emptyText?: string
 }) {
   const errorId = useId()
+  const shown = filter
+    ? options.filter((o) => lockedIds.includes(o.id) || (o.nodeType !== undefined && filter(o.nodeType)))
+    : options
   const toggle = (id: string, checked: boolean) =>
     onChange({ any: false, ids: checked ? [...value.ids, id] : value.ids.filter((x) => x !== id) })
   return (
     <fieldset id={id} tabIndex={-1} className="flex flex-col gap-1.5 outline-none" aria-describedby={error ? errorId : undefined}>
       <legend className="mb-1 text-sm font-medium">{legend}</legend>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="size-4 accent-primary"
-          checked={value.any}
-          disabled={anyLocked}
-          onChange={(e) => onChange({ any: e.target.checked, ids: value.ids })}
-        />
-        Any type
-      </label>
+      {allowAny ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={value.any}
+            disabled={anyLocked}
+            onChange={(e) => onChange({ any: e.target.checked, ids: value.ids })}
+          />
+          Any type
+        </label>
+      ) : null}
       {anyLocked ? (
         <p className="text-xs text-muted-foreground">Already open to any type. Endpoints can only be loosened.</p>
       ) : status === "loading" ? (
@@ -71,9 +86,11 @@ export function EndpointPicker({
             </button>
           ) : null}
         </p>
+      ) : shown.length === 0 && emptyText ? (
+        <p className="text-xs text-muted-foreground">{emptyText}</p>
       ) : (
         <ul className="grid gap-1 sm:grid-cols-2" aria-label={`${legend} node types`}>
-          {options.map((o) => {
+          {shown.map((o) => {
             const locked = lockedIds.includes(o.id)
             return (
               <li key={o.id}>

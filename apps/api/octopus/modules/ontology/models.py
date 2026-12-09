@@ -1,4 +1,4 @@
-"""Ontology tables (SQLAlchemy Core descriptions of migrations 0003, 0006, 0008).
+"""Ontology tables (SQLAlchemy Core descriptions of migrations 0003, 0006, 0008, 0014).
 
 DDL lives in Alembic.
 
@@ -62,6 +62,8 @@ node_type = Table(
     Column("version", Integer, nullable=False),
     Column("archived_at", DateTime(timezone=True)),
     Column("distribution_default", Text, nullable=False),
+    Column("is_association", Boolean, nullable=False),
+    Column("is_context_capable", Boolean, nullable=False),
     UniqueConstraint("workspace_id", "key"),
 )
 
@@ -83,6 +85,7 @@ property_def = Table(
     Column("deprecated_at", DateTime(timezone=True)),
     Column("distribution_default", Text, nullable=False),
     Column("default_value", JSONB),
+    Column("is_temporal", Boolean, nullable=False),
     UniqueConstraint("workspace_id", "node_type_id", "key"),
 )
 
@@ -103,5 +106,10 @@ relationship_type = Table(
     Column("version", Integer, nullable=False),
     Column("archived_at", DateTime(timezone=True)),
     Column("distribution_default", Text, nullable=False),
+    Column("context_types", ARRAY(UUID(as_uuid=True))),
+    Column("max_per_source", Integer),
+    Column("max_per_target", Integer),
+    Column("cardinality_scope", Text, nullable=False),
+    Column("duplicate_policy", Text, nullable=False),
     UniqueConstraint("workspace_id", "key"),
 )

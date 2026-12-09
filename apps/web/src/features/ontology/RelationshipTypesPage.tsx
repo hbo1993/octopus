@@ -28,6 +28,7 @@ import { useWorkspace } from "@/features/workspaces/api"
 
 import { useRelationshipTypes, useSetRelationshipTypeArchived } from "./api"
 import { RelationshipSentence } from "./EndpointPicker"
+import { ruleSummary } from "./rules"
 import { RelationshipTypeDialog } from "./RelationshipTypeDialog"
 
 export function RelationshipTypesPage({ workspaceId }: { workspaceId: string }) {
@@ -112,6 +113,9 @@ export function RelationshipTypesPage({ workspaceId }: { workspaceId: string }) 
                   inverseLabel={rt.inverse_label}
                   symmetric={rt.is_symmetric}
                 />
+                <p data-testid={`relationship-rules-${rt.id}`} className="text-xs text-muted-foreground">
+                  {ruleSummary(rt).join(" · ")}
+                </p>
               </div>
               {canEdit ? (
                 <div className="flex gap-0.5">

@@ -645,6 +645,11 @@ export interface components {
              * @default false
              */
             is_personal_data: boolean;
+            /**
+             * Is Temporal
+             * @default false
+             */
+            is_temporal: boolean;
             /** Key */
             key?: string | null;
             /** Label */
@@ -775,6 +780,16 @@ export interface components {
             distribution_default: "standard" | "internal_only";
             /** Icon */
             icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
+            /**
+             * Is Association
+             * @default false
+             */
+            is_association: boolean;
+            /**
+             * Is Context Capable
+             * @default false
+             */
+            is_context_capable: boolean;
             /** Key */
             key?: string | null;
             /** Label */
@@ -802,8 +817,16 @@ export interface components {
              * @default false
              */
             allow_self_loop: boolean;
+            /**
+             * Cardinality Scope
+             * @default global
+             * @enum {string}
+             */
+            cardinality_scope: "global" | "per_active_period" | "per_context_node";
             /** Color */
             color?: string | null;
+            /** Context Type Ids */
+            context_type_ids?: string[] | null;
             /** Description */
             description?: string | null;
             /**
@@ -812,6 +835,12 @@ export interface components {
              * @enum {string}
              */
             distribution_default: "standard" | "internal_only";
+            /**
+             * Duplicate Policy
+             * @default flag_overlapping
+             * @enum {string}
+             */
+            duplicate_policy: "allow" | "flag_overlapping" | "reject_overlapping";
             /** Forward Label */
             forward_label: string;
             /** Inverse Label */
@@ -825,6 +854,10 @@ export interface components {
             key?: string | null;
             /** Label */
             label: string;
+            /** Max Per Source */
+            max_per_source?: number | null;
+            /** Max Per Target */
+            max_per_target?: number | null;
             /** Source Type Ids */
             source_type_ids?: string[] | null;
             /** Target Type Ids */
@@ -1213,6 +1246,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Association */
+            is_association: boolean;
+            /** Is Context Capable */
+            is_context_capable: boolean;
             /** Key */
             key: string;
             /** Label */
@@ -1285,6 +1322,8 @@ export interface components {
             id: string;
             /** Is Personal Data */
             is_personal_data: boolean;
+            /** Is Temporal */
+            is_temporal: boolean;
             /** Key */
             key: string;
             /** Label */
@@ -1371,8 +1410,15 @@ export interface components {
             allow_self_loop: boolean;
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Cardinality Scope
+             * @enum {string}
+             */
+            cardinality_scope: "global" | "per_active_period" | "per_context_node";
             /** Color */
             color: string | null;
+            /** Context Types */
+            context_types: components["schemas"]["EndpointTypeOut"][] | null;
             /** Description */
             description: string | null;
             /**
@@ -1380,6 +1426,11 @@ export interface components {
              * @enum {string}
              */
             distribution_default: "standard" | "internal_only";
+            /**
+             * Duplicate Policy
+             * @enum {string}
+             */
+            duplicate_policy: "allow" | "flag_overlapping" | "reject_overlapping";
             /** Forward Label */
             forward_label: string;
             /**
@@ -1395,6 +1446,10 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+            /** Max Per Source */
+            max_per_source: number | null;
+            /** Max Per Target */
+            max_per_target: number | null;
             /** Source Types */
             source_types: components["schemas"]["EndpointTypeOut"][] | null;
             /** Target Types */
@@ -1496,6 +1551,10 @@ export interface components {
             distribution_default?: ("standard" | "internal_only") | null;
             /** Icon */
             icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
+            /** Is Association */
+            is_association?: boolean | null;
+            /** Is Context Capable */
+            is_context_capable?: boolean | null;
             /** Label */
             label?: string | null;
             /** Reason */
@@ -1539,13 +1598,21 @@ export interface components {
         };
         /**
          * UpdateRelationshipTypeIn
-         * @description Loosening only: endpoints can be added or opened to any type, never narrowed.
+         * @description Loosening only: endpoints can be added or opened to any type, never narrowed. Context
+         *     types can be added; a max can be raised or cleared (``null`` = unbounded); the scope moves
+         *     ``global -> per_active_period -> per_context_node``; the duplicate policy moves
+         *     ``reject_overlapping -> flag_overlapping -> allow``. Anything else is 422
+         *     ``tightening_requires_migration``.
          */
         UpdateRelationshipTypeIn: {
+            /** Add Context Type Ids */
+            add_context_type_ids?: string[];
             /** Add Source Type Ids */
             add_source_type_ids?: string[];
             /** Add Target Type Ids */
             add_target_type_ids?: string[];
+            /** Cardinality Scope */
+            cardinality_scope?: ("global" | "per_active_period" | "per_context_node") | null;
             /** Color */
             color?: string | null;
             /**
@@ -1557,12 +1624,18 @@ export interface components {
             description?: string | null;
             /** Distribution Default */
             distribution_default?: ("standard" | "internal_only") | null;
+            /** Duplicate Policy */
+            duplicate_policy?: ("allow" | "flag_overlapping" | "reject_overlapping") | null;
             /** Forward Label */
             forward_label?: string | null;
             /** Inverse Label */
             inverse_label?: string | null;
             /** Label */
             label?: string | null;
+            /** Max Per Source */
+            max_per_source?: number | null;
+            /** Max Per Target */
+            max_per_target?: number | null;
             /** Reason */
             reason?: string | null;
             /**

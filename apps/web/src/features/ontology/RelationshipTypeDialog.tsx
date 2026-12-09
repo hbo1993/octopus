@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
@@ -31,6 +32,7 @@ import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./dist
 import { DistributionDefaultField } from "./DistributionDefaultField"
 import { EndpointPicker, RelationshipSentence, type EndpointOption, type EndpointSelection } from "./EndpointPicker"
 import { MutationAlert } from "./MutationAlert"
+import { DUPLICATE_OPTIONS, MAX_PER_LIMIT, SCOPE_OPTIONS, type CardinalityScope, type DuplicatePolicy } from "./rules"
 
 const LABEL_MAX = 120
 const DESCRIPTION_MAX = 2000
@@ -67,6 +69,11 @@ function initialSelection(types: RelationshipType["source_types"] | undefined): 
   return types === null ? { any: true, ids: [] } : { any: false, ids: types.map((t) => t.id) }
 }
 
+/** "" = no limit (null); anything else is sent as a number and validated by the server. */
+function parseMax(value: string): number | null {
+  return value.trim() === "" ? null : Number(value)
+}
+
 function RelationshipTypeForm({
   workspaceId,
   relationshipType,
@@ -94,6 +101,14 @@ function RelationshipTypeForm({
   const [source, setSource] = useState<EndpointSelection>(initialSelection(relationshipType?.source_types))
   const [target, setTarget] = useState<EndpointSelection>(initialSelection(relationshipType?.target_types))
   const [distribution, setDistribution] = useState<Distribution>(relationshipType?.distribution_default ?? "standard")
+  const [context, setContext] = useState<EndpointSelection>({
+    any: false,
+    ids: relationshipType?.context_types?.map((t) => t.id) ?? [],
+  })
+  const [maxSource, setMaxSource] = useState(relationshipType?.max_per_source?.toString() ?? "")
+  const [maxTarget, setMaxTarget] = useState(relationshipType?.max_per_target?.toString() ?? "")
+  const [scope, setScope] = useState<CardinalityScope>(relationshipType?.cardinality_scope ?? "global")
+  const [duplicates, setDuplicates] = useState<DuplicatePolicy>(relationshipType?.duplicate_policy ?? "flag_overlapping")
   const [confirmed, setConfirmed] = useState(false)
   const [reason, setReason] = useState("")
   const [errors, setErrors] = useState<{
@@ -121,6 +136,18 @@ function RelationshipTypeForm({
     description: useId(),
     source: useId(),
     target: useId(),
+    context: useId(),
+    maxSource: useId(),
+    maxTarget: useId(),
+    maxHint: useId(),
+    maxSourceError: useId(),
+    maxTargetError: useId(),
+    scope: useId(),
+    scopeHint: useId(),
+    scopeError: useId(),
+    duplicates: useId(),
+    duplicatesHint: useId(),
+    duplicatesError: useId(),
   }
 
   const key = customKey ?? deriveKey(label)
@@ -133,11 +160,16 @@ function RelationshipTypeForm({
   // Existing endpoints (even archived ones) stay visible and locked in edit mode.
   const lockedSource = relationshipType?.source_types?.map((t) => t.id) ?? []
   const lockedTarget = relationshipType?.target_types?.map((t) => t.id) ?? []
+  const lockedContext = relationshipType?.context_types?.map((t) => t.id) ?? []
   const options: EndpointOption[] = (() => {
-    const active: EndpointOption[] = (nodeTypes.data ?? []).map((t) => ({ id: t.id, key: t.key, label: t.label }))
+    const active: EndpointOption[] = (nodeTypes.data ?? []).map((t) => ({ id: t.id, key: t.key, label: t.label, nodeType: t }))
     const known = new Set(active.map((o) => o.id))
     const extra: EndpointOption[] = []
-    for (const t of [...(relationshipType?.source_types ?? []), ...(relationshipType?.target_types ?? [])]) {
+    for (const t of [
+      ...(relationshipType?.source_types ?? []),
+      ...(relationshipType?.target_types ?? []),
+      ...(relationshipType?.context_types ?? []),
+    ]) {
       if (known.has(t.id)) continue
       known.add(t.id)
       extra.push({ ...t, archived: true })
@@ -197,6 +229,11 @@ function RelationshipTypeForm({
             source_any: source.any && relationshipType.source_types !== null,
             target_any: effectiveTarget.any && relationshipType.target_types !== null,
             ...(distribution !== relationshipType.distribution_default ? { distribution_default: distribution } : {}),
+            add_context_type_ids: context.ids.filter((id) => !lockedContext.includes(id)),
+            ...(parseMax(maxSource) !== relationshipType.max_per_source ? { max_per_source: parseMax(maxSource) } : {}),
+            ...(parseMax(maxTarget) !== relationshipType.max_per_target ? { max_per_target: parseMax(maxTarget) } : {}),
+            ...(scope !== relationshipType.cardinality_scope ? { cardinality_scope: scope } : {}),
+            ...(duplicates !== relationshipType.duplicate_policy ? { duplicate_policy: duplicates } : {}),
             confirm: downgrade,
             ...(downgrade ? { reason: reason.trim() } : {}),
           },
@@ -217,6 +254,11 @@ function RelationshipTypeForm({
           target_type_ids: effectiveTarget.any ? null : effectiveTarget.ids,
           allow_self_loop: selfLoop,
           distribution_default: distribution,
+          context_type_ids: context.ids.length ? context.ids : null,
+          max_per_source: symmetric ? null : parseMax(maxSource),
+          max_per_target: symmetric ? null : parseMax(maxTarget),
+          cardinality_scope: scope,
+          duplicate_policy: duplicates,
         },
         { onSuccess: done },
       )
@@ -226,6 +268,10 @@ function RelationshipTypeForm({
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: ontologyKeys.relationshipTypes(workspaceId) })
     close()
+  }
+
+  const clearRule = (field: keyof typeof server.rules) => {
+    if (server.rules[field]) mutation.reset()
   }
 
   const fieldError = (id: string, message?: string) =>
@@ -375,6 +421,129 @@ function RelationshipTypeForm({
         Allow an item to link to itself
         {editing ? <span className="text-xs text-fg-faint">(fixed after creation)</span> : null}
       </label>
+
+      <section className="flex flex-col gap-3 rounded-md border p-3" aria-labelledby={`${ids.context}-heading`}>
+        <h3 id={`${ids.context}-heading`} className="text-sm font-semibold">
+          Rules
+        </h3>
+        <EndpointPicker
+          legend="Context types"
+          options={options}
+          value={context}
+          onChange={(next) => {
+            setContext({ any: false, ids: next.ids })
+            clearRule("context_types")
+          }}
+          lockedIds={lockedContext}
+          allowAny={false}
+          filter={(t) => t.is_context_capable}
+          emptyText="No context-capable node types yet. Mark a node type as Context-capable to name it as a context, for example a project."
+          error={server.rules.context_types}
+          id={ids.context}
+          status={pickerStatus}
+          onRetry={retryNodeTypes}
+        />
+        {symmetric ? (
+          <p className="text-xs text-muted-foreground">Symmetric types have no per-end limit.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                ["max_per_source", "At most per source", maxSource, setMaxSource, ids.maxSource, ids.maxSourceError],
+                ["max_per_target", "At most per target", maxTarget, setMaxTarget, ids.maxTarget, ids.maxTargetError],
+              ] as const
+            ).map(([field, text, value, setValue, inputId, errorId]) => (
+              <div key={field} className="flex flex-col gap-1.5">
+                <Label htmlFor={inputId}>{text}</Label>
+                <Input
+                  id={inputId}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={MAX_PER_LIMIT}
+                  step={1}
+                  className="w-32"
+                  value={value}
+                  onChange={(e) => {
+                    setValue(e.target.value)
+                    clearRule(field)
+                  }}
+                  aria-invalid={server.rules[field] ? true : undefined}
+                  aria-describedby={[ids.maxHint, server.rules[field] ? errorId : null].filter(Boolean).join(" ")}
+                />
+                {fieldError(errorId, server.rules[field])}
+              </div>
+            ))}
+            <p id={ids.maxHint} className="text-xs text-muted-foreground sm:col-span-2">
+              Empty = no limit. A limit can be raised or removed later, not lowered.
+            </p>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={ids.scope}>Scope</Label>
+            <Select
+              value={scope}
+              onValueChange={(v) => {
+                setScope(v as CardinalityScope)
+                clearRule("cardinality_scope")
+              }}
+            >
+              <SelectTrigger
+                id={ids.scope}
+                className="w-56"
+                aria-label="Scope"
+                aria-invalid={server.rules.cardinality_scope ? true : undefined}
+                aria-describedby={[ids.scopeHint, server.rules.cardinality_scope ? ids.scopeError : null].filter(Boolean).join(" ")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SCOPE_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p id={ids.scopeHint} className="text-xs text-muted-foreground">
+              Which relationships count toward a limit: all of them, those whose periods overlap, or those that also share a context.
+            </p>
+            {fieldError(ids.scopeError, server.rules.cardinality_scope)}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={ids.duplicates}>Duplicates</Label>
+            <Select
+              value={duplicates}
+              onValueChange={(v) => {
+                setDuplicates(v as DuplicatePolicy)
+                clearRule("duplicate_policy")
+              }}
+            >
+              <SelectTrigger
+                id={ids.duplicates}
+                className="w-56"
+                aria-label="Duplicates"
+                aria-invalid={server.rules.duplicate_policy ? true : undefined}
+                aria-describedby={[ids.duplicatesHint, server.rules.duplicate_policy ? ids.duplicatesError : null].filter(Boolean).join(" ")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DUPLICATE_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p id={ids.duplicatesHint} className="text-xs text-muted-foreground">
+              Same type, same ends, same context and overlapping dates.
+            </p>
+            {fieldError(ids.duplicatesError, server.rules.duplicate_policy)}
+          </div>
+        </div>
+      </section>
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={ids.description}>Description (optional)</Label>

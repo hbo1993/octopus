@@ -84,6 +84,7 @@ function PropertyForm({
   const [datatype, setDatatype] = useState<Datatype>((property?.datatype as Datatype | undefined) ?? "short_text")
   const [required, setRequired] = useState(property?.required_for_complete ?? false)
   const [personal, setPersonal] = useState(property?.is_personal_data ?? false)
+  const [temporal, setTemporal] = useState(property?.is_temporal ?? false)
   const [customKey, setCustomKey] = useState<string | null>(null)
   const [added, setAdded] = useState<string[]>([])
   const [deprecateKeys, setDeprecateKeys] = useState<string[]>([])
@@ -111,6 +112,8 @@ function PropertyForm({
     required: useId(),
     personal: useId(),
     personalHint: useId(),
+    temporal: useId(),
+    temporalHint: useId(),
     confirm: useId(),
     reason: useId(),
   }
@@ -133,6 +136,7 @@ function PropertyForm({
     is_personal_data: false,
     distribution_default: distribution,
     default_value: null,
+    is_temporal: false,
     options: property?.options ?? [],
     constraints: built.constraints,
     display_order: null,
@@ -213,6 +217,7 @@ function PropertyForm({
             datatype,
             required_for_complete: required,
             is_personal_data: personal,
+            is_temporal: temporal,
             distribution_default: distribution,
             ...(Object.keys(built.constraints).length ? { constraints: built.constraints } : {}),
             ...(defaultDraft !== null ? { default_value: defaultDraft } : {}),
@@ -370,6 +375,30 @@ function PropertyForm({
             <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" /> {PERSONAL_DATA_REMINDER}
           </p>
         ) : null}
+        {editing ? (
+          property.is_temporal ? (
+            <p className="text-sm">
+              Values have validity dates <span className="text-xs text-fg-faint">(fixed after creation)</span>
+            </p>
+          ) : null
+        ) : (
+          <>
+            <label htmlFor={ids.temporal} className="flex items-center gap-2 text-sm">
+              <input
+                id={ids.temporal}
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={temporal}
+                onChange={(e) => setTemporal(e.target.checked)}
+                aria-describedby={ids.temporalHint}
+              />
+              Values have validity dates
+            </label>
+            <p id={ids.temporalHint} className="text-xs text-muted-foreground">
+              Each value records when it holds, for example a job title from March 2026. Fixed after creation.
+            </p>
+          </>
+        )}
         {editing && required && !property.required_for_complete ? (
           <Alert>
             <AlertDescription>Existing items missing this value will be marked incomplete. Nothing is deleted.</AlertDescription>

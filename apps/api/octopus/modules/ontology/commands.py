@@ -38,13 +38,16 @@ from octopus.modules.ontology.queries import (
 from octopus.modules.ontology.schemas import (
     MAX_CONSTRAINT_KEYS,
     MAX_ENDPOINT_TYPES,
+    CardinalityScope,
     Color,
     Constraints,
     Datatype,
     Description,
     Distribution,
+    DuplicatePolicy,
     Icon,
     Label,
+    MaxPer,
     OptionIn,
 )
 from octopus.modules.workspaces.commands import admin_ids
@@ -70,6 +73,18 @@ RESERVED_PROPERTY_KEYS: Final = frozenset(
     {"display_name", "lifecycle", "is_draft", "saved_as_draft", "aliases"}
 )
 _SELECTS: Final = ("single_select", "multi_select")
+# Loosening orders (M1.4 decision 1): an edit may only move a rule rightwards. Each step admits
+# every relationship the previous step admitted, so existing data stays valid.
+SCOPE_LOOSENING_ORDER: Final[tuple[CardinalityScope, ...]] = (
+    "global",
+    "per_active_period",
+    "per_context_node",
+)
+DUPLICATE_POLICY_LOOSENING_ORDER: Final[tuple[DuplicatePolicy, ...]] = (
+    "reject_overlapping",
+    "flag_overlapping",
+    "allow",
+)
 
 
 def to_jsonb(value: Any) -> str:
@@ -84,6 +99,8 @@ class CreateNodeType(Command):
     icon: Icon | None = None
     color: Color | None = None
     distribution_default: Distribution = "standard"
+    is_association: bool = False
+    is_context_capable: bool = False
 
 
 class UpdateNodeType(Command):
@@ -100,6 +117,8 @@ class UpdateNodeType(Command):
     icon: Icon | None = None
     color: Color | None = None
     distribution_default: Distribution | None = None
+    is_association: bool | None = None
+    is_context_capable: bool | None = None
     confirm: bool = False
     reason: Reason | None = None
 
@@ -129,6 +148,7 @@ class AddPropertyDef(Command):
     constraints: Constraints | None = None
     distribution_default: Distribution = "standard"
     default_value: PropertyInput | None = None
+    is_temporal: bool = False  # create only; changing it later is an M1.9 migration
 
 
 class UpdatePropertyDef(Command):
@@ -467,9 +487,9 @@ async def handle_create_node_type(
     await session.execute(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
-            "distribution_default, created_by, updated_by) "
+            "distribution_default, is_association, is_context_capable, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
-            "CAST(:dist AS distribution), :uid, :uid)"
+            "CAST(:dist AS distribution), :assoc, :ctx, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -480,6 +500,8 @@ async def handle_create_node_type(
             "icon": cmd.icon,
             "color": cmd.color,
             "dist": cmd.distribution_default,
+            "assoc": cmd.is_association,
+            "ctx": cmd.is_context_capable,
             "uid": ctx.user_id,
         },
     )
@@ -488,6 +510,7 @@ async def handle_create_node_type(
     ]
     if cmd.distribution_default != "standard":
         fields.append("distribution_default")
+    fields += [f for f in ("is_association", "is_context_capable") if getattr(cmd, f)]
     return CommandResult(
         value=await fetch_node_type(session, ws, type_id), target_ids=[type_id], field_keys=fields
     )
@@ -501,14 +524,24 @@ async def handle_update_node_type(
     row = await _node_type_row(session, ws, cmd.node_type_id, cmd.expected_version)
     changed = [
         f
-        for f in ("label", "description", "icon", "color", "distribution_default")
+        for f in (
+            "label",
+            "description",
+            "icon",
+            "color",
+            "distribution_default",
+            "is_association",
+            "is_context_capable",
+        )
         if f in cmd.model_fields_set
     ]
     if not changed:
         raise ValidationFailed("At least one field is required")
-    for f in ("label", "distribution_default"):
+    for f in ("label", "distribution_default", "is_association", "is_context_capable"):
         if f in changed and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
+    if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
+        await _check_context_type_unused(session, ws, cmd.node_type_id)
     downgrade = False
     if "distribution_default" in changed:
         downgrade = _check_downgrade(
@@ -535,6 +568,35 @@ async def handle_update_node_type(
         target_ids=[cmd.node_type_id],
         field_keys=changed,
     )
+
+
+async def _check_context_type_unused(session: AsyncSession, ws: UUID, node_type_id: UUID) -> None:
+    """A type listed as a context type (archived relationship types included: restoring them must
+    not resurrect a dangling rule) cannot stop being context-capable."""
+    users = list(
+        (
+            await session.execute(
+                text(
+                    "SELECT id FROM relationship_type WHERE workspace_id = :ws "
+                    "AND :nt = ANY(context_types) ORDER BY id"
+                ),
+                {"ws": ws, "nt": node_type_id},
+            )
+        ).scalars()
+    )
+    if users:
+        raise ValidationFailed(
+            "Relationship types use this node type as a context type",
+            code="context_type_in_use",
+            errors=[
+                {
+                    "loc": ["body", "is_context_capable"],
+                    "code": "context_type_in_use",
+                    "msg": "Relationship types use this node type as a context type.",
+                }
+            ],
+            conflicting_ids=[str(i) for i in users],
+        )
 
 
 async def _set_archived(
@@ -647,10 +709,11 @@ async def handle_add_property_def(
         text(
             "INSERT INTO property_def (workspace_id, id, node_type_id, key, label, description, "
             "datatype, required_for_complete, options, constraints, is_personal_data, "
-            "display_order, distribution_default, default_value, created_by, updated_by) "
+            "display_order, distribution_default, default_value, is_temporal, created_by, "
+            "updated_by) "
             "VALUES (:ws, :id, :nt, :key, :label, :description, :datatype, :req, "
             "CAST(:options AS jsonb), CAST(:constraints AS jsonb), :pd, :ord, "
-            "CAST(:dist AS distribution), CAST(:default AS jsonb), :uid, :uid)"
+            "CAST(:dist AS distribution), CAST(:default AS jsonb), :temporal, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -667,6 +730,7 @@ async def handle_add_property_def(
             "ord": order,
             "dist": cmd.distribution_default,
             "default": default_json,
+            "temporal": cmd.is_temporal,
             "uid": ctx.user_id,
         },
     )
@@ -681,6 +745,8 @@ async def handle_add_property_def(
         fields.append("distribution_default")
     if default_json is not None:
         fields.append("default_value")
+    if cmd.is_temporal:
+        fields.append("is_temporal")
     if cmd.required_for_complete:
         await _recompute_drafts(session, ws, cmd.node_type_id)
     return CommandResult(
@@ -844,11 +910,20 @@ class CreateRelationshipType(Command):
     )
     allow_self_loop: bool = False
     distribution_default: Distribution = "standard"
+    context_type_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
+    )
+    max_per_source: MaxPer | None = None
+    max_per_target: MaxPer | None = None
+    cardinality_scope: CardinalityScope = "global"
+    duplicate_policy: DuplicatePolicy = "flag_overlapping"
 
 
 class UpdateRelationshipType(Command):
     """Loosening only. Only fields in ``model_fields_set`` change; endpoints can be added or
-    opened to any node type, never removed, and symmetry cannot be toggled."""
+    opened to any node type, never removed, and symmetry cannot be toggled. Context types can
+    be added; ``max_per_*`` can be raised or cleared (``null`` = unbounded); scope and duplicate
+    policy only move along their loosening orders."""
 
     name: ClassVar[str] = "ontology.update_relationship_type"
     relationship_type_id: UUID
@@ -867,6 +942,13 @@ class UpdateRelationshipType(Command):
     source_any: bool = False
     target_any: bool = False
     distribution_default: Distribution | None = None
+    add_context_type_ids: list[UUID] = Field(
+        default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
+    )
+    max_per_source: MaxPer | None = None
+    max_per_target: MaxPer | None = None
+    cardinality_scope: CardinalityScope | None = None
+    duplicate_policy: DuplicatePolicy | None = None
     confirm: bool = False
     reason: Reason | None = None
 
@@ -909,6 +991,81 @@ async def _check_endpoint_types(session: AsyncSession, ws: UUID, ids: list[UUID]
         raise NotFound()
     if any(r["archived_at"] is not None for r in rows):
         raise ValidationFailed("Endpoint node type is archived", code="node_type_archived")
+
+
+def _field_error(field: str, code: str, msg: str, index: int | None = None) -> ValidationFailed:
+    loc: list[str | int] = ["body", field] + ([] if index is None else [index])
+    return ValidationFailed(msg, code=code, errors=[{"loc": loc, "code": code, "msg": msg}])
+
+
+async def _check_context_types(
+    session: AsyncSession, ws: UUID, ids: list[UUID], field: str
+) -> None:
+    """Like ``_check_endpoint_types`` (404 for foreign or missing, ``node_type_archived``), and
+    each type must be context-capable (422 ``context_type_not_capable`` at its index)."""
+    await _check_endpoint_types(session, ws, ids)
+    if not ids:
+        return
+    capable = set(
+        (
+            await session.execute(
+                text(
+                    "SELECT id FROM node_type WHERE workspace_id = :ws AND id = ANY(:ids) "
+                    "AND is_context_capable"
+                ),
+                {"ws": ws, "ids": ids},
+            )
+        ).scalars()
+    )
+    for i, type_id in enumerate(ids):
+        if type_id not in capable:
+            raise _field_error(
+                field,
+                "context_type_not_capable",
+                "Context types must be context-capable node types.",
+                i,
+            )
+
+
+def _check_rule_shape(
+    symmetric: bool,
+    context_types: list[UUID] | None,
+    scope: str,
+    max_per_source: int | None,
+    max_per_target: int | None,
+) -> None:
+    """The DB CHECKs, reported as field errors before the write."""
+    if scope == "per_context_node" and context_types is None:
+        raise _field_error(
+            "cardinality_scope",
+            "scope_requires_context",
+            "Counting per context node needs context types.",
+        )
+    if symmetric:
+        maxes = (("max_per_source", max_per_source), ("max_per_target", max_per_target))
+        for field, value in maxes:
+            if value is not None:
+                raise _field_error(
+                    field,
+                    "cardinality_not_supported_for_symmetric",
+                    "Symmetric relationship types cannot have a maximum count.",
+                )
+
+
+def _tightening(field: str) -> ValidationFailed:
+    return _field_error(
+        field,
+        "tightening_requires_migration",
+        "Narrowing this rule needs a migration, which is not available yet.",
+    )
+
+
+def _max_loosens(current: int | None, wanted: int | None) -> bool:
+    return wanted is None or (current is not None and wanted >= current)
+
+
+def _order_loosens(order: tuple[str, ...], current: str, wanted: str) -> bool:
+    return order.index(wanted) >= order.index(current)
 
 
 async def _relationship_type_row(
@@ -956,15 +1113,23 @@ async def handle_create_relationship_type(
             raise ValidationFailed("Symmetric types need identical source and target types")
         target = source
     await _check_endpoint_types(session, ws, (source or []) + (target or []))
+    context = None if cmd.context_type_ids is None else _dedupe(cmd.context_type_ids)
+    _check_rule_shape(
+        cmd.is_symmetric, context, cmd.cardinality_scope, cmd.max_per_source, cmd.max_per_target
+    )
+    if context is not None:
+        # Indexes refer to the submitted list; de-duplication keeps first occurrences in order.
+        await _check_context_types(session, ws, cmd.context_type_ids or [], "context_type_ids")
     type_id = uuid4()
     await session.execute(
         text(
             "INSERT INTO relationship_type (workspace_id, id, key, label, description, color, "
             "forward_label, inverse_label, is_symmetric, source_types, target_types, "
-            "allow_self_loop, distribution_default, created_by, updated_by) "
+            "allow_self_loop, distribution_default, context_types, max_per_source, "
+            "max_per_target, cardinality_scope, duplicate_policy, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :color, :fwd, :inv, :sym, "
             "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, CAST(:dist AS distribution), "
-            ":uid, :uid)"
+            "CAST(:ctx_types AS uuid[]), :max_src, :max_tgt, :scope, :dup, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -980,6 +1145,11 @@ async def handle_create_relationship_type(
             "tgt": target,
             "loop": cmd.allow_self_loop,
             "dist": cmd.distribution_default,
+            "ctx_types": context,
+            "max_src": cmd.max_per_source,
+            "max_tgt": cmd.max_per_target,
+            "scope": cmd.cardinality_scope,
+            "dup": cmd.duplicate_policy,
             "uid": ctx.user_id,
         },
     )
@@ -996,6 +1166,13 @@ async def handle_create_relationship_type(
         fields.append("allow_self_loop")
     if cmd.distribution_default != "standard":
         fields.append("distribution_default")
+    if context is not None:
+        fields.append("context_types")
+    fields += [f for f in ("max_per_source", "max_per_target") if getattr(cmd, f) is not None]
+    if cmd.cardinality_scope != "global":
+        fields.append("cardinality_scope")
+    if cmd.duplicate_policy != "flag_overlapping":
+        fields.append("duplicate_policy")
     return CommandResult(
         value=await fetch_relationship_type(session, ws, type_id),
         target_ids=[type_id],
@@ -1043,13 +1220,25 @@ async def handle_update_relationship_type(
         )
         if f in fs
     ]
+    rules = [
+        f
+        for f in ("max_per_source", "max_per_target", "cardinality_scope", "duplicate_policy")
+        if f in fs
+    ]
     touches_ends = bool(
         cmd.add_source_type_ids or cmd.add_target_type_ids or cmd.source_any or cmd.target_any
     )
-    if not simple and not touches_ends:
+    if not simple and not rules and not touches_ends and not cmd.add_context_type_ids:
         raise ValidationFailed("At least one field is required")
-    for f in ("label", "forward_label", "inverse_label", "distribution_default"):
-        if f in simple and getattr(cmd, f) is None:
+    for f in (
+        "label",
+        "forward_label",
+        "inverse_label",
+        "distribution_default",
+        "cardinality_scope",
+        "duplicate_policy",
+    ):
+        if f in fs and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
     downgrade = False
     if "distribution_default" in simple:
@@ -1065,6 +1254,40 @@ async def handle_update_relationship_type(
         if "forward_label" in values:
             values["inverse_label"] = forward
     values = {f: v for f, v in values.items() if v != row[f]}
+
+    # Rule fields (M1.4 decision 1): loosening only, compared in the fixed orders.
+    for f in rules:
+        wanted, current = getattr(cmd, f), row[f]
+        if wanted == current:
+            continue
+        if f in ("max_per_source", "max_per_target"):
+            ok = _max_loosens(current, wanted)
+        elif f == "cardinality_scope":
+            ok = _order_loosens(SCOPE_LOOSENING_ORDER, current, wanted)
+        else:
+            ok = _order_loosens(DUPLICATE_POLICY_LOOSENING_ORDER, current, wanted)
+        if not ok:
+            raise _tightening(f)
+        values[f] = wanted
+    add_ctx = _dedupe(cmd.add_context_type_ids)
+    await _check_context_types(session, ws, cmd.add_context_type_ids, "add_context_type_ids")
+    context: list[UUID] | None = row["context_types"]
+    ctx_changed = False
+    if add_ctx:
+        merged = _dedupe(list(context or []) + add_ctx)
+        ctx_changed = context is None or len(merged) != len(context)
+        if len(merged) > MAX_ENDPOINT_TYPES:
+            raise ValidationFailed(
+                f"A relationship type can have at most {MAX_ENDPOINT_TYPES} context types"
+            )
+        context = merged
+    _check_rule_shape(
+        symmetric,
+        context,
+        values.get("cardinality_scope", row["cardinality_scope"]),
+        values.get("max_per_source", row["max_per_source"]),
+        values.get("max_per_target", row["max_per_target"]),
+    )
     changed = list(values)
 
     add_src, add_tgt = _dedupe(cmd.add_source_type_ids), _dedupe(cmd.add_target_type_ids)
@@ -1075,7 +1298,7 @@ async def handle_update_relationship_type(
     tgt, tgt_changed = _loosen(row["target_types"], add_tgt, cmd.target_any)
     if symmetric:
         tgt = src
-    if not values and not (src_changed or tgt_changed):
+    if not values and not (src_changed or tgt_changed or ctx_changed):
         return CommandResult(
             value=await fetch_relationship_type(session, ws, cmd.relationship_type_id),
             target_ids=[cmd.relationship_type_id],
@@ -1089,6 +1312,10 @@ async def handle_update_relationship_type(
         changed += [
             f for f, did in (("source_types", src_changed), ("target_types", tgt_changed)) if did
         ]
+    if ctx_changed:
+        sets.append("context_types = CAST(:ctx_types AS uuid[])")
+        params["ctx_types"] = context
+        changed.append("context_types")
     if sets:
         await session.execute(
             text(

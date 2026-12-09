@@ -29,7 +29,7 @@ const leads: RelationshipType = {
   forward_label: "leads",
   inverse_label: "is led by",
   is_symmetric: false,
-  allow_self_loop: false,
+  allow_self_loop: false, context_types: null, max_per_source: null, max_per_target: null, cardinality_scope: "global", duplicate_policy: "flag_overlapping",
   distribution_default: "standard",
   source_types: [PERSON],
   target_types: [PROJECT],

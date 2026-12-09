@@ -51,6 +51,10 @@ Icon = Annotated[
 IconOut = Annotated[str, WithJsonSchema(_ICON_SCHEMA)]
 Distribution = Literal["standard", "internal_only"]
 Color = Annotated[str, StringConstraints(max_length=32), NoControl]
+# Relationship type rules (M1.4 decision 1). Loosening orders live in ontology/commands.py.
+CardinalityScope = Literal["global", "per_active_period", "per_context_node"]
+DuplicatePolicy = Literal["allow", "flag_overlapping", "reject_overlapping"]
+MaxPer = Annotated[int, Field(ge=1, le=1000)]
 MAX_CONSTRAINT_KEYS = 5
 
 
@@ -102,6 +106,8 @@ class CreateNodeTypeIn(_In):
     icon: Icon | None = None
     color: Color | None = None
     distribution_default: Distribution = "standard"
+    is_association: bool = False
+    is_context_capable: bool = False
 
 
 class UpdateNodeTypeIn(_In):
@@ -116,12 +122,16 @@ class UpdateNodeTypeIn(_In):
     icon: Icon | None = None
     color: Color | None = None
     distribution_default: Distribution | None = None
+    is_association: bool | None = None
+    is_context_capable: bool | None = None
     confirm: bool = False
     reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
-        _require_set(self, ("label", "distribution_default"))
+        _require_set(
+            self, ("label", "distribution_default", "is_association", "is_context_capable")
+        )
         return self
 
 
@@ -137,6 +147,8 @@ class AddPropertyDefIn(_In):
     distribution_default: Distribution = "standard"
     # Prefills create forms only; validated against this definition, never applied by the server.
     default_value: PropertyInput | None = None
+    # Values carry validity dates. Set on create only (not a field of UpdatePropertyDefIn).
+    is_temporal: bool = False
 
 
 class UpdatePropertyDefIn(_In):
@@ -185,6 +197,7 @@ class PropertyDefOut(BaseModel):
     version: int
     distribution_default: Distribution
     default_value: PropertyInput | None
+    is_temporal: bool
 
 
 class NodeTypeOut(BaseModel):
@@ -198,6 +211,8 @@ class NodeTypeOut(BaseModel):
     version: int
     archived_at: datetime | None
     distribution_default: Distribution
+    is_association: bool
+    is_context_capable: bool
     properties: list[PropertyDefOut]
 
 
@@ -220,6 +235,14 @@ class CreateRelationshipTypeIn(_In):
     )
     allow_self_loop: bool = False
     distribution_default: Distribution = "standard"
+    # NULL = no context allowed; each listed type must be active and context-capable.
+    context_type_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
+    )
+    max_per_source: MaxPer | None = None  # null = unbounded
+    max_per_target: MaxPer | None = None
+    cardinality_scope: CardinalityScope = "global"
+    duplicate_policy: DuplicatePolicy = "flag_overlapping"
 
     @field_validator("inverse_label")
     @classmethod
@@ -231,7 +254,11 @@ class CreateRelationshipTypeIn(_In):
 
 
 class UpdateRelationshipTypeIn(_In):
-    """Loosening only: endpoints can be added or opened to any type, never narrowed."""
+    """Loosening only: endpoints can be added or opened to any type, never narrowed. Context
+    types can be added; a max can be raised or cleared (``null`` = unbounded); the scope moves
+    ``global -> per_active_period -> per_context_node``; the duplicate policy moves
+    ``reject_overlapping -> flag_overlapping -> allow``. Anything else is 422
+    ``tightening_requires_migration``."""
 
     label: Label | None = None
     description: Description | None = None
@@ -247,12 +274,29 @@ class UpdateRelationshipTypeIn(_In):
     source_any: bool = False
     target_any: bool = False
     distribution_default: Distribution | None = None
+    add_context_type_ids: list[UUID] = Field(
+        default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
+    )
+    max_per_source: MaxPer | None = None
+    max_per_target: MaxPer | None = None
+    cardinality_scope: CardinalityScope | None = None
+    duplicate_policy: DuplicatePolicy | None = None
     confirm: bool = False
     reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateRelationshipTypeIn:
-        _require_set(self, ("label", "forward_label", "inverse_label", "distribution_default"))
+        _require_set(
+            self,
+            (
+                "label",
+                "forward_label",
+                "inverse_label",
+                "distribution_default",
+                "cardinality_scope",
+                "duplicate_policy",
+            ),
+        )
         return self
 
 
@@ -277,3 +321,8 @@ class RelationshipTypeOut(BaseModel):
     version: int
     archived_at: datetime | None
     distribution_default: Distribution
+    context_types: list[EndpointTypeOut] | None
+    max_per_source: int | None
+    max_per_target: int | None
+    cardinality_scope: CardinalityScope
+    duplicate_policy: DuplicatePolicy

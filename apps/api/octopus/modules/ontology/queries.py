@@ -22,12 +22,12 @@ from octopus.platform.icons import ICON_KEYS
 
 _TYPE_COLS = (
     "id, key, label, description, icon, color, version, archived_at, "
-    "distribution_default::text AS distribution_default"
+    "distribution_default::text AS distribution_default, is_association, is_context_capable"
 )
 _PROP_COLS = (
     "id, node_type_id, key, label, description, datatype, required_for_complete, "
     "is_personal_data, options, constraints, display_order, version, "
-    "distribution_default::text AS distribution_default, default_value"
+    "distribution_default::text AS distribution_default, default_value, is_temporal"
 )
 _PROP_ORDER = "ORDER BY display_order ASC NULLS LAST, key"
 
@@ -49,6 +49,7 @@ def property_out(row: Any) -> PropertyDefOut:
         version=row["version"],
         distribution_default=row["distribution_default"],
         default_value=row["default_value"],
+        is_temporal=row["is_temporal"],
     )
 
 
@@ -142,7 +143,8 @@ async def list_node_types(ctx: WorkspaceContext, include_archived: bool) -> list
 _RT_COLS = (
     "id, key, label, description, color, forward_label, inverse_label, is_symmetric, "
     "source_types, target_types, allow_self_loop, version, archived_at, "
-    "distribution_default::text AS distribution_default"
+    "distribution_default::text AS distribution_default, context_types, max_per_source, "
+    "max_per_target, cardinality_scope, duplicate_policy"
 )
 
 
@@ -186,6 +188,7 @@ async def _fetch_relationship_types(
         d = dict(r)
         d["source_types"] = ends(d["source_types"])
         d["target_types"] = ends(d["target_types"])
+        d["context_types"] = ends(d["context_types"])
         out.append(RelationshipTypeOut(**d))
     return out
 

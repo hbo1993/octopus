@@ -217,6 +217,39 @@ export function useSetRelationshipTypeArchived(workspaceId: string) {
 
 export const CONFIRM_DOWNGRADE_MESSAGE = "Tick the confirmation to change the default to Standard."
 
+export const TIGHTENING_MESSAGE = "Narrowing this rule needs a migration (not available yet)."
+export const CONTEXT_TYPE_IN_USE_MESSAGE =
+  "Relationship types use this node type as their context. Remove it from them first."
+export const CONTEXT_NOT_CAPABLE_MESSAGE = "Only context-capable node types can be context types."
+
+/** Rule fields of node and relationship types (M1.4); context type lists share one key. */
+export type RuleField =
+  | "is_context_capable"
+  | "is_association"
+  | "context_types"
+  | "max_per_source"
+  | "max_per_target"
+  | "cardinality_scope"
+  | "duplicate_policy"
+
+const RULE_FIELDS: Record<string, RuleField> = {
+  is_context_capable: "is_context_capable",
+  is_association: "is_association",
+  context_type_ids: "context_types",
+  add_context_type_ids: "context_types",
+  max_per_source: "max_per_source",
+  max_per_target: "max_per_target",
+  cardinality_scope: "cardinality_scope",
+  duplicate_policy: "duplicate_policy",
+}
+
+/** Fixed client copy for known rule codes; other codes show the server's located message. */
+const RULE_COPY: Record<string, string> = {
+  tightening_requires_migration: TIGHTENING_MESSAGE,
+  context_type_in_use: CONTEXT_TYPE_IN_USE_MESSAGE,
+  context_type_not_capable: CONTEXT_NOT_CAPABLE_MESSAGE,
+}
+
 /** Field-level messages from an ontology write error, keyed by the form field they belong to. */
 export interface OntologyFieldErrors {
   constraints: ConstraintErrors
@@ -225,6 +258,8 @@ export interface OntologyFieldErrors {
   distribution_default?: string
   /** Downgrade reason (422 `required` at ["body", "reason"]). */
   reason?: string
+  /** M1.4 rule fields (flags, context types, cardinality, scope, duplicate policy). */
+  rules: Partial<Record<RuleField, string>>
 }
 
 const CONSTRAINT_NAMES = new Set(["max_length", "min", "max", "step", "currencies", "precisions"])
@@ -237,7 +272,7 @@ const CONSTRAINT_NAMES = new Set(["max_length", "min", "max", "step", "currencie
  * the dialog offers a reload instead (MutationAlert `staleConfirmation`).
  */
 export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): OntologyFieldErrors {
-  const out: OntologyFieldErrors = { constraints: {} }
+  const out: OntologyFieldErrors = { constraints: {}, rules: {} }
   if (isApiError(error, "confirmation_required") && downgradeShown) out.distribution_default = CONFIRM_DOWNGRADE_MESSAGE
   if (!isApiError(error, "validation_failed")) return out
   for (const fe of error.fieldErrors) {
@@ -250,6 +285,7 @@ export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): On
     else if (loc[0] === "icon") out.icon ??= message
     else if (loc[0] === "distribution_default") out.distribution_default ??= message
     else if (loc[0] === "reason") out.reason ??= message
+    else if (typeof loc[0] === "string" && loc[0] in RULE_FIELDS) out.rules[RULE_FIELDS[loc[0]]] ??= RULE_COPY[fe.code] ?? message
   }
   return out
 }
@@ -261,6 +297,7 @@ export function hasFieldErrors(errors: OntologyFieldErrors): boolean {
       errors.default_value ||
       errors.icon ||
       errors.distribution_default ||
-      errors.reason,
+      errors.reason ||
+      Object.keys(errors.rules).length,
   )
 }

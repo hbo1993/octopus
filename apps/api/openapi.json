@@ -123,6 +123,11 @@
             "title": "Is Personal Data",
             "type": "boolean"
           },
+          "is_temporal": {
+            "default": false,
+            "title": "Is Temporal",
+            "type": "boolean"
+          },
           "key": {
             "anyOf": [
               {
@@ -477,6 +482,16 @@
             ],
             "title": "Icon"
           },
+          "is_association": {
+            "default": false,
+            "title": "Is Association",
+            "type": "boolean"
+          },
+          "is_context_capable": {
+            "default": false,
+            "title": "Is Context Capable",
+            "type": "boolean"
+          },
           "key": {
             "anyOf": [
               {
@@ -538,6 +553,16 @@
             "title": "Allow Self Loop",
             "type": "boolean"
           },
+          "cardinality_scope": {
+            "default": "global",
+            "enum": [
+              "global",
+              "per_active_period",
+              "per_context_node"
+            ],
+            "title": "Cardinality Scope",
+            "type": "string"
+          },
           "color": {
             "anyOf": [
               {
@@ -549,6 +574,23 @@
               }
             ],
             "title": "Color"
+          },
+          "context_type_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Type Ids"
           },
           "description": {
             "anyOf": [
@@ -569,6 +611,16 @@
               "internal_only"
             ],
             "title": "Distribution Default",
+            "type": "string"
+          },
+          "duplicate_policy": {
+            "default": "flag_overlapping",
+            "enum": [
+              "allow",
+              "flag_overlapping",
+              "reject_overlapping"
+            ],
+            "title": "Duplicate Policy",
             "type": "string"
           },
           "forward_label": {
@@ -612,6 +664,32 @@
             "minLength": 1,
             "title": "Label",
             "type": "string"
+          },
+          "max_per_source": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Source"
+          },
+          "max_per_target": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Target"
           },
           "source_type_ids": {
             "anyOf": [
@@ -1451,6 +1529,14 @@
             "title": "Id",
             "type": "string"
           },
+          "is_association": {
+            "title": "Is Association",
+            "type": "boolean"
+          },
+          "is_context_capable": {
+            "title": "Is Context Capable",
+            "type": "boolean"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -1482,6 +1568,8 @@
           "version",
           "archived_at",
           "distribution_default",
+          "is_association",
+          "is_context_capable",
           "properties"
         ],
         "title": "NodeTypeOut",
@@ -1660,6 +1748,10 @@
             "title": "Is Personal Data",
             "type": "boolean"
           },
+          "is_temporal": {
+            "title": "Is Temporal",
+            "type": "boolean"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -1697,7 +1789,8 @@
           "display_order",
           "version",
           "distribution_default",
-          "default_value"
+          "default_value",
+          "is_temporal"
         ],
         "title": "PropertyDefOut",
         "type": "object"
@@ -1862,6 +1955,15 @@
             ],
             "title": "Archived At"
           },
+          "cardinality_scope": {
+            "enum": [
+              "global",
+              "per_active_period",
+              "per_context_node"
+            ],
+            "title": "Cardinality Scope",
+            "type": "string"
+          },
           "color": {
             "anyOf": [
               {
@@ -1872,6 +1974,20 @@
               }
             ],
             "title": "Color"
+          },
+          "context_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EndpointTypeOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Types"
           },
           "description": {
             "anyOf": [
@@ -1890,6 +2006,15 @@
               "internal_only"
             ],
             "title": "Distribution Default",
+            "type": "string"
+          },
+          "duplicate_policy": {
+            "enum": [
+              "allow",
+              "flag_overlapping",
+              "reject_overlapping"
+            ],
+            "title": "Duplicate Policy",
             "type": "string"
           },
           "forward_label": {
@@ -1916,6 +2041,28 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "max_per_source": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Source"
+          },
+          "max_per_target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Target"
           },
           "source_types": {
             "anyOf": [
@@ -1964,7 +2111,12 @@
           "allow_self_loop",
           "version",
           "archived_at",
-          "distribution_default"
+          "distribution_default",
+          "context_types",
+          "max_per_source",
+          "max_per_target",
+          "cardinality_scope",
+          "duplicate_policy"
         ],
         "title": "RelationshipTypeOut",
         "type": "object"
@@ -2235,6 +2387,28 @@
             ],
             "title": "Icon"
           },
+          "is_association": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Association"
+          },
+          "is_context_capable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Context Capable"
+          },
           "label": {
             "anyOf": [
               {
@@ -2426,8 +2600,17 @@
       },
       "UpdateRelationshipTypeIn": {
         "additionalProperties": false,
-        "description": "Loosening only: endpoints can be added or opened to any type, never narrowed.",
+        "description": "Loosening only: endpoints can be added or opened to any type, never narrowed. Context\ntypes can be added; a max can be raised or cleared (``null`` = unbounded); the scope moves\n``global -> per_active_period -> per_context_node``; the duplicate policy moves\n``reject_overlapping -> flag_overlapping -> allow``. Anything else is 422\n``tightening_requires_migration``.",
         "properties": {
+          "add_context_type_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Add Context Type Ids",
+            "type": "array"
+          },
           "add_source_type_ids": {
             "items": {
               "format": "uuid",
@@ -2445,6 +2628,22 @@
             "maxItems": 100,
             "title": "Add Target Type Ids",
             "type": "array"
+          },
+          "cardinality_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "global",
+                  "per_active_period",
+                  "per_context_node"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cardinality Scope"
           },
           "color": {
             "anyOf": [
@@ -2490,6 +2689,22 @@
             ],
             "title": "Distribution Default"
           },
+          "duplicate_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allow",
+                  "flag_overlapping",
+                  "reject_overlapping"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Policy"
+          },
           "forward_label": {
             "anyOf": [
               {
@@ -2528,6 +2743,32 @@
               }
             ],
             "title": "Label"
+          },
+          "max_per_source": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Source"
+          },
+          "max_per_target": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Target"
           },
           "reason": {
             "anyOf": [

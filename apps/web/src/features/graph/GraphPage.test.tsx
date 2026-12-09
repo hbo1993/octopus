@@ -71,7 +71,7 @@ const peers: RelationshipType = {
   forward_label: "works with",
   inverse_label: "works with",
   is_symmetric: true,
-  allow_self_loop: false,
+  allow_self_loop: false, context_types: null, max_per_source: null, max_per_target: null, cardinality_scope: "global", duplicate_policy: "flag_overlapping",
   distribution_default: "standard",
   source_types: [PERSON_T],
   target_types: [PERSON_T],

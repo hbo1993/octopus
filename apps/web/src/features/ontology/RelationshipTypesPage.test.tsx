@@ -13,8 +13,8 @@ const WS = "33333333-3333-4333-8333-333333333333"
 const PERSON = "66666666-6666-4666-8666-666666666661"
 const PROJECT = "66666666-6666-4666-8666-666666666662"
 
-function nodeType(id: string, key: string, label: string): NodeType {
-  return { id, key, label, description: null, icon: null, icon_unrecognised: false, color: null, archived_at: null, version: 1, distribution_default: "standard", properties: [] }
+function nodeType(id: string, key: string, label: string, contextCapable = false): NodeType {
+  return { id, key, label, description: null, icon: null, icon_unrecognised: false, is_association: false, is_context_capable: contextCapable, color: null, archived_at: null, version: 1, distribution_default: "standard", properties: [] }
 }
 
 const leads: RelationshipType = {
@@ -28,7 +28,7 @@ const leads: RelationshipType = {
   is_symmetric: false,
   source_types: [{ id: PERSON, key: "person", label: "Person" }],
   target_types: null,
-  allow_self_loop: false,
+  allow_self_loop: false, context_types: null, max_per_source: null, max_per_target: null, cardinality_scope: "global", duplicate_policy: "flag_overlapping",
   distribution_default: "standard",
   version: 2,
   archived_at: null,
@@ -37,7 +37,7 @@ const leads: RelationshipType = {
 function seeded(role: Workspace["role"], types: RelationshipType[] = [leads]) {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(workspaceKeys.detail(WS), { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1 })
-  queryClient.setQueryData(["w", WS, "node-types"], [nodeType(PERSON, "person", "Person"), nodeType(PROJECT, "project", "Project")])
+  queryClient.setQueryData(["w", WS, "node-types"], [nodeType(PERSON, "person", "Person"), nodeType(PROJECT, "project", "Project", true)])
   queryClient.setQueryData(["w", WS, "relationship-types"], types)
   return queryClient
 }
@@ -398,7 +398,8 @@ describe("RelationshipTypesPage", () => {
 
     await user.click(await screen.findByRole("button", { name: /new relationship type/i }))
     const dialog = await screen.findByRole("dialog")
-    expect(await within(dialog).findAllByText(/couldn't load node types/i)).toHaveLength(2)
+    // Source, target and context type pickers all depend on the node-type list.
+    expect(await within(dialog).findAllByText(/couldn't load node types/i)).toHaveLength(3)
     fail = false
     await user.click(within(dialog).getAllByRole("button", { name: /retry/i })[0])
     const source = within(dialog).getByRole("group", { name: /source types/i })
@@ -411,5 +412,155 @@ describe("RelationshipTypesPage", () => {
     const qc = createTestQueryClient()
     await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: qc })
     expect(await screen.findByRole("heading", { name: /can't view relationship types/i })).toBeInTheDocument()
+  })
+
+  describe("M1.4 rules", () => {
+    async function openCreate(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole("button", { name: /new relationship type/i }))
+      const dialog = await screen.findByRole("dialog")
+      await user.type(within(dialog).getByLabelText(/^label/i), "Reports To")
+      await user.type(within(dialog).getByLabelText(/forward label/i), "reports to")
+      await user.type(within(dialog).getByLabelText(/inverse label/i), "manages")
+      return dialog
+    }
+
+    it("relationship type editor sets context types, cardinality and duplicate policy", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "POST" ? jsonResponse({ ...leads, id: "99999999-9999-4999-8999-999999999993", key: "reports_to" }, 201) : jsonResponse([leads]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openCreate(user)
+
+      const contextGroup = within(dialog).getByRole("group", { name: /context types/i })
+      expect(within(contextGroup).queryByRole("checkbox", { name: /any type/i })).not.toBeInTheDocument()
+      expect(within(contextGroup).queryByRole("checkbox", { name: "Person" })).not.toBeInTheDocument()
+      await user.click(within(contextGroup).getByRole("checkbox", { name: "Project" }))
+
+      const perSource = within(dialog).getByRole("spinbutton", { name: "At most per source" })
+      const perTarget = within(dialog).getByRole("spinbutton", { name: "At most per target" })
+      expect(perSource).toHaveValue(null)
+      expect(perSource).toHaveAccessibleDescription(/empty = no limit/i)
+      expect(perTarget).toHaveValue(null)
+      await user.type(perSource, "1")
+
+      await user.click(within(dialog).getByRole("combobox", { name: "Scope" }))
+      await user.click(await screen.findByRole("option", { name: "Per context node" }))
+      const duplicates = within(dialog).getByRole("combobox", { name: "Duplicates" })
+      expect(duplicates).toHaveTextContent("Flag overlapping (default)")
+      await user.click(duplicates)
+      expect(screen.getByRole("option", { name: "Allow" })).toBeInTheDocument()
+      expect(screen.getByRole("option", { name: "Flag overlapping (default)" })).toBeInTheDocument()
+      await user.click(screen.getByRole("option", { name: "Reject overlapping" }))
+
+      await user.click(within(dialog).getByRole("button", { name: /create relationship type/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+      expect(await post.clone().json()).toMatchObject({
+        context_type_ids: [PROJECT],
+        max_per_source: 1,
+        max_per_target: null,
+        cardinality_scope: "per_context_node",
+        duplicate_policy: "reject_overlapping",
+      })
+    })
+
+    it("defaults send no context types, no limits, global scope and flag overlapping", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) => (request.method === "POST" ? jsonResponse(leads, 201) : jsonResponse([leads])))
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openCreate(user)
+      await user.click(within(dialog).getByRole("button", { name: /create relationship type/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+      expect(await post.clone().json()).toMatchObject({
+        context_type_ids: null,
+        max_per_source: null,
+        max_per_target: null,
+        cardinality_scope: "global",
+        duplicate_policy: "flag_overlapping",
+      })
+    })
+
+    it("edit mode sends only changed rules and keeps existing context types locked", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const ruled: RelationshipType = {
+        ...leads,
+        context_types: [{ id: PROJECT, key: "project", label: "Project" }],
+        max_per_source: 2,
+        duplicate_policy: "reject_overlapping",
+      }
+      const fetchMock = vi.fn(async (request: Request) => (request.method === "PATCH" ? jsonResponse({ ...ruled, version: 3 }) : jsonResponse([ruled])))
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [ruled]) })
+      await user.click(await screen.findByRole("button", { name: /edit leads/i }))
+      const dialog = await screen.findByRole("dialog")
+      const contextGroup = within(dialog).getByRole("group", { name: /context types/i })
+      expect(within(contextGroup).getByRole("checkbox", { name: /project/i })).toBeDisabled()
+      const perSource = within(dialog).getByRole("spinbutton", { name: "At most per source" })
+      expect(perSource).toHaveValue(2)
+      await user.clear(perSource)
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+      const body = await patch.clone().json()
+      expect(body).toMatchObject({ max_per_source: null, add_context_type_ids: [] })
+      expect(body).not.toHaveProperty("max_per_target")
+      expect(body).not.toHaveProperty("cardinality_scope")
+      expect(body).not.toHaveProperty("duplicate_policy")
+    })
+
+    it("tightening_requires_migration maps to the field", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (request: Request) =>
+          request.method === "PATCH"
+            ? jsonResponse(
+                {
+                  type: "validation_failed",
+                  title: "Validation failed",
+                  status: 422,
+                  code: "tightening_requires_migration",
+                  errors: [{ loc: ["body", "max_per_target"], code: "tightening_requires_migration", msg: "Narrowing this rule needs a migration, which is not available yet." }],
+                },
+                422,
+              )
+            : jsonResponse([leads]),
+        ),
+      )
+      await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /edit leads/i }))
+      const dialog = await screen.findByRole("dialog")
+      const perTarget = within(dialog).getByRole("spinbutton", { name: "At most per target" })
+      await user.type(perTarget, "3")
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(perTarget).toHaveAccessibleDescription(/Narrowing this rule needs a migration \(not available yet\)\./))
+      expect(perTarget).toHaveAttribute("aria-invalid", "true")
+      expect(within(dialog).getByText(/check the highlighted fields/i)).toBeInTheDocument()
+    })
+
+    it("viewer sees the rules of a relationship type read-only", async () => {
+      const ruled: RelationshipType = {
+        ...leads,
+        context_types: [{ id: PROJECT, key: "project", label: "Project" }],
+        max_per_source: 1,
+        cardinality_scope: "per_context_node",
+        duplicate_policy: "reject_overlapping",
+      }
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([ruled])))
+      await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("viewer", [ruled]) })
+      const rules = await screen.findByTestId(`relationship-rules-${ruled.id}`)
+      expect(rules).toHaveTextContent("Context: Project")
+      expect(rules).toHaveTextContent("At most 1 per source")
+      expect(rules).toHaveTextContent("Per context node")
+      expect(rules).toHaveTextContent("Reject overlapping")
+    })
   })
 })

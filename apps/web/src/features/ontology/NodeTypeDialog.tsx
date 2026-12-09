@@ -77,6 +77,8 @@ function NodeTypeForm({
   const [confirmed, setConfirmed] = useState(false)
   const [reason, setReason] = useState("")
   const [customKey, setCustomKey] = useState<string | null>(null)
+  const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? false)
+  const [association, setAssociation] = useState(nodeType?.is_association ?? false)
   const [errors, setErrors] = useState<{ label?: string; key?: string; distribution?: string; reason?: string }>({})
   const ids = {
     label: useId(),
@@ -90,6 +92,10 @@ function NodeTypeForm({
     iconError: useId(),
     confirm: useId(),
     reason: useId(),
+    contextHint: useId(),
+    contextError: useId(),
+    associationHint: useId(),
+    associationError: useId(),
   }
   const downgrade = isDowngrade(nodeType?.distribution_default, distribution)
   const server = ontologyFieldErrors(mutation.error, downgrade)
@@ -122,6 +128,8 @@ function NodeTypeForm({
       // Only a deliberate icon change is sent, so re-saving a type with an unsupported stored icon never touches it.
       if (iconTouched && (icon !== nodeType.icon || nodeType.icon_unrecognised)) body.icon = icon as IconKey | null
       if (distribution !== nodeType.distribution_default) body.distribution_default = distribution
+      if (contextCapable !== nodeType.is_context_capable) body.is_context_capable = contextCapable
+      if (association !== nodeType.is_association) body.is_association = association
       if (downgrade) body.reason = reason.trim()
       update.mutate({ nodeType, body }, { onSuccess: done })
     } else {
@@ -129,6 +137,8 @@ function NodeTypeForm({
         {
           label: trimmed,
           distribution_default: distribution,
+          is_context_capable: contextCapable,
+          is_association: association,
           ...(icon ? { icon: icon as IconKey } : {}),
           ...(customKey !== null ? { key: customKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
@@ -278,6 +288,34 @@ function NodeTypeForm({
         ) : null}
       </div>
 
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Flags</legend>
+        <FlagCheckbox
+          label="Context-capable"
+          hint="Relationships can name this as their context, for example a project"
+          checked={contextCapable}
+          onChange={(next) => {
+            setContextCapable(next)
+            if (server.rules.is_context_capable) mutation.reset()
+          }}
+          hintId={ids.contextHint}
+          errorId={ids.contextError}
+          error={server.rules.is_context_capable}
+        />
+        <FlagCheckbox
+          label="Association"
+          hint="Each item links other items in named roles, for example an assignment of a person to a project"
+          checked={association}
+          onChange={(next) => {
+            setAssociation(next)
+            if (server.rules.is_association) mutation.reset()
+          }}
+          hintId={ids.associationHint}
+          errorId={ids.associationError}
+          error={server.rules.is_association}
+        />
+      </fieldset>
+
       <DistributionDefaultField
         value={distribution}
         initial={nodeType?.distribution_default}
@@ -314,5 +352,47 @@ function NodeTypeForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+function FlagCheckbox({
+  label,
+  hint,
+  checked,
+  onChange,
+  hintId,
+  errorId,
+  error,
+}: {
+  label: string
+  hint: string
+  checked: boolean
+  onChange: (next: boolean) => void
+  hintId: string
+  errorId: string
+  error?: string
+}) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="size-4 accent-primary"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={[hintId, error ? errorId : null].filter(Boolean).join(" ")}
+        />
+        {label}
+      </label>
+      <p id={hintId} className="pl-6 text-xs text-muted-foreground">
+        {hint}
+      </p>
+      {error ? (
+        <p id={errorId} className="pl-6 text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
   )
 }
