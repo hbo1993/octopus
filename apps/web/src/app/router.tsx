@@ -12,6 +12,7 @@ import { AppShell, PlainShell } from "@/components/shell/AppShell"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { AuditPage } from "@/features/admin/AuditPage"
 import { MembersPage } from "@/features/admin/MembersPage"
+import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { WorkspaceHome } from "@/features/home/WorkspaceHome"
 import { lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
 import { WorkspacesPage } from "@/features/workspaces/WorkspacesPage"
@@ -128,13 +129,22 @@ const auditRoute = createRoute({
   },
 })
 
+const nodeTypesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "node-types",
+  component: function NodeTypesRouteComponent() {
+    const { workspaceId } = nodeTypesRoute.useParams()
+    return <NodeTypesPage workspaceId={workspaceId} />
+  },
+})
+
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   workspacesRoute,
   workspaceRoute.addChildren([
     workspaceIndexRoute,
     homeRoute,
-    adminRoute.addChildren([adminIndexRoute, membersRoute, auditRoute]),
+    adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, auditRoute]),
   ]),
 ])
 

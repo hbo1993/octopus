@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { House, ScrollText, Users, type LucideIcon } from "lucide-react"
+import { House, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
@@ -19,7 +19,7 @@ import { TopBar, SkipLink } from "./TopBar"
 import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
-type WorkspaceNavPath = "/w/$workspaceId/home" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/audit"
+type WorkspaceNavPath = "/w/$workspaceId/home" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/audit"
 
 function NavItem({
   to,
@@ -128,6 +128,9 @@ export function AppShell({ workspaceId, children }: { workspaceId: string; child
           </span>
           <NavItem to="/w/$workspaceId/admin/members" workspaceId={workspaceId} icon={Users}>
             Members
+          </NavItem>
+          <NavItem to="/w/$workspaceId/admin/node-types" workspaceId={workspaceId} icon={Shapes}>
+            Node types
           </NavItem>
           <NavItem to="/w/$workspaceId/admin/audit" workspaceId={workspaceId} icon={ScrollText}>
             Audit log

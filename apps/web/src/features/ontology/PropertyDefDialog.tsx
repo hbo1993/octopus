@@ -1,0 +1,290 @@
+import { useQueryClient } from "@tanstack/react-query"
+import { Info } from "lucide-react"
+import { useId, useState, type FormEvent } from "react"
+import { toast } from "sonner"
+
+import type { Datatype, NodeType, PropertyDef, PropertyDefUpdate } from "@/api/types"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
+
+import { ontologyKeys, useAddPropertyDef, useUpdatePropertyDef } from "./api"
+import {
+  DATATYPES,
+  KEY_PATTERN,
+  RESERVED_PROPERTY_KEYS,
+  datatypeLabel,
+  deriveKey,
+  isSelectType,
+} from "./datatypes"
+import { MutationAlert } from "./MutationAlert"
+import { OptionsEditor } from "./OptionsEditor"
+
+export const PERSONAL_DATA_REMINDER = "Only enter information appropriate for every workspace member."
+const LABEL_MAX = 120
+
+export function PropertyDefDialog({
+  workspaceId,
+  nodeType,
+  property,
+  open,
+  onOpenChange,
+}: {
+  workspaceId: string
+  nodeType: NodeType
+  /** Present = edit mode (key and datatype are immutable in this release). */
+  property?: PropertyDef
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
+        <PropertyForm workspaceId={workspaceId} nodeType={nodeType} property={property} close={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PropertyForm({
+  workspaceId,
+  nodeType,
+  property,
+  close,
+}: {
+  workspaceId: string
+  nodeType: NodeType
+  property?: PropertyDef
+  close: () => void
+}) {
+  const editing = property !== undefined
+  const queryClient = useQueryClient()
+  const add = useAddPropertyDef(workspaceId)
+  const update = useUpdatePropertyDef(workspaceId)
+  const mutation = editing ? update : add
+  const [label, setLabel] = useState(property?.label ?? "")
+  const [description, setDescription] = useState(property?.description ?? "")
+  const [datatype, setDatatype] = useState<Datatype>((property?.datatype as Datatype | undefined) ?? "short_text")
+  const [required, setRequired] = useState(property?.required_for_complete ?? false)
+  const [personal, setPersonal] = useState(property?.is_personal_data ?? false)
+  const [customKey, setCustomKey] = useState<string | null>(null)
+  const [added, setAdded] = useState<string[]>([])
+  const [deprecateKeys, setDeprecateKeys] = useState<string[]>([])
+  const [errors, setErrors] = useState<{ label?: string; key?: string; options?: string }>({})
+  const ids = {
+    label: useId(),
+    labelError: useId(),
+    key: useId(),
+    keyHint: useId(),
+    keyError: useId(),
+    datatype: useId(),
+    description: useId(),
+    required: useId(),
+    personal: useId(),
+    personalHint: useId(),
+  }
+
+  const key = customKey ?? deriveKey(label)
+  const selectType = isSelectType(datatype)
+  const activeSaved = property?.options.filter((o) => !o.deprecated && !deprecateKeys.includes(o.key)).length ?? 0
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const trimmed = label.trim()
+    const next: typeof errors = {}
+    if (!trimmed) next.label = "A label is required."
+    else if (trimmed.length > LABEL_MAX) next.label = `Use at most ${LABEL_MAX} characters.`
+    if (!editing) {
+      const effective = customKey ?? deriveKey(trimmed)
+      if (customKey !== null && !KEY_PATTERN.test(customKey))
+        next.key = "Start with a lowercase letter; use only a-z, 0-9 and _ (max 63)."
+      else if (RESERVED_PROPERTY_KEYS.includes(effective)) next.key = `"${effective}" is reserved. Choose another key.`
+    }
+    if (selectType && added.length + activeSaved === 0) next.options = "Add at least one option."
+    setErrors(next)
+    if (next.label || next.key || next.options) {
+      const target = next.label ? ids.label : next.key ? ids.key : null
+      if (target) document.getElementById(target)?.focus()
+      return
+    }
+    const done = () => {
+      toast.success(editing ? `Saved ${trimmed}` : `Added ${trimmed}`)
+      close()
+    }
+    const trimmedDescription = description.trim()
+    if (property) {
+      const body: PropertyDefUpdate = {}
+      if (trimmed !== property.label) body.label = trimmed
+      if (trimmedDescription !== (property.description ?? "")) body.description = trimmedDescription || null
+      if (required !== property.required_for_complete) body.required_for_complete = required
+      if (personal !== property.is_personal_data) body.is_personal_data = personal
+      if (added.length) body.add_options = added.map((l) => ({ label: l }))
+      if (deprecateKeys.length) body.deprecate_option_keys = deprecateKeys
+      if (Object.keys(body).length === 0) return close()
+      update.mutate({ nodeTypeId: nodeType.id, property, body }, { onSuccess: done })
+    } else {
+      add.mutate(
+        {
+          nodeTypeId: nodeType.id,
+          body: {
+            label: trimmed,
+            datatype,
+            required_for_complete: required,
+            is_personal_data: personal,
+            ...(customKey !== null ? { key: customKey } : {}),
+            ...(trimmedDescription ? { description: trimmedDescription } : {}),
+            ...(selectType ? { options: added.map((l) => ({ label: l })) } : {}),
+          },
+        },
+        { onSuccess: done },
+      )
+    }
+  }
+
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: ontologyKeys.nodeTypes(workspaceId) })
+    close()
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <DialogHeader>
+        <DialogTitle>{editing ? `Edit ${property.label}` : `Add property to ${nodeType.label}`}</DialogTitle>
+        <DialogDescription>
+          {editing
+            ? "Key and data type can't change here. Existing values are never discarded."
+            : "Properties hold facts about each item of this type."}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={ids.label}>Label</Label>
+        <Input
+          id={ids.label}
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          aria-required
+          aria-invalid={errors.label ? true : undefined}
+          aria-describedby={errors.label ? ids.labelError : undefined}
+        />
+        {errors.label ? (
+          <p id={ids.labelError} className="text-xs text-destructive">
+            {errors.label}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={ids.key}>Key</Label>
+        {editing ? (
+          <p id={ids.key} className="font-mono text-sm">
+            {property.key}
+          </p>
+        ) : (
+          <Input
+            id={ids.key}
+            value={key}
+            className="font-mono"
+            onChange={(e) => setCustomKey(e.target.value)}
+            aria-invalid={errors.key ? true : undefined}
+            aria-describedby={[ids.keyHint, errors.key ? ids.keyError : null].filter(Boolean).join(" ")}
+          />
+        )}
+        <p id={ids.keyHint} className="text-xs text-muted-foreground">
+          {editing ? "The key is permanent." : "Derived from the label and permanent once saved."}
+        </p>
+        {errors.key ? (
+          <p id={ids.keyError} className="text-xs text-destructive">
+            {errors.key}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={ids.datatype}>Data type</Label>
+        {editing ? (
+          <p id={ids.datatype} className="text-sm">
+            {datatypeLabel(datatype)}
+          </p>
+        ) : (
+          <Select value={datatype} onValueChange={(v) => setDatatype(v as Datatype)}>
+            <SelectTrigger id={ids.datatype} className="w-56" aria-label="Data type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DATATYPES.map((d) => (
+                <SelectItem key={d.value} value={d.value}>
+                  {d.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+
+      {selectType ? (
+        <OptionsEditor
+          saved={property?.options}
+          added={added}
+          onAddedChange={setAdded}
+          deprecateKeys={deprecateKeys}
+          onDeprecateKeysChange={setDeprecateKeys}
+          error={errors.options}
+        />
+      ) : null}
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={ids.description}>Description (optional)</Label>
+        <Textarea id={ids.description} rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor={ids.required} className="flex items-center gap-2 text-sm">
+          <input id={ids.required} type="checkbox" className="size-4 accent-primary" checked={required} onChange={(e) => setRequired(e.target.checked)} />
+          Required for complete
+        </label>
+        <label htmlFor={ids.personal} className="flex items-center gap-2 text-sm">
+          <input
+            id={ids.personal}
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={personal}
+            onChange={(e) => setPersonal(e.target.checked)}
+            aria-describedby={ids.personalHint}
+          />
+          Contains personal data
+        </label>
+        <p id={ids.personalHint} className="flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" /> {PERSONAL_DATA_REMINDER}
+        </p>
+        {editing && required && !property.required_for_complete ? (
+          <Alert>
+            <AlertDescription>Existing items missing this value will be marked incomplete. Nothing is deleted.</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
+
+      <MutationAlert error={mutation.error} onReload={reload} />
+
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={close}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={mutation.isPending}>
+          {mutation.isPending ? "Saving…" : editing ? "Save changes" : "Add property"}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}

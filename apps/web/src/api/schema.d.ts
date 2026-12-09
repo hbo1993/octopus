@@ -126,6 +126,179 @@ export interface paths {
         patch: operations["change_member_role_api_v1_workspaces__workspace_id__members__user_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/node-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Node Types */
+        get: operations["list_node_types_api_v1_workspaces__workspace_id__node_types_get"];
+        put?: never;
+        /** Create Node Type */
+        post: operations["create_node_type_api_v1_workspaces__workspace_id__node_types_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Node Type */
+        patch: operations["update_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Node Type */
+        post: operations["archive_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Property Def */
+        post: operations["add_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties/{property_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Property Def */
+        patch: operations["update_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Node Type */
+        post: operations["restore_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Nodes */
+        get: operations["list_nodes_api_v1_workspaces__workspace_id__nodes_get"];
+        put?: never;
+        /** Create Node */
+        post: operations["create_node_api_v1_workspaces__workspace_id__nodes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Node */
+        get: operations["get_node_api_v1_workspaces__workspace_id__nodes__node_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Node */
+        patch: operations["update_node_api_v1_workspaces__workspace_id__nodes__node_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Node */
+        post: operations["archive_node_api_v1_workspaces__workspace_id__nodes__node_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Node */
+        post: operations["restore_node_api_v1_workspaces__workspace_id__nodes__node_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/callback": {
         parameters: {
             query?: never;
@@ -193,6 +366,36 @@ export interface components {
              */
             role: "viewer" | "editor" | "admin";
         };
+        /** AddPropertyDefIn */
+        AddPropertyDefIn: {
+            /** Constraints */
+            constraints?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Datatype
+             * @enum {string}
+             */
+            datatype: "short_text" | "long_text" | "number" | "percentage" | "boolean" | "date" | "single_select" | "multi_select" | "url";
+            /** Description */
+            description?: string | null;
+            /**
+             * Is Personal Data
+             * @default false
+             */
+            is_personal_data: boolean;
+            /** Key */
+            key?: string | null;
+            /** Label */
+            label: string;
+            /** Options */
+            options?: components["schemas"]["OptionIn"][] | null;
+            /**
+             * Required For Complete
+             * @default false
+             */
+            required_for_complete: boolean;
+        };
         /** AuditItem */
         AuditItem: {
             /**
@@ -237,6 +440,53 @@ export interface components {
              */
             role: "viewer" | "editor" | "admin";
         };
+        /** ClaimOut */
+        ClaimOut: {
+            /**
+             * Asserted By
+             * Format: uuid
+             */
+            asserted_by: string;
+            /** Claim Type */
+            claim_type: string;
+            /** Distribution */
+            distribution: string;
+            /** Lifecycle */
+            lifecycle: string;
+            /** Origin */
+            origin: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Verification */
+            verification: string;
+        };
+        /** CreateNodeIn */
+        CreateNodeIn: {
+            /** Display Name */
+            display_name: string;
+            /** Node Type Key */
+            node_type_key: string;
+            /** Properties */
+            properties?: {
+                [key: string]: components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"];
+            };
+        };
+        /** CreateNodeTypeIn */
+        CreateNodeTypeIn: {
+            /** Color */
+            color?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Icon */
+            icon?: string | null;
+            /** Key */
+            key?: string | null;
+            /** Label */
+            label: string;
+        };
         /** CreateWorkspaceIn */
         CreateWorkspaceIn: {
             /**
@@ -246,6 +496,14 @@ export interface components {
             data_flag: "synthetic";
             /** Name */
             name: string;
+        };
+        /** EmptyInput */
+        EmptyInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            state: "empty";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -290,6 +548,220 @@ export interface components {
              */
             user_id: string;
         };
+        /** NodeOut */
+        NodeOut: {
+            claim: components["schemas"]["ClaimOut"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Lifecycle */
+            lifecycle: string;
+            /** Properties */
+            properties: {
+                [key: string]: components["schemas"]["PropertyValueOut"];
+            };
+            type: components["schemas"]["TypeRef"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** NodePage */
+        NodePage: {
+            /** Items */
+            items: components["schemas"]["NodeSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** NodeSummary */
+        NodeSummary: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Lifecycle */
+            lifecycle: string;
+            type: components["schemas"]["TypeRef"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** NodeTypeOut */
+        NodeTypeOut: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Color */
+            color: string | null;
+            /** Description */
+            description: string | null;
+            /** Icon */
+            icon: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Properties */
+            properties: components["schemas"]["PropertyDefOut"][];
+            /** Version */
+            version: number;
+        };
+        /** NoneInput */
+        NoneInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            state: "none";
+        };
+        /** OptionIn */
+        OptionIn: {
+            /** Key */
+            key?: string | null;
+            /** Label */
+            label: string;
+        };
+        /** OptionOut */
+        OptionOut: {
+            /** Deprecated */
+            deprecated: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Order */
+            order: number;
+        };
+        /** PropertyDefOut */
+        PropertyDefOut: {
+            /** Constraints */
+            constraints: {
+                [key: string]: unknown;
+            };
+            /** Datatype */
+            datatype: string;
+            /** Description */
+            description: string | null;
+            /** Display Order */
+            display_order: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Personal Data */
+            is_personal_data: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+            /** Required For Complete */
+            required_for_complete: boolean;
+            /** Version */
+            version: number;
+        };
+        /** PropertyValueOut */
+        PropertyValueOut: {
+            /** Conformance */
+            conformance: string;
+            /** Deprecated Option */
+            deprecated_option?: boolean | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "value" | "empty" | "none";
+            /** Value */
+            value?: unknown;
+            /** Version */
+            version: number;
+        };
+        /** TypeRef */
+        TypeRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * UpdateNodeIn
+         * @description Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep.
+         */
+        UpdateNodeIn: {
+            /** Display Name */
+            display_name?: string | null;
+            /** Properties */
+            properties?: {
+                [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
+            };
+        };
+        /** UpdateNodeTypeIn */
+        UpdateNodeTypeIn: {
+            /** Color */
+            color?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Icon */
+            icon?: string | null;
+            /** Label */
+            label?: string | null;
+        };
+        /** UpdatePropertyDefIn */
+        UpdatePropertyDefIn: {
+            /** Add Options */
+            add_options?: components["schemas"]["OptionIn"][];
+            /** Deprecate Option Keys */
+            deprecate_option_keys?: string[];
+            /** Description */
+            description?: string | null;
+            /** Display Order */
+            display_order?: number | null;
+            /** Is Personal Data */
+            is_personal_data?: boolean | null;
+            /** Label */
+            label?: string | null;
+            /** Required For Complete */
+            required_for_complete?: boolean | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -302,6 +774,16 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** ValueInput */
+        ValueInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            state: "value";
+            /** Value */
+            value: unknown;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -633,6 +1115,451 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_node_types_api_v1_workspaces__workspace_id__node_types_get: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTypeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_node_type_api_v1_workspaces__workspace_id__node_types_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNodeTypeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNodeTypeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPropertyDefIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyDefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                property_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePropertyDefIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyDefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_nodes_api_v1_workspaces__workspace_id__nodes_get: {
+        parameters: {
+            query?: {
+                type?: string | null;
+                q?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_node_api_v1_workspaces__workspace_id__nodes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_node_api_v1_workspaces__workspace_id__nodes__node_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_node_api_v1_workspaces__workspace_id__nodes__node_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_node_api_v1_workspaces__workspace_id__nodes__node_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_node_api_v1_workspaces__workspace_id__nodes__node_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeOut"];
                 };
             };
             /** @description Validation Error */

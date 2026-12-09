@@ -1,0 +1,126 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+
+import { setCsrfToken } from "@/api/client"
+import type { NodeType, Workspace } from "@/api/types"
+import { workspaceKeys } from "@/features/workspaces/api"
+import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
+
+import { NodeTypesPage } from "./NodeTypesPage"
+
+const WS = "33333333-3333-4333-8333-333333333333"
+
+const nodeType: NodeType = {
+  id: "66666666-6666-4666-8666-666666666666",
+  key: "organisation",
+  label: "Organisation",
+  description: null,
+  icon: null,
+  color: "#3b82f6",
+  archived_at: null,
+  version: 3,
+  properties: [
+    {
+      id: "77777777-7777-4777-8777-777777777777",
+      key: "sector",
+      label: "Sector",
+      description: null,
+      datatype: "single_select",
+      required_for_complete: false,
+      is_personal_data: false,
+      options: [{ key: "energy", label: "Energy", order: 1, deprecated: false }],
+      constraints: {},
+      display_order: 1,
+      version: 1,
+    },
+  ],
+}
+
+function workspace(role: Workspace["role"]): Workspace {
+  return { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1 }
+}
+
+function seeded(role: Workspace["role"], types: NodeType[] = [nodeType]) {
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(workspaceKeys.detail(WS), workspace(role))
+  queryClient.setQueryData(["w", WS, "node-types"], types)
+  return queryClient
+}
+
+describe("NodeTypesPage", () => {
+  it("admin can create a node type and sees derived key preview", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const fetchMock = vi.fn(async (request: Request) => {
+      if (request.method === "POST") return jsonResponse({ ...nodeType, id: "88888888-8888-4888-8888-888888888888", key: "customer_account", label: "Customer Account", properties: [], version: 1 }, 201)
+      return jsonResponse([nodeType])
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+    await user.click(await screen.findByRole("button", { name: /new node type/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/^label/i), "Customer  Account!")
+    expect(within(dialog).getByLabelText(/^key/i)).toHaveValue("customer_account")
+    await user.click(within(dialog).getByRole("button", { name: /create node type/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+    const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+    expect(post.headers.get("X-Octopus-CSRF")).toBe("csrf-synthetic-token")
+    expect(await post.clone().json()).toMatchObject({ label: "Customer  Account!" })
+  })
+
+  it("editor sees node types read-only", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("editor") })
+
+    expect(await screen.findByText("Organisation")).toBeInTheDocument()
+    expect(screen.getByText(/1 propert/i)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /new node type/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /edit/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
+  })
+
+  it("select property requires at least one option", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async () => jsonResponse([nodeType]))
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+    await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
+    await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/^label/i), "Tier")
+    await user.click(within(dialog).getByRole("combobox", { name: /data type/i }))
+    await user.click(await screen.findByRole("option", { name: "Single select" }))
+    await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+
+    expect(await within(dialog).findByText(/at least one option/i)).toBeInTheDocument()
+    expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(0)
+  })
+
+  it("version conflict shows reload prompt", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const fetchMock = vi.fn(async (request: Request) => {
+      if (request.method === "PATCH")
+        return jsonResponse({ type: "version_conflict", title: "Version conflict", status: 409, current_version: 4 }, 409)
+      return jsonResponse([nodeType])
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+    await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/^label/i), " Group")
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+
+    expect(await within(dialog).findByText(/changed while you were working/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: /reload latest/i })).toBeInTheDocument()
+    const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+    expect(patch.headers.get("If-Match")).toBe('"3"')
+    expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Organisation Group")
+  })
+})
