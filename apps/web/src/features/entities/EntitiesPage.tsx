@@ -100,8 +100,9 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
                   </TableCell>
                   <TableCell>
                     <span className="flex gap-1.5">
-                      {/* Summaries carry is_draft only: saved as draft or missing a required value. */}
-                      {n.is_draft ? <Badge variant="outline">Draft</Badge> : null}
+                      {/* Same wording as the entity page and graph inspector: Draft when the user chose
+                          Save as draft, Incomplete when saved active but a required value is unknown. */}
+                      {n.is_draft ? <Badge variant="outline">{n.saved_as_draft ? "Draft" : "Incomplete"}</Badge> : null}
                       {n.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
                     </span>
                   </TableCell>

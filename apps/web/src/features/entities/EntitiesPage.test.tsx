@@ -50,6 +50,7 @@ function summary(i: number, overrides: Partial<NodeSummary> = {}): NodeSummary {
     type: { id: organisation.id, key: "organisation", label: "Organisation" },
     display_name: `Synthetic Org ${i}`,
     is_draft: false,
+    saved_as_draft: false,
     lifecycle: "active",
     version: 1,
     updated_at: "2026-01-02T00:00:00Z",
@@ -73,9 +74,28 @@ function setup(role: Workspace["role"], pages: (url: URL) => { items: NodeSummar
 const nodeCalls = (m: ReturnType<typeof setup>) => m.mock.calls.map(([r]) => new URL(r.url)).filter((u) => u.pathname.endsWith("/nodes"))
 
 describe("EntitiesPage", () => {
+  it("labels saved drafts Draft and incomplete active records Incomplete", async () => {
+    setup("editor", () => ({
+      items: [
+        summary(1, { is_draft: true, saved_as_draft: true }),
+        summary(2, { is_draft: true, saved_as_draft: false }),
+        summary(3),
+      ],
+      next_cursor: null,
+    }))
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+
+    const row = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement
+    expect(within(await row("Synthetic Org 1")).getByText("Draft")).toBeInTheDocument()
+    expect(within(await row("Synthetic Org 1")).queryByText("Incomplete")).not.toBeInTheDocument()
+    expect(within(await row("Synthetic Org 2")).getByText("Incomplete")).toBeInTheDocument()
+    expect(within(await row("Synthetic Org 2")).queryByText("Draft")).not.toBeInTheDocument()
+    expect(within(await row("Synthetic Org 3")).queryByText(/^(Draft|Incomplete)$/)).not.toBeInTheDocument()
+  })
+
   it("list filters by type and search", async () => {
     const user = userEvent.setup()
-    const fetchMock = setup("editor", () => ({ items: [summary(1, { is_draft: true })], next_cursor: null }))
+    const fetchMock = setup("editor", () => ({ items: [summary(1, { is_draft: true, saved_as_draft: true })], next_cursor: null }))
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
 
     expect(await screen.findByRole("link", { name: "Synthetic Org 1" })).toBeInTheDocument()
@@ -210,6 +230,48 @@ describe("EntitiesPage", () => {
       properties: { region: { state: "value", value: "Nordics" } },
       mode: "draft",
     })
+  })
+
+  it("clearing the amount of a single-currency money field returns it to Unknown and sends nothing", async () => {
+    const user = userEvent.setup()
+    const deal = type("deal", "Deal", [
+      {
+        ...organisation.properties[0],
+        id: "77777777-7777-4777-8777-000000000010",
+        key: "budget",
+        label: "Budget",
+        datatype: "money",
+        required_for_complete: false,
+        constraints: { currencies: ["CHF"] },
+      },
+    ])
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (r) => {
+      if (new URL(r.url).pathname.endsWith("/node-types")) return jsonResponse([deal])
+      if (r.method === "POST")
+        return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "Synthetic Deal" }, 201)
+      return inner(r)
+    })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Deal" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Deal")
+    const amount = within(dialog).getByRole("textbox", { name: "Budget" })
+    expect(within(dialog).getByRole("combobox", { name: "Currency of Budget" })).toHaveValue("CHF")
+    await user.type(amount, "12")
+    await user.clear(amount)
+    expect(within(dialog).getByRole("combobox", { name: "Currency of Budget" })).toHaveValue("CHF")
+    expect(within(within(dialog).getByRole("group", { name: "Budget" })).getByText(/^Unknown/)).toBeInTheDocument()
+    expect(amount).not.toHaveAttribute("aria-invalid")
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
+    expect(await post.clone().json()).toEqual({ node_type_key: "deal", display_name: "Synthetic Deal", properties: {}, mode: "active" })
   })
 
   it("create dialog shows missing required inline on Save and keeps the input for Save as draft", async () => {

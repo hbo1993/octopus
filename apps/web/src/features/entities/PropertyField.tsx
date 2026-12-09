@@ -63,11 +63,14 @@ function DateWithPrecision({
   onChange,
   dateProps,
   precisionLabel,
+  describedBy,
 }: {
   value: DateValue
   onChange: (value: DateValue) => void
   dateProps: Record<string, unknown>
   precisionLabel: string
+  /** Hint and error ids of the field, so every part of a compound control announces the error. */
+  describedBy?: string
 }) {
   return (
     <>
@@ -80,6 +83,7 @@ function DateWithPrecision({
       />
       <select
         aria-label={precisionLabel}
+        aria-describedby={describedBy}
         className={cn(NATIVE_SELECT, "w-32")}
         value={value.precision}
         onChange={(e) => onChange({ date: snapDate(value.date, e.target.value), precision: e.target.value })}
@@ -100,6 +104,75 @@ function memberLabels(members: readonly Member[]): Map<string, string> {
   for (const m of members) counts.set(m.display_name, (counts.get(m.display_name) ?? 0) + 1)
   return new Map(members.map((m) => [m.user_id, (counts.get(m.display_name) ?? 0) > 1 ? `${m.display_name} (${m.email})` : m.display_name]))
 }
+
+type MoneyValue = { amount?: string; currency?: string }
+
+/** Money amount plus currency. A cleared amount is Unknown (see `normalise`); the chosen currency is kept
+ * locally so picking it before typing the amount is not lost, and it is only sent with an amount. */
+function MoneyControl({
+  def,
+  value,
+  common,
+  invalid,
+  describedBy,
+  onBlur,
+  onChange,
+}: {
+  def: PropertyDef
+  value: MoneyValue | undefined
+  common: Record<string, unknown>
+  invalid: boolean
+  describedBy?: string
+  onBlur: () => void
+  onChange: (draft: Draft) => void
+}) {
+  const m = value ?? {}
+  const allowed = Array.isArray(def.constraints.currencies) && def.constraints.currencies.length > 0 ? (def.constraints.currencies as string[]) : CURRENCY_CODES
+  const [picked, setPicked] = useState("")
+  // A single allowed currency is preselected; it is only sent once an amount is entered.
+  const currency = m.currency ?? (picked || (allowed.length === 1 ? allowed[0] : ""))
+  const set = (amount: string, code: string) => {
+    setPicked(code)
+    onChange(normalise({ state: "value", value: { amount, currency: code } }))
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Input
+        {...common}
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder="1250000.00"
+        className="max-w-48 tabular"
+        value={m.amount ?? ""}
+        onChange={(e) => set(e.target.value, currency)}
+      />
+      <select
+        aria-label={`Currency of ${def.label}`}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        className={cn(NATIVE_SELECT, "w-28")}
+        value={currency}
+        onChange={(e) => set(m.amount ?? "", e.target.value)}
+        onBlur={onBlur}
+      >
+        <option value="">Currency</option>
+        {allowed.map((code) => (
+          <option key={code} value={code}>
+            {code}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+/** True when a user_ref field can't offer a picker: members failed to load and no former member is stored. */
+function membersUnavailable(def: PropertyDef, stored: PropertyValue | undefined, members: MembersState): boolean {
+  const formerStored = stored?.state === "value" && typeof stored.value === "string" && stored.former_member === true
+  return def.datatype === "user_ref" && Boolean(members.error) && !formerStored
+}
+
+const membersErrorId = (controlId: string) => `${controlId}-members-error`
 
 function rawValue(draft: Draft): unknown {
   return draft?.state === "value" ? draft.value : undefined
@@ -173,45 +246,23 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
             onChange={(next) => onChange(normalise({ state: "value", value: next }))}
             dateProps={common}
             precisionLabel={`Precision of ${def.label}`}
+            describedBy={describedBy}
           />
         </div>
       )
     }
-    case "money": {
-      const m = (value as { amount?: string; currency?: string } | undefined) ?? {}
-      const allowed = Array.isArray(def.constraints.currencies) && def.constraints.currencies.length > 0 ? (def.constraints.currencies as string[]) : CURRENCY_CODES
-      // A single allowed currency is preselected; it is only sent once an amount is entered.
-      const currency = m.currency ?? (allowed.length === 1 ? allowed[0] : "")
-      const set = (amount: string, code: string) => onChange(normalise({ state: "value", value: { amount, currency: code } }))
+    case "money":
       return (
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            {...common}
-            inputMode="decimal"
-            autoComplete="off"
-            placeholder="1250000.00"
-            className="max-w-48 tabular"
-            value={m.amount ?? ""}
-            onChange={(e) => set(e.target.value, currency)}
-          />
-          <select
-            aria-label={`Currency of ${def.label}`}
-            aria-invalid={invalid || undefined}
-            className={cn(NATIVE_SELECT, "w-28")}
-            value={currency}
-            onChange={(e) => set(m.amount ?? "", e.target.value)}
-            onBlur={onBlur}
-          >
-            <option value="">Currency</option>
-            {allowed.map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
-        </div>
+        <MoneyControl
+          def={def}
+          value={value as MoneyValue | undefined}
+          common={common}
+          invalid={invalid}
+          describedBy={describedBy}
+          onBlur={onBlur}
+          onChange={onChange}
+        />
       )
-    }
     case "date_range": {
       const r = (value as { from?: Bound; to?: Bound } | undefined) ?? {}
       const from: Bound = r.from ?? BLANK_DATE
@@ -225,7 +276,7 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
             {side}
           </span>
           <select
-            {...(first ? common : { onBlur, "aria-invalid": invalid || undefined })}
+            {...(first ? common : { onBlur, "aria-invalid": invalid || undefined, "aria-describedby": describedBy })}
             aria-label={`${side} of ${def.label}`}
             className={cn(NATIVE_SELECT, "w-32")}
             value={kindOf(bound)}
@@ -241,8 +292,14 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
             <DateWithPrecision
               value={bound}
               onChange={update}
-              dateProps={{ "aria-label": `${side} date of ${def.label}`, "aria-invalid": invalid || undefined, onBlur }}
+              dateProps={{
+                "aria-label": `${side} date of ${def.label}`,
+                "aria-invalid": invalid || undefined,
+                "aria-describedby": describedBy,
+                onBlur,
+              }}
               precisionLabel={`${side} precision of ${def.label}`}
+              describedBy={describedBy}
             />
           ) : null}
         </div>
@@ -268,8 +325,12 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
       const current = typeof value === "string" ? value : ""
       const storedId = stored?.state === "value" && typeof stored.value === "string" ? stored.value : null
       const formerStored = storedId !== null && stored?.former_member === true
-      if (members.error && !formerStored)
-        return <p className="text-sm text-destructive">Workspace members couldn't be loaded. Reload the page to choose a person.</p>
+      if (membersUnavailable(def, stored, members))
+        return (
+          <p id={membersErrorId(id)} className="text-sm text-destructive">
+            Workspace members couldn't be loaded. Reload the page to choose a person.
+          </p>
+        )
       const list = members.data ?? []
       const labels = memberLabels(list)
       return (
@@ -382,11 +443,18 @@ export function PropertyField({
   const showsControl = state === "unknown" || state === "value"
   const showReminder = def.is_personal_data && def.datatype === "long_text"
   const describedBy = [def.description || showReminder ? hintId : null, visibleError ? errorId : null].filter(Boolean).join(" ") || undefined
+  // Without members there is no control to label: the group carries the load error instead.
+  const noPicker = showsControl && membersUnavailable(def, stored, members)
 
   return (
-    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1.5 px-4 py-3">
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      aria-describedby={noPicker ? membersErrorId(controlId) : undefined}
+      className="flex flex-col gap-1.5 px-4 py-3"
+    >
       <div className="flex items-center gap-2">
-        <Label id={labelId} htmlFor={showsControl ? controlId : undefined} className="text-sm font-medium">
+        <Label id={labelId} htmlFor={showsControl && !noPicker ? controlId : undefined} className="text-sm font-medium">
           {def.label}
         </Label>
         {def.required_for_complete ? <Badge variant="secondary">Required</Badge> : null}

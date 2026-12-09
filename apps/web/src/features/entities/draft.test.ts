@@ -52,8 +52,14 @@ describe("normalise", () => {
     expect(normalise({ state: "value", value: { from: { date: "", precision: "day" }, to: { date: "", precision: "day" } } })).toBeNull()
   })
 
-  it("keeps partly filled money and date ranges so validation can explain them", () => {
-    expect(normalise({ state: "value", value: { amount: "", currency: "CHF" } })).not.toBeNull()
+  it("treats a money value without an amount as Unknown whatever the currency", () => {
+    // A single allowed currency is preselected, so clearing the amount must return to Unknown.
+    expect(normalise({ state: "value", value: { amount: "", currency: "CHF" } })).toBeNull()
+    expect(normalise({ state: "value", value: { amount: "", currency: "" } })).toBeNull()
+    expect(normalise({ state: "value", value: { amount: "12", currency: "" } })).not.toBeNull()
+  })
+
+  it("keeps partly filled date ranges so validation can explain them", () => {
     expect(normalise({ state: "value", value: { from: { status: "unknown" }, to: { date: "", precision: "day" } } })).not.toBeNull()
   })
 })

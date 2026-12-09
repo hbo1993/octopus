@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api, unwrap } from "@/api/client"
 import { isApiError } from "@/api/problem"
-import type { Node, NodeCreate, NodeUpdate } from "@/api/types"
+import type { Node, NodeCreate, NodeUpdate, PropertyDef } from "@/api/types"
 import { graphKeys } from "@/features/graph/keys"
 import { ifMatch } from "@/features/ontology/api"
 import { relationshipKeys } from "@/features/relationships/keys"
@@ -125,7 +125,6 @@ export interface MappedFieldErrors {
 
 const CODE_COPY: Record<string, string> = {
   too_long: "This is too long.",
-  invalid_format: "Enter a number such as 12.5.",
   out_of_range: "This is outside the allowed range.",
   invalid_date: "Enter a valid date for the chosen precision.",
   unknown_option: "Choose one of the listed options.",
@@ -136,13 +135,26 @@ const CODE_COPY: Record<string, string> = {
   unknown_property: "This property is not defined for this type.",
 }
 
-/** Map server 422 `loc`s onto form fields: ["properties", key, ...] and ["display_name"]. */
-export function mapFieldErrors(error: unknown): MappedFieldErrors {
+/** `invalid_format` depends on the datatype; other datatypes keep the server message. */
+const INVALID_FORMAT_COPY: Partial<Record<PropertyDef["datatype"], string>> = {
+  number: "Enter a number such as 12.5.",
+  percentage: "Enter a number such as 12.5.",
+  money: "Enter an amount such as 1250000.00 and choose a currency.",
+  user_ref: "Choose a workspace member.",
+}
+
+/**
+ * Map server 422 `loc`s onto form fields: ["properties", key, ...] and ["display_name"]. `defs` (the
+ * type's property definitions) make datatype-dependent copy possible; without them the server `msg` is used.
+ */
+export function mapFieldErrors(error: unknown, defs: readonly Pick<PropertyDef, "key" | "datatype">[] = []): MappedFieldErrors {
   const mapped: MappedFieldErrors = { properties: {}, other: [] }
   if (!isApiError(error, "validation_failed")) return mapped
   for (const { loc, code, msg } of error.fieldErrors) {
-    const message = CODE_COPY[code] ?? (msg || "This isn't valid.")
     const path = loc[0] === "body" ? loc.slice(1) : loc
+    const datatype = path[0] === "properties" ? defs.find((d) => d.key === path[1])?.datatype : undefined
+    const copy = code === "invalid_format" ? (datatype && INVALID_FORMAT_COPY[datatype]) : CODE_COPY[code]
+    const message = copy || msg || "This isn't valid."
     if (path[0] === "display_name") mapped.displayName ??= message
     else if (path[0] === "properties" && typeof path[1] === "string") mapped.properties[path[1]] ??= message
     else mapped.other.push(message)

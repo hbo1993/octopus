@@ -114,7 +114,7 @@ function EntityView({
   /** Fields edited since the last submit; their server errors no longer apply. */
   const [touched, setTouched] = useState<Set<string>>(new Set())
   const touch = (k: string) => setTouched((prev) => (prev.has(k) ? prev : new Set(prev).add(k)))
-  const mapped = mapFieldErrors(update.error)
+  const mapped = mapFieldErrors(update.error, defs)
   const server = {
     ...mapped,
     displayName: touched.has("name") ? undefined : mapped.displayName,

@@ -25,8 +25,10 @@ export function normalise(draft: Draft): Draft {
   if (v !== null && typeof v === "object" && !Array.isArray(v)) {
     const o = v as { date?: string; amount?: string; currency?: string; from?: { date?: string }; to?: { date?: string } }
     if (o.date === "") return null
-    // An untouched money control (no amount, no currency) or date range (both bounds blank dates) is Unknown.
-    if (o.amount === "" && o.currency === "") return null
+    // A money control without an amount is Unknown whatever the currency (a single allowed currency is
+    // preselected, so a cleared amount must not leave an invalid value behind). A date range with both
+    // bounds blank dates is Unknown too.
+    if (o.amount === "") return null
     if (o.from?.date === "" && o.to?.date === "") return null
   }
   return draft

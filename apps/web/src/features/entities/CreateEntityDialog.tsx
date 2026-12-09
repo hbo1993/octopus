@@ -64,7 +64,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const [pendingMode, setPendingMode] = useState<SaveMode | null>(null)
   const [touched, setTouched] = useState<Set<string>>(new Set())
   const touch = (k: string) => setTouched((prev) => (prev.has(k) ? prev : new Set(prev).add(k)))
-  const mapped = mapFieldErrors(create.error)
+  const mapped = mapFieldErrors(create.error, defs)
   const server = {
     ...mapped,
     displayName: touched.has("name") ? undefined : mapped.displayName,
