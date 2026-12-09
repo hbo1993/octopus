@@ -45,6 +45,7 @@ node = Table(
     Column("node_type_id", UUID(as_uuid=True), nullable=False),
     Column("display_name", Text, nullable=False),
     Column("is_draft", Boolean, nullable=False),
+    Column("saved_as_draft", Boolean, nullable=False),
     Column("archived_at", DateTime(timezone=True)),
     *_claim(),
 )

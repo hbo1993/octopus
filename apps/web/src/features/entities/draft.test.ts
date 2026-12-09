@@ -35,4 +35,12 @@ describe("implicitSaveMode (keeps CP2 behaviour until the explicit save choice l
   it("saves as a draft when a required property is unknown", () => {
     expect(implicitSaveMode(defs, values(null))).toBe("draft")
   })
+
+  it("saves as a draft when an edit clears a stored required value", () => {
+    // EntityPage's draftFor: the edit (null = clear to unknown) wins over the stored value.
+    const stored: Record<string, Draft> = { title: { state: "value", value: "Lead" } }
+    const edits: Record<string, Draft> = { title: null }
+    const draftFor = (d: PropertyDef): Draft => (d.key in edits ? edits[d.key] : (stored[d.key] ?? null))
+    expect(implicitSaveMode(defs, draftFor)).toBe("draft")
+  })
 })

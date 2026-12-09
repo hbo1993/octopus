@@ -8,11 +8,13 @@ validator, authorization from the command bus. Rules:
 * Overwrite = supersede: a new active row is inserted and the old row becomes ``superseded``
   (``superseded_by_id``). Clear = the old row becomes ``archived``; unknown has no row.
 * Unchanged values are no-ops. If nothing changes there is no version bump and no audit event.
-* Audit ``field_keys`` hold property keys (and ``display_name`` / ``lifecycle`` / ``is_draft``),
-  never values.
+* Audit ``field_keys`` hold property keys (and the reserved node-level names ``display_name``,
+  ``lifecycle``, ``is_draft``, ``saved_as_draft``), never values.
 * Save mode (plan M1.2 decision 1): ``active`` (default) rejects a write that would leave a
   required property unanswered with one ``missing_required`` error per key, before any write;
-  ``draft`` is always accepted. Stored ``is_draft = mode == "draft" or not complete``.
+  ``draft`` is always accepted. Every write stores the intent ``saved_as_draft = mode == "draft"``
+  and derives ``is_draft = saved_as_draft or not complete`` (the ontology recompute uses the same
+  formula).
 * New rows are stamped with the definitions' distribution defaults (ADR-0002): a node with its
   type's default, a value with the most restrictive of its property's and its node type's
   default, a relationship with its type's default. A superseding value never becomes less
@@ -210,8 +212,8 @@ async def handle_create_node(
     await session.execute(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
-            "distribution, created_by, updated_by, asserted_by) "
-            "VALUES (:ws, :id, :nt, :name, :draft, CAST(:dist AS distribution), "
+            "saved_as_draft, distribution, created_by, updated_by, asserted_by) "
+            "VALUES (:ws, :id, :nt, :name, :draft, :saved, CAST(:dist AS distribution), "
             ":uid, :uid, :uid)"
         ),
         {
@@ -220,6 +222,7 @@ async def handle_create_node(
             "nt": nt["id"],
             "name": cmd.display_name,
             "draft": cmd.mode == "draft" or not compiled.is_complete(parsed),
+            "saved": cmd.mode == "draft",
             "dist": nt["distribution"],
             "uid": ctx.user_id,
         },
@@ -241,8 +244,8 @@ async def _locked_node(
         (
             await session.execute(
                 text(
-                    "SELECT id, node_type_id, display_name, lifecycle, version, is_draft "
-                    "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                    "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
+                    "saved_as_draft FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
             )
@@ -383,20 +386,24 @@ async def handle_update_node(
             else:
                 active[key] = {**wanted, "value_state": wanted["state"]}
     renamed = cmd.display_name is not None and cmd.display_name != node["display_name"]
-    draft = cmd.mode == "draft" or not compiled.is_complete(active)
+    saved = cmd.mode == "draft"
+    draft = saved or not compiled.is_complete(active)
     redrafted = draft != node["is_draft"]
-    if not changed and not renamed and not redrafted:
+    intent = saved != node["saved_as_draft"]
+    if not changed and not renamed and not redrafted and not intent:
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
         )
     await session.execute(
         text(
-            "UPDATE node SET display_name = :name, is_draft = :draft, version = version + 1, "
+            "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
+            "version = version + 1, "
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
             "name": cmd.display_name if renamed else node["display_name"],
             "draft": draft,
+            "saved": saved,
             "uid": ctx.user_id,
             "ws": ws,
             "id": cmd.node_id,
@@ -407,7 +414,8 @@ async def handle_update_node(
         target_ids=[cmd.node_id],
         field_keys=(["display_name"] if renamed else [])
         + changed
-        + (["is_draft"] if redrafted else []),
+        + (["is_draft"] if redrafted else [])
+        + (["saved_as_draft"] if intent else []),
     )
 
 

@@ -932,6 +932,11 @@ export interface components {
             properties: {
                 [key: string]: components["schemas"]["PropertyValueOut"];
             };
+            /**
+             * Saved As Draft
+             * @description True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (`missing_required` not empty).
+             */
+            saved_as_draft: boolean;
             type: components["schemas"]["TypeRef"];
             /**
              * Updated At

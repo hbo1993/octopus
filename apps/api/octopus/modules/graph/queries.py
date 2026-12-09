@@ -77,7 +77,8 @@ def _summary(row: Any) -> NodeSummary:
 
 
 _NODE_COLS = (
-    "n.id, n.display_name, n.is_draft, n.lifecycle, n.updated_at, n.version, n.created_at, "
+    "n.id, n.display_name, n.is_draft, n.saved_as_draft, n.lifecycle, n.updated_at, n.version, "
+    "n.created_at, "
     "n.claim_type, n.origin, n.verification, n.distribution, n.asserted_by, n.recorded_at, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
 )
@@ -147,6 +148,7 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         ),
         properties=props,
         missing_required=[k for k in required if k not in props],
+        saved_as_draft=row["saved_as_draft"],
         created_at=row["created_at"],
     )
 

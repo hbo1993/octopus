@@ -560,10 +560,9 @@ async def test_required_flag_recomputes_draft(env: Env, stake: dict[str, Any]) -
         {"required_for_complete": False},
         r.json()["version"],
     )
-    # M1.2 decision 1: loosening never clears a draft; only an active save does.
-    assert (await env.get(node["id"])).json()["is_draft"] is True
-    r = await env.patch(node["id"], {}, 1, mode="active")
-    assert r.status_code == 200 and r.json()["is_draft"] is False
+    # It was a draft only because it was incomplete (saved active): loosening restores it.
+    got = (await env.get(node["id"])).json()
+    assert got["is_draft"] is False and got["saved_as_draft"] is False
 
 
 async def test_display_name_validation(env: Env, stake: dict[str, Any]) -> None:
@@ -607,12 +606,19 @@ async def test_create_node_waits_for_in_flight_required_change(
     cmd, ctx, handler = await _ontology_tx_open(env, stake, "budget", required_for_complete=True)
     async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
         await handler(s, ctx, cmd)  # uncommitted: bumps revision, marks budget required
-        task = asyncio.create_task(env.create(stake["key"], "Racer", {"title": val("t")}))
+        task = asyncio.create_task(
+            env.create(stake["key"], "Racer", {"title": val("t")}, mode="active")
+        )
         await _wait_for_lock_waiter()
         assert not task.done()
     r = await task
-    assert r.status_code == 201, r.text
-    assert r.json()["is_draft"] is True  # validated against the committed ontology
+    # Validated against the committed ontology: budget is now required, so an active save fails.
+    assert r.status_code == 422, r.text
+    assert [(e["loc"], e["code"]) for e in r.json()["errors"]] == [
+        (["properties", "budget"], "missing_required")
+    ]
+    r = await env.create(stake["key"], "Racer", {"title": val("t")}, mode="draft")
+    assert r.status_code == 201 and r.json()["missing_required"] == ["budget"]
 
 
 async def test_ontology_change_waits_for_in_flight_node_write(

@@ -977,6 +977,11 @@
             "title": "Properties",
             "type": "object"
           },
+          "saved_as_draft": {
+            "description": "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (`missing_required` not empty).",
+            "title": "Saved As Draft",
+            "type": "boolean"
+          },
           "type": {
             "$ref": "#/components/schemas/TypeRef"
           },
@@ -1001,6 +1006,7 @@
           "claim",
           "properties",
           "missing_required",
+          "saved_as_draft",
           "created_at"
         ],
         "title": "NodeOut",

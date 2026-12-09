@@ -329,7 +329,7 @@ Each definition row has `version` for optimistic concurrency. Every committed de
 | zod schema | frontend compiler from the same `property_def` JSON | Form UX only. The backend stays authoritative |
 
 - **Two modes per type:** `draft` (all optional) and `complete` (required properties enforced). A node or association is `is_draft=true` when it was saved in draft mode or fails `complete` (L2, accepted). Draft nodes are visible and usable. They are flagged "incomplete".
-- **Save mode (M1.2, provisional decision 1).** `graph.create_node` / `graph.update_node` take `mode: "active" | "draft"` (default `active`). An active save that would leave a required property unknown is rejected before any write with `422 validation_failed`, one error per key: `loc ["properties", <key>]`, code `missing_required`, message `"<Label> is required for an active record. Fill it in or save as draft."`. A draft save is always accepted. Stored `is_draft = (mode == "draft") OR NOT complete`; a complete record saved as a draft stays a draft until it is saved active (an active save with no other change clears the flag, audited as field key `is_draft`). Node responses carry `missing_required` (unanswered required keys in display order). Ontology changes only ever set `is_draft`; making a property optional never clears it.
+- **Save mode (M1.2, provisional decision 1).** `graph.create_node` / `graph.update_node` take `mode: "active" | "draft"` (default `active`). An active save that would leave a required property unknown is rejected before any write with `422 validation_failed`, one error per key: `loc ["properties", <key>]`, code `missing_required`, message `"<Label> is required for an active record. Fill it in or save as draft."`. A draft save is always accepted. Every write stores the intent `saved_as_draft = (mode == "draft")` and derives `is_draft = saved_as_draft OR NOT complete`; a complete record saved as a draft stays a draft until it is saved active (an active save with no other change clears the flags, audited as field keys `is_draft` / `saved_as_draft`, which are reserved property keys). Node responses carry `saved_as_draft` and `missing_required` (unanswered required keys in display order). Ontology changes recompute `is_draft` with the same formula, both ways: making a property optional returns nodes that were drafts only because they were incomplete to active, and never publishes a record saved as a draft.
 - **Per-datatype value encoding** (`property_value.value`, JSONB):
 
 | Datatype | Canonical JSON | Validation notes |
@@ -393,6 +393,7 @@ CREATE TABLE node (
   workspace_id, id, node_type_id,
   display_name text NOT NULL, display_name_distribution distribution NOT NULL DEFAULT 'standard',
   is_draft boolean NOT NULL DEFAULT false,
+  saved_as_draft boolean NOT NULL DEFAULT false,              -- last save used mode "draft" (0009)
   steward_user_id uuid, merged_into_id uuid,            -- set ⇒ behaves as redirect
   archive_batch_id uuid,                                 -- cascade unit for unarchive
   template_source_id uuid,                               -- synthetic sample data marker
@@ -731,7 +732,7 @@ All ontology changes are commands. Safe changes apply directly (admin). Migratio
 | Change | Mechanics |
 |---|---|
 | Add optional property, rename label, add option, widen endpoints | Update definition + revision; no data touched |
-| Make required | Preview the count of non-draft nodes missing the value; on apply those nodes become `is_draft=true` with issue `missing_required:<key>`. Nothing is rejected retroactively. Making a property optional again never clears `is_draft` (only an active save does) |
+| Make required | Preview the count of non-draft nodes missing the value; on apply those nodes become `is_draft=true` with issue `missing_required:<key>`. Nothing is rejected retroactively. Making a property optional again recomputes `is_draft = saved_as_draft OR NOT complete` |
 | Change datatype | Preview runs the coercion per value: convertible values are superseded with the coerced value (the original stays in the superseded row), and the rest stay as they are, `non_conforming:datatype_mismatch` |
 | Narrow endpoints or cardinality | Violating relationships listed and kept, flagged `non_conforming:endpoint` / `cardinality` |
 | Remove option or property in use | `deprecated=true` / `deprecated_at`; values readable and flagged `deprecated_option`; new writes rejected |

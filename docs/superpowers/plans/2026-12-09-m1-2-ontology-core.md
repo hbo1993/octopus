@@ -12,7 +12,7 @@
 **Architecture:** Extend the existing `ontology` and `graph` modules; no new commands, services or dependencies.
 - `octopus/modules/ontology/compiler.py` stays the single authoritative validator. Its JSON Schema output and the web `compileSchema.ts` (zod) are checked against `fixtures/validation/property_cases.json`.
 - `graph.create_node` and `graph.update_node` gain a `mode` field.
-- Migration 0008 adds the two missing `property_def` columns.
+- Migration 0008 adds the two missing `property_def` columns; migration 0009 adds `node.saved_as_draft` (Task 3 fix round 1).
 
 **Tech Stack:** Unchanged: Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2 async, Alembic, PostgreSQL 17 RLS; React 19, TanStack Query/Router, zod, Vitest, Playwright.
 
@@ -48,6 +48,7 @@
    - Active save: properties missing for `complete` give `422 validation_failed`, with one error per missing key: `loc ["properties", <key>]`, code `missing_required`, message `"<Label> is required for an active record. Fill it in or save as draft."`.
    - Draft save: always accepted.
    - Stored `is_draft = (mode == "draft") OR NOT complete`. A complete record saved as a draft stays a draft until it is saved active.
+   - (Fix round 1, ruling R-a) The intent is stored as `node.saved_as_draft` (migration 0009, backfilled from `is_draft`); every write sets it to `mode == "draft"`, and `is_draft = saved_as_draft OR NOT complete` on writes and in the ontology recompute (both ways). `saved_as_draft` is exposed on node responses.
    - This changes CP2's lenient behaviour. Existing incomplete nodes keep `is_draft=true` and are still editable as drafts.
 2. **Distribution defaults:**
    - `node_type`, `relationship_type` and `property_def` expose `distribution_default` on create, update and read. It is admin-only, through the existing `ontology.*` commands.
@@ -76,7 +77,7 @@
    - Existing rows with a non-listed value are kept, never rewritten. They render as no icon and are reported by the API as `icon: null` plus `icon_unrecognised: true`. Re-saving the type without touching the icon succeeds.
    - Growing the set later means adding to the JSON and running `pnpm --dir apps/web bench:icons`.
 7. **user_ref on read:**
-   - A value pointing at a former member renders their stored display name with a "former member" flag.
+   - A value pointing at a former member is returned with `former_member: true` and no name; the UI shows 'Former member'. Revisit with M3.4 personal-data work.
    - Writing a former member's ID anew gives `not_a_member`.
    - Re-saving the node without touching that property succeeds, using the same "unchanged existing value passes" rule as deprecated options.
 
@@ -85,7 +86,7 @@
 1. **Active save of a node created as a draft under CP2.** Opening an old incomplete entity and clicking Save must show the missing-field messages, not lose input. "Save as draft" must still work. → Task 3 `test_update_active_rejects_missing_required_keeps_draft_path`; Task 5 vitest `shows missing required on save and offers save as draft`.
 2. **Money amount edge cases.** `"1e3"`, `"1,5"`, a JSON number, negative amounts when `min` is 0, more than 2 decimals for CHF, a lowercase currency code, a currency outside the allowlist. Expect field-located 422 codes, never a coerced value. → Task 2 fixture cases.
 3. **Date range with unknown and open bounds plus mixed precisions.** For example, from `2026-03` (month) and to `2026-03-15` (day). Order is compared on the earliest day of `from` and the latest day of `to`, so a month containing the day is valid. from > to is rejected with `range_order`. → Task 2 fixture cases.
-4. **user_ref after offboarding.** The member is removed and the value is kept and shown. Re-picking is rejected, and an unrelated edit succeeds. → Task 3 `test_user_ref_former_member_retained`.
+4. **user_ref after offboarding.** The member is removed and the value is kept and shown as 'Former member' (`former_member: true`, no name). Re-picking is rejected, and an unrelated edit succeeds. → Task 3 `test_user_ref_former_member_retained`.
 5. **Internal Only default downgrade by accident.** An admin switches a type's default from Internal Only to Standard. The change needs confirmation, the UI shows what it means ("new records will no longer default to Internal Only"), and existing records keep their stored distribution. → Task 1 `test_distribution_default_downgrade_requires_confirmation`; Task 4 vitest `confirms internal only downgrade`.
 
 ---

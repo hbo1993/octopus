@@ -202,7 +202,7 @@ async def test_complete_saved_as_draft_stays_draft(
         {"id": other["id"]},
         workspace_id=uuid.UUID(env.ws),
     )
-    assert [a["field_keys"] for a in audit] == [["is_draft"]]
+    assert [a["field_keys"] for a in audit] == [["is_draft", "saved_as_draft"]]
 
 
 async def test_saving_active_clears_draft(
@@ -221,7 +221,7 @@ async def test_saving_active_clears_draft(
         "SELECT field_keys FROM audit_event WHERE command = 'graph.update_node'",
         workspace_id=uuid.UUID(env.ws),
     )
-    assert [a["field_keys"] for a in audit] == [["is_draft"]]
+    assert [a["field_keys"] for a in audit] == [["is_draft", "saved_as_draft"]]
 
     # A draft filled in and saved active becomes active in one write.
     r = await _create(env, project["key"], "T", {}, "draft")
@@ -328,18 +328,122 @@ async def test_save_mode_parity_ai_category_unchanged(
     assert [a["source"] for a in audit] == ["manual", "ai"]
 
 
-async def test_explicit_draft_survives_required_flag_change(
-    env: Env, project: dict[str, Any]
-) -> None:
-    # Decision 1: a complete record saved as a draft stays a draft until it is saved active,
-    # even when an admin later loosens a requirement (the ontology recompute only adds drafts).
-    r = await _create(env, project["key"], "S", {"budget": val("1")}, "draft")
-    node = r.json()
+async def _prop_def(env: Env, type_id: str, key: str) -> dict[str, Any]:
     types = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
-    props = next(t for t in types if t["id"] == project["id"])["properties"]
-    budget = next(p for p in props if p["key"] == "budget")
-    path = f"/node-types/{project['id']}/properties/{budget['id']}"
-    r = await env.admin_patch(path, {"required_for_complete": False}, budget["version"])
+    props = next(t for t in types if t["id"] == type_id)["properties"]
+    return next(p for p in props if p["key"] == key)
+
+
+async def test_explicit_draft_survives_required_flag_change(
+    env: Env, project: dict[str, Any], owner_db: OwnerDB
+) -> None:
+    # Decision 1 / ruling R-a: the recompute is is_draft = saved_as_draft OR incomplete, both ways.
+    r = await _create(env, project["key"], "Explicit", {"budget": val("1")}, "draft")
+    explicit = r.json()
+    assert explicit["saved_as_draft"] is True
+    r = await _create(env, project["key"], "Implicit", {"budget": val("1")}, "active")
+    implicit = r.json()
+    assert implicit["saved_as_draft"] is False and implicit["is_draft"] is False
+
+    note = await _prop_def(env, project["id"], "note")
+    path = f"/node-types/{project['id']}/properties/{note['id']}"
+    r = await env.admin_patch(path, {"required_for_complete": True}, note["version"])
     assert r.status_code == 200, r.text
+    assert (await env.get(implicit["id"])).json()["is_draft"] is True  # incomplete now
+    r = await env.admin_patch(path, {"required_for_complete": False}, r.json()["version"])
+    assert r.status_code == 200, r.text
+
+    got = (await env.get(implicit["id"])).json()
+    assert got["is_draft"] is False and got["saved_as_draft"] is False  # back to active
+    got = (await env.get(explicit["id"])).json()
+    assert got["is_draft"] is True and got["saved_as_draft"] is True  # author's intent kept
+    rows = await owner_db.fetch(
+        "SELECT display_name, is_draft, saved_as_draft FROM node ORDER BY display_name",
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert rows == [
+        {"display_name": "Explicit", "is_draft": True, "saved_as_draft": True},
+        {"display_name": "Implicit", "is_draft": False, "saved_as_draft": False},
+    ]
+    # Only an active save publishes the explicit draft.
+    r = await env.patch(explicit["id"], {"mode": "active"}, explicit["version"])
+    assert r.status_code == 200, r.text
+    assert r.json()["is_draft"] is False and r.json()["saved_as_draft"] is False
+
+
+async def test_draft_intent_change_alone_is_a_write(
+    env: Env, project: dict[str, Any], owner_db: OwnerDB
+) -> None:
+    # An incomplete node that is a draft only because it is incomplete, saved as draft with no
+    # other change: is_draft stays true, but the intent is recorded (version bump, audit key).
+    r = await _create(env, project["key"], "S", {"budget": val("1")}, "active")
+    node = r.json()
+    r = await env.patch(node["id"], {"properties": {"budget": None}, "mode": "draft"}, 1)
+    assert r.status_code == 200, r.text
+    assert r.json()["saved_as_draft"] is True and r.json()["version"] == 2
+    audit = await owner_db.fetch(
+        "SELECT field_keys FROM audit_event WHERE command = 'graph.update_node'",
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert [a["field_keys"] for a in audit] == [["budget", "is_draft", "saved_as_draft"]]
+
+
+async def test_active_save_stale_if_match_conflicts(env: Env, project: dict[str, Any]) -> None:
+    r = await _create(env, project["key"], "S", {"budget": val("1")}, "active")
+    node = r.json()
+    ok = await env.patch(node["id"], {"display_name": "First", "mode": "active"}, 1)
+    assert ok.status_code == 200, ok.text
+    stale = await env.patch(node["id"], {"display_name": "Second", "mode": "active"}, 1)
+    assert stale.status_code == 409
+    assert stale.json()["type"] == "version_conflict"
+    assert stale.json()["current_version"] == 2
+    # The version check precedes the missing-required check: a stale active save that would
+    # also leave budget unknown is still a conflict, and nothing is written.
+    stale = await env.patch(node["id"], {"properties": {"budget": None}, "mode": "active"}, 1)
+    assert stale.status_code == 409
     got = (await env.get(node["id"])).json()
-    assert got["is_draft"] is True and got["missing_required"] == []
+    assert got["display_name"] == "First" and got["properties"]["budget"]["value"] == "1"
+
+
+async def test_active_save_audit_field_keys(
+    env: Env, project: dict[str, Any], owner_db: OwnerDB
+) -> None:
+    r = await _create(env, project["key"], "S", {"budget": val("1")}, "active")
+    node = r.json()
+    r = await env.patch(
+        node["id"],
+        {"display_name": "Renamed", "properties": {"note": val("n")}, "mode": "active"},
+        1,
+    )
+    assert r.status_code == 200, r.text
+    rejected = await env.patch(node["id"], {"properties": {"budget": None}, "mode": "active"}, 2)
+    assert rejected.status_code == 422
+    audit = await owner_db.fetch(
+        "SELECT command, field_keys FROM audit_event WHERE command LIKE 'graph.%' "
+        "ORDER BY occurred_at",
+        workspace_id=uuid.UUID(env.ws),
+    )
+    # Keys only; the rejected active save writes no audit event; no draft flags on an
+    # active-to-active save.
+    assert [(a["command"], a["field_keys"]) for a in audit] == [
+        ("graph.create_node", ["display_name", "budget"]),
+        ("graph.update_node", ["display_name", "note"]),
+    ]
+
+
+async def test_missing_required_order_follows_display_order_not_creation(env: Env) -> None:
+    # Reordering definitions changes the order of errors and of missing_required, identically in
+    # the compiler (active-save errors) and fetch_node (display_order NULLS LAST, key).
+    nt = await env.make_type("Initiative", PROJECT_PROPS)  # created Sponsor, ..., Budget
+    budget = await _prop_def(env, nt["id"], "budget")
+    sponsor = await _prop_def(env, nt["id"], "sponsor")
+    base = f"/node-types/{nt['id']}/properties"
+    r = await env.admin_patch(f"{base}/{budget['id']}", {"display_order": 0}, budget["version"])
+    assert r.status_code == 200, r.text
+    r = await env.admin_patch(f"{base}/{sponsor['id']}", {"display_order": 9}, sponsor["version"])
+    assert r.status_code == 200, r.text
+    r = await _create(env, nt["key"], "S", {}, "active")
+    assert [e["loc"][1] for e in r.json()["errors"]] == ["budget", "sponsor"]
+    r = await _create(env, nt["key"], "S", {}, "draft")
+    assert r.json()["missing_required"] == ["budget", "sponsor"]
+    assert (await env.get(r.json()["id"])).json()["missing_required"] == ["budget", "sponsor"]

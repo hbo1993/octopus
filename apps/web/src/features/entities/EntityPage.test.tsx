@@ -80,6 +80,7 @@ function node(overrides: Partial<Node> = {}): Node {
       sector: { id: "a4", state: "value", value: "legacy", version: 1, conformance: "ok", deprecated_option: true },
     },
     missing_required: [],
+    saved_as_draft: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
     ...overrides,

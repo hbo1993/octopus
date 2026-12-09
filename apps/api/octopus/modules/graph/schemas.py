@@ -116,6 +116,12 @@ class NodeOut(NodeSummary):
             "the record is complete."
         )
     )
+    saved_as_draft: bool = Field(
+        description=(
+            "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or "
+            "incomplete (`missing_required` not empty)."
+        )
+    )
     created_at: datetime
 
 
