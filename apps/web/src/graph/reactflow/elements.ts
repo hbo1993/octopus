@@ -1,6 +1,6 @@
 import { Position, type Edge, type Node } from "@xyflow/react"
 
-import { ASSOCIATION_GLYPH, MAX_BADGES } from "../cytoscape/elements"
+import { ASSOCIATION_GLYPH, MAX_BADGES } from "../glyphs"
 import type { Point } from "../geometry"
 import type { CanvasClaimMark, CanvasEdge, CanvasNode, CanvasNodeShape } from "../types"
 

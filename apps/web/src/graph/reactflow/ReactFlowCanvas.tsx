@@ -4,7 +4,7 @@ import "./reactflow.css"
 import { ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type EdgeTypes, type NodeTypes, type OnNodesChange } from "@xyflow/react"
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type Ref } from "react"
 
-import { overlaySets } from "../cytoscape/overlays"
+import { overlaySets } from "../overlays"
 import type { Point } from "../geometry"
 import { placeIncremental } from "../incremental"
 import type { StoredPosition } from "../positions"

@@ -1,10 +1,6 @@
+import { ASSOCIATION_GLYPH, MAX_BADGES } from "../glyphs"
 import { graphIconFile, iconInkFor, iconKeyOrFallback } from "../iconSet"
 import type { CanvasClaimMark, CanvasEdge, CanvasNode } from "../types"
-
-/** UI_DESIGN §3b: "up to two badge glyphs". */
-export const MAX_BADGES = 2
-/** Midpoint glyph of a collapsed association edge (UI_DESIGN §3b). */
-export const ASSOCIATION_GLYPH = "⬡"
 
 /** Compact ClaimMarks text (UI_DESIGN §1.3); the outline part lives in the stylesheet. */
 const CLAIM_TEXT: Record<CanvasClaimMark, string> = {

@@ -1,4 +1,4 @@
-import type { overlaySets } from "../cytoscape/overlays"
+import type { overlaySets } from "../overlays"
 import type { Point } from "../geometry"
 import type { CanvasNode } from "../types"
 import { sameData, toFlowEdge, toFlowNode, type EdgeSpec, type OntologyEdge, type OntologyNode, type OverlayState } from "./elements"
