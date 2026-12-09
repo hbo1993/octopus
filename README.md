@@ -39,6 +39,7 @@ Stop with `Ctrl-C` and `make down`. `make reset-db` deletes the local database v
 | `make test` | API tests (pytest, against a fresh `octopus_test` database; needs `make up`) |
 | `make lint` / `make typecheck` | Ruff, Pyright (strict) |
 | `pnpm --dir apps/web test` | Web unit tests (Vitest) |
+| `pnpm --dir apps/web test:build` | Production build guard: a full `vite build`, then checks no bench code, React Flow chunk or worker, and no inlined fonts reach `dist/` (also run by `make ci`) |
 | `make e2e` | Playwright browser tests (needs `make dev` running; first run: `pnpm --dir apps/web exec playwright install chromium`) |
 | `make ci` | Portable CI: lint, types, tests, OpenAPI drift and build for API and web (`OCTOPUS_CI_E2E=1` adds e2e) |
 

@@ -58,6 +58,7 @@ export interface GraphLayout {
   /**
    * M1.1 spike knob (bench `&tuned=1` only; feature code never sets it): "fast" = each library's
    * best-effort tuned organic layout settings. Absent/"default" = the production settings.
+   * spike: remove or adopt when M1.5 decides the fcose default / worker.
    */
   profile?: "default" | "fast"
 }
@@ -102,12 +103,8 @@ export interface GraphCanvasProps {
   }
   /** Visual emphasis only; never changes elements or layout. */
   overlays?: GraphOverlays
-  /**
-   * Level of detail: hide labels below a zoom level; render at most `maxVisible` nodes (in element order).
-   * `cullOffscreen` (M1.1 spike control): force viewport culling on or off where the library supports it;
-   * undefined keeps the implementation default.
-   */
-  lod?: { labelZoomThreshold: number; maxVisible: number; cullOffscreen?: boolean }
+  /** Level of detail: hide labels below a zoom level; render at most `maxVisible` nodes (in element order). */
+  lod?: { labelZoomThreshold: number; maxVisible: number }
   on: GraphCanvasCallbacks
 }
 
@@ -130,6 +127,9 @@ export interface GraphCanvasHandle {
   zoomBy(factor: number): void
   /** Current model positions of all nodes (library-agnostic keyboard navigation reads these). */
   nodePositions(): Record<string, Point>
-  /** Where the last organic layout ran ("n/a" before any). Diagnostic, so a silent worker fallback is visible. */
+  /**
+   * Where the last organic layout ran ("n/a" before any). Diagnostic, so a silent worker fallback is visible.
+   * spike: remove or adopt when M1.5 decides the fcose default / worker.
+   */
   layoutCompute?(): "worker" | "main" | "n/a"
 }

@@ -20,6 +20,7 @@ step "Web: lint";       pnpm --dir apps/web lint
 step "Web: types";      pnpm --dir apps/web typecheck
 step "Web: unit tests"; pnpm --dir apps/web test
 step "Web: build";      pnpm --dir apps/web build
+step "Web: production build guard"; pnpm --dir apps/web test:build
 
 if [[ "${OCTOPUS_CI_E2E:-0}" == "1" ]]; then
   step "Web: e2e";      pnpm --dir apps/web exec playwright test

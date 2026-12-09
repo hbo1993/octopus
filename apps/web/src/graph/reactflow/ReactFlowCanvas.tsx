@@ -35,7 +35,7 @@ const ARIA_LABELS = {
 const FIT_PADDING = "72px"
 const MIN_ZOOM = 0.15
 const MAX_ZOOM = 3
-/** Above this many nodes, React Flow mounts only elements intersecting the viewport (unless lod.cullOffscreen says otherwise). */
+/** Above this many nodes, React Flow mounts only elements intersecting the viewport (unless the bench-only cullOffscreen prop says otherwise). */
 const CULL_ABOVE = 150
 
 type AssociationNode = CanvasNode & { association: NonNullable<CanvasNode["association"]> }
@@ -49,7 +49,13 @@ const round = (v: number) => Math.round(v * 10) / 10
  * The organic layout (d3-force in a Web Worker) runs only when `layout.runToken` changes; otherwise
  * new nodes are placed incrementally without moving existing ones. Selection is controlled by props.
  */
-export function ReactFlowCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Ref<GraphCanvasHandle> }) {
+/** Bench-only extras (M1.1 control runs), kept out of the shared GraphCanvasProps contract. */
+interface ReactFlowExtras {
+  /** Force viewport culling on/off (bench `&cull=0|1`); undefined = cull above CULL_ABOVE nodes. */
+  cullOffscreen?: boolean
+}
+
+export function ReactFlowCanvas({ ref, ...props }: GraphCanvasProps & ReactFlowExtras & { ref?: Ref<GraphCanvasHandle> }) {
   return (
     <ReactFlowProvider>
       <FlowCanvas handleRef={ref} {...props} />
@@ -57,7 +63,7 @@ export function ReactFlowCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   )
 }
 
-function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Ref<GraphCanvasHandle> }) {
+function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras & { handleRef?: Ref<GraphCanvasHandle> }) {
   const rf = useReactFlow<FlowNode, FlowEdge>()
   const container = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
@@ -90,7 +96,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
   const { elements, layout, selection, activeId, overlays, interaction, positions } = props
   const maxVisible = props.lod?.maxVisible
   const labelZoomThreshold = props.lod?.labelZoomThreshold
-  const cullOffscreen = props.lod?.cullOffscreen
+  const cullOffscreen = props.cullOffscreen
 
   // What is drawn: plain nodes (capped by lod.maxVisible in element order), edges between them, and
   // collapsed associations whose two participants are drawn.

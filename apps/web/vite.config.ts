@@ -1,8 +1,8 @@
-/// <reference types="vitest/config" />
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, searchForWorkspaceRoot } from 'vite'
+import { configDefaults } from 'vitest/config'
 
 const apiTarget = process.env.OCTOPUS_API_URL ?? 'http://localhost:8000'
 
@@ -36,6 +36,9 @@ export default defineConfig({
     globals: false,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'bench/**/*.test.ts'],
+    // The production build guard runs a full `vite build`; it is kept out of the default `pnpm test` and
+    // runs via `pnpm test:build` (also a step in scripts/ci.sh).
+    exclude: process.env.OCTOPUS_TEST_BUILD === '1' ? configDefaults.exclude : [...configDefaults.exclude, 'bench/productionBuild.test.ts'],
     css: false,
   },
 })

@@ -10,11 +10,19 @@ import type { GraphCanvasHandle, GraphCanvasProps } from "./types"
 export type { CanvasEdge, CanvasNode, GraphCanvasHandle, GraphCanvasProps, GraphElements } from "./types"
 export type { KeyCommand } from "./keyboard"
 
-/** Graph library implementations behind the adapter (M1.1 spike). Feature code keeps the default. */
+/**
+ * Graph library implementations behind the adapter (M1.1 spike, ADR-0014). Dev/bench only: feature code
+ * keeps the default, and outside dev and the bench build "reactflow" falls back to Cytoscape.
+ */
 export type GraphCanvasImplementation = "cytoscape" | "reactflow"
 
-// Own lazy chunk: React Flow never ships with the production graph page unless explicitly selected.
-const ReactFlowCanvas = lazy(() => import("./reactflow/ReactFlowCanvas").then((m) => ({ default: m.ReactFlowCanvas })))
+// The React Flow prototype exists only in dev (`/__bench`) and the bench build (mode "bench"). The condition is
+// statically false in the app build, so Rollup emits no React Flow chunk, CSS or layout worker into dist/
+// (guarded by bench/productionBuild.test.ts, `pnpm test:build`).
+const ReactFlowCanvas =
+  import.meta.env.DEV || import.meta.env.MODE === "bench"
+    ? lazy(() => import("./reactflow/ReactFlowCanvas").then((m) => ({ default: m.ReactFlowCanvas })))
+    : null
 
 /**
  * Library-agnostic graph canvas (UI_DESIGN §4.2). Owns the focusable widget and keyboard model
@@ -26,8 +34,17 @@ export function GraphCanvas({
   label,
   className,
   implementation = "cytoscape",
+  reactFlowCullOffscreen,
   ...props
-}: GraphCanvasProps & { ref?: Ref<GraphCanvasHandle>; label: string; className?: string; implementation?: GraphCanvasImplementation }) {
+}: GraphCanvasProps & {
+  ref?: Ref<GraphCanvasHandle>
+  label: string
+  className?: string
+  /** Dev/bench only (M1.1 spike): ignored in the app build, where only Cytoscape exists. */
+  implementation?: GraphCanvasImplementation
+  /** Dev/bench only (bench `&cull=0|1`): force React Flow viewport culling; not part of the shared contract. */
+  reactFlowCullOffscreen?: boolean
+}) {
   const impl = useRef<GraphCanvasHandle>(null)
   const widget = useRef<HTMLDivElement>(null)
 
@@ -92,9 +109,9 @@ export function GraphCanvas({
         className,
       )}
     >
-      {implementation === "reactflow" ? (
+      {implementation === "reactflow" && ReactFlowCanvas ? (
         <Suspense fallback={null}>
-          <ReactFlowCanvas ref={impl} {...props} />
+          <ReactFlowCanvas ref={impl} {...props} cullOffscreen={reactFlowCullOffscreen} />
         </Suspense>
       ) : (
         <CytoscapeCanvas ref={impl} {...props} />

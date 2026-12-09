@@ -28,12 +28,13 @@ describe("production build", () => {
     all = files(outDir)
   }, 120_000)
 
-  it("bench route absent in production: no bench code, hooks or fixtures in dist", () => {
+  it("bench route and React Flow prototype absent in production: no bench code, hooks, fixtures, React Flow chunk or worker in dist", () => {
     expect(all.some((f) => /GraphPage-.*\.js$/.test(f))).toBe(true)
+    expect(all.filter((f) => /ReactFlowCanvas|layout\.worker|xyflow|bench/i.test(path.basename(f)))).toEqual([])
     expect(all.filter((f) => /\.json$/.test(f))).toEqual([])
     for (const file of all.filter((f) => /\.(js|css|html|map)$/.test(f))) {
       const text = readFileSync(file, "utf8")
-      for (const needle of ["__octopusBench", "__bench", "graph-bench", "BenchPage", "Demo Org 0"]) {
+      for (const needle of ["__octopusBench", "__bench", "graph-bench", "BenchPage", "Demo Org 0", "xyflow", "ReactFlowCanvas", "layout.worker", "benchMain", "bench.html"]) {
         expect(text.includes(needle), `${path.basename(file)} contains ${needle}`).toBe(false)
       }
     }

@@ -5,7 +5,8 @@ import type { GraphCanvasImplementation } from "./GraphCanvas"
  * `warmLayout` also boots and JIT-warms the React Flow layout worker as soon as its chunk arrives.
  */
 export function preloadGraphImplementation(implementation: GraphCanvasImplementation, options: { warmLayout?: boolean } = {}): Promise<void> {
-  if (implementation !== "reactflow") return Promise.resolve()
+  // Dev/bench only: statically false in the app build, so these imports emit no chunks into dist/.
+  if (!(import.meta.env.DEV || import.meta.env.MODE === "bench") || implementation !== "reactflow") return Promise.resolve()
   return Promise.all([import("./reactflow/ReactFlowCanvas"), import("./reactflow/layoutRunner")]).then(([, runner]) => {
     if (options.warmLayout) runner.prewarmLayoutWorker()
   })
@@ -28,7 +29,7 @@ export function holdGraphImplementation(implementation: GraphCanvasImplementatio
     released = true
     holders--
     setTimeout(() => {
-      if (holders > 0 || implementation !== "reactflow") return
+      if (!(import.meta.env.DEV || import.meta.env.MODE === "bench") || holders > 0 || implementation !== "reactflow") return
       void import("./reactflow/layoutRunner").then((runner) => {
         if (holders === 0) runner.terminateParkedLayoutWorker()
       })
