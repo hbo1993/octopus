@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 import { ontologyKeys, useCreateRelationshipType, useNodeTypes, useUpdateRelationshipType } from "./api"
-import { KEY_PATTERN, NODE_TYPE_COLORS, deriveKey } from "./datatypes"
+import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
 import { EndpointPicker, RelationshipSentence, type EndpointOption, type EndpointSelection } from "./EndpointPicker"
 import { MutationAlert } from "./MutationAlert"
 
@@ -102,6 +102,8 @@ function RelationshipTypeForm({
     inverse: useId(),
     inverseError: useId(),
     description: useId(),
+    source: useId(),
+    target: useId(),
   }
 
   const key = customKey ?? deriveKey(label)
@@ -115,14 +117,16 @@ function RelationshipTypeForm({
   const options: EndpointOption[] = (() => {
     const active: EndpointOption[] = (nodeTypes.data ?? []).map((t) => ({ id: t.id, key: t.key, label: t.label }))
     const known = new Set(active.map((o) => o.id))
-    const extra: EndpointOption[] = [
-      ...(relationshipType?.source_types ?? []),
-      ...(relationshipType?.target_types ?? []),
-    ]
-      .filter((t) => !known.has(t.id) && known.add(t.id))
-      .map((t) => ({ ...t, archived: true }))
+    const extra: EndpointOption[] = []
+    for (const t of [...(relationshipType?.source_types ?? []), ...(relationshipType?.target_types ?? [])]) {
+      if (known.has(t.id)) continue
+      known.add(t.id)
+      extra.push({ ...t, archived: true })
+    }
     return [...active, ...extra]
   })()
+  const pickerStatus = nodeTypes.isError ? "error" : nodeTypes.isPending ? "loading" : "ready"
+  const retryNodeTypes = () => void nodeTypes.refetch()
   const names = (sel: EndpointSelection) =>
     sel.any
       ? null
@@ -146,7 +150,7 @@ function RelationshipTypeForm({
     const order: (keyof typeof next)[] = ["label", "key", "forward", "inverse", "source", "target"]
     const first = order.find((k) => next[k])
     if (first) {
-      const fieldIds = { label: ids.label, key: ids.key, forward: ids.forward, inverse: ids.inverse } as Record<string, string>
+      const fieldIds = { label: ids.label, key: ids.key, forward: ids.forward, inverse: ids.inverse, source: ids.source, target: ids.target } as Record<string, string>
       if (fieldIds[first]) document.getElementById(fieldIds[first])?.focus()
       return
     }
@@ -303,6 +307,9 @@ function RelationshipTypeForm({
         lockedIds={lockedSource}
         anyLocked={editing && relationshipType.source_types === null}
         error={errors.source}
+        id={ids.source}
+        status={pickerStatus}
+        onRetry={retryNodeTypes}
       />
       {symmetric ? (
         <p className="text-xs text-muted-foreground">Symmetric types use the same allowed types on both ends.</p>
@@ -315,6 +322,9 @@ function RelationshipTypeForm({
           lockedIds={lockedTarget}
           anyLocked={editing && relationshipType.target_types === null}
           error={errors.target}
+          id={ids.target}
+          status={pickerStatus}
+          onRetry={retryNodeTypes}
         />
       )}
 
@@ -355,7 +365,7 @@ function RelationshipTypeForm({
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Color</legend>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
-          {NODE_TYPE_COLORS.map((c, i) => {
+          {COLOR_PRESETS.map((c, i) => {
             const checked = color === c.value
             const tabStop = color === null ? i === 0 : checked
             return (
@@ -371,8 +381,8 @@ function RelationshipTypeForm({
                   const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
                   if (!delta) return
                   e.preventDefault()
-                  const n = (i + delta + NODE_TYPE_COLORS.length) % NODE_TYPE_COLORS.length
-                  setColor(NODE_TYPE_COLORS[n].value)
+                  const n = (i + delta + COLOR_PRESETS.length) % COLOR_PRESETS.length
+                  setColor(COLOR_PRESETS[n].value)
                   ;(e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus()
                 }}
                 className={cn(

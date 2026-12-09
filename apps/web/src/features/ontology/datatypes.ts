@@ -34,7 +34,7 @@ export function deriveKey(label: string): string {
     .slice(0, 63)
 }
 
-export const NODE_TYPE_COLORS = [
+export const COLOR_PRESETS = [
   { value: "#1343F0", name: "Blue" },
   { value: "#10b981", name: "Green" },
   { value: "#f59e0b", name: "Amber" },

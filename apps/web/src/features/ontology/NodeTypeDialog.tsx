@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 import { ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
-import { KEY_PATTERN, NODE_TYPE_COLORS, deriveKey } from "./datatypes"
+import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
 import { MutationAlert } from "./MutationAlert"
 
 const LABEL_MAX = 120
@@ -183,7 +183,7 @@ function NodeTypeForm({
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Color</legend>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
-          {NODE_TYPE_COLORS.map((c, i) => {
+          {COLOR_PRESETS.map((c, i) => {
             const checked = color === c.value
             // Roving tabindex: the checked swatch (or the first when none) is the tab stop.
             const tabStop = color === null ? i === 0 : checked
@@ -200,8 +200,8 @@ function NodeTypeForm({
                   const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
                   if (!delta) return
                   e.preventDefault()
-                  const next = (i + delta + NODE_TYPE_COLORS.length) % NODE_TYPE_COLORS.length
-                  setColor(NODE_TYPE_COLORS[next].value)
+                  const next = (i + delta + COLOR_PRESETS.length) % COLOR_PRESETS.length
+                  setColor(COLOR_PRESETS[next].value)
                   ;(e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus()
                 }}
                 className={cn(

@@ -180,6 +180,144 @@ describe("RelationshipTypesPage", () => {
     expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Leads more")
   })
 
+  it.each([
+    { name: "archive", archived_at: null, button: /archive leads/i, confirm: /^archive$/i, suffix: "archive" },
+    { name: "restore", archived_at: "2026-12-01T00:00:00Z", button: /restore leads/i, confirm: /^restore$/i, suffix: "restore" },
+  ])("$name asks for confirmation then posts with If-Match", async ({ archived_at, button, confirm, suffix }) => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const row = { ...leads, archived_at }
+    const fetchMock = vi.fn(async (request: Request) =>
+      request.method === "POST" ? jsonResponse({ ...row, version: 3 }) : jsonResponse([row]),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    const qc = seeded("admin", [row])
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: qc })
+
+    await user.click(await screen.findByRole("button", { name: button }))
+    const confirmation = await screen.findByRole("alertdialog")
+    expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(0)
+    await user.click(within(confirmation).getByRole("button", { name: confirm }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+    const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+    expect(new URL(post.url).pathname).toBe(`/api/v1/workspaces/${WS}/relationship-types/${leads.id}/${suffix}`)
+    expect(post.headers.get("If-Match")).toBe('"2"')
+  })
+
+  it("keeps the archive confirmation open when the server rejects it", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        request.method === "POST"
+          ? jsonResponse({ type: "version_conflict", title: "Version conflict", status: 409 }, 409)
+          : jsonResponse([leads]),
+      ),
+    )
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+    await user.click(await screen.findByRole("button", { name: /archive leads/i }))
+    const confirmation = await screen.findByRole("alertdialog")
+    await user.click(within(confirmation).getByRole("button", { name: /^archive$/i }))
+    await waitFor(() => expect(within(confirmation).getByRole("button", { name: /^archive$/i })).toBeEnabled())
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+  })
+
+  it("edit mode opening a restricted endpoint to Any type sends source_any with no add ids", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const fetchMock = vi.fn(async (request: Request) =>
+      request.method === "PATCH" ? jsonResponse({ ...leads, version: 3 }) : jsonResponse([leads]),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+    await user.click(await screen.findByRole("button", { name: /edit leads/i }))
+    const dialog = await screen.findByRole("dialog")
+    const source = within(dialog).getByRole("group", { name: /source types/i })
+    await user.click(within(source).getByRole("checkbox", { name: /any type/i }))
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+    const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+    const body = await patch.clone().json()
+    expect(body).toMatchObject({ source_any: true, add_source_type_ids: [] })
+    // The target end was already "any": it must not be re-sent as a loosening.
+    expect(body.target_any).toBe(false)
+  })
+
+  it("client validation requires an inverse label and a non-empty endpoint selection", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async () => jsonResponse([leads]))
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+    await user.click(await screen.findByRole("button", { name: /new relationship type/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/^label/i), "Manages")
+    await user.type(within(dialog).getByLabelText(/forward label/i), "manages")
+    const source = within(dialog).getByRole("group", { name: /source types/i })
+    await user.click(within(source).getByRole("checkbox", { name: /any type/i }))
+    await user.click(within(dialog).getByRole("button", { name: /create relationship type/i }))
+
+    expect(await within(dialog).findByText(/inverse label is required/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/choose at least one type, or any type/i, { selector: "p" })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/inverse label/i)).toHaveFocus()
+    expect(within(dialog).getByTestId("relationship-sentence")).toHaveTextContent("(choose types) manages")
+    expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(0)
+  })
+
+  it("focuses the endpoint picker when only its selection is invalid", async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([leads])))
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+    await user.click(await screen.findByRole("button", { name: /new relationship type/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/^label/i), "Manages")
+    await user.type(within(dialog).getByLabelText(/forward label/i), "manages")
+    await user.type(within(dialog).getByLabelText(/inverse label/i), "managed by")
+    const source = within(dialog).getByRole("group", { name: /source types/i })
+    await user.click(within(source).getByRole("checkbox", { name: /any type/i }))
+    await user.click(within(dialog).getByRole("button", { name: /create relationship type/i }))
+    expect(source).toHaveFocus()
+  })
+
+  it("viewer sees relationship types read-only", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([leads])))
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("viewer") })
+    expect(await screen.findByText("Leads")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /new relationship type|edit|archive|restore/i })).not.toBeInTheDocument()
+  })
+
+  it("shows loading and error states in the endpoint pickers instead of only Any type", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    let fail = true
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        if (request.url.includes("/node-types"))
+          return fail ? jsonResponse({ type: "internal_error", title: "Boom", status: 500 }, 500) : jsonResponse([nodeType(PERSON, "person", "Person")])
+        return jsonResponse([leads])
+      }),
+    )
+    const qc = createTestQueryClient()
+    qc.setQueryData(workspaceKeys.detail(WS), { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "admin", version: 1 })
+    qc.setQueryData(["w", WS, "relationship-types"], [leads])
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: qc })
+
+    await user.click(await screen.findByRole("button", { name: /new relationship type/i }))
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findAllByText(/couldn't load node types/i)).toHaveLength(2)
+    fail = false
+    await user.click(within(dialog).getAllByRole("button", { name: /retry/i })[0])
+    const source = within(dialog).getByRole("group", { name: /source types/i })
+    await user.click(within(source).getByRole("checkbox", { name: /any type/i }))
+    expect(await within(source).findByRole("checkbox", { name: "Person" })).toBeInTheDocument()
+  })
+
   it("shows permission denied on 403", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403 }, 403)))
     const qc = createTestQueryClient()

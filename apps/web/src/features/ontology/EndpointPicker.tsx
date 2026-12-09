@@ -24,6 +24,9 @@ export function EndpointPicker({
   lockedIds = [],
   anyLocked = false,
   error,
+  id,
+  status = "ready",
+  onRetry,
 }: {
   legend: string
   options: EndpointOption[]
@@ -32,12 +35,16 @@ export function EndpointPicker({
   lockedIds?: string[]
   anyLocked?: boolean
   error?: string
+  id?: string
+  /** State of the node-type list backing the options. */
+  status?: "ready" | "loading" | "error"
+  onRetry?: () => void
 }) {
   const errorId = useId()
   const toggle = (id: string, checked: boolean) =>
     onChange({ any: false, ids: checked ? [...value.ids, id] : value.ids.filter((x) => x !== id) })
   return (
-    <fieldset className="flex flex-col gap-1.5" aria-describedby={error ? errorId : undefined}>
+    <fieldset id={id} tabIndex={-1} className="flex flex-col gap-1.5 outline-none" aria-describedby={error ? errorId : undefined}>
       <legend className="mb-1 text-sm font-medium">{legend}</legend>
       <label className="flex items-center gap-2 text-sm">
         <input
@@ -51,6 +58,19 @@ export function EndpointPicker({
       </label>
       {anyLocked ? (
         <p className="text-xs text-muted-foreground">Already open to any type. Endpoints can only be loosened.</p>
+      ) : status === "loading" ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          Loading node types…
+        </p>
+      ) : status === "error" ? (
+        <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
+          Couldn't load node types, so specific types can't be chosen.
+          {onRetry ? (
+            <button type="button" className="underline" onClick={onRetry}>
+              Retry
+            </button>
+          ) : null}
+        </p>
       ) : (
         <ul className="grid gap-1 sm:grid-cols-2" aria-label={`${legend} node types`}>
           {options.map((o) => {
@@ -84,7 +104,7 @@ export function EndpointPicker({
 }
 
 function side(types: string[] | null) {
-  return types === null ? "Any type" : types.join(" or ")
+  return types === null ? "Any type" : types.length === 0 ? "(choose types)" : types.join(" or ")
 }
 
 /** "**Person** leads **Project**" and "Project led by Person"; null endpoints read "Any type". */

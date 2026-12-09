@@ -55,9 +55,12 @@ export function RelationshipTypesPage({ workspaceId }: { workspaceId: string }) 
     setArchived.mutate(
       { relationshipType: target, archive },
       {
-        onSuccess: () => toast.success(`${target.label} ${archive ? "archived" : "restored"}`),
+        onSuccess: () => {
+          toast.success(`${target.label} ${archive ? "archived" : "restored"}`)
+          setArchiving(null)
+        },
+        // Keep the confirmation open on error so the admin can retry or cancel.
         onError: (error) => toast.error(errorMessage(error)),
-        onSettled: () => setArchiving(null),
       },
     )
   }
