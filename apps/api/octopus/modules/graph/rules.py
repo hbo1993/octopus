@@ -26,6 +26,11 @@ adds the same context (``NULL`` is its own bucket) and overlap. ``global`` count
 they are still active claims. Unknown bounds are infinite, so they always overlap. A duplicate is
 the same type, the same (canonical) endpoints, the same context and overlapping validity.
 
+Lock order, everywhere: the relationship row ``FOR UPDATE`` (when the command targets one), then
+the node rows, then the advisory anchors. A rare deadlock against ``archive_node`` or
+``delete_node`` (which lock nodes first) is detected by PostgreSQL and surfaces as 409
+``version_conflict`` in ``dispatch()``.
+
 Archived relationship types are the caller's concern: create and an individual restore refuse
 them; the node-restore cascade and corrections do not (no new instance is made).
 """
@@ -152,13 +157,20 @@ async def lock_nodes(
     return found
 
 
+def anchor_key(ws: UUID | str, rt_id: UUID | str, kind: str, *ids: UUID | str) -> str:
+    """One advisory anchor key: ``pair`` (two node IDs, either order), ``src`` or ``tgt``."""
+    if kind == "pair":
+        low, high = sorted(str(i) for i in ids)
+        return f"{ws}:{rt_id}:{low}:{high}"
+    return f"{ws}:{rt_id}:{kind}:{ids[0]}"
+
+
 def _anchor_keys(ws: UUID, rt: RelTypeRules, c: Candidate) -> set[str]:
-    low, high = sorted((str(c.source_id), str(c.target_id)))
-    keys = {f"{ws}:{rt.id}:{low}:{high}"}
+    keys = {anchor_key(ws, rt.id, "pair", c.source_id, c.target_id)}
     if rt.max_per_source is not None:
-        keys.add(f"{ws}:{rt.id}:src:{c.source_id}")
+        keys.add(anchor_key(ws, rt.id, "src", c.source_id))
     if rt.max_per_target is not None:
-        keys.add(f"{ws}:{rt.id}:tgt:{c.target_id}")
+        keys.add(anchor_key(ws, rt.id, "tgt", c.target_id))
     return keys
 
 

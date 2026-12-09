@@ -242,10 +242,13 @@ test("M1.4: rules, validity and as-of, end vs delete, cardinality, associations 
   await page.getByRole("button", { name: "End relationship with Education Ontology" }).click()
   const endDialog = page.getByRole("dialog", { name: "End relationship" })
   await endDialog.getByLabel("End precision").selectOption("day")
-  await endDialog.getByLabel("End date").fill("2026-05-31")
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000) // UTC: the server's "today" is the UTC day
+  const endIso = yesterday.toISOString().slice(0, 10)
+  const endShown = `${yesterday.getUTCDate()} ${yesterday.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${yesterday.getUTCFullYear()}`
+  await endDialog.getByLabel("End date").fill(endIso)
   await endDialog.getByRole("button", { name: "End relationship" }).click()
   await expect(endDialog).toBeHidden()
-  await expect(eduRow.getByText("Mar 2026 → 31 May 2026", { exact: true })).toBeVisible()
+  await expect(eduRow.getByText(`Mar 2026 → ${endShown}`, { exact: true })).toBeVisible()
   await expect(eduRow.getByText("Ended", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "End relationship with Education Ontology" })).toHaveCount(0)
 

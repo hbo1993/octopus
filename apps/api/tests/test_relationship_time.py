@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -301,11 +300,10 @@ async def test_concurrent_double_end_exactly_one_wins(env: Env) -> None:
         _end(env, rel, {"date": "2026-07-31", "precision": "day"}, who="admin"),
     )
     codes = sorted(r.status_code for r in results)
-    assert codes[0] == 200 and codes[1] in (409, 422), [r.text for r in results]
+    # The loser blocks on the row's FOR UPDATE, then sees version 2 against its If-Match of 1.
+    assert codes == [200, 409], [r.text for r in results]
     loser = next(r for r in results if r.status_code != 200)
-    assert loser.json()["type"] == "version_conflict" or (
-        loser.json()["code"] == "relationship_already_ended"
-    )
+    assert loser.json()["type"] == "version_conflict", loser.text
     got = await env.client.get(f"{env.root}/relationships/{rel['id']}", headers=env.viewer.cookies)
     assert got.json()["version"] == rel["version"] + 1
 
@@ -349,7 +347,13 @@ async def test_ended_follows_the_utc_date_whatever_the_session_timezone(env: Env
     a, b = await env.node(person["key"], "Demo PM"), await env.node(person["key"], "Demo FDE A")
     c = await env.node(person["key"], "Demo SME")
     rt = await env.rel_type()
-    utc_today = datetime.now(UTC).date().isoformat()
+    from octopus.platform.db import workspace_session
+
+    async with workspace_session(uuid.UUID(env.ws), env.admin.user_id) as session:
+        # The database's own UTC day, read in one session: no midnight flake.
+        zone = (await session.execute(text("SELECT current_setting('TimeZone')"))).scalar_one()
+        assert zone == "UTC"
+        utc_today = (await session.execute(text("SELECT current_date"))).scalar_one().isoformat()
     today_rel = (await _create(env, rt["key"], a["id"], b["id"])).json()
     today_rel = (await _end(env, today_rel, {"date": utc_today, "precision": "day"})).json()
     yesterday = (await _create(env, rt["key"], a["id"], c["id"])).json()

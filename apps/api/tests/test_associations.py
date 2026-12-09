@@ -312,12 +312,38 @@ async def test_participant_routes_admin_only_and_isolated(
         {"role_key": "x", "label": "X", "relationship_type_id": r.json()["id"]},
     )
     assert r.status_code == 404, r.text
-    r = await env.client.patch(
-        f"{env.root}/node-types/{s.assignment['id']}/participants/{uuid.uuid4()}",
-        json={"label": "New"},
-        headers={**env.admin.headers, "If-Match": '"1"'},
+
+    async def patch_participant(type_id: str, participant_id: str) -> Any:
+        return await env.client.patch(
+            f"{env.root}/node-types/{type_id}/participants/{participant_id}",
+            json={"label": "New"},
+            headers={**env.admin.headers, "If-Match": '"1"'},
+        )
+
+    random_id = await patch_participant(s.assignment["id"], str(uuid.uuid4()))
+    assert random_id.status_code == 404, random_id.text
+    # A participant of another workspace.
+    r = await client.post(
+        f"{foreign_root}/relationship-types",
+        json={"label": "Foreign Link", "forward_label": "f", "inverse_label": "i"},
+        headers=foreign_admin.headers,
     )
-    assert r.status_code == 404, r.text
+    r = await client.post(
+        f"{foreign_root}/node-types/{foreign_type['id']}/participants",
+        json={"role_key": "x", "label": "X", "relationship_type_id": r.json()["id"]},
+        headers=foreign_admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    foreign_participant = await patch_participant(s.assignment["id"], r.json()["id"])
+    assert foreign_participant.status_code == 404, foreign_participant.text
+    assert foreign_participant.json() == random_id.json()
+    # A participant of this workspace, addressed through another node type.
+    other = await env.admin_post(
+        "/node-types", {"label": "Other Assignment", "is_association": True}
+    )
+    mismatched = await patch_participant(other["id"], created["id"])
+    assert mismatched.status_code == 404, mismatched.text
+    assert mismatched.json() == random_id.json()
 
 
 # --- create with participants ---------------------------------------------------------------

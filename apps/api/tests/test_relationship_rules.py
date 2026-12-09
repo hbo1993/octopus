@@ -9,8 +9,9 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from octopus.modules.graph.rules import anchor_key
 from tests.conftest import create_test_session
-from tests.helpers import Env, OwnerDB, anchor_key, race_on_anchor
+from tests.helpers import Env, OwnerDB, race_on_anchor
 from tests.test_cp3_hardening import _foreign_ws  # pyright: ignore[reportPrivateUsage]
 from tests.test_workspaces import create_ws
 
@@ -396,3 +397,27 @@ async def test_concurrent_reject_overlapping_one_wins(env: Env, owner_db: OwnerD
             x for x in await env.node_rels(s.fde) if x["relationship_type"]["id"] == rel_type["id"]
         ]
         assert len(rels) == 1
+
+
+async def test_concurrent_symmetric_reverse_direction_one_wins(env: Env, owner_db: OwnerDB) -> None:
+    """b to a is created while a to b is committed: the pair key is direction-free."""
+    s = await Scene(env).build()
+    sym = await env.rel_type(
+        "Peer",
+        forward_label="peer of",
+        inverse_label="peer of",
+        is_symmetric=True,
+        duplicate_policy="reject_overlapping",
+    )
+    a, b = sorted((s.fde, s.pm))
+    r, other = await race_on_anchor(
+        owner_db,
+        env.ws,
+        env.admin.user_id,
+        anchor_key(env.ws, sym["id"], "pair", b, a),
+        lambda: _create(env, sym, b, a),
+        {"rt": sym["id"], "s": a, "t": b},
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "duplicate_relationship"
+    assert r.json()["conflicting_ids"] == [str(other)]

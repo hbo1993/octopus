@@ -107,7 +107,7 @@ async def test_scenario_fde_assignment_reporting_employment(env: Env) -> None:
     r = await env.client.get(
         f"{env.root}/nodes",
         params={"type": "person", "q": "Demo FDE A"},
-        headers=env.viewer.cookies,
+        headers=env.viewer.headers,
     )
     assert r.status_code == 200, r.text
     assert [n["id"] for n in r.json()["items"]] == [fde["id"]]

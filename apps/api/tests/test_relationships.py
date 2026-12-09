@@ -6,8 +6,9 @@ import uuid
 import pytest
 from httpx import AsyncClient
 
+from octopus.modules.graph.rules import anchor_key
 from tests.conftest import create_test_session
-from tests.helpers import Env, OwnerDB, anchor_key, race_on_anchor
+from tests.helpers import Env, OwnerDB, race_on_anchor
 from tests.test_workspaces import create_ws
 
 

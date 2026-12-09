@@ -207,8 +207,11 @@ class Env:
         return r.json()
 
 
+# pg_advisory_xact_lock(bigint) is reported as classid = high 32 bits, objid = low 32 bits.
 ADVISORY_WAITERS_SQL = (
-    "SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+    "SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+    "AND objsubid = 1 AND classid::bigint = ((hashtextextended(:k, 0) >> 32) & 4294967295) "
+    "AND objid::bigint = (hashtextextended(:k, 0) & 4294967295)"
 )
 INSERT_RELATIONSHIP_SQL = (
     "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, target_id, "
@@ -219,11 +222,11 @@ INSERT_RELATIONSHIP_SQL = (
 WAIT_SECONDS = 5.0
 
 
-async def wait_for_advisory_waiter(owner_db: OwnerDB) -> None:
-    """Until some transaction waits on an advisory lock; fails the test after WAIT_SECONDS."""
+async def wait_for_advisory_waiter(owner_db: OwnerDB, key: str) -> None:
+    """Until some transaction waits on the advisory lock of ``key``; fails after WAIT_SECONDS."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + WAIT_SECONDS
-    while (await owner_db.fetch(ADVISORY_WAITERS_SQL))[0]["n"] == 0:
+    while (await owner_db.fetch(ADVISORY_WAITERS_SQL, {"k": key}))[0]["n"] == 0:
         if loop.time() > deadline:
             raise AssertionError("the command never waited on the anchor's advisory lock")
         await asyncio.sleep(0.02)
@@ -252,7 +255,7 @@ async def race_on_anchor(
         )
         task = asyncio.ensure_future(start())
         try:
-            await wait_for_advisory_waiter(owner_db)
+            await wait_for_advisory_waiter(owner_db, key)
         except AssertionError:
             await task
             raise
@@ -261,11 +264,3 @@ async def race_on_anchor(
             {"ws": uuid.UUID(ws), "id": rel_id, "u": user, **conflicting},
         )
     return await asyncio.wait_for(task, 10), rel_id
-
-
-def anchor_key(ws: str, rel_type_id: str, kind: str, *ids: str) -> str:
-    """``pair`` (two node IDs, either order), ``src`` or ``tgt`` (one node ID)."""
-    if kind == "pair":
-        low, high = sorted(ids)
-        return f"{ws}:{rel_type_id}:{low}:{high}"
-    return f"{ws}:{rel_type_id}:{kind}:{ids[0]}"
