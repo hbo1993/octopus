@@ -29,7 +29,8 @@ import { renderedCounts, toCanvasElements, toShape } from "./styleMap"
 
 /**
  * Dev-only canvas benchmark page (UI_DESIGN §5). Renders a synthetic fixture through GraphCanvas and
- * exposes `window.__octopusBench` for the Playwright runner. Registered only when import.meta.env.DEV,
+ * exposes `window.__octopusBench` for the Playwright runner. Routed only when import.meta.env.DEV (or built
+ * on its own from bench.html with vite.bench.config.ts, mode "bench"),
  * so neither this module nor the fixtures reach the production build. All edits (connect, new node,
  * live stream) change in-memory synthetic elements only.
  */

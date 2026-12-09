@@ -60,7 +60,8 @@ declare global {
 
 /** Expose the hooks on `window` (dev only). Returns an uninstaller. */
 export function installBenchHooks(api: OctopusBench): () => void {
-  if (!import.meta.env.DEV) return () => {}
+  // Dev server, or the production-like bench build (vite.bench.config.ts, mode "bench"). Never the app build.
+  if (!import.meta.env.DEV && import.meta.env.MODE !== "bench") return () => {}
   window.__octopusBench = api
   return () => {
     if (window.__octopusBench === api) delete window.__octopusBench

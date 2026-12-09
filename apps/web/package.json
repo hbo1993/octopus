@@ -14,7 +14,10 @@
     "gen:api": "openapi-typescript ../api/openapi.json -o src/api/schema.d.ts",
     "e2e": "playwright test",
     "bench:generate": "node bench/generate.ts",
-    "bench:icons": "node bench/graphIcons.ts"
+    "bench:icons": "node bench/graphIcons.ts",
+    "bench:build": "vite build --config vite.bench.config.ts",
+    "bench:run": "node bench/run.ts",
+    "bench:csp": "node bench/csp-preview.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
