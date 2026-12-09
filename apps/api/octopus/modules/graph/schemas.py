@@ -131,7 +131,9 @@ class PropertyValueOut(BaseModel):
     )
 
 
-class NodeSummary(BaseModel):
+class _NodeFields(BaseModel):
+    """Fields shared by list summaries and full nodes (``properties`` differs between them)."""
+
     id: UUID
     type: TypeRef
     display_name: str
@@ -149,6 +151,9 @@ class NodeSummary(BaseModel):
     )
     updated_at: datetime
     version: int
+
+
+class NodeSummary(_NodeFields):
     properties: dict[str, PropertyValueOut] | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -164,10 +169,10 @@ class NodePage(BaseModel):
     next_cursor: str | None
 
 
-class NodeOut(NodeSummary):
+class NodeOut(_NodeFields):
     claim: ClaimOut
     # Required here (always present on a full node); optional on list summaries.
-    properties: dict[str, PropertyValueOut]  # pyright: ignore[reportGeneralTypeIssues, reportIncompatibleVariableOverride]
+    properties: dict[str, PropertyValueOut]
     missing_required: list[str] = Field(
         description=(
             "Required property keys without an answer (unknown), in display order; empty when "

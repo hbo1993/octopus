@@ -1207,8 +1207,8 @@
           "distribution",
           "updated_at",
           "version",
-          "properties",
           "claim",
+          "properties",
           "missing_required",
           "aliases",
           "created_at"
