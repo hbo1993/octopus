@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { Skeleton } from "@/components/ui/skeleton"
 
-import { graphHref, useNodeRelationships, useSetRelationshipArchived, type NodeRelationship } from "./api"
+import { useNodeRelationships, useSetRelationshipArchived, type NodeRelationship } from "./api"
 import { ConnectDialog } from "./ConnectDialog"
 import { TypeChip } from "./TypeChip"
 
@@ -117,14 +117,15 @@ export function RelationshipsSection({
                     </Link>
                     <span className="text-xs text-muted-foreground">{r.other.type.label}</span>
                     <span className="ml-auto flex items-center gap-1">
-                      {/* Plain anchor: the graph route is added with the graph view. */}
-                      <a
-                        href={graphHref(workspaceId, r.other.id)}
+                      <Link
+                        to="/w/$workspaceId/graph"
+                        params={{ workspaceId }}
+                        search={{ focus: r.other.id }}
                         aria-label={`Open ${r.other.display_name} in graph`}
                         className="rounded px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       >
                         Open in graph
-                      </a>
+                      </Link>
                       {editable ? (
                         <Button
                           size="sm"

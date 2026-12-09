@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label"
 import { useNodes } from "@/features/entities/api"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 
-import { relationshipErrorCode, relationshipErrorCopy, useCreateRelationship } from "./api"
+import { relationshipErrorCode, relationshipErrorCopy, useCreateRelationship, type Relationship } from "./api"
 import { relationshipChoices, type Choice } from "./relationshipChoices"
 import { TypeChip } from "./TypeChip"
 
@@ -35,24 +35,34 @@ export function Sentence({ sentence }: { sentence: Choice["sentence"] }) {
   )
 }
 
+/** The fields the dialog needs from either endpoint (a NodeSummary or a graph node both fit). */
+export interface ConnectEndpoint {
+  id: string
+  display_name: string
+  type: Pick<NodeSummary["type"], "id" | "label">
+}
+
 export function ConnectDialog({
   workspaceId,
   from,
   to,
   open,
   onOpenChange,
+  onCreated,
 }: {
   workspaceId: string
-  from: NodeSummary
+  from: ConnectEndpoint
   /** Optional preset target; skips the search step. */
-  to?: NodeSummary
+  to?: ConnectEndpoint
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Called with the recorded relationship (e.g. the graph adds the edge in place). */
+  onCreated?: (relationship: Relationship) => void
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
-        <ConnectForm workspaceId={workspaceId} from={from} preset={to ?? null} close={() => onOpenChange(false)} />
+        <ConnectForm workspaceId={workspaceId} from={from} preset={to ?? null} close={() => onOpenChange(false)} onCreated={onCreated} />
       </DialogContent>
     </Dialog>
   )
@@ -63,17 +73,19 @@ function ConnectForm({
   from,
   preset,
   close,
+  onCreated,
 }: {
   workspaceId: string
-  from: NodeSummary
-  preset: NodeSummary | null
+  from: ConnectEndpoint
+  preset: ConnectEndpoint | null
   close: () => void
+  onCreated?: (relationship: Relationship) => void
 }) {
   const relTypes = useRelationshipTypes(workspaceId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const create = useCreateRelationship(workspaceId)
   const [search, setSearch] = useState("")
-  const [target, setTarget] = useState<NodeSummary | null>(preset)
+  const [target, setTarget] = useState<ConnectEndpoint | null>(preset)
   const [chosen, setChosen] = useState<string | null>(null)
   const q = useDebounced(search, SEARCH_DEBOUNCE_MS)
   const results = useNodes(workspaceId, { type: null, q, includeArchived: false }, { enabled: !preset && !target && q.trim().length > 0 })
@@ -101,8 +113,9 @@ function ConnectForm({
     create.mutate(
       { relationship_type_key: selected.typeKey, source_id: selected.sourceId, target_id: selected.targetId },
       {
-        onSuccess: () => {
+        onSuccess: (relationship) => {
           toast.success("Relationship recorded")
+          onCreated?.(relationship)
           close()
         },
       },

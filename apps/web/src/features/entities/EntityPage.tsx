@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { Archive, ArrowLeft, Pencil, RotateCcw } from "lucide-react"
+import { Archive, ArrowLeft, Network, Pencil, RotateCcw } from "lucide-react"
 import { useId, useMemo, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
@@ -188,16 +188,25 @@ function EntityView({
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
         </div>
-        {canEdit && !editing ? (
+        {!editing ? (
           <div className="flex shrink-0 gap-2">
             {!archived ? (
+              <Button asChild size="sm" variant="outline">
+                <Link to="/w/$workspaceId/graph" params={{ workspaceId }} search={{ focus: node.id }}>
+                  <Network aria-hidden /> Open in graph
+                </Link>
+              </Button>
+            ) : null}
+            {canEdit && !archived ? (
               <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
                 <Pencil aria-hidden /> Edit
               </Button>
             ) : null}
-            <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
-              {archived ? <RotateCcw aria-hidden /> : <Archive aria-hidden />} {archived ? "Restore" : "Archive"}
-            </Button>
+            {canEdit ? (
+              <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
+                {archived ? <RotateCcw aria-hidden /> : <Archive aria-hidden />} {archived ? "Restore" : "Archive"}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </header>

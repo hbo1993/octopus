@@ -1,0 +1,558 @@
+import { useQueryClient } from "@tanstack/react-query"
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { Crosshair, Expand, LayoutGrid, List, Maximize2, Plus, Spline } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+
+import { errorMessage, isApiError } from "@/api/problem"
+import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { useRelationshipTypes } from "@/features/ontology/api"
+import { ConnectDialog, type ConnectEndpoint } from "@/features/relationships/ConnectDialog"
+import { relationshipChoices } from "@/features/relationships/relationshipChoices"
+import type { Relationship } from "@/features/relationships/api"
+import { TypeChip } from "@/features/relationships/TypeChip"
+import { useWorkspace } from "@/features/workspaces/api"
+import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
+import { clearOtherWorkspacePositions, loadPositions, savePositions, type Positions } from "@/graph/positions"
+import type { GraphLayout } from "@/graph/types"
+import { cn } from "@/lib/utils"
+
+import { AccessibleList } from "./AccessibleList"
+import {
+  classifyGraphError,
+  graphKeys,
+  recentFocus,
+  useExpansions,
+  useNeighbourhood,
+  type NeighbourhoodEdge,
+  type NeighbourhoodNode,
+} from "./api"
+import { FocusPicker } from "./FocusPicker"
+import { GraphInspector } from "./GraphInspector"
+import { describeNode, incidentEdges, mergeView, toCanvasElements } from "./view"
+
+export type GraphDepth = 1 | 2
+
+const graphRouteApi = getRouteApi("/w/$workspaceId/graph")
+
+/** Route entry (lazy chunk): reads typed params/search and renders the page. */
+export function GraphRouteComponent() {
+  const { workspaceId } = graphRouteApi.useParams()
+  const { focus, depth } = graphRouteApi.useSearch()
+  return <GraphPage workspaceId={workspaceId} focus={focus} depth={depth ?? 1} />
+}
+
+function useGraphNavigate(workspaceId: string) {
+  const navigate = useNavigate()
+  return useCallback(
+    (search: { focus?: string; depth?: GraphDepth }) =>
+      void navigate({ to: "/w/$workspaceId/graph", params: { workspaceId }, search: { ...search, ...(search.depth === 2 ? {} : { depth: undefined }) } }),
+    [navigate, workspaceId],
+  )
+}
+
+export function GraphPage({ workspaceId, focus, depth }: { workspaceId: string; focus?: string; depth: GraphDepth }) {
+  const go = useGraphNavigate(workspaceId)
+  // Layout and recents belong to one workspace: drop other workspaces' session entries on entry/switch.
+  useEffect(() => {
+    clearOtherWorkspacePositions(workspaceId)
+    recentFocus.clearOthers(workspaceId)
+  }, [workspaceId])
+
+  if (!focus) return <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id })} />
+  return <GraphWorkspace key={`${focus}:${depth}`} workspaceId={workspaceId} focus={focus} depth={depth} />
+}
+
+function toEndpoint(n: NeighbourhoodNode): ConnectEndpoint {
+  return { id: n.id, display_name: n.display_name, type: { id: n.type.id, label: n.type.label } }
+}
+
+function edgeFromRelationship(rel: Relationship): NeighbourhoodEdge {
+  return {
+    id: rel.id,
+    type_key: rel.type.key,
+    source_id: rel.source.id,
+    target_id: rel.target.id,
+    label: rel.label_from_source,
+    inverse_label: rel.label_from_target,
+    is_symmetric: rel.type.is_symmetric,
+  }
+}
+
+function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; focus: string; depth: GraphDepth }) {
+  const go = useGraphNavigate(workspaceId)
+  const queryClient = useQueryClient()
+  const workspace = useWorkspace(workspaceId)
+  const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
+  const relTypes = useRelationshipTypes(workspaceId)
+  const base = useNeighbourhood(workspaceId, focus, depth)
+
+  const [expanded, setExpanded] = useState<string[]>([])
+  const expansions = useExpansions(workspaceId, expanded)
+  const [extraEdges, setExtraEdges] = useState<NeighbourhoodEdge[]>([])
+  const expansionData = expansions.map((q) => q.data)
+  const expansionKey = expansions.map((q) => q.dataUpdatedAt).join(",")
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- expansionKey tracks expansion data identity
+  const view = useMemo(() => mergeView([base.data, ...expansionData], extraEdges), [base.data, expansionKey, extraEdges])
+  const elements = useMemo(() => toCanvasElements(view), [view])
+
+  const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
+  const [layout, setLayout] = useState<GraphLayout>(() =>
+    Object.keys(positions).length > 0 ? { strategy: "incremental" } : { strategy: "organic", runToken: 1 },
+  )
+  useEffect(() => {
+    savePositions(workspaceId, focus, positions)
+  }, [workspaceId, focus, positions])
+
+  const [selection, setSelection] = useState<string[]>([focus])
+  const [activeNodeId, setActiveNodeId] = useState(focus)
+  const [activeEdgeId, setActiveEdgeId] = useState<string | null>(null)
+  const [inspecting, setInspecting] = useState<string | null>(null)
+  const [listOpen, setListOpen] = useState(false)
+  const [connectMode, setConnectMode] = useState(false)
+  const [connecting, setConnecting] = useState<{ from: ConnectEndpoint; to?: ConnectEndpoint } | null>(null)
+  const [message, setMessage] = useState("")
+  const [expandTarget, setExpandTarget] = useState<string | null>(null)
+  const canvas = useRef<GraphCanvasHandle>(null)
+
+  useEffect(() => {
+    if (base.isSuccess) recentFocus.push(workspaceId, focus)
+  }, [base.isSuccess, workspaceId, focus])
+
+  // ⌥L toggles the accessible list anywhere on the page (not while typing).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.metaKey || event.ctrlKey || event.code !== "KeyL") return
+      const el = event.target
+      if (el instanceof Element && el.closest("input, textarea, select, [contenteditable='true']")) return
+      event.preventDefault()
+      setListOpen((open) => !open)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
+  const nodeName = (id: string) => view.nodes.get(id)?.display_name ?? "this entity"
+  const selectedNodes = selection.filter((id) => view.nodes.has(id))
+  const target = selectedNodes[selectedNodes.length - 1] ?? (view.nodes.has(activeNodeId) ? activeNodeId : focus)
+
+  const select = (ids: string[]) => {
+    setSelection(ids)
+    setActiveEdgeId(null)
+    const last = [...ids].reverse().find((id) => view.nodes.has(id))
+    if (last) {
+      setActiveNodeId(last)
+      setMessage(describeNode(view, last, true))
+      if (inspecting) setInspecting(last)
+    } else if (ids.length === 0) {
+      setMessage("Selection cleared")
+    }
+  }
+
+  const expand = (id: string) => {
+    setExpandTarget(id)
+    if ((id === focus && depth === 1) || expanded.includes(id)) {
+      setMessage(`${nodeName(id)}: neighbours already shown`)
+      return
+    }
+    setMessage("")
+    setExpanded((prev) => [...prev, id])
+    setLayout((l) => ({ ...l, strategy: "incremental" }))
+  }
+
+  const refocus = (id: string) => {
+    if (id === focus) {
+      canvas.current?.center(id)
+      return
+    }
+    go({ focus: id, depth })
+  }
+
+  const openConnect = (fromId: string, toId?: string) => {
+    if (!canEdit) {
+      setMessage("View only: adding relationships needs editor access")
+      return
+    }
+    const from = view.nodes.get(fromId)
+    if (!from) return
+    const to = toId ? view.nodes.get(toId) : undefined
+    setConnecting({ from: toEndpoint(from), ...(to ? { to: toEndpoint(to) } : {}) })
+  }
+
+  const onCreated = (rel: Relationship) => {
+    // Add in place now; refresh in the background. Positions are untouched, so no re-layout.
+    setExtraEdges((prev) => [...prev, edgeFromRelationship(rel)])
+    void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+    setMessage(`Relationship recorded: ${rel.source.display_name} ${rel.label_from_source} ${rel.target.display_name}`)
+  }
+
+  const onKeyCommand = (command: KeyCommand) => {
+    switch (command) {
+      case "expand":
+        return expand(target)
+      case "focus":
+        return refocus(target)
+      case "connect":
+        return openConnect(selectedNodes.length >= 2 ? selectedNodes[0] : target, selectedNodes.length >= 2 ? selectedNodes[1] : undefined)
+      case "open": {
+        if (activeEdgeId) {
+          const edge = view.edges.get(activeEdgeId)
+          if (edge) select([edge.source_id === activeNodeId ? edge.target_id : edge.source_id])
+          return
+        }
+        setInspecting(activeNodeId)
+        return
+      }
+      case "nextEdge":
+      case "prevEdge": {
+        const incidents = incidentEdges(view, activeNodeId)
+        if (incidents.length === 0) {
+          setMessage(`${nodeName(activeNodeId)} has no relationships in view`)
+          return
+        }
+        const current = incidents.findIndex((i) => i.edge.id === activeEdgeId)
+        const step = command === "nextEdge" ? 1 : -1
+        const next = current === -1 ? (step === 1 ? 0 : incidents.length - 1) : (current + step + incidents.length) % incidents.length
+        const item = incidents[next]
+        setActiveEdgeId(item.edge.id)
+        setMessage(`${item.label} ${item.other.display_name}, ${next + 1} of ${incidents.length}`)
+        return
+      }
+      case "toggleSelect": {
+        const next = selection.includes(activeNodeId) ? selection.filter((id) => id !== activeNodeId) : [...selection, activeNodeId]
+        setSelection(next)
+        setMessage(describeNode(view, activeNodeId, next.includes(activeNodeId)))
+        return
+      }
+      case "clear":
+        select([])
+        return
+    }
+  }
+
+  const canConnect = useCallback(
+    (sourceId: string, targetId: string) => {
+      const s = view.nodes.get(sourceId)
+      const t = view.nodes.get(targetId)
+      if (!s || !t) return false
+      return relationshipChoices({ nodeTypeId: s.type.id, id: s.id }, { nodeTypeId: t.type.id, id: t.id }, relTypes.data ?? []).length > 0
+    },
+    [view, relTypes.data],
+  )
+
+  if (base.isPending) return <PageSkeleton />
+  if (base.isError) return <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
+
+  const focusNode = view.nodes.get(focus)
+  const focusName = focusNode?.display_name ?? "Entity"
+  const legend = [...new Map([...view.nodes.values()].map((n) => [n.type.id, n.type])).values()].sort((a, b) => a.label.localeCompare(b.label))
+
+  // Derived live-region text for expansions (no state sync needed).
+  let live = message
+  const expandIndex = expandTarget ? expanded.indexOf(expandTarget) : -1
+  const expandQuery = expandIndex >= 0 ? expansions[expandIndex] : undefined
+  if (!message && expandTarget && expandQuery) {
+    live = expandQuery.isPending
+      ? `Loading neighbours of ${nodeName(expandTarget)}…`
+      : expandQuery.isError
+        ? `Couldn't expand ${nodeName(expandTarget)}`
+        : `Expanded ${nodeName(expandTarget)}. ${view.nodes.size} entities in view.`
+  }
+  if (!live) live = `Graph of ${focusName}: ${view.nodes.size} entities, ${view.edges.size} relationships.`
+
+  const failed = expanded.flatMap((id, i) => (expansions[i]?.isError ? [{ id, error: expansions[i].error }] : []))
+  const truncatedExpansions = expanded.flatMap((id, i) => {
+    const d = expansions[i]?.data
+    return d?.truncated ? [{ id, shown: d.nodes.length, total: d.total_nodes }] : []
+  })
+  const isolated = view.edges.size === 0
+
+  const toolbarButton = "h-8"
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
+        <h1 className="mr-2 flex min-w-0 items-center gap-2 text-base font-bold">
+          <span className="eyebrow text-fg-faint">Graph</span>
+          <span className="truncate">{focusName}</span>
+        </h1>
+        <div role="group" aria-label="Depth" className="flex rounded-full border p-0.5">
+          {([1, 2] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={depth === d}
+              onClick={() => d !== depth && go({ focus, depth: d })}
+              className={cn(
+                "h-7 rounded-full px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                depth === d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              Depth {d}
+            </button>
+          ))}
+        </div>
+        <Button size="sm" variant="outline" className={toolbarButton} onClick={() => expand(target)} aria-keyshortcuts="E">
+          <Expand aria-hidden /> Expand
+        </Button>
+        <Button size="sm" variant="outline" className={toolbarButton} onClick={() => refocus(target)} aria-keyshortcuts="F">
+          <Crosshair aria-hidden /> Focus
+        </Button>
+        <Button size="sm" variant="outline" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
+          <Maximize2 aria-hidden /> Fit
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className={toolbarButton}
+          onClick={() => setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1 }))}
+        >
+          <LayoutGrid aria-hidden /> Re-layout
+        </Button>
+        {canEdit ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              className={toolbarButton}
+              aria-keyshortcuts="C"
+              onClick={() =>
+                openConnect(selectedNodes.length >= 2 ? selectedNodes[0] : target, selectedNodes.length >= 2 ? selectedNodes[1] : undefined)
+              }
+            >
+              <Plus aria-hidden /> Connect…
+            </Button>
+            <Button
+              size="sm"
+              variant={connectMode ? "default" : "outline"}
+              className={toolbarButton}
+              aria-pressed={connectMode}
+              onClick={() => setConnectMode((on) => !on)}
+            >
+              <Spline aria-hidden /> Drag to connect
+            </Button>
+          </>
+        ) : null}
+        <Button
+          size="sm"
+          variant={listOpen ? "default" : "outline"}
+          className={cn(toolbarButton, "ml-auto")}
+          aria-pressed={listOpen}
+          aria-keyshortcuts="Alt+L"
+          onClick={() => setListOpen((open) => !open)}
+        >
+          <List aria-hidden /> List
+        </Button>
+      </div>
+
+      {base.data.truncated ? (
+        <Notice>
+          Showing {base.data.nodes.length} of {base.data.total_nodes} — refine filters or{" "}
+          <Link to="/w/$workspaceId/entities" params={{ workspaceId }} className="underline underline-offset-2">
+            open the table
+          </Link>
+          .
+        </Notice>
+      ) : null}
+      {truncatedExpansions.map((t) => (
+        <Notice key={t.id}>
+          Showing {t.shown} of {t.total} around {nodeName(t.id)} — refine filters or{" "}
+          <Link to="/w/$workspaceId/entities" params={{ workspaceId }} className="underline underline-offset-2">
+            open the table
+          </Link>
+          .
+        </Notice>
+      ))}
+      {view.capped ? <Notice>This view reached {view.nodes.size} entities. Refocus on an entity to explore further.</Notice> : null}
+      {failed.length > 0 ? (
+        <Alert variant="destructive" role="alert" className="rounded-none border-x-0 border-t-0">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            {failed.map((f) => (
+              <span key={f.id}>
+                Couldn't expand {nodeName(f.id)}: {graphErrorCopy(f.error)}
+              </span>
+            ))}
+            <Button size="sm" variant="outline" onClick={() => setExpanded((prev) => prev.filter((id) => !failed.some((f) => f.id === id)))}>
+              Dismiss
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="flex min-h-0 flex-1">
+        <aside aria-label="Legend" className="hidden w-44 shrink-0 flex-col gap-2 overflow-y-auto border-r bg-card p-3 text-xs md:flex">
+          <span className="eyebrow text-fg-faint">Legend</span>
+          <ul className="flex flex-col gap-1.5">
+            {legend.map((t) => (
+              <li key={t.id} className="flex items-center gap-2">
+                {/* Same fallback as the canvas (Unit8 accent) so the legend decodes uncoloured types. */}
+                <TypeChip label={t.label} color={t.color ?? "var(--ink)"} />
+                {t.label}
+              </li>
+            ))}
+          </ul>
+          <span className="mt-2 text-muted-foreground">Dashed outline: incomplete. Dark ring: pinned (drag to pin).</span>
+          <span className="mt-2 text-muted-foreground">
+            Keys: arrows move · ] [ relationships · Enter details · E expand · F focus{canEdit ? " · C connect" : ""} · 0 fit · ⌥L list
+          </span>
+        </aside>
+
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <GraphCanvas
+            ref={canvas}
+            label={`Graph of ${focusName}. Arrow keys move between entities; press Enter for details.`}
+            className="bg-background"
+            elements={elements}
+            positions={positions}
+            layout={layout}
+            selection={selection}
+            activeId={activeEdgeId ?? activeNodeId}
+            interaction={{ connect: canEdit, dragPin: true, connectMode: canEdit && connectMode, canConnect }}
+            on={{
+              select,
+              activate: (id) => setInspecting(id),
+              connectRequest: (s, t) => openConnect(s, t),
+              positionsChanged: (delta) => setPositions((prev) => ({ ...prev, ...delta })),
+              expandRequest: expand,
+              keyCommand: onKeyCommand,
+            }}
+          />
+          {isolated ? (
+            <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
+              No relationships recorded for {focusName} yet.{canEdit ? " Use Connect to add one." : ""}
+            </p>
+          ) : null}
+        </div>
+
+        {inspecting && view.nodes.has(inspecting) ? (
+          <GraphInspector
+            workspaceId={workspaceId}
+            view={view}
+            nodeId={inspecting}
+            isFocus={inspecting === focus}
+            canEdit={canEdit}
+            onClose={() => setInspecting(null)}
+            onSelect={(id) => select([id])}
+            onExpand={expand}
+            onFocus={refocus}
+            onConnect={(id) => openConnect(id)}
+          />
+        ) : null}
+      </div>
+
+      {listOpen ? (
+        <AccessibleList
+          view={view}
+          focusId={focus}
+          selection={selection}
+          onSelect={(id) => select([id])}
+          onOpen={(id) => {
+            select([id])
+            setInspecting(id)
+          }}
+        />
+      ) : null}
+
+      <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="graph-live">
+        {live}
+      </div>
+
+      {connecting ? (
+        <ConnectDialog
+          workspaceId={workspaceId}
+          from={connecting.from}
+          to={connecting.to}
+          open
+          onOpenChange={(open) => {
+            if (!open) setConnecting(null)
+          }}
+          onCreated={onCreated}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="border-b bg-ink-soft px-4 py-1.5 text-sm">
+      {children}
+    </p>
+  )
+}
+
+const TIMEOUT_COPY = "This neighbourhood is too large to load in time — narrow the depth or filters."
+
+function graphErrorCopy(error: unknown) {
+  switch (classifyGraphError(error)) {
+    case "traversal_timeout":
+      return TIMEOUT_COPY
+    case "node_archived":
+      return "This entity is archived."
+    case "not_found":
+      return "This entity doesn't exist, or it isn't available to you."
+    case "unknown_relationship_type":
+      return "A relationship type in the filters no longer exists."
+    default:
+      return errorMessage(error)
+  }
+}
+
+function GraphLoadError({
+  workspaceId,
+  focus,
+  depth,
+  error,
+  retry,
+}: {
+  workspaceId: string
+  focus: string
+  depth: GraphDepth
+  error: unknown
+  retry: () => void
+}) {
+  const go = useGraphNavigate(workspaceId)
+  if (isApiError(error, "unauthenticated")) return <RedirectingState />
+  const kind = classifyGraphError(error)
+  if (kind === "other") return <ErrorState error={error} onRetry={retry} />
+  const title =
+    kind === "traversal_timeout"
+      ? "Too large to load"
+      : kind === "node_archived"
+        ? "This entity is archived"
+        : kind === "not_found"
+          ? "Not found"
+          : "Filters need updating"
+  return (
+    <section role="alert" aria-labelledby="graph-error-title" className="mx-auto flex max-w-md flex-col items-start gap-3 px-6 py-16">
+      <h1 id="graph-error-title" className="text-xl font-bold tracking-tight">
+        {title}
+      </h1>
+      <p className="text-sm text-muted-foreground">
+        {kind === "node_archived" ? "Archived entities aren't shown in the graph. Restore it from its entity page to explore its relationships." : graphErrorCopy(error)}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {kind === "node_archived" ? (
+          <Button asChild size="sm">
+            <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId: focus }}>
+              Open entity page
+            </Link>
+          </Button>
+        ) : null}
+        {kind === "traversal_timeout" && depth === 2 ? (
+          <Button size="sm" onClick={() => go({ focus, depth: 1 })}>
+            Show depth 1
+          </Button>
+        ) : null}
+        {kind === "traversal_timeout" ? (
+          <Button size="sm" variant="outline" onClick={retry}>
+            Try again
+          </Button>
+        ) : null}
+        <Button size="sm" variant="outline" onClick={() => go({})}>
+          Choose another starting point
+        </Button>
+      </div>
+    </section>
+  )
+}

@@ -93,7 +93,3 @@ export function relationshipErrorCopy(error: unknown): string | null {
 export function relationshipErrorCode(error: unknown): string | null {
   return isApiError(error, "validation_failed") ? (error.code ?? error.fieldErrors[0]?.code ?? null) : null
 }
-
-export function graphHref(workspaceId: string, focusId: string) {
-  return `/w/${workspaceId}/graph?focus=${focusId}`
-}

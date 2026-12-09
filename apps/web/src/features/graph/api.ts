@@ -1,0 +1,109 @@
+import { useQueries, useQuery } from "@tanstack/react-query"
+
+import { api, unwrap } from "@/api/client"
+import { ApiError, isApiError } from "@/api/problem"
+import type { components } from "@/api/schema"
+import { entityKeys } from "@/features/entities/api"
+import { workspaceKeys } from "@/features/workspaces/api"
+
+export type Neighbourhood = components["schemas"]["Neighbourhood"]
+export type NeighbourhoodNode = components["schemas"]["NeighbourhoodNode"]
+export type NeighbourhoodEdge = components["schemas"]["NeighbourhoodEdge"]
+
+/** Server cap on visible nodes for one neighbourhood request (UI_DESIGN §3b). */
+export const NODE_LIMIT = 300
+
+export const graphKeys = {
+  all: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "graph"] as const,
+  neighbourhood: (workspaceId: string, focus: string, depth: 1 | 2) =>
+    [...graphKeys.all(workspaceId), "neighbourhood", { focus, depth, limit: NODE_LIMIT }] as const,
+}
+
+function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2) {
+  return {
+    queryKey: graphKeys.neighbourhood(workspaceId, focus, depth),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/graph/neighbourhood", {
+          params: { path: { workspace_id: workspaceId }, query: { focus, depth, limit: NODE_LIMIT } },
+        }),
+      ),
+    staleTime: 15_000,
+    retry: (count: number, error: unknown) => !isApiError(error) && count < 1,
+  }
+}
+
+export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 2) {
+  return useQuery(neighbourhoodQuery(workspaceId, focus, depth))
+}
+
+/** Depth-1 neighbourhoods of expanded nodes, merged into the view by the page. */
+export function useExpansions(workspaceId: string, nodeIds: string[]) {
+  return useQueries({ queries: nodeIds.map((id) => neighbourhoodQuery(workspaceId, id, 1)) })
+}
+
+export type GraphLoadError = "not_found" | "node_archived" | "unknown_relationship_type" | "traversal_timeout" | "other"
+
+export function classifyGraphError(error: unknown): GraphLoadError {
+  if (!(error instanceof ApiError)) return "other"
+  if (error.type === "not_found") return "not_found"
+  if (error.status === 503) return "traversal_timeout"
+  const code = error.code ?? error.fieldErrors[0]?.code ?? null
+  if (code === "node_archived") return "node_archived"
+  if (code === "unknown_relationship_type") return "unknown_relationship_type"
+  return "other"
+}
+
+/** Recently focused entity ids per workspace (ids only — no record content in browser storage). */
+const RECENT_PREFIX = "octopus.graph.recent:"
+const RECENT_MAX = 6
+
+export const recentFocus = {
+  get(workspaceId: string): string[] {
+    try {
+      const raw = window.sessionStorage.getItem(RECENT_PREFIX + workspaceId)
+      const parsed: unknown = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string").slice(0, RECENT_MAX) : []
+    } catch {
+      return []
+    }
+  },
+  push(workspaceId: string, nodeId: string) {
+    try {
+      const next = [nodeId, ...recentFocus.get(workspaceId).filter((id) => id !== nodeId)].slice(0, RECENT_MAX)
+      window.sessionStorage.setItem(RECENT_PREFIX + workspaceId, JSON.stringify(next))
+    } catch {
+      /* storage unavailable */
+    }
+  },
+  clearOthers(workspaceId: string) {
+    try {
+      const store = window.sessionStorage
+      const stale: string[] = []
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i)
+        if (key?.startsWith(RECENT_PREFIX) && key !== RECENT_PREFIX + workspaceId) stale.push(key)
+      }
+      for (const key of stale) store.removeItem(key)
+    } catch {
+      /* storage unavailable */
+    }
+  },
+}
+
+/** Resolve recent ids to current names via the API; ids that are gone or foreign simply drop out. */
+export function useRecentFocusNodes(workspaceId: string, ids: string[]) {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: entityKeys.detail(workspaceId, id),
+      queryFn: () =>
+        unwrap(
+          api.GET("/api/v1/workspaces/{workspace_id}/nodes/{node_id}", {
+            params: { path: { workspace_id: workspaceId, node_id: id } },
+          }),
+        ),
+      staleTime: 15_000,
+      retry: false,
+    })),
+  })
+}

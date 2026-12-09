@@ -3,6 +3,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
 } from "@tanstack/react-router"
@@ -17,7 +18,7 @@ import { EntityPage } from "@/features/entities/EntityPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
 import { WorkspaceHome } from "@/features/home/WorkspaceHome"
-import { lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
+import { isUuid, lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
 import { WorkspacesPage } from "@/features/workspaces/WorkspacesPage"
 
 interface RouterContext {
@@ -119,6 +120,22 @@ const entityRoute = createRoute({
   },
 })
 
+export interface GraphSearch {
+  focus?: string
+  depth?: 1 | 2
+}
+
+/** Focused graph (lazy chunk: the graph library stays out of the main bundle). */
+const graphRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "graph",
+  validateSearch: (search: Record<string, unknown>): GraphSearch => ({
+    ...(typeof search.focus === "string" && isUuid(search.focus) ? { focus: search.focus } : {}),
+    ...(search.depth === 2 || search.depth === "2" ? { depth: 2 as const } : {}),
+  }),
+  component: lazyRouteComponent(() => import("@/features/graph/GraphPage"), "GraphRouteComponent"),
+})
+
 const adminRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "admin",
@@ -176,6 +193,7 @@ export const routeTree = rootRoute.addChildren([
     homeRoute,
     entitiesRoute,
     entityRoute,
+    graphRoute,
     adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, relationshipTypesRoute, auditRoute]),
   ]),
 ])
