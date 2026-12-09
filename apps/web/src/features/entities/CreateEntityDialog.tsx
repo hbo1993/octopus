@@ -55,7 +55,14 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     () => [...(nodeType?.properties ?? [])].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
     [nodeType],
   )
-  const server = mapFieldErrors(create.error)
+  const [touched, setTouched] = useState<Set<string>>(new Set())
+  const touch = (k: string) => setTouched((prev) => (prev.has(k) ? prev : new Set(prev).add(k)))
+  const mapped = mapFieldErrors(create.error)
+  const server = {
+    ...mapped,
+    displayName: touched.has("name") ? undefined : mapped.displayName,
+    properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
+  }
 
   const trimmed = displayName.trim()
   const nameError =
@@ -73,6 +80,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
+    setTouched(new Set())
     create.reset()
     if (!nodeType || !trimmed || trimmed.length > DISPLAY_NAME_MAX) return
     if (defs.some((d) => validateDraft(d, drafts[d.key] ?? null))) return
@@ -141,7 +149,10 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
             <Input
               id={nameId}
               value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
+              onChange={(e) => {
+                touch("name")
+                setDisplayName(e.target.value)
+              }}
               aria-required
               aria-invalid={nameError ? true : undefined}
               aria-describedby={nameError ? nameErrorId : undefined}
@@ -163,7 +174,10 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                     key={def.id}
                     def={def}
                     draft={drafts[def.key] ?? null}
-                    onChange={(d) => setDrafts((prev) => ({ ...prev, [def.key]: d }))}
+                    onChange={(d) => {
+                      touch(`p:${def.key}`)
+                      setDrafts((prev) => ({ ...prev, [def.key]: d }))
+                    }}
                     error={fieldError(def.key, drafts[def.key] ?? null)}
                     showError={submitted}
                   />

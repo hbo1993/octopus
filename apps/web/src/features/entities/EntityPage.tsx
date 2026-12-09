@@ -90,7 +90,15 @@ function EntityView({
   }
   const archived = node.lifecycle === "archived"
   const missing = useMemo(() => missingRequired(defs, node.properties), [defs, node.properties])
-  const server = mapFieldErrors(update.error)
+  /** Fields edited since the last submit; their server errors no longer apply. */
+  const [touched, setTouched] = useState<Set<string>>(new Set())
+  const touch = (k: string) => setTouched((prev) => (prev.has(k) ? prev : new Set(prev).add(k)))
+  const mapped = mapFieldErrors(update.error)
+  const server = {
+    ...mapped,
+    displayName: touched.has("name") ? undefined : mapped.displayName,
+    properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
+  }
 
   const draftFor = (def: PropertyDef): Draft => (def.key in edits ? edits[def.key] : draftFromServer(node.properties[def.key]))
   const trimmedName = (nameEdit ?? node.display_name).trim()
@@ -103,12 +111,14 @@ function EntityView({
     setEdits({})
     setNameEdit(null)
     setSubmitted(false)
+    setTouched(new Set())
     update.reset()
   }
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
+    setTouched(new Set())
     const changed = defs.filter((d) => d.key in edits && !sameDraft(edits[d.key], draftFromServer(node.properties[d.key])))
     if (!trimmedName || trimmedName.length > DISPLAY_NAME_MAX) {
       document.getElementById(nameId)?.focus()
@@ -202,7 +212,10 @@ function EntityView({
             <Input
               id={nameId}
               value={nameEdit ?? node.display_name}
-              onChange={(e) => setNameEdit(e.target.value)}
+              onChange={(e) => {
+                touch("name")
+                setNameEdit(e.target.value)
+              }}
               aria-required
               aria-invalid={nameError ? true : undefined}
               aria-describedby={nameError ? nameErrorId : undefined}
@@ -223,7 +236,10 @@ function EntityView({
                   def={def}
                   draft={draft}
                   stored={node.properties[def.key]}
-                  onChange={(d) => setEdits((prev) => ({ ...prev, [def.key]: d }))}
+                  onChange={(d) => {
+                    touch(`p:${def.key}`)
+                    setEdits((prev) => ({ ...prev, [def.key]: d }))
+                  }}
                   error={(def.key in edits ? validateDraft(def, draft) : undefined) ?? server.properties[def.key]}
                   showError={submitted}
                 />

@@ -247,12 +247,9 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
       {canEdit ? (
         <>
           <NodeTypeDialog workspaceId={workspaceId} open={creating} onOpenChange={setCreating} />
-          <NodeTypeDialog
-            workspaceId={workspaceId}
-            nodeType={editing ?? undefined}
-            open={editing !== null}
-            onOpenChange={(open) => !open && setEditing(null)}
-          />
+          {editing ? (
+            <NodeTypeDialog workspaceId={workspaceId} nodeType={editing} open onOpenChange={(open) => !open && setEditing(null)} />
+          ) : null}
           {addingTo ? (
             <PropertyDefDialog
               workspaceId={workspaceId}

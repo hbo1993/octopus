@@ -21,7 +21,16 @@ import { ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
 import { KEY_PATTERN, deriveKey } from "./datatypes"
 import { MutationAlert } from "./MutationAlert"
 
-const NODE_TYPE_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#64748b"]
+const NODE_TYPE_COLORS = [
+  { value: "#3b82f6", name: "Blue" },
+  { value: "#10b981", name: "Green" },
+  { value: "#f59e0b", name: "Amber" },
+  { value: "#ef4444", name: "Red" },
+  { value: "#8b5cf6", name: "Violet" },
+  { value: "#ec4899", name: "Pink" },
+  { value: "#14b8a6", name: "Teal" },
+  { value: "#64748b", name: "Slate" },
+]
 const LABEL_MAX = 120
 const DESCRIPTION_MAX = 2000
 
@@ -139,7 +148,11 @@ function NodeTypeForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={ids.key}>Key</Label>
+        {editing ? (
+          <span className="text-sm font-medium leading-none">Key</span>
+        ) : (
+          <Label htmlFor={ids.key}>Key</Label>
+        )}
         {editing ? (
           <p id={ids.key} className="font-mono text-sm">
             {nodeType.key}
@@ -180,21 +193,35 @@ function NodeTypeForm({
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Color</legend>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
-          {NODE_TYPE_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={color === c}
-              aria-label={c}
-              onClick={() => setColor(color === c ? null : c)}
-              className={cn(
-                "size-6 rounded-full border border-black/10 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
-                color === c && "ring-2 ring-ring ring-offset-2 ring-offset-background",
-              )}
-              style={{ backgroundColor: c }}
-            />
-          ))}
+          {NODE_TYPE_COLORS.map((c, i) => {
+            const checked = color === c.value
+            // Roving tabindex: the checked swatch (or the first when none) is the tab stop.
+            const tabStop = color === null ? i === 0 : checked
+            return (
+              <button
+                key={c.value}
+                type="button"
+                role="radio"
+                aria-checked={checked}
+                aria-label={c.name}
+                tabIndex={tabStop ? 0 : -1}
+                onClick={() => setColor(checked ? null : c.value)}
+                onKeyDown={(e) => {
+                  const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
+                  if (!delta) return
+                  e.preventDefault()
+                  const next = (i + delta + NODE_TYPE_COLORS.length) % NODE_TYPE_COLORS.length
+                  setColor(NODE_TYPE_COLORS[next].value)
+                  ;(e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus()
+                }}
+                className={cn(
+                  "size-6 rounded-full border border-black/10 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
+                  checked && "ring-2 ring-ring ring-offset-2 ring-offset-background",
+                )}
+                style={{ backgroundColor: c.value }}
+              />
+            )
+          })}
         </div>
       </fieldset>
 

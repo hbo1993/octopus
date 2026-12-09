@@ -186,7 +186,11 @@ function PropertyForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={ids.key}>Key</Label>
+        {editing ? (
+          <span className="text-sm font-medium leading-none">Key</span>
+        ) : (
+          <Label htmlFor={ids.key}>Key</Label>
+        )}
         {editing ? (
           <p id={ids.key} className="font-mono text-sm">
             {property.key}
@@ -261,13 +265,15 @@ function PropertyForm({
             className="size-4 accent-primary"
             checked={personal}
             onChange={(e) => setPersonal(e.target.checked)}
-            aria-describedby={ids.personalHint}
+            aria-describedby={personal ? ids.personalHint : undefined}
           />
           Contains personal data
         </label>
-        <p id={ids.personalHint} className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" /> {PERSONAL_DATA_REMINDER}
-        </p>
+        {personal ? (
+          <p id={ids.personalHint} className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" /> {PERSONAL_DATA_REMINDER}
+          </p>
+        ) : null}
         {editing && required && !property.required_for_complete ? (
           <Alert>
             <AlertDescription>Existing items missing this value will be marked incomplete. Nothing is deleted.</AlertDescription>

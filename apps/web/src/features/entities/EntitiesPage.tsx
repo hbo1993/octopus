@@ -137,10 +137,11 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_TYPES}>All types</SelectItem>
-              {(types.data ?? []).map((t) => (
+              {(types.data ?? [])
+                .filter((t) => t.archived_at === null)
+                .map((t) => (
                 <SelectItem key={t.id} value={t.key}>
                   {t.label}
-                  {t.archived_at ? " (archived)" : ""}
                 </SelectItem>
               ))}
             </SelectContent>
