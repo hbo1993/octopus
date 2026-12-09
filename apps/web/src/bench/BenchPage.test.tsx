@@ -15,9 +15,11 @@ import { claimMark, renderedCounts, toCanvasElements } from "./styleMap"
  * fcose's layoutstop); new nodes without a position get one incrementally (existing ones never move).
  */
 const canvas = vi.hoisted(() => ({ props: null as GraphCanvasProps | null, positions: {} as Record<string, { x: number; y: number }> }))
-vi.mock("@/graph/cytoscape/CytoscapeCanvas", () => ({
-  CytoscapeCanvas: ({ ref, ...props }: GraphCanvasProps & { ref?: React.Ref<GraphCanvasHandle> }) => {
+const FakeCanvas = vi.hoisted(() => ({ lib: "" }))
+function fakeCanvasFor(lib: string) {
+  return ({ ref, ...props }: GraphCanvasProps & { ref?: React.Ref<GraphCanvasHandle> }) => {
     canvas.props = props
+    FakeCanvas.lib = lib
     useImperativeHandle(ref, () => ({
       fit: () => {},
       center: () => {},
@@ -43,8 +45,10 @@ vi.mock("@/graph/cytoscape/CytoscapeCanvas", () => ({
       props.on.positionsChanged(delta)
     })
     return <div data-testid="fake-canvas" />
-  },
-}))
+  }
+}
+vi.mock("@/graph/cytoscape/CytoscapeCanvas", () => ({ CytoscapeCanvas: fakeCanvasFor("cytoscape") }))
+vi.mock("@/graph/reactflow/ReactFlowCanvas", () => ({ ReactFlowCanvas: fakeCanvasFor("reactflow") }))
 
 afterEach(() => {
   canvas.props = null
@@ -187,10 +191,16 @@ describe("BenchPage", () => {
     expect(canvas.props!.overlays).toMatchObject({ paths: [["a", "b"]], dimOthers: true })
   })
 
-  it("shows not implemented for React Flow until Task 3", () => {
+  it("renders React Flow through the same GraphCanvas contract and hooks", async () => {
     window.history.replaceState(null, "", "/__bench?lib=reactflow&dataset=S")
     render(<BenchPage />)
-    expect(screen.getByRole("status")).toHaveTextContent(/not implemented yet/i)
-    expect(screen.queryByTestId("fake-canvas")).not.toBeInTheDocument()
+    await waitFor(() => expect(window.__octopusBench).toBeDefined())
+    const bench = window.__octopusBench!
+    await bench.ready
+    expect(FakeCanvas.lib).toBe("reactflow")
+    expect(bench.lib).toBe("reactflow")
+    const counts = bench.visibleCounts()
+    expect(counts.nodes).toBe(renderedCounts(canvas.props!.elements).nodes)
+    expect(counts).toHaveProperty("domNodes")
   })
 })

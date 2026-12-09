@@ -10,7 +10,8 @@ export interface OctopusBench {
   ready: Promise<void>
   lib: string
   dataset: string
-  visibleCounts(): { nodes: number; edges: number }
+  /** nodes/edges = model counts; domNodes/domEdges = elements mounted in the DOM (React Flow culls off-screen ones). */
+  visibleCounts(): { nodes: number; edges: number; domNodes?: number; domEdges?: number }
   layoutMs(): number
   runLayout(): Promise<number>
   addNodes(n: number): Promise<{ maxDisplacementPx: number }>

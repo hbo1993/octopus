@@ -1,0 +1,245 @@
+/*
+ * React Flow canvas styles (spike). Every colour is a design token custom property, so light/dark
+ * switches restyle through CSS alone: no re-render, no re-layout. Loaded only with the lazy chunk.
+ */
+
+.oc-flow {
+  --xy-selection-background-color: color-mix(in srgb, var(--focus-ring) 10%, transparent);
+  --xy-selection-border: 1px dashed var(--focus-ring);
+  --xy-connectionline-stroke: var(--focus-ring);
+  --xy-connectionline-stroke-width: 2;
+  font-family: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  color: var(--fg);
+}
+
+/* Library chrome off: the node box is exactly the shape; no default node skin or selection rectangle. */
+.oc-flow .react-flow__node-ontology {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.oc-flow .react-flow__nodesselection {
+  display: none;
+}
+.oc-flow .react-flow__attribution {
+  font-size: 9px;
+  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+}
+.oc-flow .react-flow__attribution a {
+  color: var(--fg-muted);
+}
+
+/* ---------- Nodes ---------- */
+.on-node {
+  position: relative;
+  width: 36px;
+  height: 36px;
+}
+.on-shape {
+  display: block;
+  overflow: visible;
+}
+.on-shape > path,
+.on-shape > circle {
+  stroke: var(--surface-1);
+  stroke-width: 2;
+}
+.on-node[data-pinned] .on-shape > :first-child {
+  stroke: var(--fg);
+}
+.on-node[data-draft] .on-shape > :first-child,
+.on-node[data-claim="pending"] .on-shape > :first-child {
+  stroke: var(--fg-muted);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 3;
+}
+.on-node[data-claim="disputed"] .on-shape > :first-child {
+  stroke: var(--warn);
+  stroke-width: 3;
+}
+.on-node[data-overlay="highlight"] .on-shape > :first-child,
+.on-node[data-overlay="path"] .on-shape > :first-child,
+.on-node[data-selected] .on-shape > :first-child {
+  stroke: var(--focus-ring);
+  stroke-width: 3;
+  stroke-dasharray: none;
+}
+/* Keyboard-active node: a ring offset from the shape. */
+.on-node[data-active]::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 3px solid color-mix(in srgb, var(--focus-ring) 60%, transparent);
+  pointer-events: none;
+}
+.on-node[data-halo]::before {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--focus-ring) 30%, transparent);
+  pointer-events: none;
+}
+/* Path view dimming: 25% plus a dotted outline, so the cue does not rely on contrast alone. */
+.on-node[data-overlay="dim"] {
+  opacity: 0.25;
+}
+.on-node[data-overlay="dim"] .on-shape > :first-child {
+  stroke: var(--fg-muted);
+  stroke-dasharray: 1.5 2.5;
+}
+/* Invalid connect target while dragging. */
+.on-node[data-invalid] {
+  opacity: 0.35;
+}
+
+.on-label {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 160px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--surface-1) 85%, transparent);
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.on-badges,
+.on-claim {
+  margin-right: 3px;
+}
+.on-claim[data-claim="pending"] {
+  padding: 0 3px;
+  border: 1px dashed var(--fg-muted);
+  border-radius: 3px;
+  font-size: 10px;
+}
+.on-claim[data-claim="disputed"] {
+  color: var(--warn);
+}
+.oc-flow[data-lod="low"] .on-label,
+.oc-flow[data-lod="low"] .oe-text {
+  display: none;
+}
+
+/* Handles: the centred pair is invisible; the connect dot shows on hover; connect mode covers the node. */
+.oc-flow .on-handle-centre {
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.oc-flow .react-flow__node-ontology.connectingto .on-handle-centre,
+.oc-flow .react-flow__node-ontology .on-handle-centre.connectionindicator {
+  pointer-events: all;
+}
+.oc-flow .on-handle-dot {
+  width: 12px;
+  height: 12px;
+  right: -8px;
+  border: 2px solid var(--surface-1);
+  background: var(--focus-ring);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.oc-flow .react-flow__node-ontology:hover .on-handle-dot,
+.oc-flow .react-flow__node-ontology:focus-within .on-handle-dot {
+  opacity: 1;
+}
+.oc-flow .on-handle-all {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: none;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: crosshair;
+}
+
+/* ---------- Edges ---------- */
+.oe-line {
+  fill: none;
+  stroke: var(--fg-muted);
+  stroke-width: 1.5;
+}
+.oe-arrow {
+  fill: var(--fg-muted);
+  stroke: none;
+}
+.oe-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+.oe-halo {
+  fill: none;
+  stroke: color-mix(in srgb, var(--focus-ring) 30%, transparent);
+  stroke-width: 12;
+}
+.oe-edge[data-association] .oe-line {
+  stroke-width: 2;
+}
+.oe-edge[data-association][data-claim="pending"] .oe-line {
+  stroke-dasharray: 5 4;
+}
+.oe-edge[data-selected] .oe-line,
+.oe-edge[data-active] .oe-line {
+  stroke: var(--focus-ring);
+  stroke-width: 2.5;
+}
+.oe-edge[data-overlay="highlight"] .oe-line,
+.oe-edge[data-overlay="path"] .oe-line {
+  stroke: var(--focus-ring);
+  stroke-width: 3.5;
+}
+.oe-edge[data-selected] .oe-arrow,
+.oe-edge[data-active] .oe-arrow,
+.oe-edge[data-overlay="highlight"] .oe-arrow,
+.oe-edge[data-overlay="path"] .oe-arrow {
+  fill: var(--focus-ring);
+}
+.oe-edge[data-overlay="dim"] {
+  opacity: 0.25;
+}
+.oe-edge[data-overlay="dim"] .oe-line {
+  stroke-dasharray: 1.5 3;
+}
+
+.oe-label {
+  position: absolute;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--surface-1) 90%, transparent);
+  color: var(--fg);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+.oe-label[data-overlay="dim"] {
+  opacity: 0.25;
+}
+.oe-glyph {
+  font-size: 16px;
+  line-height: 16px;
+  cursor: pointer;
+  pointer-events: all;
+}
+.oe-glyph + .oe-text {
+  margin-left: 3px;
+}

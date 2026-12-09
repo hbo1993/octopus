@@ -25,6 +25,18 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+/**
+ * React Flow mounts DOM only for elements in the viewport (onlyRenderVisibleElements), so its
+ * honest "visible" count is the mounted DOM. Cytoscape draws every element to one canvas (no DOM count).
+ */
+function domCounts(lib: BenchParams["lib"]): { domNodes?: number; domEdges?: number } {
+  if (lib !== "reactflow") return {}
+  return {
+    domNodes: document.querySelectorAll(".react-flow__node").length,
+    domEdges: document.querySelectorAll(".react-flow__edge").length,
+  }
+}
+
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
 
 export function BenchPage() {
@@ -36,19 +48,7 @@ export function BenchPage() {
 
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      {params.lib === "reactflow" ? (
-        <>
-          <BenchToolbar params={params} />
-          <div role="status" className="m-auto max-w-md text-center text-sm text-muted-foreground">
-            The React Flow implementation is not implemented yet (spike Task 3).{" "}
-            <a className="text-ink-text underline" href={withSearch({ lib: "cytoscape" })}>
-              Open with Cytoscape
-            </a>
-          </div>
-        </>
-      ) : (
-        <BenchCanvas params={params} />
-      )}
+      <BenchCanvas params={params} />
     </div>
   )
 }
@@ -250,6 +250,7 @@ function BenchCanvas({ params }: { params: BenchParams }) {
       visibleCounts: () => ({
         nodes: Object.keys(handle.current?.nodePositions() ?? {}).length,
         edges: renderedCounts(elementsRef.current).edges,
+        ...domCounts(params.lib),
       }),
       layoutMs: () => layoutMsRef.current,
       runLayout: startLayout,
@@ -361,6 +362,7 @@ function BenchCanvas({ params }: { params: BenchParams }) {
       <div className="relative flex min-h-0 flex-1">
         <GraphCanvas
           ref={handle}
+          implementation={params.lib}
           label={`Benchmark graph, dataset ${params.dataset}. Arrow keys move between nodes; ] and [ cycle relationships.`}
           className="bg-background"
           elements={elements}

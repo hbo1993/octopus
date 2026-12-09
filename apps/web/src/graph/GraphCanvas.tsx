@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, type KeyboardEvent, type Ref } from "react"
+import { lazy, Suspense, useImperativeHandle, useRef, type KeyboardEvent, type Ref } from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -10,6 +10,12 @@ import type { GraphCanvasHandle, GraphCanvasProps } from "./types"
 export type { CanvasEdge, CanvasNode, GraphCanvasHandle, GraphCanvasProps, GraphElements } from "./types"
 export type { KeyCommand } from "./keyboard"
 
+/** Graph library implementations behind the adapter (M1.1 spike). Feature code keeps the default. */
+export type GraphCanvasImplementation = "cytoscape" | "reactflow"
+
+// Own lazy chunk: React Flow never ships with the production graph page unless explicitly selected.
+const ReactFlowCanvas = lazy(() => import("./reactflow/ReactFlowCanvas").then((m) => ({ default: m.ReactFlowCanvas })))
+
 /**
  * Library-agnostic graph canvas (UI_DESIGN §4.2). Owns the focusable widget and keyboard model
  * (spatial navigation, commands); the library implementation only renders, diffs and lays out.
@@ -19,8 +25,9 @@ export function GraphCanvas({
   ref,
   label,
   className,
+  implementation = "cytoscape",
   ...props
-}: GraphCanvasProps & { ref?: Ref<GraphCanvasHandle>; label: string; className?: string }) {
+}: GraphCanvasProps & { ref?: Ref<GraphCanvasHandle>; label: string; className?: string; implementation?: GraphCanvasImplementation }) {
   const impl = useRef<GraphCanvasHandle>(null)
   const widget = useRef<HTMLDivElement>(null)
 
@@ -84,7 +91,13 @@ export function GraphCanvas({
         className,
       )}
     >
-      <CytoscapeCanvas ref={impl} {...props} />
+      {implementation === "reactflow" ? (
+        <Suspense fallback={null}>
+          <ReactFlowCanvas ref={impl} {...props} />
+        </Suspense>
+      ) : (
+        <CytoscapeCanvas ref={impl} {...props} />
+      )}
     </div>
   )
 }
