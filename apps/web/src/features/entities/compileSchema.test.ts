@@ -13,6 +13,7 @@ interface Case {
   valid: boolean
   code?: string
   existing?: unknown
+  member_ids?: string[]
 }
 
 function def(c: Pick<Case, "datatype" | "constraints" | "options">, extra: Partial<PropertyDef> = {}): PropertyDef {
@@ -40,10 +41,32 @@ describe("compileSchema", () => {
     expect(all.length).toBeGreaterThan(100)
     const disagreements: string[] = []
     for (const c of all) {
-      const result = compileProperty(def(c), { existing: c.existing }).safeParse(c.input)
+      const result = compileProperty(def(c), { existing: c.existing, memberIds: c.member_ids }).safeParse(c.input)
       if (result.success !== c.valid) disagreements.push(`${c.datatype} ${JSON.stringify(c.input).slice(0, 60)} expected valid=${c.valid}`)
     }
     expect(disagreements).toEqual([])
+  })
+
+  it("reports the server's code for the M1.2 datatypes, steps and precisions", () => {
+    const m12 = new Set(["money", "date_range", "user_ref"])
+    const subset = (cases as unknown as Case[]).filter(
+      (c) => !c.valid && (m12.has(c.datatype) || c.code === "step_mismatch" || c.code === "precision_not_allowed"),
+    )
+    expect(subset.length).toBeGreaterThan(30)
+    const mismatches: string[] = []
+    for (const c of subset) {
+      const result = compileProperty(def(c), { existing: c.existing, memberIds: c.member_ids }).safeParse(c.input)
+      const codes = result.success ? [] : result.error.issues.map((i) => (i as { params?: { code?: string } }).params?.code)
+      if (codes.length !== 1 || codes[0] !== c.code) mismatches.push(`${c.datatype} ${JSON.stringify(c.input).slice(0, 60)} want ${c.code} got ${codes.join(",")}`)
+    }
+    expect(mismatches).toEqual([])
+  })
+
+  it("checks user references against members only when the members are known", () => {
+    const ref = def({ datatype: "user_ref", constraints: {} })
+    const input = { state: "value", value: "55555555-5555-4555-8555-555555555555" }
+    expect(compileProperty(ref).safeParse(input).success).toBe(true) // the server decides
+    expect(compileProperty(ref, { memberIds: [] }).safeParse(input).success).toBe(false)
   })
 
   it("draft mode allows missing required properties; complete mode does not", () => {

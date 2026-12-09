@@ -1540,7 +1540,7 @@
   "constraints": {},
   "input": {
    "state": "value",
-   "value": "١٢"
+   "value": "\u0661\u0662"
   },
   "valid": false,
   "code": "invalid_format"
@@ -1560,7 +1560,7 @@
   "constraints": {},
   "input": {
    "state": "value",
-   "value": "١٢"
+   "value": "\u0661\u0662"
   },
   "valid": false,
   "code": "invalid_format"
@@ -1581,7 +1581,7 @@
   "input": {
    "state": "value",
    "value": {
-    "date": "٢٠٢٦-٠٢-١٥",
+    "date": "\u0662\u0660\u0662\u0666-\u0660\u0662-\u0661\u0665",
     "precision": "day"
    }
   },
@@ -1993,6 +1993,895 @@
   "code": "deprecated_option",
   "existing": [
    "fde"
+  ]
+ },
+ {
+  "datatype": "number",
+  "constraints": {
+   "step": "0.5"
+  },
+  "input": {
+   "state": "value",
+   "value": "1.5"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "number",
+  "constraints": {
+   "min": "0.1",
+   "step": "0.5"
+  },
+  "input": {
+   "state": "value",
+   "value": "0.6"
+  },
+  "valid": false,
+  "code": "step_mismatch"
+ },
+ {
+  "datatype": "number",
+  "constraints": {
+   "min": "0.1",
+   "step": "0.5"
+  },
+  "input": {
+   "state": "value",
+   "value": "0.5"
+  },
+  "valid": true
+ },
+ {
+  "datatype": "number",
+  "constraints": {
+   "step": "5"
+  },
+  "input": {
+   "state": "value",
+   "value": "7"
+  },
+  "valid": false,
+  "code": "step_mismatch"
+ },
+ {
+  "datatype": "date",
+  "constraints": {
+   "precisions": [
+    "day",
+    "month"
+   ]
+  },
+  "input": {
+   "state": "value",
+   "value": {
+    "date": "2026-03-01",
+    "precision": "month"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date",
+  "constraints": {
+   "precisions": [
+    "day",
+    "month"
+   ]
+  },
+  "input": {
+   "state": "value",
+   "value": {
+    "date": "2026-01-01",
+    "precision": "year"
+   }
+  },
+  "valid": false,
+  "code": "precision_not_allowed"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1250000.00",
+    "currency": "CHF"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "0",
+    "currency": "CHF"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "-42.5",
+    "currency": "EUR"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1500",
+    "currency": "JPY"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1.234",
+    "currency": "BHD"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "money",
+  "constraints": {
+   "currencies": [
+    "EUR",
+    "USD"
+   ]
+  },
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "10.50",
+    "currency": "USD"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "money",
+  "constraints": {
+   "min": "0"
+  },
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "0",
+    "currency": "CHF"
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1.50",
+    "currency": "JPY"
+   }
+  },
+  "valid": false,
+  "code": "too_many_decimals"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1e3",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "invalid_format"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1,5",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "invalid_format"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "invalid_format"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": 1250000,
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "100",
+    "currency": "chf"
+   }
+  },
+  "valid": false,
+  "code": "invalid_currency"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "100",
+    "currency": "XYZ"
+   }
+  },
+  "valid": false,
+  "code": "invalid_currency"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "100",
+    "currency": 756
+   }
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1.5",
+    "currency": "JPY"
+   }
+  },
+  "valid": false,
+  "code": "too_many_decimals"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1.005",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "too_many_decimals"
+ },
+ {
+  "datatype": "money",
+  "constraints": {
+   "currencies": [
+    "EUR"
+   ]
+  },
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "100",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "currency_not_allowed"
+ },
+ {
+  "datatype": "money",
+  "constraints": {
+   "min": "0"
+  },
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "-1",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "out_of_range"
+ },
+ {
+  "datatype": "money",
+  "constraints": {
+   "max": "1000"
+  },
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1000.01",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "out_of_range"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1",
+    "currency": "CHF",
+    "note": "x"
+   }
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "1"
+   }
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "1250000.00"
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "money",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "amount": "11111111111111111111111111111111111111111",
+    "currency": "CHF"
+   }
+  },
+  "valid": false,
+  "code": "too_long"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "status": "unknown"
+    },
+    "to": {
+     "status": "open"
+    }
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-03-01",
+     "precision": "month"
+    },
+    "to": {
+     "date": "2026-03-15",
+     "precision": "day"
+    }
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-01-01",
+     "precision": "day"
+    },
+    "to": {
+     "date": "2026-01-01",
+     "precision": "day"
+    }
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-04-01",
+     "precision": "quarter"
+    },
+    "to": {
+     "date": "2026-06-30",
+     "precision": "day"
+    }
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2025-01-01",
+     "precision": "year"
+    },
+    "to": {
+     "status": "unknown"
+    }
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-12-01",
+     "precision": "day"
+    },
+    "to": {
+     "date": "2026-01-01",
+     "precision": "year"
+    }
+   }
+  },
+  "valid": true
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-03-16",
+     "precision": "day"
+    },
+    "to": {
+     "date": "2026-03-15",
+     "precision": "day"
+    }
+   }
+  },
+  "valid": false,
+  "code": "range_order"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-04-01",
+     "precision": "month"
+    },
+    "to": {
+     "date": "2026-03-31",
+     "precision": "day"
+    }
+   }
+  },
+  "valid": false,
+  "code": "range_order"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2027-01-01",
+     "precision": "year"
+    },
+    "to": {
+     "date": "2026-10-01",
+     "precision": "quarter"
+    }
+   }
+  },
+  "valid": false,
+  "code": "range_order"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "status": "open"
+    },
+    "to": {
+     "status": "open"
+    }
+   }
+  },
+  "valid": false,
+  "code": "invalid_bound"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-03-15",
+     "precision": "month"
+    },
+    "to": {
+     "status": "open"
+    }
+   }
+  },
+  "valid": false,
+  "code": "invalid_bound"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "date": "2026-02-30",
+     "precision": "day"
+    },
+    "to": {
+     "status": "open"
+    }
+   }
+  },
+  "valid": false,
+  "code": "invalid_bound"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "status": "unknown"
+    },
+    "to": {
+     "status": "closed"
+    }
+   }
+  },
+  "valid": false,
+  "code": "invalid_bound"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "status": "unknown",
+     "date": "2026-01-01"
+    },
+    "to": {
+     "status": "open"
+    }
+   }
+  },
+  "valid": false,
+  "code": "invalid_bound"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "status": "unknown"
+    }
+   }
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": {
+    "from": {
+     "status": "unknown"
+    },
+    "to": {
+     "status": "open"
+    },
+    "x": 1
+   }
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "date_range",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "2026-01-01/2026-02-01"
+  },
+  "valid": false,
+  "code": "invalid_type"
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "11111111-1111-4111-8111-111111111111"
+  },
+  "valid": true,
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "22222222-2222-4222-8222-222222222222"
+  },
+  "valid": true,
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "33333333-3333-4333-8333-333333333333"
+  },
+  "valid": true,
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ],
+  "existing": "33333333-3333-4333-8333-333333333333"
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "11111111-1111-4111-8111-111111111111"
+  },
+  "valid": true,
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ],
+  "existing": "33333333-3333-4333-8333-333333333333"
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "33333333-3333-4333-8333-333333333333"
+  },
+  "valid": false,
+  "code": "not_a_member",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "33333333-3333-4333-8333-333333333333"
+  },
+  "valid": false,
+  "code": "not_a_member",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ],
+  "existing": "11111111-1111-4111-8111-111111111111"
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "44444444-4444-4444-8444-444444444444"
+  },
+  "valid": false,
+  "code": "not_a_member",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "not-a-uuid"
+  },
+  "valid": false,
+  "code": "invalid_format",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "11111111111141118111111111111111"
+  },
+  "valid": false,
+  "code": "invalid_format",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "11111111-1111-4111-8111-11111111111"
+  },
+  "valid": false,
+  "code": "invalid_format",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+  },
+  "valid": false,
+  "code": "invalid_format",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": ""
+  },
+  "valid": false,
+  "code": "invalid_format",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": 42
+  },
+  "valid": false,
+  "code": "invalid_type",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
+  ]
+ },
+ {
+  "datatype": "user_ref",
+  "constraints": {},
+  "input": {
+   "state": "value",
+   "value": [
+    "11111111-1111-4111-8111-111111111111"
+   ]
+  },
+  "valid": false,
+  "code": "invalid_type",
+  "member_ids": [
+   "11111111-1111-4111-8111-111111111111",
+   "22222222-2222-4222-8222-222222222222"
   ]
  }
 ]

@@ -9,6 +9,7 @@ in-process by ``(workspace_id, ontology_revision, node_type_id)``.
 from __future__ import annotations
 
 import re
+from calendar import monthrange
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
@@ -34,6 +35,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.ontology.models import node_type, property_def
+from octopus.platform.currencies import ISO_4217, MINOR_UNITS
 from octopus.platform.errors import NotFound, ValidationFailed, safe_loc_part
 from octopus.platform.text import has_invalid_characters
 
@@ -42,11 +44,14 @@ Datatype = Literal[
     "long_text",
     "number",
     "percentage",
+    "money",
     "boolean",
     "date",
+    "date_range",
     "single_select",
     "multi_select",
     "url",
+    "user_ref",
 ]
 DEFAULT_MAX_LENGTH: Final = {"short_text": 500, "long_text": 20000}
 MAX_URL_LENGTH: Final = 2048
@@ -58,6 +63,9 @@ DECIMAL_RE: Final = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 _DATE_RE: Final = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 PRECISIONS: Final = ("day", "month", "quarter", "year")
 _QUARTER_MONTHS: Final = (1, 4, 7, 10)
+_CURRENCY_RE: Final = re.compile(r"^[A-Z]{3}$")
+# Canonical (lowercase, hyphenated) UUID text; anything else is invalid_format, never coerced.
+UUID_RE: Final = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 class OptionSpec(BaseModel):
@@ -115,11 +123,18 @@ Checker = Callable[[Any, Mapping[str, Any], "_Ctx"], str | None]
 
 
 class _Ctx:
-    """Option lookup and the unchanged existing value (lets a deprecated option pass)."""
+    """Option lookup, the unchanged existing value (lets a deprecated option or a former member
+    pass) and the workspace's current member user IDs (for user_ref)."""
 
-    def __init__(self, options: Mapping[str, OptionSpec], existing: Any) -> None:
+    def __init__(
+        self,
+        options: Mapping[str, OptionSpec],
+        existing: Any,
+        member_ids: frozenset[UUID] = frozenset(),
+    ) -> None:
         self.options = options
         self.existing = existing
+        self.member_ids = member_ids
 
 
 def _decimal(value: Any) -> tuple[Decimal | None, str | None]:
@@ -142,9 +157,14 @@ def canonical_decimal(value: str) -> str:
     return f"-{out}" if negative and out != "0" else out
 
 
+def _canonical_money(value: Any) -> Any:
+    return {"amount": canonical_decimal(value["amount"]), "currency": value["currency"]}
+
+
 _NORMALIZERS: Final[dict[str, Callable[[Any], Any]]] = {
     "number": canonical_decimal,
     "percentage": canonical_decimal,
+    "money": _canonical_money,
 }
 
 
@@ -196,29 +216,107 @@ def _check_boolean(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
     return None if isinstance(value, bool) else "invalid_type"
 
 
-def _check_date(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | None:
+def _check_money(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | None:
     if not isinstance(value, dict):
         return "invalid_type"
     parts = {str(k): v for k, v in cast("dict[Any, Any]", value).items()}
+    if set(parts) != {"amount", "currency"}:
+        return "invalid_type"
+    amount, code = _decimal(parts["amount"])
+    if amount is None:
+        return code
+    currency = parts["currency"]
+    if not isinstance(currency, str):
+        return "invalid_type"
+    if not _CURRENCY_RE.fullmatch(currency) or currency not in ISO_4217:
+        return "invalid_currency"
+    allowed = constraints.get("currencies")
+    if isinstance(allowed, list) and allowed and currency not in allowed:
+        return "currency_not_allowed"
+    fraction = canonical_decimal(parts["amount"]).partition(".")[2]
+    if len(fraction) > MINOR_UNITS[currency]:
+        return "too_many_decimals"
+    low, high = _bound(constraints, "min"), _bound(constraints, "max")
+    if (low is not None and amount < low) or (high is not None and amount > high):
+        return "out_of_range"
+    return None
+
+
+def _parse_date(value: Any) -> tuple[date, str] | None:
+    """A ``{"date", "precision"}`` value as (date, precision), or None when it is malformed."""
+    if not isinstance(value, dict):
+        return None
+    parts = {str(k): v for k, v in cast("dict[Any, Any]", value).items()}
     if set(parts) != {"date", "precision"}:
-        return "invalid_date"
+        return None
     raw, precision = parts["date"], parts["precision"]
     if not isinstance(raw, str) or not _DATE_RE.fullmatch(raw) or precision not in PRECISIONS:
-        return "invalid_date"
+        return None
     try:
         parsed = date.fromisoformat(raw)
     except ValueError:
-        return "invalid_date"
+        return None
     if precision != "day" and parsed.day != 1:
-        return "invalid_date"
+        return None
     if precision == "quarter" and parsed.month not in _QUARTER_MONTHS:
-        return "invalid_date"
+        return None
     if precision == "year" and parsed.month != 1:
+        return None
+    return parsed, cast("str", precision)
+
+
+def _period_end(start: date, precision: str) -> date:
+    """Last day of the precision period starting at ``start`` (a parsed, valid date value)."""
+    if precision == "day":
+        return start
+    month = {"month": start.month, "quarter": start.month + 2, "year": 12}[precision]
+    return date(start.year, month, monthrange(start.year, month)[1])
+
+
+def _check_date(value: Any, constraints: Mapping[str, Any], _: _Ctx) -> str | None:
+    if not isinstance(value, dict):
+        return "invalid_type"
+    parsed = _parse_date(value)
+    if parsed is None:
         return "invalid_date"
     allowed = constraints.get("precisions")
-    if isinstance(allowed, list) and precision not in allowed:
+    if isinstance(allowed, list) and parsed[1] not in allowed:
         return "precision_not_allowed"
     return None
+
+
+def _range_bound(value: Any, statuses: tuple[str, ...]) -> tuple[date, str] | str | None:
+    """A parsed dated bound, the status string, or None when the bound is invalid."""
+    if isinstance(value, dict) and set(cast("dict[Any, Any]", value)) == {"status"}:
+        status = cast("dict[str, Any]", value)["status"]
+        return status if isinstance(status, str) and status in statuses else None
+    return _parse_date(value)
+
+
+def _check_date_range(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
+    if not isinstance(value, dict):
+        return "invalid_type"
+    parts = {str(k): v for k, v in cast("dict[Any, Any]", value).items()}
+    if set(parts) != {"from", "to"}:
+        return "invalid_type"
+    start = _range_bound(parts["from"], ("unknown",))  # open is allowed only on "to"
+    end = _range_bound(parts["to"], ("open", "unknown"))
+    if start is None or end is None:
+        return "invalid_bound"
+    # from <= to compares the first day of from's period with the last day of to's period.
+    if isinstance(start, tuple) and isinstance(end, tuple) and start[0] > _period_end(*end):
+        return "range_order"
+    return None
+
+
+def _check_user_ref(value: Any, _: Mapping[str, Any], ctx: _Ctx) -> str | None:
+    if not isinstance(value, str):
+        return "invalid_type"
+    if not UUID_RE.fullmatch(value):
+        return "invalid_format"
+    if value == ctx.existing:  # unchanged: a former member is retained
+        return None
+    return None if UUID(value) in ctx.member_ids else "not_a_member"
 
 
 def _option_code(key: str, ctx: _Ctx, unchanged: bool) -> str | None:
@@ -281,11 +379,14 @@ _CHECKERS: Final[dict[str, Checker]] = {
     "long_text": _check_text("long_text"),
     "number": _check_number,
     "percentage": _check_percentage,
+    "money": _check_money,
     "boolean": _check_boolean,
     "date": _check_date,
+    "date_range": _check_date_range,
     "single_select": _check_single,
     "multi_select": _check_multi,
     "url": _check_url,
+    "user_ref": _check_user_ref,
 }
 
 _MESSAGES: Final = {
@@ -305,6 +406,12 @@ _MESSAGES: Final = {
     "use_empty_state": "Use the empty state instead of an empty value.",
     "step_mismatch": "Value is not a multiple of the step.",
     "precision_not_allowed": "Date precision is not allowed for this property.",
+    "invalid_currency": "Currency must be an active ISO 4217 code.",
+    "currency_not_allowed": "Currency is not allowed for this property.",
+    "too_many_decimals": "Amount has more decimals than the currency allows.",
+    "range_order": "The start of the range must not be after its end.",
+    "invalid_bound": "Range bound must be a valid date, unknown, or (end only) open.",
+    "not_a_member": "User is not a member of this workspace.",
 }
 
 
@@ -321,6 +428,27 @@ Mode = Literal["draft", "complete"]
 _Parsed = ValueInput | EmptyInput | NoneInput
 
 
+def _date_schema(precisions: Sequence[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "date": {"type": "string", "pattern": _DATE_RE.pattern},
+            "precision": {"enum": list(precisions)},
+        },
+        "required": ["date", "precision"],
+        "additionalProperties": False,
+    }
+
+
+def _status_schema(statuses: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {"status": {"enum": statuses}},
+        "required": ["status"],
+        "additionalProperties": False,
+    }
+
+
 def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
     """JSON Schema of the canonical value encoding for a datatype (documentation only)."""
     c = spec.constraints
@@ -333,16 +461,39 @@ def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
     if dt == "boolean":
         return {"type": "boolean"}
     if dt == "date":
-        allowed = c.get("precisions")
+        return _date_schema(c.get("precisions") or PRECISIONS)
+    if dt == "money":
+        allowed = c.get("currencies")
+        currency: dict[str, Any] = (
+            {"type": "string", "enum": list(allowed)}
+            if allowed
+            else {"type": "string", "pattern": _CURRENCY_RE.pattern}
+        )
         return {
             "type": "object",
             "properties": {
-                "date": {"type": "string", "pattern": _DATE_RE.pattern},
-                "precision": {"enum": list(allowed) if allowed else list(PRECISIONS)},
+                "amount": {
+                    "type": "string",
+                    "pattern": DECIMAL_RE.pattern,
+                    "maxLength": MAX_DECIMAL_LENGTH,
+                },
+                "currency": currency,
             },
-            "required": ["date", "precision"],
+            "required": ["amount", "currency"],
             "additionalProperties": False,
         }
+    if dt == "date_range":
+        return {
+            "type": "object",
+            "properties": {
+                "from": {"anyOf": [_date_schema(PRECISIONS), _status_schema(["unknown"])]},
+                "to": {"anyOf": [_date_schema(PRECISIONS), _status_schema(["open", "unknown"])]},
+            },
+            "required": ["from", "to"],
+            "additionalProperties": False,
+        }
+    if dt == "user_ref":
+        return {"type": "string", "format": "uuid", "pattern": UUID_RE.pattern}
     keys = [o.key for o in spec.options if not o.deprecated]
     if dt == "single_select":
         return {"type": "string", "enum": keys}
@@ -359,7 +510,7 @@ def _check_default(spec: PropertyDefSpec, default: Any) -> tuple[_Parsed | None,
     if not isinstance(parsed, ValueInput):
         return parsed, None
     options = {o.key: o for o in spec.options}
-    # No existing value: a deprecated option is never a valid default.
+    # No existing value and no members: a deprecated option or a user is never a valid default.
     code = _CHECKERS[spec.datatype](parsed.value, spec.constraints, _Ctx(options, None))
     if code is not None:
         return None, code
@@ -395,7 +546,10 @@ def _field_validator(spec: PropertyDefSpec, options: Mapping[str, OptionSpec]) -
         if isinstance(parsed, ValueInput):
             context = cast("dict[str, Any]", info.context or {})
             existing = cast("Mapping[str, Any]", context.get("existing") or {})
-            code = checker(parsed.value, spec.constraints, _Ctx(options, existing.get(spec.key)))
+            members = cast("frozenset[UUID]", context.get("member_ids") or frozenset())
+            code = checker(
+                parsed.value, spec.constraints, _Ctx(options, existing.get(spec.key), members)
+            )
             if code is not None:
                 raise PydanticCustomError(code, _MESSAGES.get(code, code))  # pyright: ignore[reportArgumentType]
             if (normalize := _NORMALIZERS.get(spec.datatype)) is not None:
@@ -451,6 +605,11 @@ class CompiledType:
     def keys(self) -> frozenset[str]:
         return frozenset(self._defs)
 
+    @property
+    def has_user_ref(self) -> bool:
+        """True when a property needs the workspace's member IDs to validate (user_ref)."""
+        return any(d.datatype == "user_ref" for d in self._defs.values())
+
     def json_schema(self, mode: Mode = "draft") -> dict[str, Any]:
         """JSON Schema of the properties object (for AI describe_type and API docs)."""
         return self._models[mode].model_json_schema(by_alias=True)
@@ -461,15 +620,18 @@ class CompiledType:
         *,
         existing: Mapping[str, Any] | None = None,
         mode: Mode = "draft",
+        member_ids: frozenset[UUID] = frozenset(),
     ) -> dict[str, _Parsed | None]:
         """Validate inputs keyed by property key. ``None`` means clear to unknown.
 
-        ``existing`` maps keys to their current JSON values; an unchanged deprecated option
-        passes. Raises ValidationFailed with all errors (location and code, never values).
+        ``existing`` maps keys to their current JSON values; an unchanged deprecated option or
+        former member passes. ``member_ids`` are the workspace's current member user IDs (a new
+        user_ref must be one). Raises ValidationFailed with all errors (location and code, never
+        values).
         """
         try:
             model = self._models[mode].model_validate(
-                dict(inputs), context={"existing": existing or {}}
+                dict(inputs), context={"existing": existing or {}, "member_ids": member_ids}
             )
         except ValidationError as exc:
             raise ValidationFailed(errors=_translate(exc)) from None

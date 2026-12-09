@@ -56,11 +56,14 @@
               "long_text",
               "number",
               "percentage",
+              "money",
               "boolean",
               "date",
+              "date_range",
               "single_select",
               "multi_select",
-              "url"
+              "url",
+              "user_ref"
             ],
             "title": "Datatype",
             "type": "string"

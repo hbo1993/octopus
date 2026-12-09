@@ -609,3 +609,136 @@ async def test_step_counts_from_zero_not_min(env: Env) -> None:
     r = await env.create(nt["key"], "S", {"amount": val("0")})
     # Below min uses the existing range code (the compiler has no separate below_min code).
     assert r.status_code == 422 and r.json()["errors"][0]["code"] == "out_of_range"
+
+
+async def test_money_date_range_user_ref_definitions_and_values(env: Env) -> None:
+    nt = await _node_type(env)
+    for label, datatype, constraints in (
+        ("Budget", "money", {"currencies": ["EUR", "CHF"], "min": "0"}),
+        ("Period", "date_range", {}),
+        ("Owner", "user_ref", {}),
+    ):
+        r = await _prop(env, nt["id"], label=label, datatype=datatype, constraints=constraints)
+        assert r.status_code == 201, r.text
+        assert r.json()["datatype"] == datatype
+    listed = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
+    by_key = {p["key"]: p for p in next(t for t in listed if t["id"] == nt["id"])["properties"]}
+    assert by_key["budget"]["constraints"] == {"currencies": ["CHF", "EUR"], "min": "0"}
+
+    period = {
+        "from": {"date": "2026-03-01", "precision": "month"},
+        "to": {"date": "2026-03-15", "precision": "day"},
+    }
+    r = await env.create(
+        nt["key"],
+        "Synthetic Programme",
+        {
+            "budget": val({"amount": "1250000.00", "currency": "CHF"}),
+            "period": val(period),
+            "owner": val(str(env.editor.user_id)),
+        },
+    )
+    assert r.status_code == 201, r.text
+    props = r.json()["properties"]
+    # The amount is stored canonically, like a number.
+    assert props["budget"]["value"] == {"amount": "1250000", "currency": "CHF"}
+    assert props["period"]["value"] == period
+    assert props["owner"]["value"] == str(env.editor.user_id)
+
+    bad = {
+        "budget": val({"amount": "10", "currency": "USD"}),
+        "period": val({"from": {"status": "open"}, "to": {"status": "open"}}),
+    }
+    r = await env.create(nt["key"], "Bad", bad)
+    assert r.status_code == 422
+    assert {(e["loc"][1], e["code"]) for e in r.json()["errors"]} == {
+        ("budget", "currency_not_allowed"),
+        ("period", "invalid_bound"),
+    }
+
+
+async def test_money_constraints_validated_and_loosened(env: Env) -> None:
+    nt = await _node_type(env)
+    for constraints in (
+        {"currencies": ["chf"]},
+        {"currencies": ["XYZ"]},
+        {"currencies": ["CHF", "CHF"]},
+        {"currencies": "CHF"},
+        {"currencies": ["CHF"] * 21},
+        {"step": "1"},
+        {"min": "5", "max": "1"},
+    ):
+        r = await _prop(env, nt["id"], label="Fee", datatype="money", constraints=constraints)
+        assert r.status_code == 422, (constraints, r.text)
+        assert _codes(r) == ["invalid_constraint"], constraints
+    for datatype in ("date_range", "user_ref"):
+        r = await _prop(env, nt["id"], label="X", datatype=datatype, constraints={"min": "1"})
+        assert r.status_code == 422 and _codes(r) == ["invalid_constraint"]
+    r = await _prop(env, nt["id"], label="Any", datatype="money", constraints={"currencies": []})
+    assert r.status_code == 201 and r.json()["constraints"] == {}  # empty means any
+    r = await _prop(
+        env, nt["id"], label="Fee", datatype="money", constraints={"currencies": ["EUR"]}
+    )
+    assert r.status_code == 201, r.text
+    fee = r.json()
+    path = f"/node-types/{nt['id']}/properties/{fee['id']}"
+    r = await env.admin_patch(path, {"constraints": {"currencies": ["CHF"]}}, 1)
+    assert r.status_code == 422 and _codes(r) == ["invalid_constraint"]  # drops EUR: tighter
+    r = await env.admin_patch(path, {"constraints": {"currencies": ["EUR"], "min": "0"}}, 1)
+    assert r.status_code == 422 and _codes(r) == ["invalid_constraint"]  # adds a bound: tighter
+    r = await env.admin_patch(path, {"constraints": {"currencies": ["CHF", "EUR"]}}, 1)
+    assert r.status_code == 200, r.text
+    r = await env.admin_patch(path, {"constraints": {}}, 2)  # any currency: looser
+    assert r.status_code == 200 and r.json()["constraints"] == {}
+    r = await env.admin_patch(path, {"constraints": {"currencies": ["EUR"]}}, 3)
+    assert r.status_code == 422 and _codes(r) == ["invalid_constraint"]
+
+
+async def test_user_ref_requires_current_member(client: AsyncClient, env: Env) -> None:
+    nt = await _node_type(env)
+    assert (await _prop(env, nt["id"], label="Owner", datatype="user_ref")).status_code == 201
+    assert (await _prop(env, nt["id"], label="Note", datatype="short_text")).status_code == 201
+    # A user of another workspace is not a member here, and must behave like any stranger.
+    outsider = await create_test_session("outsider@synthetic.test")
+    await create_ws(client, outsider)
+    for stranger in (str(outsider.user_id), str(uuid.uuid4())):
+        r = await env.create(nt["key"], "S", {"owner": val(stranger)})
+        assert r.status_code == 422, r.text
+        assert r.json()["errors"] == [
+            {
+                "loc": ["properties", "owner", "value"],
+                "code": "not_a_member",
+                "msg": "User is not a member of this workspace.",
+            }
+        ]
+    r = await env.create(nt["key"], "S", {"owner": val(str(env.editor.user_id).upper())})
+    assert r.status_code == 422 and _codes(r) == ["invalid_format"]
+
+    r = await env.create(nt["key"], "S", {"owner": val(str(env.editor.user_id))}, who="admin")
+    assert r.status_code == 201, r.text
+    node = r.json()
+    r = await client.delete(f"{env.root}/members/{env.editor.user_id}", headers=env.admin.headers)
+    assert r.status_code == 204, r.text
+    # The former member's value is kept; an unrelated edit (and re-sending it unchanged) passes.
+    r = await env.patch(
+        node["id"],
+        {"properties": {"note": val("x"), "owner": val(str(env.editor.user_id))}},
+        node["version"],
+        who="admin",
+    )
+    assert r.status_code == 200, r.text
+    node = r.json()
+    assert node["properties"]["owner"]["value"] == str(env.editor.user_id)
+    r = await env.patch(
+        node["id"], {"properties": {"owner": val(str(env.admin.user_id))}}, node["version"], "admin"
+    )
+    assert r.status_code == 200, r.text
+    node = r.json()
+    # Writing the former member anew is rejected.
+    r = await env.patch(
+        node["id"],
+        {"properties": {"owner": val(str(env.editor.user_id))}},
+        node["version"],
+        "admin",
+    )
+    assert r.status_code == 422 and _codes(r) == ["not_a_member"]

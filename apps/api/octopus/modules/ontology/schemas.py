@@ -60,17 +60,20 @@ def _cap_constraints(value: Any) -> Any:
 
 
 Constraints = Annotated[dict[str, Any], BeforeValidator(_cap_constraints)]
-# Datatypes offered in CP2 (the DB CHECK lists all twelve; the rest arrive in M1.2/M1.4).
+# All twelve MVP datatypes (DATA_MODEL section 4; matches the DB CHECK).
 Datatype = Literal[
     "short_text",
     "long_text",
     "number",
     "percentage",
+    "money",
     "boolean",
     "date",
+    "date_range",
     "single_select",
     "multi_select",
     "url",
+    "user_ref",
 ]
 
 

@@ -47,6 +47,7 @@ from octopus.modules.ontology.schemas import (
     Label,
     OptionIn,
 )
+from octopus.platform.currencies import ISO_4217
 from octopus.platform.errors import (
     ConfirmationRequired,
     ForbiddenAction,
@@ -190,8 +191,10 @@ _ALLOWED_CONSTRAINTS: Final[dict[str, frozenset[str]]] = {
     "long_text": frozenset({"max_length"}),
     "number": frozenset({"min", "max", "step"}),
     "percentage": frozenset({"min", "max", "step"}),
+    "money": frozenset({"min", "max", "currencies"}),
     "date": frozenset({"precisions"}),
 }
+MAX_CURRENCIES: Final = 20  # money allowlist size; empty or absent means any currency
 
 
 def _constraint_error(detail: str, name: str | None = None) -> ValidationFailed:
@@ -249,6 +252,22 @@ def validate_constraints(datatype: str, constraints: dict[str, Any]) -> dict[str
                 "precisions must be a non-empty subset of day, month, quarter, year", "precisions"
             )
         out["precisions"] = [p for p in PRECISIONS if p in items]  # canonical order
+    if "currencies" in constraints:
+        raw = constraints["currencies"]
+        codes: list[Any] = list(cast("list[Any]", raw)) if isinstance(raw, list) else [None]
+        if (
+            len(codes) > MAX_CURRENCIES
+            or not all(isinstance(c, str) and c in ISO_4217 for c in codes)
+            or len(set(codes)) != len(codes)
+        ):
+            raise _constraint_error(
+                f"currencies must be at most {MAX_CURRENCIES} distinct ISO 4217 codes",
+                "currencies",
+            )
+        if codes:
+            out["currencies"] = sorted(cast("list[str]", codes))  # canonical order
+        else:
+            del out["currencies"]  # empty means any: stored as absent
     return out
 
 
@@ -265,7 +284,11 @@ def is_loosening(datatype: str, old: dict[str, Any], new: dict[str, Any]) -> boo
         default = DEFAULT_MAX_LENGTH[datatype]
         before, after = old.get("max_length", default), new.get("max_length", default)
         return not (isinstance(before, int) and isinstance(after, int) and after < before)
-    if datatype in ("number", "percentage"):
+    if datatype == "money":
+        before, after = old.get("currencies"), new.get("currencies")
+        if after and (not before or not set(before) <= set(after)):
+            return False
+    if datatype in ("number", "percentage", "money"):
         old_min, new_min = (_effective_bound(datatype, c, "min") for c in (old, new))
         if new_min is not None and (old_min is None or new_min > old_min):
             return False

@@ -89,6 +89,16 @@ def _same(state: str, old: Any, new: Any) -> bool:
     return bool(old == new)
 
 
+async def _member_ids(session: AsyncSession, ws: UUID, compiled: CompiledType) -> frozenset[UUID]:
+    """Current member user IDs (one query), only when a user_ref property needs them."""
+    if not compiled.has_user_ref:
+        return frozenset()
+    rows = await session.execute(
+        text("SELECT user_id FROM membership WHERE workspace_id = :ws"), {"ws": ws}
+    )
+    return frozenset(rows.scalars().all())
+
+
 @dataclass(frozen=True)
 class _Def:
     id: UUID
@@ -176,7 +186,9 @@ async def handle_create_node(
     if nt["archived_at"] is not None:
         raise ValidationFailed("Node type is archived", code="node_type_archived")
     compiled = await get_compiled(session, ws, nt["id"])
-    parsed = compiled.validate_inputs(_raw(cmd.properties), mode="draft")
+    parsed = compiled.validate_inputs(
+        _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
+    )
     defs = await _defs(session, ws, nt["id"])
 
     node_id = uuid4()
@@ -327,6 +339,7 @@ async def handle_update_node(
         _raw(cmd.properties),
         existing={k: v["value"] for k, v in active.items()},
         mode="draft",
+        member_ids=await _member_ids(session, ws, compiled),
     )
     defs = await _defs(session, ws, node["node_type_id"])
 

@@ -567,7 +567,7 @@ export interface components {
              * Datatype
              * @enum {string}
              */
-            datatype: "short_text" | "long_text" | "number" | "percentage" | "boolean" | "date" | "single_select" | "multi_select" | "url";
+            datatype: "short_text" | "long_text" | "number" | "percentage" | "money" | "boolean" | "date" | "date_range" | "single_select" | "multi_select" | "url" | "user_ref";
             /** Default Value */
             default_value?: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Description */

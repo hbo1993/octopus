@@ -25,9 +25,9 @@ CASES: list[dict[str, Any]] = json.loads(
         Path(__file__).resolve().parents[3] / "fixtures" / "validation" / "property_cases.json"
     ).read_text(encoding="utf-8")
 )
-CP2_DATATYPES = (
-    "short_text", "long_text", "number", "percentage", "boolean",
-    "date", "single_select", "multi_select", "url",
+ALL_DATATYPES = (
+    "short_text", "long_text", "number", "percentage", "money", "boolean",
+    "date", "date_range", "single_select", "multi_select", "url", "user_ref",
 )  # fmt: skip
 
 TYPE_ID = uuid.uuid4()
@@ -60,10 +60,12 @@ def _case_id(i: int, c: dict[str, Any]) -> str:
 
 
 def test_fixture_covers_every_datatype() -> None:
-    for dt in CP2_DATATYPES:
+    for dt in ALL_DATATYPES:
         subset = [c for c in CASES if c["datatype"] == dt]
         assert sum(c["valid"] for c in subset) >= 4, dt
         assert sum(not c["valid"] for c in subset) >= 4, dt
+    for dt in ("money", "date_range", "user_ref"):  # M1.2 datatypes: at least 12 cases each
+        assert sum(c["datatype"] == dt for c in CASES) >= 12, dt
 
 
 @pytest.mark.parametrize("case", CASES, ids=[_case_id(i, c) for i, c in enumerate(CASES)])
@@ -72,13 +74,14 @@ def test_shared_fixture_cases(case: dict[str, Any]) -> None:
         TYPE_ID, [_spec("p", case["datatype"], case["constraints"], case.get("options"))]
     )
     existing = {"p": case["existing"]} if "existing" in case else None
+    members = frozenset(uuid.UUID(m) for m in case.get("member_ids", []))
     if case["valid"]:
-        out = compiled.validate_inputs({"p": case["input"]}, existing=existing)
+        out = compiled.validate_inputs({"p": case["input"]}, existing=existing, member_ids=members)
         assert out["p"] is not None
         assert out["p"].state == case["input"]["state"]
         return
     with pytest.raises(ValidationFailed) as exc:
-        compiled.validate_inputs({"p": case["input"]}, existing=existing)
+        compiled.validate_inputs({"p": case["input"]}, existing=existing, member_ids=members)
     errors = exc.value.extra["errors"]
     assert len(errors) == 1
     assert errors[0]["code"] == case["code"]
@@ -370,3 +373,78 @@ def test_unknown_key_errors_do_not_echo_long_or_odd_keys() -> None:
     assert long_key not in text and "Bad Key" not in text
     assert all(len(part) <= 63 for e in errors for part in e["loc"])
     assert any(e["loc"] == ["properties", "ok_key"] for e in errors)  # legitimate key is kept
+
+
+@pytest.mark.parametrize(
+    ("raw", "canonical"),
+    [("1250000.00", "1250000"), ("007.50", "7.5"), ("-0.00", "0"), ("1500.0", "1500")],
+)
+def test_money_amount_is_canonicalized(raw: str, canonical: str) -> None:
+    compiled = compile_validator(TYPE_ID, [_spec("p", "money")])
+    currency = "JPY" if raw == "1500.0" else "CHF"  # trailing zeros never count as decimals
+    out = compiled.validate_inputs(
+        {"p": {"state": "value", "value": {"amount": raw, "currency": currency}}}
+    )["p"]
+    assert out is not None
+    assert out.model_dump()["value"] == {"amount": canonical, "currency": currency}
+
+
+def test_user_ref_without_member_ids_is_never_a_member() -> None:
+    compiled = compile_validator(TYPE_ID, [_spec("p", "user_ref")])
+    assert compiled.has_user_ref
+    member = uuid.uuid4()
+    value = {"state": "value", "value": str(member)}
+    with pytest.raises(ValidationFailed) as exc:
+        compiled.validate_inputs({"p": value})
+    assert exc.value.extra["errors"][0]["code"] == "not_a_member"
+    compiled.validate_inputs({"p": value}, member_ids=frozenset({member}))
+    assert not compile_validator(TYPE_ID, [_spec("p", "money")]).has_user_ref
+
+
+def test_new_datatype_errors_never_echo_values() -> None:
+    secret = "SECRET-synthetic-value-456"
+    compiled = compile_validator(
+        TYPE_ID, [_spec("m", "money"), _spec("r", "date_range"), _spec("u", "user_ref")]
+    )
+    with pytest.raises(ValidationFailed) as exc:
+        compiled.validate_inputs(
+            {
+                "m": {"state": "value", "value": {"amount": secret, "currency": secret}},
+                "r": {"state": "value", "value": {"from": {"status": secret}, "to": secret}},
+                "u": {"state": "value", "value": secret},
+            }
+        )
+    assert len(exc.value.extra["errors"]) == 3
+    assert secret not in str(exc.value.extra["errors"])
+
+
+def test_json_schema_for_money_date_range_user_ref() -> None:
+    compiled = compile_validator(
+        TYPE_ID,
+        [
+            _spec("fee", "money", {"currencies": ["CHF", "EUR"]}),
+            _spec("any_fee", "money"),
+            _spec("period", "date_range"),
+            _spec("owner", "user_ref"),
+        ],
+    )
+    schema = compiled.json_schema()
+
+    def value_schema(key: str) -> dict[str, Any]:
+        node = schema["properties"][key]
+        node = next(n for n in node["anyOf"] if "discriminator" in n)
+        ref = node["discriminator"]["mapping"]["value"]
+        return schema["$defs"][ref.rsplit("/", 1)[1]]["properties"]["value"]
+
+    fee = value_schema("fee")
+    assert fee["required"] == ["amount", "currency"]
+    assert fee["additionalProperties"] is False
+    assert fee["properties"]["currency"]["enum"] == ["CHF", "EUR"]
+    assert value_schema("any_fee")["properties"]["currency"]["pattern"] == "^[A-Z]{3}$"
+    period = value_schema("period")
+    assert period["required"] == ["from", "to"]
+    to_statuses = period["properties"]["to"]["anyOf"][1]["properties"]["status"]["enum"]
+    assert to_statuses == ["open", "unknown"]
+    from_statuses = period["properties"]["from"]["anyOf"][1]["properties"]["status"]["enum"]
+    assert from_statuses == ["unknown"]
+    assert value_schema("owner")["format"] == "uuid"

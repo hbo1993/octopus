@@ -336,14 +336,14 @@ Each definition row has `version` for optimistic concurrency. Every committed de
 | short_text / long_text | `"text"` | max length; long_text marked for the personal-data reminder in UI |
 | number | `"12.5"` (decimal string) | min/max/step; no implicit 0 |
 | percentage | `"50"` (decimal string, 0–100) | |
-| money | `{"amount":"1250000.00","currency":"CHF"}` | ISO 4217, allowed list |
+| money | `{"amount":"1250000.00","currency":"CHF"}` | ISO 4217 active code (`fixtures/validation/currencies.json`), optional `currencies` allowlist; amount is a decimal string stored canonical like `number`, with at most the currency's minor units; optional min/max |
 | boolean | `true` | |
 | date | `{"date":"2026-03-01","precision":"month"}` | precision ∈ day, month, quarter, year |
-| date_range | `{"from":{date,precision}\|{"status":"unknown"}, "to":{…}\|{"status":"open"\|"unknown"}}` | from ≤ to |
+| date_range | `{"from":{date,precision}\|{"status":"unknown"}, "to":{…}\|{"status":"open"\|"unknown"}}` | from ≤ to, comparing the first day of `from`'s precision period with the last day of `to`'s (`range_order`); `open` only on `to` (`invalid_bound`) |
 | single_select | `"fde"` (option key) | key must exist; deprecated keys accepted on read and flagged, rejected on new write |
 | multi_select | `["fde","pm"]` | distinct keys |
 | url | `"https://…"` | http/https only, no rendering of remote content |
-| user_ref | `"<user uuid>"` | member at write time; former members retained |
+| user_ref | `"<user uuid>"` | canonical lowercase UUID; member at write time (`not_a_member`); former members retained (an unchanged value passes) |
 
 - **Write hygiene (CP2 review).** `number`/`percentage` strings are stored canonical (no leading zeros, no trailing fractional zeros, `-0` becomes `0`), so `"1.0"` and `"1"` are the same value. A `value` state with `""`/whitespace-only text, an empty URL or `[]` is rejected with `use_empty_state` (send `empty`). Text values and labels reject C0 control characters and lone surrogates (`invalid_characters`); only `long_text` values and descriptions allow TAB, LF and CR. URLs with userinfo (`user:pass@`) are rejected.
 - **Unknown, empty and explicit none** (`property_value.value_state`):
