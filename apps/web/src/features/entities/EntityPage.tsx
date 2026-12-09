@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { INTERNAL_ONLY_EXPLANATION, InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { TypeIcon } from "@/components/TypeIcon"
 import { formatDateTime } from "@/lib/format"
 import { useMembers } from "@/features/admin/api"
@@ -32,23 +33,11 @@ import { useWorkspace } from "@/features/workspaces/api"
 import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useNode, useNodeImpact, useSetNodeArchived, useUpdateNode } from "./api"
 import { DISPLAY_NAME_MAX } from "./CreateEntityDialog"
+import { sortDefs } from "./defs"
 import { DeleteEntityDialog } from "./DeleteEntityDialog"
 import { draftFromServer, entityStatus, sameDraft, validateDraft, type Draft, type SaveMode } from "./draft"
 import { PropertyField } from "./PropertyField"
 import { PropertyValueView } from "./PropertyValueView"
-
-function sortDefs(defs: PropertyDef[]) {
-  return [...defs].sort((a, b) => {
-    const ao = a.display_order
-    const bo = b.display_order
-    if (ao !== bo) {
-      if (ao == null) return 1
-      if (bo == null) return -1
-      return ao - bo
-    }
-    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
-  })
-}
 
 export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeId: string }) {
   const workspace = useWorkspace(workspaceId)
@@ -100,6 +89,8 @@ function EntityView({
   const [nameEdit, setNameEdit] = useState<string | null>(null)
   /** null = not edited; the list replaces the stored aliases when it differs. */
   const [aliasEdit, setAliasEdit] = useState<string[] | null>(null)
+  /** Marking the record Internal Only (an upgrade). The reverse is an administrator governance action. */
+  const [markInternal, setMarkInternal] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -141,6 +132,7 @@ function EntityView({
     setEdits({})
     setNameEdit(null)
     setAliasEdit(null)
+    setMarkInternal(false)
     setSubmitted(false)
     setTouched(new Set())
     update.reset()
@@ -158,6 +150,7 @@ function EntityView({
     const body: NodeUpdate = { mode }
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (aliasEdit !== null && !sameList(aliasEdit, node.aliases)) body.aliases = aliasEdit
+    if (markInternal && node.distribution === "standard") body.distribution = "internal_only"
     if (changed.length) {
       const properties: Record<string, PropertyInput | null> = {}
       for (const d of changed) properties[d.key] = edits[d.key]
@@ -165,7 +158,8 @@ function EntityView({
     }
     // Nothing to send unless the save changes the record's draft state (e.g. Save promotes a draft).
     const modeChanges = mode === "active" ? node.is_draft : !node.saved_as_draft
-    if (body.display_name === undefined && body.properties === undefined && body.aliases === undefined && !modeChanges) return stopEditing()
+    if (body.display_name === undefined && body.properties === undefined && body.aliases === undefined && body.distribution === undefined && !modeChanges)
+      return stopEditing()
     setPendingMode(mode)
     update.mutate(
       { node, body },
@@ -191,7 +185,7 @@ function EntityView({
     )
   }
 
-  const dirty = nameEdit !== null || aliasEdit !== null || Object.keys(edits).length > 0
+  const dirty = nameEdit !== null || aliasEdit !== null || markInternal || Object.keys(edits).length > 0
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
@@ -213,6 +207,7 @@ function EntityView({
             </Badge>
             {status ? <Badge variant="outline">{status.label}</Badge> : null}
             {archived ? <Badge variant="outline">Archived</Badge> : null}
+            {node.distribution === "internal_only" ? <InternalOnlyTag /> : null}
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
           {node.aliases.length > 0 ? (
@@ -303,6 +298,8 @@ function EntityView({
             }}
             errors={server.aliases}
           />
+
+          <InternalOnlyField internal={node.distribution === "internal_only"} checked={markInternal} onChange={setMarkInternal} />
 
           <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
             {defs.map((def) => {
@@ -404,6 +401,35 @@ function EntityView({
       </AlertDialog>
 
       {canEdit ? <DeleteEntityDialog workspaceId={workspaceId} node={node} open={deleting} onOpenChange={setDeleting} /> : null}
+    </div>
+  )
+}
+
+/**
+ * Record-level Internal Only (ADR-0002, spec §4.3): editors may mark a record Internal only. Once it is, the box
+ * stays checked and disabled: changing it back to Standard is an administrator governance action, not an edit.
+ */
+function InternalOnlyField({ internal, checked, onChange }: { internal: boolean; checked: boolean; onChange: (checked: boolean) => void }) {
+  const id = useId()
+  const hintId = useId()
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="flex items-center gap-2 text-sm font-medium">
+        <input
+          id={id}
+          type="checkbox"
+          className="size-4 accent-primary"
+          checked={internal || checked}
+          disabled={internal}
+          onChange={(e) => onChange(e.target.checked)}
+          aria-describedby={hintId}
+        />
+        Internal only
+      </label>
+      <p id={hintId} className="text-xs text-muted-foreground">
+        {internal ? "Only an administrator can change this back to Standard. " : ""}
+        {INTERNAL_ONLY_EXPLANATION}
+      </p>
     </div>
   )
 }

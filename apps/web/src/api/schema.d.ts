@@ -740,6 +740,11 @@ export interface components {
             /** Display Name */
             display_name: string;
             /**
+             * Distribution
+             * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
+             */
+            distribution?: ("standard" | "internal_only") | null;
+            /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
              * @default active
@@ -1081,6 +1086,12 @@ export interface components {
             /** Display Name */
             display_name: string;
             /**
+             * Distribution
+             * @description Record distribution. Internal Only is visible to every member (ADR-0002).
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /**
              * Id
              * Format: uuid
              */
@@ -1145,6 +1156,12 @@ export interface components {
             /** Display Name */
             display_name: string;
             /**
+             * Distribution
+             * @description Record distribution. Internal Only is visible to every member (ADR-0002).
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /**
              * Id
              * Format: uuid
              */
@@ -1153,6 +1170,13 @@ export interface components {
             is_draft: boolean;
             /** Lifecycle */
             lifecycle: string;
+            /**
+             * Properties
+             * @description Active property values keyed by property key (unknown = absent). Present on list items only with `with_properties=true`.
+             */
+            properties?: {
+                [key: string]: components["schemas"]["PropertyValueOut"];
+            } | null;
             /**
              * Saved As Draft
              * @description True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.
@@ -1430,6 +1454,11 @@ export interface components {
             aliases?: string[] | null;
             /** Display Name */
             display_name?: string | null;
+            /**
+             * Distribution
+             * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
+             */
+            distribution?: ("standard" | "internal_only") | null;
             /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
@@ -2231,6 +2260,8 @@ export interface operations {
                 include_archived?: boolean;
                 limit?: number;
                 cursor?: string | null;
+                /** @description Add each item's active property values (`properties`). Requires `type`; otherwise 422 `type_required`. */
+                with_properties?: boolean;
             };
             header?: never;
             path: {

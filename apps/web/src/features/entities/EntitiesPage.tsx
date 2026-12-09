@@ -1,22 +1,18 @@
-import { Link } from "@tanstack/react-router"
 import { Network, Plus, Search } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 
 import { isApiError } from "@/api/problem"
-import { TypeIcon } from "@/components/TypeIcon"
 import { EmptyState, ErrorState, NotFoundState, PermissionDeniedState, RedirectingState, TableSkeleton } from "@/components/states/States"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useNodeTypes } from "@/features/ontology/api"
 import { useWorkspace } from "@/features/workspaces/api"
-import { formatDate } from "@/lib/format"
 
 import { useNodes, type EntityFilters } from "./api"
 import { CreateEntityDialog } from "./CreateEntityDialog"
+import { EntityTable } from "./EntityTable"
 
 const ALL_TYPES = "__all__"
 const SEARCH_DEBOUNCE_MS = 250
@@ -38,10 +34,11 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   const [showArchived, setShowArchived] = useState(false)
   const [creating, setCreating] = useState(false)
   const q = useDebounced(search, SEARCH_DEBOUNCE_MS)
-  const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived }
+  // A selected type turns the list into that type's table: its property values come with the page.
+  const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived, withProperties: typeKey !== null }
   const nodes = useNodes(workspaceId, filters)
   const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
-  const iconByType = useMemo(() => new Map((types.data ?? []).map((t) => [t.id, t.icon])), [types.data])
+  const tableType = (typeKey !== null && types.data?.find((t) => t.key === typeKey)) || null
 
   if (isApiError(nodes.error, "unauthenticated")) return <RedirectingState />
   if (isApiError(nodes.error, "not_found")) return <NotFoundState />
@@ -70,48 +67,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   else
     body = (
       <>
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <Table aria-label="Entities">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Updated</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((n) => (
-                <TableRow key={n.id}>
-                  <TableCell className="font-medium">
-                    <Link
-                      to="/w/$workspaceId/entities/$nodeId"
-                      params={{ workspaceId, nodeId: n.id }}
-                      className="hover:underline focus-visible:underline"
-                    >
-                      {n.display_name}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <span className="flex items-center gap-1.5">
-                      <TypeIcon iconKey={iconByType.get(n.type.id)} className="size-3.5" />
-                      {n.type.label}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <span className="flex gap-1.5">
-                      {/* Same wording as the entity page and graph inspector: Draft when the user chose
-                          Save as draft, Incomplete when saved active but a required value is unknown. */}
-                      {n.is_draft ? <Badge variant="outline">{n.saved_as_draft ? "Draft" : "Incomplete"}</Badge> : null}
-                      {n.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
-                    </span>
-                  </TableCell>
-                  <TableCell className="tabular text-right text-muted-foreground">{formatDate(n.updated_at)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <EntityTable workspaceId={workspaceId} nodeType={tableType} rows={items} />
         {nodes.error ? <ErrorState error={nodes.error} onRetry={() => void nodes.fetchNextPage()} /> : null}
         {nodes.hasNextPage ? (
           <div className="flex justify-center">

@@ -12,6 +12,8 @@ export interface EntityFilters {
   type: string | null
   q: string
   includeArchived: boolean
+  /** Add each item's active property values (the type table view); sent only together with `type`. */
+  withProperties?: boolean
 }
 
 export const PAGE_SIZE = 50
@@ -65,6 +67,7 @@ export function useNodes(workspaceId: string, filters: EntityFilters, options: {
             path: { workspace_id: workspaceId },
             query: {
               ...(filters.type ? { type: filters.type } : {}),
+              ...(filters.type && filters.withProperties ? { with_properties: true } : {}),
               ...(filters.q.trim() ? { q: filters.q.trim() } : {}),
               ...(filters.includeArchived ? { include_archived: true } : {}),
               limit: PAGE_SIZE,
@@ -214,6 +217,7 @@ const CODE_COPY: Record<string, string> = {
   required: "This field is required.",
   unknown_property: "This property is not defined for this type.",
   duplicate_alias: "This alias repeats the name or another alias.",
+  distribution_below_default: "This type now defaults to Internal only. Choose Internal only, or reload the type.",
 }
 
 /** `invalid_format` depends on the datatype; other datatypes keep the server message. */

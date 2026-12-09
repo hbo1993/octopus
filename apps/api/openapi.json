@@ -344,6 +344,22 @@
             "title": "Display Name",
             "type": "string"
           },
+          "distribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).",
+            "title": "Distribution"
+          },
           "mode": {
             "default": "active",
             "description": "Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.",
@@ -1126,6 +1142,15 @@
             "title": "Display Name",
             "type": "string"
           },
+          "distribution": {
+            "description": "Record distribution. Internal Only is visible to every member (ADR-0002).",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1179,10 +1204,11 @@
           "is_draft",
           "saved_as_draft",
           "lifecycle",
+          "distribution",
           "updated_at",
           "version",
-          "claim",
           "properties",
+          "claim",
           "missing_required",
           "aliases",
           "created_at"
@@ -1271,6 +1297,15 @@
             "title": "Display Name",
             "type": "string"
           },
+          "distribution": {
+            "description": "Record distribution. Internal Only is visible to every member (ADR-0002).",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1283,6 +1318,21 @@
           "lifecycle": {
             "title": "Lifecycle",
             "type": "string"
+          },
+          "properties": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/PropertyValueOut"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Active property values keyed by property key (unknown = absent). Present on list items only with `with_properties=true`.",
+            "title": "Properties"
           },
           "saved_as_draft": {
             "description": "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.",
@@ -1309,6 +1359,7 @@
           "is_draft",
           "saved_as_draft",
           "lifecycle",
+          "distribution",
           "updated_at",
           "version"
         ],
@@ -2040,6 +2091,22 @@
               }
             ],
             "title": "Display Name"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).",
+            "title": "Distribution"
           },
           "mode": {
             "default": "active",
@@ -3714,6 +3781,18 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "Add each item's active property values (`properties`). Requires `type`; otherwise 422 `type_required`.",
+            "in": "query",
+            "name": "with_properties",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Add each item's active property values (`properties`). Requires `type`; otherwise 422 `type_required`.",
+              "title": "With Properties",
+              "type": "boolean"
             }
           }
         ],

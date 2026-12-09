@@ -83,6 +83,7 @@ def _summary(row: Any) -> NodeSummary:
         is_draft=row["is_draft"],
         saved_as_draft=row["saved_as_draft"],
         lifecycle=row["lifecycle"],
+        distribution=row["distribution"],
         updated_at=row["updated_at"],
         version=row["version"],
     )
@@ -93,6 +94,22 @@ _NODE_COLS = (
     "n.created_at, "
     "n.claim_type, n.origin, n.verification, n.distribution, n.asserted_by, n.recorded_at, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
+)
+
+
+# Active, non-deprecated property values of the given nodes (one query for a node or a page).
+_ACTIVE_VALUES_SQL = text(
+    "SELECT pv.node_id, pv.id, pv.value_state, pv.value, pv.version, pv.conformance, "
+    "pd.key, pd.datatype, pd.options, "
+    # user_ref: is the stored user still a member of *this* workspace?
+    "(pd.datatype = 'user_ref' AND pv.value_state = 'value' AND NOT EXISTS ("
+    "SELECT 1 FROM membership m WHERE m.workspace_id = pv.workspace_id "
+    "AND m.user_id::text = pv.value #>> '{}')) AS former_member "
+    "FROM property_value pv "
+    "JOIN property_def pd ON pd.workspace_id = pv.workspace_id "
+    "AND pd.id = pv.property_def_id "
+    "WHERE pv.workspace_id = :ws AND pv.node_id = ANY(CAST(:ids AS uuid[])) "
+    "AND pv.lifecycle = 'active' AND pd.deprecated_at IS NULL"
 )
 
 
@@ -117,20 +134,8 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
     values = (
         (
             await session.execute(
-                text(
-                    "SELECT pv.id, pv.value_state, pv.value, pv.version, pv.conformance, "
-                    "pd.key, pd.datatype, pd.options, "
-                    # user_ref: is the stored user still a member of *this* workspace?
-                    "(pd.datatype = 'user_ref' AND pv.value_state = 'value' AND NOT EXISTS ("
-                    "SELECT 1 FROM membership m WHERE m.workspace_id = pv.workspace_id "
-                    "AND m.user_id::text = pv.value #>> '{}')) AS former_member "
-                    "FROM property_value pv "
-                    "JOIN property_def pd ON pd.workspace_id = pv.workspace_id "
-                    "AND pd.id = pv.property_def_id "
-                    "WHERE pv.workspace_id = :ws AND pv.node_id = :id "
-                    "AND pv.lifecycle = 'active' AND pd.deprecated_at IS NULL"
-                ),
-                {"ws": workspace_id, "id": node_id},
+                _ACTIVE_VALUES_SQL,
+                {"ws": workspace_id, "ids": [node_id]},
             )
         )
         .mappings()
@@ -157,7 +162,7 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         )
     ).scalars()
     return NodeOut(
-        **_summary(row).model_dump(),
+        **_summary(row).model_dump(exclude={"properties"}),
         aliases=list(aliases),
         claim=ClaimOut(
             claim_type=row["claim_type"],
@@ -206,7 +211,20 @@ async def list_nodes(
     include_archived: bool,
     limit: int,
     cursor: str | None,
+    with_properties: bool = False,
 ) -> NodePage:
+    """One page of node summaries. ``with_properties`` (only with ``type_key``) adds each item's
+    active property values, loaded for the whole page in one query (the type table view)."""
+    if with_properties and type_key is None:
+        raise ValidationFailed(
+            errors=[
+                {
+                    "loc": ["query", "with_properties"],
+                    "code": "type_required",
+                    "msg": "Properties can only be listed for one node type.",
+                }
+            ]
+        )
     after = decode_cursor(cursor) if cursor else None
     if q is not None and len(q) > MAX_QUERY_LENGTH:
         raise ValidationFailed("Search text is too long")
@@ -243,10 +261,22 @@ async def list_nodes(
             .mappings()
             .all()
         )
-    page = rows[:limit]
+        page = rows[:limit]
+        props: dict[UUID, dict[str, PropertyValueOut]] = {r["id"]: {} for r in page}
+        if with_properties and page:
+            values = (
+                (await s.execute(_ACTIVE_VALUES_SQL, {"ws": ctx.workspace_id, "ids": list(props)}))
+                .mappings()
+                .all()
+            )
+            for v in values:
+                props[v["node_id"]][v["key"]] = _property_out(v)
     more = len(rows) > limit
+    items = [_summary(r) for r in page]
+    if with_properties:
+        items = [i.model_copy(update={"properties": props[i.id]}) for i in items]
     return NodePage(
-        items=[_summary(r) for r in page],
+        items=items,
         next_cursor=encode_cursor(page[-1]["sort_key"], page[-1]["id"]) if more else None,
     )
 

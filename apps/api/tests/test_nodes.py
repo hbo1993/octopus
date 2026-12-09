@@ -417,6 +417,7 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
         "is_draft",
         "saved_as_draft",
         "lifecycle",
+        "distribution",
         "updated_at",
         "version",
     }

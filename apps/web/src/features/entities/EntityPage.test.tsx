@@ -66,6 +66,7 @@ function node(overrides: Partial<Node> = {}): Node {
     display_name: "Synthetic Org",
     is_draft: false,
     lifecycle: "active",
+    distribution: "standard",
     version: 4,
     claim: {
       asserted_by: "11111111-1111-4111-8111-111111111111",
@@ -287,6 +288,52 @@ describe("EntityPage", () => {
     await screen.findByRole("heading", { name: "Synthetic Org" })
     expect(screen.getByText("Also known as")).toBeInTheDocument()
     expect(screen.getByText("S. Org, Synth Org")).toBeInTheDocument()
+  })
+
+  it("entity page shows the Internal only tag and can mark a record Internal only", async () => {
+    const user = userEvent.setup()
+    const KEEP = "Only an administrator can change this back to Standard."
+    let current = node()
+    const fetchMock = setup("editor", (request) => {
+      const path = new URL(request.url).pathname
+      if (request.method === "PATCH") {
+        current = node({ distribution: "internal_only", version: 5 })
+        return jsonResponse(current)
+      }
+      if (path.endsWith(`/nodes/${NODE_ID}`) && request.method === "GET") return jsonResponse(current)
+    })
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("heading", { name: "Synthetic Org" })
+    expect(screen.queryByText("Internal only")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: /^edit$/i }))
+    const box = screen.getByRole("checkbox", { name: /internal only/i })
+    expect(box).not.toBeChecked()
+    expect(box).toBeEnabled()
+    await user.click(box)
+    await user.click(screen.getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+    const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
+    expect(await patch.clone().json()).toEqual({ mode: "active", distribution: "internal_only" })
+    expect(patch.headers.get("If-Match")).toBe('"4"')
+
+    const tag = await screen.findByText("Internal only")
+    expect(tag.closest("[data-slot=internal-only-tag]")).not.toBeNull()
+    expect(document.body.textContent).not.toMatch(/private|restricted|secure/i)
+
+    await user.click(screen.getByRole("button", { name: /^edit$/i }))
+    const locked = screen.getByRole("checkbox", { name: /internal only/i })
+    expect(locked).toBeChecked()
+    expect(locked).toBeDisabled()
+    expect(locked).toHaveAccessibleDescription(expect.stringContaining(KEEP))
+  })
+
+  it("viewer sees the Internal only tag", async () => {
+    setup("viewer", undefined, node({ distribution: "internal_only" }))
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("heading", { name: "Synthetic Org" })
+    expect(screen.getByText("Internal only")).toBeInTheDocument()
   })
 
   it("edits aliases and maps duplicate_alias to the alias field", async () => {

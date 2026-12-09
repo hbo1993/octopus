@@ -26,6 +26,11 @@ validator, authorization from the command bus. Rules:
   type's default, a value with the most restrictive of its property's and its node type's
   default, a relationship with its type's default. A superseding value never becomes less
   restrictive than the row it replaces (downgrades are a separate, explicit action).
+* Record distribution (plan M1.3 decision 5): ``CreateNode.distribution`` defaults to the type's
+  default and may not be below it (``distribution_below_default``). ``UpdateNode.distribution``
+  may upgrade ``standard`` -> ``internal_only`` (audited as ``distribution``); the reverse is 403
+  for every role and origin, before any write: it belongs to the manual-only administrator
+  command ``governance.downgrade_distribution`` (DATA_MODEL section 12, deferred).
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ from octopus.modules.graph.schemas import (
     Aliases,
     DeletedNodeOut,
     DisplayName,
+    Distribution,
     Fingerprint,
     RelationshipTypeKeyStr,
 )
@@ -64,6 +70,7 @@ from octopus.modules.ontology.compiler import (
 )
 from octopus.platform.errors import (
     ConfirmationRequired,
+    ForbiddenAction,
     NotFound,
     ValidationFailed,
     VersionConflict,
@@ -80,6 +87,7 @@ class CreateNode(Command):
     properties: PropertyInputs = Field(default_factory=lambda: dict[str, PropertyInput]())
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str]())
+    distribution: Distribution | None = None  # None = the node type's default
     acknowledge_duplicates: bool = False
 
 
@@ -93,6 +101,7 @@ class UpdateNode(Command):
     properties: PropertyPatches = Field(default_factory=lambda: dict[str, PropertyInput | None]())
     mode: SaveMode = "active"
     aliases: Aliases | None = None  # None keeps the list; a list replaces it
+    distribution: Distribution | None = None  # None keeps it; only an upgrade is accepted
 
 
 class ArchiveNode(Command):
@@ -114,6 +123,13 @@ class DeleteNode(Command):
     node_id: UUID
     expected_version: int
     confirm_fingerprint: Fingerprint | None = None  # lowercase SHA-256 hex (ASCII by construction)
+
+
+_RANK: dict[str, int] = {"standard": 0, "internal_only": 1}
+DOWNGRADE_DETAIL = (
+    "Downgrading Internal Only is an administrator governance action "
+    "(governance.downgrade_distribution), not an entity edit"
+)
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -291,6 +307,17 @@ async def handle_create_node(
         _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
     )
     _check_save_mode(compiled, cmd.mode, parsed)
+    distribution: str = cmd.distribution or nt["distribution"]
+    if _RANK[distribution] < _RANK[nt["distribution"]]:
+        raise ValidationFailed(
+            errors=[
+                {
+                    "loc": ["distribution"],
+                    "code": "distribution_below_default",
+                    "msg": "This type defaults to Internal Only.",
+                }
+            ]
+        )
     _check_alias_keys(*await _name_keys(session, cmd.display_name, cmd.aliases))
     defs = await _defs(session, ws, nt["id"])
     if not cmd.acknowledge_duplicates and (
@@ -319,7 +346,7 @@ async def handle_create_node(
             "name": cmd.display_name,
             "draft": cmd.mode == "draft" or not compiled.is_complete(parsed),
             "saved": cmd.mode == "draft",
-            "dist": nt["distribution"],
+            "dist": distribution,
             "uid": ctx.user_id,
         },
     )
@@ -330,7 +357,12 @@ async def handle_create_node(
     return CommandResult(
         value=await fetch_node(session, ws, node_id),
         target_ids=[node_id],
-        field_keys=["display_name", *(["aliases"] if cmd.aliases else []), *sorted(parsed)],
+        field_keys=[
+            "display_name",
+            *(["distribution"] if distribution != nt["distribution"] else []),
+            *(["aliases"] if cmd.aliases else []),
+            *sorted(parsed),
+        ],
     )
 
 
@@ -342,7 +374,7 @@ async def _locked_node(
             await session.execute(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
-                    "saved_as_draft, archive_batch_id "
+                    "saved_as_draft, archive_batch_id, distribution::text AS distribution "
                     "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
@@ -449,6 +481,10 @@ async def handle_update_node(
     node = await _locked_node(session, ws, cmd.node_id, cmd.expected_version)
     if node["lifecycle"] == "archived":
         raise ValidationFailed("Node is archived", code="node_archived")
+    distribution: str = cmd.distribution or node["distribution"]
+    if _RANK[distribution] < _RANK[node["distribution"]]:
+        raise ForbiddenAction(DOWNGRADE_DETAIL)
+    reclassified = distribution != node["distribution"]
     compiled: CompiledType = await get_compiled(session, ws, node["node_type_id"])
     active = await _active_values(session, ws, cmd.node_id)
     parsed = compiled.validate_inputs(
@@ -525,20 +561,21 @@ async def handle_update_node(
     draft = saved or not compiled.is_complete(active)
     redrafted = draft != node["is_draft"]
     intent = saved != node["saved_as_draft"]
-    if not changed and not renamed and not redrafted and not intent and not aliases_changed:
+    if not (changed or renamed or redrafted or intent or aliases_changed or reclassified):
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
         )
     await session.execute(
         text(
             "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
-            "version = version + 1, "
+            "distribution = CAST(:dist AS distribution), version = version + 1, "
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
             "name": new_name,
             "draft": draft,
             "saved": saved,
+            "dist": distribution,
             "uid": ctx.user_id,
             "ws": ws,
             "id": cmd.node_id,
@@ -548,6 +585,7 @@ async def handle_update_node(
         value=await fetch_node(session, ws, cmd.node_id),
         target_ids=[cmd.node_id],
         field_keys=(["display_name"] if renamed else [])
+        + (["distribution"] if reclassified else [])
         + (["aliases"] if aliases_changed else [])
         + changed
         + (["is_draft"] if redrafted else [])

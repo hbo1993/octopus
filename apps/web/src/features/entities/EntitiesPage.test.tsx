@@ -52,6 +52,7 @@ function summary(i: number, overrides: Partial<NodeSummary> = {}): NodeSummary {
     is_draft: false,
     saved_as_draft: false,
     lifecycle: "active",
+    distribution: "standard",
     version: 1,
     updated_at: "2026-01-02T00:00:00Z",
     ...overrides,
@@ -386,6 +387,129 @@ describe("EntitiesPage", () => {
     await waitFor(() => expect(posts).toHaveLength(2))
     expect(posts[1]).toEqual({ ...posts[0], acknowledge_duplicates: true })
     expect(posts[0]).not.toHaveProperty("acknowledge_duplicates")
+  })
+
+  it("create offers Internal only, defaulting to the type default", async () => {
+    const user = userEvent.setup()
+    const internal = { ...type("dossier", "Dossier"), distribution_default: "internal_only" as const }
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (r) => {
+      if (new URL(r.url).pathname.endsWith("/node-types")) return jsonResponse([organisation, person, internal])
+      if (r.method === "POST")
+        return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "Synthetic Person" }, 201)
+      return inner(r)
+    })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Dossier" }))
+    const standard = within(dialog).getByRole("radio", { name: "Standard" })
+    expect(standard).toBeDisabled()
+    expect(within(dialog).getByRole("radio", { name: "Internal only" })).toBeChecked()
+    expect(within(dialog).getByText("This type defaults to Internal only.")).toBeInTheDocument()
+
+    // On a Standard type both are offered; choosing Internal only is sent explicitly.
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Person" }))
+    expect(within(dialog).getByRole("radio", { name: "Standard" })).toBeChecked()
+    expect(within(dialog).getByRole("radio", { name: "Standard" })).toBeEnabled()
+    expect(within(dialog).queryByText("This type defaults to Internal only.")).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole("radio", { name: "Internal only" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Person")
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
+    expect(await post.clone().json()).toEqual({
+      node_type_key: "person",
+      display_name: "Synthetic Person",
+      properties: {},
+      mode: "active",
+      distribution: "internal_only",
+    })
+  })
+
+  it("table view shows one column per property when a type is selected", async () => {
+    const user = userEvent.setup()
+    const project = type("project", "Project", [
+      { ...organisation.properties[0], id: "77777777-7777-4777-8777-000000000021", key: "budget", label: "Budget", datatype: "number", required_for_complete: false, display_order: 2 },
+      { ...organisation.properties[0], id: "77777777-7777-4777-8777-000000000022", key: "phase", label: "Phase", required_for_complete: false, display_order: 1 },
+      { ...organisation.properties[0], id: "77777777-7777-4777-8777-000000000023", key: "owner", label: "Owner", required_for_complete: false, display_order: 3 },
+    ])
+    const projectRef = { id: project.id, key: "project", label: "Project" }
+    const fetchMock = setup("viewer", (url) =>
+      url.searchParams.get("type") === "project"
+        ? {
+            items: [
+              summary(1, {
+                type: projectRef,
+                display_name: "Synthetic Project",
+                properties: {
+                  phase: { id: "v1", state: "value", value: "Discovery", version: 1, conformance: "ok" },
+                  budget: { id: "v2", state: "empty", version: 1, conformance: "ok" },
+                  owner: { id: "v3", state: "none", version: 1, conformance: "ok" },
+                },
+              }),
+            ],
+            next_cursor: null,
+          }
+        : { items: [summary(1)], next_cursor: null },
+    )
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (r) =>
+      new URL(r.url).pathname.endsWith("/node-types") ? jsonResponse([organisation, person, project]) : inner(r),
+    )
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("link", { name: "Synthetic Org 1" })
+    expect(nodeCalls(fetchMock).every((u) => !u.searchParams.has("with_properties"))).toBe(true)
+
+    await user.click(screen.getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Project" }))
+    const link = await screen.findByRole("link", { name: "Synthetic Project" })
+    const projectCall = nodeCalls(fetchMock).find((u) => u.searchParams.get("type") === "project")!
+    expect(projectCall.searchParams.get("with_properties")).toBe("true")
+
+    const table = screen.getByRole("table", { name: /entities/i })
+    const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent)
+    expect(headers).toEqual(["Name", "Status", "Phase", "Budget", "Owner", "Updated"])
+    const cells = within(link.closest("tr") as HTMLElement).getAllByRole("cell").map((c) => c.textContent)
+    expect(cells.slice(2, 5)).toEqual(["Discovery", "Empty", "Not applicable"])
+    expect(link).toHaveAttribute("href", `/w/${WS}/entities/${summary(1).id}`)
+  })
+
+  it("table view shows Unknown for a missing value", async () => {
+    const user = userEvent.setup()
+    setup("viewer", (url) =>
+      url.searchParams.get("type") === "organisation" ? { items: [summary(1, { properties: {} })], next_cursor: null } : { items: [summary(1)], next_cursor: null },
+    )
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("link", { name: "Synthetic Org 1" })
+    await user.click(screen.getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Organisation" }))
+    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("columnheader").map((h) => h.textContent)).toContain("Region"))
+    const row = screen.getByRole("link", { name: "Synthetic Org 1" }).closest("tr") as HTMLElement
+    expect(within(row).getAllByRole("cell")[2]).toHaveTextContent("Unknown")
+  })
+
+  it("table view hides property columns when no type is selected", async () => {
+    setup("viewer", () => ({ items: [summary(1)], next_cursor: null }))
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("link", { name: "Synthetic Org 1" })
+    const headers = within(screen.getByRole("table", { name: /entities/i }))
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent)
+    expect(headers).toEqual(["Name", "Type", "Status", "Updated"])
+  })
+
+  it("lists show the Internal only tag", async () => {
+    setup("viewer", () => ({ items: [summary(1, { distribution: "internal_only" }), summary(2)], next_cursor: null }))
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    const row = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement
+    expect(within(await row("Synthetic Org 1")).getByText("Internal only")).toBeInTheDocument()
+    expect(within(await row("Synthetic Org 2")).queryByText("Internal only")).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/private|restricted|secure/i)
   })
 
   describe("page states", () => {

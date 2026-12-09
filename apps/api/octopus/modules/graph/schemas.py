@@ -24,6 +24,14 @@ ALIASES_DOC = (
     "(case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`."
 )
 Lifecycle = Literal["active", "archived"]
+Distribution = Literal["standard", "internal_only"]
+DISTRIBUTION_DOC = (
+    "Record distribution (ADR-0002): a classification, never access control. Omitted = the "
+    "node type's default on create and unchanged on update. On create a value below the type "
+    "default is `distribution_below_default`. `internal_only` -> `standard` is 403 "
+    "`forbidden_action` for every role and origin: it is the administrator governance command "
+    "`governance.downgrade_distribution` (not yet available)."
+)
 SaveMode = Annotated[
     Literal["active", "draft"],
     Field(
@@ -40,6 +48,11 @@ PROPERTIES_DOC = (
 )
 
 
+def _is_none(value: object) -> bool:
+    """Optional output fields that are omitted rather than serialized as null."""
+    return value is None
+
+
 class _In(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -52,6 +65,7 @@ class CreateNodeIn(_In):
     )
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str](), description=ALIASES_DOC)
+    distribution: Distribution | None = Field(default=None, description=DISTRIBUTION_DOC)
     acknowledge_duplicates: bool = Field(
         default=False,
         description=(
@@ -73,6 +87,7 @@ class UpdateNodeIn(_In):
     aliases: Aliases | None = Field(
         default=None, description=f"Replaces the whole list; omitted keeps it. {ALIASES_DOC}"
     )
+    distribution: Distribution | None = Field(default=None, description=DISTRIBUTION_DOC)
 
 
 class TypeRef(BaseModel):
@@ -96,6 +111,7 @@ class PropertyValueOut(BaseModel):
     state: Literal["value", "empty", "none"]
     value: Any = Field(
         default=None,
+        exclude_if=_is_none,
         description=(
             "Present only when state is `value`. A `user_ref` value is a lowercase UUID string "
             "(uppercase input is rejected with `invalid_format`)."
@@ -103,9 +119,11 @@ class PropertyValueOut(BaseModel):
     )
     version: int
     conformance: str
-    deprecated_option: bool | None = None  # present (true) only for a deprecated select option
+    # present (true) only for a deprecated select option
+    deprecated_option: bool | None = Field(default=None, exclude_if=_is_none)
     former_member: bool | None = Field(
         default=None,
+        exclude_if=_is_none,
         description=(
             "Present (true) only on a `user_ref` value whose user is no longer a member of this "
             "workspace. The value is retained; writing that user anew is `not_a_member`."
@@ -126,8 +144,19 @@ class NodeSummary(BaseModel):
         )
     )
     lifecycle: str
+    distribution: Distribution = Field(
+        description="Record distribution. Internal Only is visible to every member (ADR-0002)."
+    )
     updated_at: datetime
     version: int
+    properties: dict[str, PropertyValueOut] | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "Active property values keyed by property key (unknown = absent). Present on list "
+            "items only with `with_properties=true`."
+        ),
+    )
 
 
 class NodePage(BaseModel):
@@ -137,7 +166,8 @@ class NodePage(BaseModel):
 
 class NodeOut(NodeSummary):
     claim: ClaimOut
-    properties: dict[str, PropertyValueOut]
+    # Required here (always present on a full node); optional on list summaries.
+    properties: dict[str, PropertyValueOut]  # pyright: ignore[reportGeneralTypeIssues, reportIncompatibleVariableOverride]
     missing_required: list[str] = Field(
         description=(
             "Required property keys without an answer (unknown), in display order; empty when "

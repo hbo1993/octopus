@@ -54,6 +54,8 @@ router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["graph"])
 # value for empty/none, deprecated_option) are omitted rather than null.
 
 
+# No response_model_exclude_none here: `next_cursor: null` is part of the page contract. The
+# optional `properties` (and a value's absent optionals) drop themselves via `exclude_if`.
 @router.get("/nodes")
 async def list_nodes(
     ctx: Member,
@@ -62,9 +64,24 @@ async def list_nodes(
     include_archived: Annotated[bool, Query()] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=600), NoControl] = None,
+    with_properties: Annotated[
+        bool,
+        Query(
+            description=(
+                "Add each item's active property values (`properties`). Requires `type`; "
+                "otherwise 422 `type_required`."
+            )
+        ),
+    ] = False,
 ) -> NodePage:
     return await queries.list_nodes(
-        ctx, type_key=type, q=q, include_archived=include_archived, limit=limit, cursor=cursor
+        ctx,
+        type_key=type,
+        q=q,
+        include_archived=include_archived,
+        limit=limit,
+        cursor=cursor,
+        with_properties=with_properties,
     )
 
 
@@ -96,6 +113,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         properties=body.properties,
         mode=body.mode,
         aliases=body.aliases,
+        distribution=body.distribution,
         acknowledge_duplicates=body.acknowledge_duplicates,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_create_node)).value
@@ -111,6 +129,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         properties=body.properties,
         mode=body.mode,
         aliases=body.aliases,
+        distribution=body.distribution,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_update_node)).value
     return out
