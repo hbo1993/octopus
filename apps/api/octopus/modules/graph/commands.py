@@ -662,10 +662,25 @@ async def _set_archived(
         }
         moved: dict[UUID, list[UUID]] = {}
         for r in rels:
-            if r["other_id"] == node_id or ends[r["other_id"]][0] == "active":
+            other = r["other_id"]
+            if other == node_id or ends[other][0] == "active":
                 changed.append(r["id"])
-            else:
-                moved.setdefault(ends[r["other_id"]][1], []).append(r["id"])
+                continue
+            other_batch = ends[other][1]
+            if other_batch is None:
+                # An archived neighbour without a batch (archived outside the cascade): give it
+                # a fresh one so the relationship returns when that node is restored. Never move
+                # a relationship to a NULL batch. Bookkeeping only: no version bump, not audited.
+                other_batch = uuid4()
+                await session.execute(
+                    text(
+                        "UPDATE node SET archive_batch_id = :b "
+                        "WHERE workspace_id = :ws AND id = :id"
+                    ),
+                    {"b": other_batch, "ws": ws, "id": other},
+                )
+                ends[other] = (ends[other][0], other_batch)
+            moved.setdefault(other_batch, []).append(r["id"])
         await _rels_set(session, ctx, changed, "active", None)
         for other_batch, ids in moved.items():
             # Bookkeeping only (lifecycle unchanged): no version bump and not audited.

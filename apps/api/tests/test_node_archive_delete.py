@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 from pydantic import ValidationError
+from sqlalchemy import text
 
 from octopus.modules.commands.policy import POLICY, Policy
 from octopus.modules.graph.commands import DeleteNode
@@ -152,6 +153,37 @@ async def test_restore_reassigns_relationship_to_archived_neighbours_batch(
     await _node_action(env, n[first]["id"], "restore")
     assert (await _rel(env, ab["id"]))["lifecycle"] == "archived"  # never orphaned
     await _node_action(env, n[second]["id"], "restore")
+    assert (await _rel(env, ab["id"]))["lifecycle"] == "active"
+
+
+async def test_restore_gives_archived_neighbour_without_batch_a_fresh_batch(
+    env: Env, owner_db: OwnerDB
+) -> None:
+    """A relationship never moves to a NULL batch: it would then never come back."""
+    rt, n = await _graph(env, "A", "B")
+    ab = await _link(env, rt, n["A"], n["B"])
+    await _node_action(env, n["A"]["id"], "archive")
+    await _node_action(env, n["B"]["id"], "archive")
+    ws = uuid.UUID(env.ws)
+    async with owner_db.connect(ws, env.admin.user_id) as conn:  # an archived node with no batch
+        await conn.execute(
+            text("UPDATE node SET archive_batch_id = NULL WHERE id = :n"), {"n": n["B"]["id"]}
+        )
+    b_before = await _node(env, n["B"]["id"])
+
+    await _node_action(env, n["A"]["id"], "restore")
+    assert (await _rel(env, ab["id"]))["lifecycle"] == "archived"
+    [b_row] = await owner_db.fetch(
+        "SELECT archive_batch_id FROM node WHERE id = :n", {"n": n["B"]["id"]}, workspace_id=ws
+    )
+    [ab_row] = await owner_db.fetch(
+        "SELECT archive_batch_id FROM relationship WHERE id = :r", {"r": ab["id"]}, workspace_id=ws
+    )
+    assert b_row["archive_batch_id"] is not None
+    assert ab_row["archive_batch_id"] == b_row["archive_batch_id"]
+    assert (await _node(env, n["B"]["id"]))["version"] == b_before["version"]  # bookkeeping only
+
+    await _node_action(env, n["B"]["id"], "restore")
     assert (await _rel(env, ab["id"]))["lifecycle"] == "active"
 
 
