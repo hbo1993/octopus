@@ -154,11 +154,14 @@ describe("EntityPage", () => {
   it("keeps input on version conflict", async () => {
     const user = userEvent.setup()
     let patches = 0
+    let reloaded = false
     const fetchMock = setup("editor", (request) => {
       if (request.method === "PATCH") {
         patches += 1
-        return jsonResponse({ type: "version_conflict", title: "Conflict", status: 409 }, 409)
+        if (patches === 1) return jsonResponse({ type: "version_conflict", title: "Conflict", status: 409 }, 409)
+        return jsonResponse(node({ version: 6 }))
       }
+      if (request.method === "GET" && request.url.endsWith(`/nodes/${NODE_ID}`) && reloaded) return jsonResponse(node({ version: 5 }))
     })
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
 
@@ -174,6 +177,7 @@ describe("EntityPage", () => {
     expect(await patch.clone().json()).toEqual({ properties: { alpha: { state: "value", value: "My unsaved note" } } })
     expect(screen.getByRole("textbox", { name: "Alpha" })).toHaveValue("My unsaved note")
 
+    reloaded = true
     const getsBefore = fetchMock.mock.calls.filter(([r]) => r.method === "GET" && r.url.endsWith(`/nodes/${NODE_ID}`)).length
     await user.click(screen.getByRole("button", { name: /reload latest/i }))
     await waitFor(() =>
@@ -181,6 +185,72 @@ describe("EntityPage", () => {
     )
     expect(screen.getByRole("textbox", { name: "Alpha" })).toHaveValue("My unsaved note")
     expect(patches).toBe(1)
+
+    await user.click(screen.getByRole("button", { name: /^save$/i }))
+    await waitFor(() => expect(patches).toBe(2))
+    const second = fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")[1][0]
+    expect(second.headers.get("If-Match")).toBe('"5"')
+    expect(await second.clone().json()).toEqual({ properties: { alpha: { state: "value", value: "My unsaved note" } } })
+  })
+
+  it("shows the personal-data reminder on a personal long_text field", async () => {
+    const user = userEvent.setup()
+    const typed: NodeType = { ...nodeType, properties: [def("notes", "Notes", "long_text", { is_personal_data: true }), def("alpha", "Alpha", "short_text")] }
+    setup("editor", (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined))
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+    const notes = screen.getByRole("textbox", { name: "Notes" })
+    expect(notes).toHaveAccessibleDescription(/Only enter information appropriate for every workspace member\./)
+    expect(screen.getAllByText(/Only enter information appropriate for every workspace member\./)).toHaveLength(1)
+  })
+
+  it("clears a server field error once the user edits that field", async () => {
+    const user = userEvent.setup()
+    setup("editor", (request) => {
+      if (request.method === "PATCH")
+        return jsonResponse(
+          { type: "validation_failed", title: "Validation failed", status: 422, errors: [{ loc: ["properties", "alpha"], code: "too_long", msg: "Alpha is too long for this field." }] },
+          422,
+        )
+    })
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+    await user.type(screen.getByRole("textbox", { name: "Alpha" }), "x")
+    await user.click(screen.getByRole("button", { name: /^save$/i }))
+    const alpha = screen.getByRole("textbox", { name: "Alpha" })
+    await waitFor(() => expect(alpha).toBeInvalid())
+    await user.type(alpha, "y")
+    expect(alpha).toBeValid()
+    expect(screen.queryByText(/too long for this field/)).not.toBeInTheDocument()
+  })
+
+  describe("page states", () => {
+    it("shows permission denied on 403", async () => {
+      setup("editor", (r) => (r.method === "GET" && r.url.endsWith(`/nodes/${NODE_ID}`) ? jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403 }, 403) : undefined))
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      expect(await screen.findByRole("heading", { name: /can't view this entity/i })).toBeInTheDocument()
+    })
+
+    it("shows an error with a working Retry on 500", async () => {
+      const user = userEvent.setup()
+      let fail = true
+      const fetchMock = setup("editor", (r) =>
+        fail && r.method === "GET" && r.url.endsWith(`/nodes/${NODE_ID}`) ? jsonResponse({ type: "internal_error", title: "Boom", status: 500 }, 500) : undefined,
+      )
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /retry/i }))
+      const before = fetchMock.mock.calls.filter(([r]) => r.url.endsWith(`/nodes/${NODE_ID}`)).length
+      fail = false
+      await user.click(screen.queryByRole("button", { name: /retry/i }) ?? (await screen.findByRole("button", { name: /retry/i })))
+      expect(before).toBeGreaterThan(1)
+      expect(await screen.findByRole("heading", { name: "Synthetic Org" })).toBeInTheDocument()
+    })
+
+    it("shows a loading state while fetching", async () => {
+      setup("editor", (r) => (r.method === "GET" && r.url.endsWith(`/nodes/${NODE_ID}`) ? new Promise<Response>(() => {}) as unknown as Response : undefined))
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      expect(await screen.findByRole("status", { name: "Loading" })).toBeInTheDocument()
+    })
   })
 
   it("viewer sees no edit controls", async () => {

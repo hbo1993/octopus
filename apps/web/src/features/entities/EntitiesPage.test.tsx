@@ -134,4 +134,62 @@ describe("EntitiesPage", () => {
     const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
     expect(await post.clone().json()).toEqual({ node_type_key: "organisation", display_name: "Synthetic Org New", properties: { region: { state: "value", value: "Nordics" } } })
   })
+
+  it("does not offer archived types in the filter or the New entity picker", async () => {
+    const user = userEvent.setup()
+    const archivedType = { ...type("legacy_kind", "Legacy Kind"), archived_at: "2026-01-01T00:00:00Z" }
+    const base = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = base.getMockImplementation()!
+    base.mockImplementation(async (request) =>
+      new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([organisation, person, archivedType]) : inner(request),
+    )
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("combobox", { name: /type/i }))
+    expect(await screen.findByRole("option", { name: "Person" })).toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: /legacy kind/i })).not.toBeInTheDocument()
+    await user.keyboard("{Escape}")
+
+    await user.click(screen.getByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    expect(await screen.findByRole("option", { name: "Organisation" })).toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: /legacy kind/i })).not.toBeInTheDocument()
+  })
+
+  describe("page states", () => {
+    it("shows permission denied on 403", async () => {
+      const m = setup("editor", () => ({ items: [], next_cursor: null }))
+      const inner = m.getMockImplementation()!
+      m.mockImplementation(async (r) =>
+        new URL(r.url).pathname.endsWith("/nodes") ? jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403 }, 403) : inner(r),
+      )
+      await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+      expect(await screen.findByRole("heading", { name: /can't view entities/i })).toBeInTheDocument()
+    })
+
+    it("shows an error with a working Retry on 500", async () => {
+      const user = userEvent.setup()
+      const fetchMock = setup("editor", () => ({ items: [summary(1)], next_cursor: null }))
+      let fail = true
+      const inner = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (r) =>
+        fail && new URL(r.url).pathname.endsWith("/nodes") ? jsonResponse({ type: "internal_error", title: "Boom", status: 500 }, 500) : inner(r),
+      )
+      await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+      const retry = await screen.findByRole("button", { name: /retry/i })
+      const before = nodeCalls(fetchMock).length
+      fail = false
+      await user.click(retry)
+      expect(await screen.findByRole("link", { name: "Synthetic Org 1" })).toBeInTheDocument()
+      expect(nodeCalls(fetchMock).length).toBeGreaterThan(before)
+    })
+
+    it("shows a loading skeleton while fetching", async () => {
+      const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+      const inner = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation((r) => (new URL(r.url).pathname.endsWith("/nodes") ? new Promise<Response>(() => {}) : inner(r)))
+      await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+      expect(await screen.findByRole("status", { name: /loading entities/i })).toBeInTheDocument()
+    })
+  })
 })

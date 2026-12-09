@@ -123,4 +123,70 @@ describe("NodeTypesPage", () => {
     expect(patch.headers.get("If-Match")).toBe('"3"')
     expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Organisation Group")
   })
+
+  describe("page states", () => {
+    const fresh = () => {
+      setCsrfToken("csrf-synthetic-token")
+      const qc = createTestQueryClient()
+      qc.setQueryData(workspaceKeys.detail(WS), workspace("admin"))
+      return qc
+    }
+
+    it("shows permission denied on 403", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403 }, 403)))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: fresh() })
+      expect(await screen.findByRole("heading", { name: /can't view node types/i })).toBeInTheDocument()
+    })
+
+    it("shows an error with a working Retry on 500", async () => {
+      const user = userEvent.setup()
+      let fail = true
+      const fetchMock = vi.fn(async () => (fail ? jsonResponse({ type: "internal_error", title: "Boom", status: 500 }, 500) : jsonResponse([nodeType])))
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: fresh() })
+      const retry = await screen.findByRole("button", { name: /retry/i })
+      const before = fetchMock.mock.calls.length
+      fail = false
+      await user.click(retry)
+      expect(await screen.findByText("Organisation")).toBeInTheDocument()
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(before)
+    })
+
+    it("shows a loading skeleton while fetching", async () => {
+      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: fresh() })
+      expect(await screen.findByRole("status", { name: /loading node types/i })).toBeInTheDocument()
+    })
+  })
+
+  describe("dialogs", () => {
+    it("edit dialog keeps its title and has named, arrow-navigable color swatches", async () => {
+      const user = userEvent.setup()
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      const blue = within(dialog).getByRole("radio", { name: "Blue" })
+      expect(blue).toBeChecked()
+      blue.focus()
+      await user.keyboard("{ArrowRight}")
+      expect(within(dialog).getByRole("radio", { name: "Green" })).toBeChecked()
+      expect(within(dialog).getByRole("radio", { name: "Green" })).toHaveFocus()
+      await user.click(within(dialog).getByRole("button", { name: /cancel/i }))
+      expect(screen.queryByRole("heading", { name: "New node type" })).not.toBeInTheDocument()
+    })
+
+    it("shows the personal-data reminder only while the toggle is on", async () => {
+      const user = userEvent.setup()
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
+      await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      const reminder = /Only enter information appropriate for every workspace member\./
+      expect(within(dialog).queryByText(reminder)).not.toBeInTheDocument()
+      await user.click(within(dialog).getByRole("checkbox", { name: /contains personal data/i }))
+      expect(within(dialog).getByText(reminder)).toBeInTheDocument()
+    })
+  })
 })
