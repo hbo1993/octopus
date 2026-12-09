@@ -20,6 +20,9 @@ export default defineConfig({
     assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf|eot)$/.test(file) ? false : undefined),
   },
   server: {
+    // Listen on IPv4 loopback like the API (:8000). Vite's default "localhost" can bind only ::1 on
+    // macOS, and browsers that resolve localhost to 127.0.0.1 then see nothing.
+    host: "127.0.0.1",
     port: 5173,
     strictPort: true,
     // The dev-only graph bench (/__bench) lazy-loads the synthetic fixtures from the repo root.
