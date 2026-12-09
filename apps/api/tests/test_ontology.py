@@ -432,10 +432,17 @@ async def test_required_flag_recomputes_draft(env: Env, owner_db: OwnerDB) -> No
                 await conn.execute(
                     text(
                         "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, "
-                        "value_state, created_by, updated_by, asserted_by) "
-                        "VALUES (:ws, :id, :p, :n, 'empty', :u, :u, :u)"
+                        "node_type_id, value_state, created_by, updated_by, asserted_by) "
+                        "VALUES (:ws, :id, :p, :n, :nt, 'empty', :u, :u, :u)"
                     ),
-                    {"ws": ws, "id": sup, "p": uuid.UUID(def_id), "n": nodes[node], "u": uid},
+                    {
+                        "ws": ws,
+                        "id": sup,
+                        "p": uuid.UUID(def_id),
+                        "n": nodes[node],
+                        "nt": uuid.UUID(nt["id"]),
+                        "u": uid,
+                    },
                 )
                 await conn.execute(
                     text("UPDATE property_value SET lifecycle='archived' WHERE id = :id"),
@@ -444,14 +451,15 @@ async def test_required_flag_recomputes_draft(env: Env, owner_db: OwnerDB) -> No
             await conn.execute(
                 text(
                     "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, "
-                    "value_state, value, lifecycle, superseded_by_id, "
+                    "node_type_id, value_state, value, lifecycle, superseded_by_id, "
                     "created_by, updated_by, asserted_by) "
-                    "VALUES (:ws, :id, :p, :n, :st, CAST(:v AS jsonb), "
+                    "VALUES (:ws, :id, :p, :n, :nt, :st, CAST(:v AS jsonb), "
                     "CAST(:lc AS claim_lifecycle), :sup, :u, :u, :u)"
                 ),
                 {
                     "ws": ws, "id": uuid.uuid4(), "p": uuid.UUID(def_id), "n": nodes[node],
-                    "st": state, "v": '"x"' if state == "value" else None, "lc": lifecycle,
+                    "nt": uuid.UUID(nt["id"]), "st": state,
+                    "v": '"x"' if state == "value" else None, "lc": lifecycle,
                     "sup": sup, "u": uid,
                 },
             )  # fmt: skip

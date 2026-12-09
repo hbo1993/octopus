@@ -63,8 +63,8 @@ async def _seed(owner_db: OwnerDB, name: str, email: str) -> Seed:
         await conn.execute(
             text(
                 "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, "
-                "value_state, value, asserted_by, created_by, updated_by) "
-                "VALUES (:ws, :pv, :pd, :nd, 'value', '\"CTO\"'::jsonb, :u, :u, :u)"
+                "node_type_id, value_state, value, asserted_by, created_by, updated_by) "
+                "VALUES (:ws, :pv, :pd, :nd, :nt, 'value', '\"CTO\"'::jsonb, :u, :u, :u)"
             ),
             p,
         )
@@ -85,9 +85,9 @@ _INSERTS = {
         "created_by, updated_by) VALUES (:ws, gen_random_uuid(), :nt, 'X', :u, :u, :u)"
     ),
     "property_value": (
-        "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, value_state, "
-        "value, asserted_by, created_by, updated_by) "
-        "VALUES (:ws, gen_random_uuid(), :pd, :nd, 'value', '1'::jsonb, :u, :u, :u)"
+        "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "
+        "value_state, value, asserted_by, created_by, updated_by) "
+        "VALUES (:ws, gen_random_uuid(), :pd, :nd, :nt, 'value', '1'::jsonb, :u, :u, :u)"
     ),
 }
 
@@ -171,7 +171,13 @@ async def test_one_active_value_per_node_and_property(owner_db: OwnerDB) -> None
         async with owner_db.connect(seed.ws, seed.user) as conn:
             await conn.execute(
                 text(_INSERTS["property_value"]),
-                {"ws": seed.ws, "u": seed.user, "pd": seed.property_def, "nd": seed.node},
+                {
+                    "ws": seed.ws,
+                    "u": seed.user,
+                    "pd": seed.property_def,
+                    "nd": seed.node,
+                    "nt": seed.node_type,
+                },
             )
 
 
@@ -182,9 +188,66 @@ async def test_value_state_requires_value_iff_value_state(owner_db: OwnerDB) -> 
             await conn.execute(
                 text(
                     "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, "
-                    "value_state, value, lifecycle, asserted_by, created_by, updated_by) "
-                    "VALUES (:ws, gen_random_uuid(), :pd, :nd, 'empty', '1'::jsonb, 'archived', "
-                    ":u, :u, :u)"
+                    "node_type_id, value_state, value, lifecycle, asserted_by, created_by, "
+                    "updated_by) VALUES (:ws, gen_random_uuid(), :pd, :nd, :nt, 'empty', "
+                    "'1'::jsonb, 'archived', :u, :u, :u)"
+                ),
+                {
+                    "ws": seed.ws,
+                    "u": seed.user,
+                    "pd": seed.property_def,
+                    "nd": seed.node,
+                    "nt": seed.node_type,
+                },
+            )
+
+
+async def _second_type_with_def(owner_db: OwnerDB, seed: Seed) -> tuple[uuid.UUID, uuid.UUID]:
+    nt2, pd2 = uuid.uuid4(), uuid.uuid4()
+    async with owner_db.connect(seed.ws, seed.user) as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO node_type (workspace_id, id, key, label, created_by, updated_by) "
+                "VALUES (:ws, :nt, 'org', 'Org', :u, :u)"
+            ),
+            {"ws": seed.ws, "nt": nt2, "u": seed.user},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO property_def (workspace_id, id, node_type_id, key, label, datatype, "
+                "created_by, updated_by) VALUES (:ws, :pd, :nt, 'size', 'Size', 'number', :u, :u)"
+            ),
+            {"ws": seed.ws, "pd": pd2, "nt": nt2, "u": seed.user},
+        )
+    return nt2, pd2
+
+
+@pytest.mark.parametrize("claim_node_type", ["node_type", "def_type"])
+async def test_property_value_def_must_belong_to_the_nodes_type(
+    owner_db: OwnerDB, claim_node_type: str
+) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    nt2, pd2 = await _second_type_with_def(owner_db, seed)
+    # The node is of seed.node_type; the def belongs to nt2. Whichever type the row claims, one
+    # of the two composite foreign keys rejects it.
+    claimed = seed.node_type if claim_node_type == "node_type" else nt2
+    with pytest.raises(IntegrityError, match="foreign key"):
+        async with owner_db.connect(seed.ws, seed.user) as conn:
+            await conn.execute(
+                text(_INSERTS["property_value"]),
+                {"ws": seed.ws, "u": seed.user, "pd": pd2, "nd": seed.node, "nt": claimed},
+            )
+
+
+async def test_property_value_node_type_is_required(owner_db: OwnerDB) -> None:
+    seed = await _seed(owner_db, "Synthetic A", "alice@synthetic.test")
+    with pytest.raises(IntegrityError, match="null value"):
+        async with owner_db.connect(seed.ws, seed.user) as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, "
+                    "value_state, asserted_by, created_by, updated_by) VALUES (:ws, "
+                    "gen_random_uuid(), :pd, :nd, 'empty', :u, :u, :u)"
                 ),
                 {"ws": seed.ws, "u": seed.user, "pd": seed.property_def, "nd": seed.node},
             )
@@ -212,8 +275,8 @@ def _bad_row_sql(table: str, override: str) -> str:
         cols = "node_type_id, display_name"
         vals = ":nt, 'Bad'"
     else:
-        cols = "property_def_id, node_id, value_state, value"
-        vals = ":pd, :nd, 'value', '2'::jsonb"
+        cols = "property_def_id, node_id, node_type_id, value_state, value"
+        vals = ":pd, :nd, :nt, 'value', '2'::jsonb"
     return (
         f"INSERT INTO {table} (workspace_id, id, {cols}, asserted_by, created_by, updated_by, "
         f"{col}) VALUES (:ws, gen_random_uuid(), {vals}, :u, :u, :u, {val})"

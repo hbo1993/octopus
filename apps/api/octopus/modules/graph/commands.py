@@ -97,9 +97,9 @@ async def _def_ids(session: AsyncSession, ws: UUID, node_type_id: UUID) -> dict[
 
 
 _INSERT_VALUE = text(
-    "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, value_state, value, "
-    "lifecycle, version, created_by, updated_by, asserted_by) "
-    "VALUES (:ws, :id, :def, :node, :state, CAST(:value AS jsonb), "
+    "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "
+    "value_state, value, lifecycle, version, created_by, updated_by, asserted_by) "
+    "VALUES (:ws, :id, :def, :node, :node_type, :state, CAST(:value AS jsonb), "
     "CAST(:lifecycle AS claim_lifecycle), :version, :uid, :uid, :uid)"
 )
 
@@ -108,6 +108,7 @@ async def _insert_value(
     session: AsyncSession,
     ctx: WorkspaceContext,
     node_id: UUID,
+    node_type_id: UUID,
     def_id: UUID,
     parsed: Parsed,
     *,
@@ -122,6 +123,7 @@ async def _insert_value(
             "id": new_id,
             "def": def_id,
             "node": node_id,
+            "node_type": node_type_id,
             "state": parsed["state"],
             "value": json.dumps(parsed["value"]) if parsed["state"] == "value" else None,
             "lifecycle": lifecycle,
@@ -175,7 +177,7 @@ async def handle_create_node(
     )
     for key, value in sorted(parsed.items()):
         assert value is not None  # create inputs cannot be None
-        await _insert_value(session, ctx, node_id, defs[key], value.model_dump())
+        await _insert_value(session, ctx, node_id, nt["id"], defs[key], value.model_dump())
     return CommandResult(
         value=await fetch_node(session, ws, node_id),
         target_ids=[node_id],
@@ -232,6 +234,7 @@ async def _apply(
     session: AsyncSession,
     ctx: WorkspaceContext,
     node_id: UUID,
+    node_type_id: UUID,
     key: str,
     current: dict[str, Any] | None,
     wanted: Parsed | None,
@@ -250,13 +253,20 @@ async def _apply(
     ):
         return False
     if current is None:
-        await _insert_value(session, ctx, node_id, def_id, wanted)
+        await _insert_value(session, ctx, node_id, node_type_id, def_id, wanted)
         return True
     # Supersede. The active-row unique index and the superseded<->superseded_by_id CHECK/FK
     # cannot both hold at once, so: insert the new row parked as archived, retire the old row
     # pointing at it, then activate the new row (all in this transaction).
     new_id = await _insert_value(
-        session, ctx, node_id, def_id, wanted, lifecycle="archived", version=current["version"] + 1
+        session,
+        ctx,
+        node_id,
+        node_type_id,
+        def_id,
+        wanted,
+        lifecycle="archived",
+        version=current["version"] + 1,
     )
     await _set_lifecycle(session, ctx, current["id"], "superseded", new_id)
     await _set_lifecycle(session, ctx, new_id, "active", None)
@@ -300,7 +310,16 @@ async def handle_update_node(
     for key in sorted(parsed):
         value = parsed[key]
         wanted = None if value is None else value.model_dump()
-        if await _apply(session, ctx, cmd.node_id, key, active.get(key), wanted, defs[key]):
+        if await _apply(
+            session,
+            ctx,
+            cmd.node_id,
+            node["node_type_id"],
+            key,
+            active.get(key),
+            wanted,
+            defs[key],
+        ):
             changed.append(key)
             if wanted is None:
                 active.pop(key)

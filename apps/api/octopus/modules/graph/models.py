@@ -55,6 +55,7 @@ property_value = Table(
     *_shared(),
     Column("property_def_id", UUID(as_uuid=True), nullable=False),
     Column("node_id", UUID(as_uuid=True), nullable=False),
+    Column("node_type_id", UUID(as_uuid=True), nullable=False),
     Column("value_state", Text, nullable=False),
     Column("value", JSONB),
     *_claim(),
