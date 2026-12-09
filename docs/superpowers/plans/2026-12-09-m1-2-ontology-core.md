@@ -6,7 +6,8 @@
 - an explicit active-vs-draft save, so that saving an active record with a required property missing is rejected in both the UI and the API;
 - all twelve MVP property types, adding money, date range and workspace-user reference;
 - distribution defaults on types and property definitions;
-- property defaults and constraints in the ontology UI, with Pydantic/zod parity proven by the shared fixtures.
+- property defaults and constraints in the ontology UI, with Pydantic/zod parity proven by the shared fixtures;
+- node type icons: chosen from a curated set, checked by the server, picked in the ontology UI, and shown in lists, on entity pages and on the graph.
 
 **Architecture:** Extend the existing `ontology` and `graph` modules; no new commands, services or dependencies.
 - `octopus/modules/ontology/compiler.py` stays the single authoritative validator. Its JSON Schema output and the web `compileSchema.ts` (zod) are checked against `fixtures/validation/property_cases.json`.
@@ -68,7 +69,13 @@
    - Constraints are validated when the definition is written: unknown key gives `invalid_constraint`, and `min > max` gives `invalid_constraint`.
    - Tightening a constraint on an existing definition is still not allowed (M1.9 migrations). Loosening is allowed.
 5. **Currency list:** one committed source, `fixtures/validation/currencies.json` (`[{"code":"CHF","minor_units":2},…]`, the ISO 4217 active codes). `octopus/platform/currencies.py` loads it at import, and `apps/web/src/lib/currencies.ts` imports it. There is no second copy to drift.
-6. **user_ref on read:**
+6. **Node type icons:**
+   - One committed source, `fixtures/validation/icon_keys.json`, holds the 19 lucide keys currently in `apps/web/src/graph/iconSet.ts`.
+   - `iconSet.ts` imports `GRAPH_ICON_KEYS` from it. The API loads it as `octopus/platform/icons.py` `ICON_KEYS: Final[frozenset[str]]`. `bench/graphIcons.ts` keeps generating the same-origin SVGs from the same list; its drift test still guards the files.
+   - `node_type.icon` must be `null` (no icon) or one of those keys. Anything else gives `422` code `unknown_icon`.
+   - Existing rows with a non-listed value are kept, never rewritten. They render as no icon and are reported by the API as `icon: null` plus `icon_unrecognised: true`. Re-saving the type without touching the icon succeeds.
+   - Growing the set later means adding to the JSON and running `pnpm --dir apps/web bench:icons`.
+7. **user_ref on read:**
    - A value pointing at a former member renders their stored display name with a "former member" flag.
    - Writing a former member's ID anew gives `not_a_member`.
    - Re-saving the node without touching that property succeeds, using the same "unchanged existing value passes" rule as deprecated options.
@@ -83,10 +90,11 @@
 
 ---
 
-### Task 1: Migration 0008, distribution defaults and `default_value` on definitions
+### Task 1: Migration 0008, distribution defaults, `default_value` and icon validation on definitions
 
 **Files:**
-- Create: `apps/api/migrations/versions/0008_m1_2_ontology_core.py`
+- Create: `apps/api/migrations/versions/0008_m1_2_ontology_core.py`, `fixtures/validation/icon_keys.json`, `apps/api/octopus/platform/icons.py`
+- Modify: `apps/web/src/graph/iconSet.ts` (import the keys from the JSON; no behaviour change)
 - Modify: `apps/api/octopus/modules/ontology/{models.py,schemas.py,commands.py,queries.py}`, `apps/api/octopus/modules/graph/commands.py` (stamp distribution on create)
 - Test: `apps/api/tests/test_ontology_core.py`, `apps/api/tests/test_migration_0008.py`
 
@@ -95,6 +103,7 @@
 - Produces fields on node type, relationship type and property def. The `*In` create/update models take `distribution_default: Literal["standard","internal_only"]` and `confirm: bool = False`; the `*Out` models return `distribution_default`.
 - Produces on property def only: `default_value: PropertyInput | None` (in and out) and `constraints` (in and out, existing).
 - Produces `compiler.validate_default(spec: PropertyDefSpec, default: dict) -> str | None`, returning an error code or None.
+- Produces node type validation: `icon: Literal[<ICON_KEYS>] | None`. The response adds `icon_unrecognised: bool`.
 
 - [ ] **Step 1: Write the failing tests** in `test_ontology_core.py`:
   - `test_property_def_distribution_default_roundtrip`
@@ -104,9 +113,11 @@
   - `test_default_value_never_applied_by_server` (create without the key leaves the property unknown)
   - `test_constraints_validated` (`{"bogus":1}` and `{"min":"5","max":"1"}` both give `invalid_constraint`)
   - `test_audit_has_no_default_values` (no default value string appears in the audit rows)
+  - `test_node_type_icon_must_be_known`: `"user"` is accepted, `null` is accepted, `"rocket-ship"` gives 422 `unknown_icon`.
+  - `test_legacy_icon_value_kept`: write `icon='not-an-icon'` directly as owner; GET returns `icon: null` and `icon_unrecognised: true`; a label-only update gives 200 and the stored value is unchanged.
   - In `test_migration_0008.py`: upgrade then downgrade keeps existing rows; the new columns get their defaults.
 - [ ] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_ontology_core.py tests/test_migration_0008.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Write migration 0008, following the 0005/0007 style with no new RLS. Then add the schema fields, handler logic (decision 2, decision 3, decision 4 constraint keys) and the distribution stamping in `handle_create_node` / `_insert_value` / `handle_create_relationship`. Bump `ontology_revision` as the existing commands do.
+- [ ] **Step 3: Implement.** Write migration 0008, following the 0005/0007 style with no new RLS. Then add the schema fields, handler logic (decision 2, decision 3, decision 4 constraint keys) and the distribution stamping in `handle_create_node` / `_insert_value` / `handle_create_relationship`. Bump `ontology_revision` as the existing commands do. Add the icon allowlist per decision 6; the web `iconSet.ts` test and `bench/graphIcons.test.ts` must still pass.
 - [ ] **Step 4: Run the tests and the full API suite.** Run `uv --directory apps/api run pytest -q`. Expected: all pass.
 - [ ] **Step 5: Regenerate the OpenAPI client.** Run `make openapi && pnpm --dir apps/web gen:api`, and commit `feat(ontology): distribution defaults, default values and constraint validation`.
 
@@ -184,15 +195,19 @@
 
 **Files:**
 - Modify: `apps/web/src/features/ontology/{datatypes.ts,PropertyDefDialog.tsx,NodeTypeDialog.tsx,RelationshipTypeDialog.tsx,api.ts}`
-- Create: `apps/web/src/features/ontology/ConstraintsEditor.tsx`, `apps/web/src/features/ontology/DistributionDefaultField.tsx`, `apps/web/src/lib/currencies.ts`
+- Create: `apps/web/src/features/ontology/ConstraintsEditor.tsx`, `apps/web/src/features/ontology/DistributionDefaultField.tsx`, `apps/web/src/features/ontology/IconPicker.tsx`, `apps/web/src/components/TypeIcon.tsx`, `apps/web/src/lib/currencies.ts`
 - Test: `apps/web/src/features/ontology/NodeTypesPage.test.tsx` (extend), `apps/web/src/lib/currencies.test.ts`
 
 **Interfaces:**
 - Consumes Task 1's API fields.
+- Produces `TypeIcon({iconKey, className})`, which renders the lucide icon inline (`aria-hidden`) or nothing when the key is null or unknown. Later tasks reuse it.
+- Produces `IconPicker({value, onChange})`: a searchable grid of `GRAPH_ICON_KEYS` plus a "No icon" choice, with arrow-key navigation, Enter to choose, and a visible label for each icon.
 - Produces `DistributionDefaultField({value, onChange, initial})`. It renders a "Standard / Internal Only" radio, plus an inline confirm step when going from `internal_only` to `standard`. That step sends `confirm: true`, with the copy "New records will no longer default to Internal Only. Existing records keep their classification."
 
 - [ ] **Step 1: Write the failing vitest cases:**
   - `offers all twelve datatypes`
+  - `picks an icon by keyboard`: open the picker, type "user", arrow to it, press Enter; the request body has `icon: "user"`; "No icon" sends `icon: null`.
+  - `shows the type icon in the node types list`
   - `confirms internal only downgrade`: there is no request until confirmed, then the request body has `confirm: true`.
   - `edits money currencies allowlist`
   - `rejects min greater than max inline`
@@ -207,7 +222,7 @@
 ### Task 5: Entity forms for the new datatypes, active vs draft save, and the zod parity extension
 
 **Files:**
-- Modify: `apps/web/src/features/entities/{compileSchema.ts,PropertyField.tsx,PropertyValueView.tsx,draft.ts,CreateEntityDialog.tsx,EntityPage.tsx}`
+- Modify: `apps/web/src/features/entities/{compileSchema.ts,PropertyField.tsx,PropertyValueView.tsx,draft.ts,CreateEntityDialog.tsx,EntityPage.tsx,EntitiesPage.tsx}`, `apps/web/src/features/graph/{view.ts,GraphPage.tsx}` (pass `iconKey` from the node's type into `CanvasNode`)
 - Test: `apps/web/src/features/entities/compileSchema.test.ts` (fixture-driven; existing), `EntityPage.test.tsx`, `EntitiesPage.test.tsx`; `apps/web/e2e/m1-2.spec.ts`
 
 **Interfaces:**
@@ -221,8 +236,9 @@
     - `renders former member flag`
     - `date range shows unknown and open distinctly`
     - `money shows amount with currency code`
+  - **Type icons:** `EntitiesPage.test.tsx` `shows the type icon beside each entity`; `EntityPage.test.tsx` `shows the type icon in the header`; graph `view.test`, or the existing GraphPage test: `maps the node type icon to CanvasNode.iconKey` (a type with `icon: null` gives no `iconKey`).
   - **CreateEntityDialog:** `prefills default_value but sends only what the user keeps`.
-  - **Playwright `m1-2.spec.ts`:** an admin creates type "Initiative" (synthetic) with a required `budget` (money, CHF/EUR). An editor's Save without a budget gets the inline error; Save as draft creates it with an "Incomplete" badge; filling the budget and saving clears the badge. Viewer: no create button, and a forced POST returns 403.
+  - **Playwright `m1-2.spec.ts`:** an admin creates type "Initiative" (synthetic) with a required `budget` (money, CHF/EUR). An editor's Save without a budget gets the inline error; Save as draft creates it with an "Incomplete" badge; filling the budget and saving clears the badge. Viewer: no create button, and a forced POST returns 403. Also: the admin sets the type icon to `briefcase`; the entity list and the entity page show it; on the graph page the node's Cytoscape style has a `background-image` ending `briefcase-light.svg` or `briefcase-dark.svg`. Read it through the canvas test hook if one exists, or assert the request for that SVG succeeded with status 200.
 - [ ] **Step 2: Run** `pnpm --dir apps/web test src/features/entities`. Expected: FAIL.
 - [ ] **Step 3: Implement the widgets:**
   - money: an amount input plus a currency select limited by the allowlist;
@@ -233,7 +249,7 @@
 - [ ] **Step 5: Update the docs and commit.**
   - `docs/DATA_MODEL.md`: add `property_def.distribution_default` and `default_value` to §3.1, and the new error codes and the save `mode` to §4.
   - `docs/ROADMAP.md`: M1.2 status.
-  - `docs/UI_DESIGN.md`: the Save vs Save as draft behaviour.
+  - `docs/UI_DESIGN.md`: the Save vs Save as draft behaviour, and node type icons now shown on the live graph (update the §4.2 spike note).
   - Commit `feat(web): new datatypes and active vs draft save in entity forms (S01)`.
   - There is no synthetic DGE seed yet (CP4), so no fixture update.
 
@@ -250,6 +266,7 @@
   - Validation compiler (Pydantic + JSON Schema + zod): T2, T5.
   - Distribution defaults on types and property definitions: T1, T4.
   - Ontology UI: T4.
+- **Node type icons:** server validation (T1), picker and list (T4), entity pages and the live graph (T5).
 - **Out of scope:**
   - Display-name rules, staleness and match keys: M1.3/M3.
   - Association and context flags: M1.4.
