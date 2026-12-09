@@ -201,6 +201,7 @@ export function PropertyField({
   error,
   showError,
   stored,
+  unknownHint = "Unknown: nothing recorded yet.",
 }: {
   def: PropertyDef
   draft: Draft
@@ -210,6 +211,8 @@ export function PropertyField({
   /** True once the form was submitted; before that errors appear after the field is left. */
   showError: boolean
   stored?: PropertyValue
+  /** Line shown while the field is Unknown (the ontology default editor says "No default"). */
+  unknownHint?: string
 }) {
   const uid = useId()
   const controlId = `${uid}-control`
@@ -266,7 +269,7 @@ export function PropertyField({
       ) : (
         <p className="text-sm italic text-muted-foreground">{state === "empty" ? STATE_LABEL.empty : STATE_LABEL.none}</p>
       )}
-      {state === "unknown" && !visibleError ? <p className="text-xs text-muted-foreground">Unknown: nothing recorded yet.</p> : null}
+      {state === "unknown" && !visibleError ? <p className="text-xs text-muted-foreground">{unknownHint}</p> : null}
       {def.description || showReminder ? (
         <p id={hintId} className="text-xs text-muted-foreground">
           {[def.description, showReminder ? PERSONAL_DATA_REMINDER : null].filter(Boolean).join(" ")}

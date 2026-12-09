@@ -7,3 +7,6 @@ import currencies from "../../../../fixtures/validation/currencies.json" with { 
 export const CURRENCIES: readonly { code: string; minor_units: number }[] = currencies
 
 export const MINOR_UNITS: ReadonlyMap<string, number> = new Map(currencies.map((c) => [c.code, c.minor_units]))
+
+/** ISO 4217 codes in the committed order, for currency pickers (constraint allowlists, money values). */
+export const CURRENCY_CODES: readonly string[] = currencies.map((c) => c.code)

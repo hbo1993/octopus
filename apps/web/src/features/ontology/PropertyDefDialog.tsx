@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Info } from "lucide-react"
-import { useId, useState, type FormEvent } from "react"
+import { useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import type { Datatype, NodeType, PropertyDef, PropertyDefUpdate } from "@/api/types"
@@ -18,8 +18,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { sameDraft, validateDraft, type Draft } from "@/features/entities/draft"
 
-import { ontologyKeys, useAddPropertyDef, useUpdatePropertyDef } from "./api"
+import { CONFIRM_DOWNGRADE_MESSAGE, ontologyFieldErrors, ontologyKeys, useAddPropertyDef, useUpdatePropertyDef } from "./api"
+import { buildConstraints, constraintDraftFrom, emptyConstraintDraft, sameConstraints, type ConstraintDraft } from "./constraints"
+import { ConstraintsEditor } from "./ConstraintsEditor"
 import {
   DATATYPES,
   KEY_PATTERN,
@@ -28,6 +31,9 @@ import {
   deriveKey,
   isSelectType,
 } from "./datatypes"
+import { DefaultValueField } from "./DefaultValueField"
+import { isDowngrade, type Distribution } from "./distribution"
+import { DistributionDefaultField } from "./DistributionDefaultField"
 import { MutationAlert } from "./MutationAlert"
 import { OptionsEditor } from "./OptionsEditor"
 
@@ -81,7 +87,16 @@ function PropertyForm({
   const [customKey, setCustomKey] = useState<string | null>(null)
   const [added, setAdded] = useState<string[]>([])
   const [deprecateKeys, setDeprecateKeys] = useState<string[]>([])
-  const [errors, setErrors] = useState<{ label?: string; key?: string; options?: string }>({})
+  const [distribution, setDistribution] = useState<Distribution>(property?.distribution_default ?? "standard")
+  const [confirmed, setConfirmed] = useState(false)
+  const [constraintDraft, setConstraintDraft] = useState<ConstraintDraft>(() =>
+    property ? constraintDraftFrom(property.constraints) : emptyConstraintDraft(),
+  )
+  const storedDefault: Draft = property?.default_value ?? null
+  const [defaultDraft, setDefaultDraft] = useState<Draft>(storedDefault)
+  const [submitted, setSubmitted] = useState(false)
+  const [errors, setErrors] = useState<{ label?: string; key?: string; options?: string; distribution?: string }>({})
+  const formRef = useRef<HTMLFormElement>(null)
   const ids = {
     label: useId(),
     labelError: useId(),
@@ -93,11 +108,41 @@ function PropertyForm({
     required: useId(),
     personal: useId(),
     personalHint: useId(),
+    confirm: useId(),
   }
 
   const key = customKey ?? deriveKey(label)
   const selectType = isSelectType(datatype)
   const activeSaved = property?.options.filter((o) => !o.deprecated && !deprecateKeys.includes(o.key)).length ?? 0
+  const server = ontologyFieldErrors(mutation.error)
+  const built = buildConstraints(datatype, constraintDraft)
+  const constraintErrors = { ...built.errors, ...server.constraints }
+  const downgrade = isDowngrade(property?.distribution_default, distribution)
+  // The definition as edited, so the default is entered and checked against the new constraints.
+  const editedDef: PropertyDef = {
+    id: property?.id ?? "new",
+    key,
+    label: label.trim() || "Default value",
+    description: null,
+    datatype,
+    required_for_complete: false,
+    is_personal_data: false,
+    distribution_default: distribution,
+    default_value: null,
+    options: property?.options ?? [],
+    constraints: built.constraints,
+    display_order: null,
+    version: property?.version ?? 0,
+  }
+  const defaultError = validateDraft(editedDef, defaultDraft) ?? server.default_value
+  const clearServerError = (present: unknown) => {
+    if (present) mutation.reset()
+  }
+  const changeDatatype = (next: Datatype) => {
+    setDatatype(next)
+    setConstraintDraft(emptyConstraintDraft())
+    setDefaultDraft(null)
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -112,10 +157,20 @@ function PropertyForm({
       else if (RESERVED_PROPERTY_KEYS.includes(effective)) next.key = `"${effective}" is reserved. Choose another key.`
     }
     if (selectType && added.length + activeSaved === 0) next.options = "Add at least one option."
+    if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
     setErrors(next)
+    setSubmitted(true)
+    const clientDefaultError = validateDraft(editedDef, defaultDraft)
     if (next.label || next.key || next.options) {
       const target = next.label ? ids.label : next.key ? ids.key : null
       if (target) document.getElementById(target)?.focus()
+      return
+    }
+    if (Object.keys(built.errors).length > 0 || clientDefaultError || next.distribution) {
+      // Messages are already rendered inline; move focus to the first invalid control.
+      if (next.distribution && Object.keys(built.errors).length === 0 && !clientDefaultError)
+        document.getElementById(ids.confirm)?.focus()
+      else setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0)
       return
     }
     const done = () => {
@@ -131,8 +186,12 @@ function PropertyForm({
       if (personal !== property.is_personal_data) body.is_personal_data = personal
       if (added.length) body.add_options = added.map((l) => ({ label: l }))
       if (deprecateKeys.length) body.deprecate_option_keys = deprecateKeys
+      const storedConstraints = buildConstraints(datatype, constraintDraftFrom(property.constraints)).constraints
+      if (!sameConstraints(built.constraints, storedConstraints)) body.constraints = built.constraints
+      if (!sameDraft(defaultDraft, storedDefault)) body.default_value = defaultDraft
+      if (distribution !== property.distribution_default) body.distribution_default = distribution
       if (Object.keys(body).length === 0) return close()
-      update.mutate({ nodeTypeId: nodeType.id, property, body: { ...body, confirm: false } }, { onSuccess: done })
+      update.mutate({ nodeTypeId: nodeType.id, property, body: { ...body, confirm: downgrade } }, { onSuccess: done })
     } else {
       add.mutate(
         {
@@ -142,7 +201,9 @@ function PropertyForm({
             datatype,
             required_for_complete: required,
             is_personal_data: personal,
-            distribution_default: "standard",
+            distribution_default: distribution,
+            ...(Object.keys(built.constraints).length ? { constraints: built.constraints } : {}),
+            ...(defaultDraft !== null ? { default_value: defaultDraft } : {}),
             ...(customKey !== null ? { key: customKey } : {}),
             ...(trimmedDescription ? { description: trimmedDescription } : {}),
             ...(selectType ? { options: added.map((l) => ({ label: l })) } : {}),
@@ -159,7 +220,7 @@ function PropertyForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <DialogHeader>
         <DialogTitle>{editing ? `Edit ${property.label}` : `Add property to ${nodeType.label}`}</DialogTitle>
         <DialogDescription>
@@ -223,7 +284,7 @@ function PropertyForm({
             {datatypeLabel(datatype)}
           </p>
         ) : (
-          <Select value={datatype} onValueChange={(v) => setDatatype(v as Datatype)}>
+          <Select value={datatype} onValueChange={(v) => changeDatatype(v as Datatype)}>
             <SelectTrigger id={ids.datatype} className="w-56" aria-label="Data type">
               <SelectValue />
             </SelectTrigger>
@@ -248,6 +309,28 @@ function PropertyForm({
           error={errors.options}
         />
       ) : null}
+
+      <ConstraintsEditor
+        datatype={datatype}
+        value={constraintDraft}
+        onChange={(next) => {
+          setConstraintDraft(next)
+          clearServerError(Object.keys(server.constraints).length)
+        }}
+        errors={constraintErrors}
+        editing={editing}
+      />
+
+      <DefaultValueField
+        def={editedDef}
+        value={defaultDraft}
+        onChange={(next) => {
+          setDefaultDraft(next)
+          clearServerError(server.default_value)
+        }}
+        error={defaultError}
+        showError={submitted || Boolean(server.default_value)}
+      />
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={ids.description}>Description (optional)</Label>
@@ -281,6 +364,23 @@ function PropertyForm({
           </Alert>
         ) : null}
       </div>
+
+      <DistributionDefaultField
+        value={distribution}
+        initial={property?.distribution_default}
+        onChange={(next) => {
+          setDistribution(next)
+          setErrors((prev) => ({ ...prev, distribution: undefined }))
+          clearServerError(server.distribution_default)
+        }}
+        confirmed={confirmed}
+        onConfirmedChange={(next) => {
+          setConfirmed(next)
+          if (next) setErrors((prev) => ({ ...prev, distribution: undefined }))
+        }}
+        error={errors.distribution ?? server.distribution_default}
+        confirmInputId={ids.confirm}
+      />
 
       <MutationAlert error={mutation.error} onReload={reload} />
 

@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
+import { isApiError } from "@/api/problem"
 import type {
   NodeType, NodeTypeCreate, NodeTypeUpdate,
   PropertyDefCreate,
@@ -13,6 +14,8 @@ import { entityKeys } from "@/features/entities/api"
 import { graphKeys } from "@/features/graph/keys"
 import { relationshipKeys } from "@/features/relationships/keys"
 import { workspaceKeys } from "@/features/workspaces/api"
+
+import type { ConstraintErrors } from "./constraints"
 
 /**
  * Cache keys live under the workspace root `["w", id, ...]` so switching workspaces drops them.
@@ -210,4 +213,37 @@ export function useSetRelationshipTypeArchived(workspaceId: string) {
     },
     onSettled: invalidate,
   })
+}
+
+export const CONFIRM_DOWNGRADE_MESSAGE = "Tick the confirmation to change the default to Standard."
+
+/** Field-level messages from an ontology write error, keyed by the form field they belong to. */
+export interface OntologyFieldErrors {
+  constraints: ConstraintErrors
+  default_value?: string
+  icon?: string
+  distribution_default?: string
+}
+
+const CONSTRAINT_NAMES = new Set(["max_length", "min", "max", "step", "currencies", "precisions"])
+
+/**
+ * Map a 422 `loc` (["body", field, ...]) or a 409 confirmation_required onto dialog fields. The
+ * server `detail` is fixed copy (never submitted values), so it is shown as the field message.
+ */
+export function ontologyFieldErrors(error: unknown): OntologyFieldErrors {
+  const out: OntologyFieldErrors = { constraints: {} }
+  if (isApiError(error, "confirmation_required")) out.distribution_default = CONFIRM_DOWNGRADE_MESSAGE
+  if (!isApiError(error, "validation_failed")) return out
+  for (const fe of error.fieldErrors) {
+    const loc = fe.loc[0] === "body" ? fe.loc.slice(1) : fe.loc
+    const message = error.detail ?? (fe.msg || "This value isn't valid.")
+    if (loc[0] === "constraints") {
+      const name = typeof loc[1] === "string" && CONSTRAINT_NAMES.has(loc[1]) ? (loc[1] as keyof ConstraintErrors) : "_"
+      out.constraints[name] ??= message
+    } else if (loc[0] === "default_value") out.default_value ??= message
+    else if (loc[0] === "icon") out.icon ??= error.detail ?? "Choose an icon from the list."
+    else if (loc[0] === "distribution_default") out.distribution_default ??= message
+  }
+  return out
 }

@@ -22,9 +22,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { TypeIcon } from "@/components/TypeIcon"
+import { isKnownIcon } from "@/lib/iconLabels"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useWorkspace } from "@/features/workspaces/api"
+import { iconInk } from "@/graph/reactflow/icons"
 
 import { useNodeTypes, useSetNodeTypeArchived } from "./api"
 import { datatypeLabel } from "./datatypes"
@@ -36,9 +39,13 @@ function TypeChip({ nodeType }: { nodeType: NodeType }) {
     <span
       aria-hidden
       className="grid size-8 shrink-0 place-items-center rounded-md border text-sm font-semibold text-white"
-      style={{ backgroundColor: nodeType.color ?? "var(--muted-foreground)" }}
+      style={{ backgroundColor: nodeType.color ?? "var(--muted-foreground)", color: iconInk(nodeType.color) }}
     >
-      {nodeType.label.trim().charAt(0).toUpperCase() || "?"}
+      {isKnownIcon(nodeType.icon) ? (
+        <TypeIcon iconKey={nodeType.icon} />
+      ) : (
+        nodeType.label.trim().charAt(0).toUpperCase() || "?"
+      )}
     </span>
   )
 }

@@ -181,6 +181,51 @@ describe("RelationshipTypesPage", () => {
     expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Leads more")
   })
 
+  it("confirms an internal only distribution default downgrade before saving", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const internal = { ...leads, distribution_default: "internal_only" as const }
+    const fetchMock = vi.fn(async (request: Request) =>
+      request.method === "PATCH" ? jsonResponse({ ...internal, distribution_default: "standard", version: 3 }) : jsonResponse([internal]),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [internal]) })
+
+    await user.click(await screen.findByRole("button", { name: /edit leads/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("radio", { name: "Standard" }))
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+    expect(await within(dialog).findByText(/tick the confirmation/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i })).toHaveFocus()
+    expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
+
+    await user.click(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i }))
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+    const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+    expect(await patch.clone().json()).toMatchObject({ distribution_default: "standard", confirm: true })
+  })
+
+  it("shows a server confirmation_required on the distribution field", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        request.method === "PATCH"
+          ? jsonResponse({ type: "confirmation_required", title: "Confirmation required", status: 409 }, 409)
+          : jsonResponse([leads]),
+      ),
+    )
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+    await user.click(await screen.findByRole("button", { name: /edit leads/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/^label/i), " more")
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+    expect(await within(dialog).findByText(/tick the confirmation/i)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Leads more")
+  })
+
   it.each([
     { name: "archive", archived_at: null, button: /archive leads/i, confirm: /^archive$/i, suffix: "archive" },
     { name: "restore", archived_at: "2026-12-01T00:00:00Z", button: /restore leads/i, confirm: /^restore$/i, suffix: "restore" },

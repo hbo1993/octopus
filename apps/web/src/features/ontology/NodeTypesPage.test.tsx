@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { setCsrfToken } from "@/api/client"
-import type { NodeType, Workspace } from "@/api/types"
+import type { NodeType, PropertyDef, Workspace } from "@/api/types"
 import { entityKeys } from "@/features/entities/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
+import { DATATYPES } from "./datatypes"
 import { NodeTypesPage } from "./NodeTypesPage"
 
 const WS = "33333333-3333-4333-8333-333333333333"
@@ -97,15 +98,20 @@ describe("NodeTypesPage", () => {
     await waitFor(() => expect(queryClient.getQueryState(entityKeys.detail(WS, "99999999-9999-4999-8999-999999999999"))?.isInvalidated).toBe(true))
   })
 
-  it("editor sees node types read-only", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
-    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("editor") })
+  it.each(["viewer", "editor"] as const)("viewer and editor see no ontology edit affordances (%s)", async (role) => {
+    const user = userEvent.setup()
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ ...nodeType, icon: "user" }])))
+    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded(role) })
 
     expect(await screen.findByText("Organisation")).toBeInTheDocument()
     expect(screen.getByText(/1 propert/i)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /show properties of organisation/i }))
     expect(screen.queryByRole("button", { name: /new node type/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /edit/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /add property/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /icon/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument()
   })
 
   it("select property requires at least one option", async () => {
@@ -213,6 +219,295 @@ describe("NodeTypesPage", () => {
       expect(within(dialog).queryByText(reminder)).not.toBeInTheDocument()
       await user.click(within(dialog).getByRole("checkbox", { name: /contains personal data/i }))
       expect(within(dialog).getByText(reminder)).toBeInTheDocument()
+    })
+  })
+  describe("M1.2 ontology core", () => {
+    const patchBodies = (fetchMock: ReturnType<typeof vi.fn>) =>
+      Promise.all(
+        fetchMock.mock.calls
+          .map(([r]) => r as Request)
+          .filter((r) => r.method === "PATCH" || r.method === "POST")
+          .map((r) => r.clone().json() as Promise<Record<string, unknown>>),
+      )
+
+    function mutatingFetch(saved: unknown = nodeType) {
+      return vi.fn(async (request: Request) => {
+        if (request.method === "PATCH" || request.method === "POST") return jsonResponse(saved, request.method === "POST" ? 201 : 200)
+        return jsonResponse([nodeType])
+      })
+    }
+
+    async function openAddProperty(user: ReturnType<typeof userEvent.setup>, datatypeLabel: string) {
+      await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
+      await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      await user.type(within(dialog).getByLabelText(/^label/i), "Synthetic field")
+      await user.click(within(dialog).getByRole("combobox", { name: /data type/i }))
+      await user.click(await screen.findByRole("option", { name: datatypeLabel }))
+      return dialog
+    }
+
+    it("offers all twelve datatypes", async () => {
+      const user = userEvent.setup()
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
+      await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      await user.click(within(dialog).getByRole("combobox", { name: /data type/i }))
+      const options = await screen.findAllByRole("option")
+      expect(DATATYPES).toHaveLength(12)
+      expect(options.map((o) => o.textContent)).toEqual(DATATYPES.map((d) => d.label))
+      for (const label of ["Money", "Date range", "Workspace user"]) expect(screen.getByRole("option", { name: label })).toBeInTheDocument()
+    })
+
+    it("picks an icon by keyboard", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch({ ...nodeType, icon: "user", version: 4 })
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      let dialog = await screen.findByRole("dialog")
+      await user.click(within(dialog).getByRole("button", { name: /icon: no icon/i }))
+      const search = within(dialog).getByRole("combobox", { name: /search icons/i })
+      expect(search).toHaveFocus()
+      await user.keyboard("user")
+      const listbox = within(dialog).getByRole("listbox", { name: /icons/i })
+      expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["User", "Users"])
+      await user.keyboard("{ArrowDown}{ArrowRight}")
+      expect(search).toHaveAttribute("aria-activedescendant", within(listbox).getByRole("option", { name: "Users" }).id)
+      await user.keyboard("{ArrowLeft}")
+      expect(search).toHaveAttribute("aria-activedescendant", within(listbox).getByRole("option", { name: "User" }).id)
+      await user.keyboard("{Enter}")
+      expect(within(dialog).getByRole("button", { name: /icon: user/i })).toHaveFocus()
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ icon: "user" })
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+      // "No icon" clears the icon.
+      fetchMock.mockClear()
+      await user.click(screen.getByRole("button", { name: /edit organisation/i }))
+      dialog = await screen.findByRole("dialog")
+      await user.click(within(dialog).getByRole("button", { name: /icon: no icon/i }))
+      await user.click(within(dialog).getByRole("option", { name: "User" }))
+      await user.click(within(dialog).getByRole("button", { name: /icon: user/i }))
+      await user.click(within(dialog).getByRole("option", { name: "No icon" }))
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      const body = (await patchBodies(fetchMock))[0]
+      // Unchanged from the stored null: not sent at all, so re-saving never touches the icon.
+      expect(body).not.toHaveProperty("icon")
+    })
+
+    it("sends icon null when a stored icon is removed, and flags unsupported stored icons", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const withIcon = { ...nodeType, icon: "briefcase" as const }
+      const unsupported = { ...nodeType, id: "12121212-1212-4212-8212-121212121212", key: "legacy", label: "Legacy", icon: null, icon_unrecognised: true }
+      const fetchMock = vi.fn(async (request: Request) => (request.method === "PATCH" ? jsonResponse(withIcon) : jsonResponse([withIcon, unsupported])))
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withIcon, unsupported]) })
+
+      await user.click(await screen.findByRole("button", { name: /edit legacy/i }))
+      let dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByText("Stored icon is not supported; choose one")).toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: /cancel/i }))
+
+      await user.click(screen.getByRole("button", { name: /edit organisation/i }))
+      dialog = await screen.findByRole("dialog")
+      expect(within(dialog).queryByText(/stored icon is not supported/i)).not.toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: /icon: briefcase/i }))
+      await user.click(within(dialog).getByRole("option", { name: "No icon" }))
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ icon: null })
+    })
+
+    it("shows the type icon in the node types list", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ ...nodeType, icon: "building-2" }])))
+      const { container } = await renderWithProviders(<NodeTypesPage workspaceId={WS} />, {
+        queryClient: seeded("admin", [{ ...nodeType, icon: "building-2" }]),
+      })
+      expect(await screen.findByText("Organisation")).toBeInTheDocument()
+      const list = screen.getByRole("list", { name: "Node types" })
+      expect(list.querySelector('svg[data-icon="building-2"]')).not.toBeNull()
+      expect(container.querySelector('svg[data-icon="building-2"]')).toHaveAttribute("aria-hidden", "true")
+    })
+
+    it("confirms internal only downgrade", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const internal = { ...nodeType, distribution_default: "internal_only" as const }
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...internal, distribution_default: "standard", version: 4 }) : jsonResponse([internal]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [internal]) })
+
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByRole("radio", { name: "Internal Only" })).toBeChecked()
+      await user.click(within(dialog).getByRole("radio", { name: "Standard" }))
+      expect(
+        within(dialog).getByText("New records will no longer default to Internal Only. Existing records keep their classification."),
+      ).toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      expect(await within(dialog).findByText(/tick the confirmation/i)).toBeInTheDocument()
+      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
+
+      await user.click(within(dialog).getByRole("checkbox", { name: /confirm/i }))
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ distribution_default: "standard", confirm: true })
+    })
+
+    it("upgrading to internal only needs no confirmation", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch()
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      await user.click(within(dialog).getByRole("radio", { name: "Internal Only" }))
+      expect(within(dialog).queryByRole("checkbox", { name: /confirm/i })).not.toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ distribution_default: "internal_only", confirm: false })
+    })
+
+    it("edits money currencies allowlist", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch()
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openAddProperty(user, "Money")
+
+      expect(within(dialog).getByText(/any currency/i)).toBeInTheDocument()
+      const select = within(dialog).getByRole("combobox", { name: /add currency/i })
+      await user.selectOptions(select, "EUR")
+      await user.click(within(dialog).getByRole("button", { name: /^add$/i }))
+      await user.selectOptions(select, "CHF")
+      await user.click(within(dialog).getByRole("button", { name: /^add$/i }))
+      await user.selectOptions(select, "USD")
+      await user.click(within(dialog).getByRole("button", { name: /^add$/i }))
+      await user.click(within(dialog).getByRole("button", { name: "Remove USD" }))
+      expect(within(dialog).queryByRole("button", { name: "Remove USD" })).not.toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      const body = (await patchBodies(fetchMock))[0]
+      expect(body).toMatchObject({ datatype: "money", constraints: { currencies: ["CHF", "EUR"] } })
+    })
+
+    it("rejects min greater than max inline", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch()
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openAddProperty(user, "Number")
+
+      await user.type(within(dialog).getByLabelText(/^minimum/i), "10")
+      await user.type(within(dialog).getByLabelText(/^maximum/i), "2")
+      expect(within(dialog).getByText(/minimum must not be greater than the maximum/i)).toBeInTheDocument()
+      expect(within(dialog).getByLabelText(/^minimum/i)).toHaveAttribute("aria-invalid", "true")
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+      expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(0)
+
+      await user.clear(within(dialog).getByLabelText(/^maximum/i))
+      await user.type(within(dialog).getByLabelText(/^maximum/i), "100.50")
+      await user.type(within(dialog).getByLabelText(/^step/i), "0.5")
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ constraints: { min: "10", max: "100.5", step: "0.5" } })
+    })
+
+    it("default value uses the property field widget", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch()
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openAddProperty(user, "Number")
+
+      // The same widget as the entity form: a labelled control plus the value-state menu.
+      const field = within(dialog).getByRole("group", { name: /default value/i })
+      expect(within(field).getByRole("button", { name: /value state of default value/i })).toBeInTheDocument()
+      expect(within(field).getByText(/no default/i)).toBeInTheDocument()
+      await user.type(within(dialog).getByLabelText(/^maximum/i), "5")
+      await user.type(within(field).getByLabelText(/^default value/i), "7")
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+      expect(await within(field).findByText(/at most 5/i)).toBeInTheDocument()
+      expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(0)
+
+      await user.clear(within(field).getByLabelText(/^default value/i))
+      await user.type(within(field).getByLabelText(/^default value/i), "4")
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ default_value: { state: "value", value: "4" }, constraints: { max: "5" } })
+    })
+
+    it("limits workspace user defaults to empty or not applicable", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch()
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openAddProperty(user, "Workspace user")
+      const group = within(dialog).getByRole("radiogroup", { name: /default value/i })
+      expect(within(group).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["unset", "empty", "none"])
+      await user.click(within(group).getByRole("radio", { name: /not applicable/i }))
+      await user.click(within(dialog).getByRole("button", { name: /add property$/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ datatype: "user_ref", default_value: { state: "none" } })
+    })
+
+    it("shows server constraint errors on the field and only sends changed constraints", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const prop: PropertyDef = {
+        ...nodeType.properties[0],
+        id: "13131313-1313-4313-8313-131313131313",
+        key: "notes",
+        label: "Notes",
+        datatype: "short_text",
+        options: [],
+        constraints: { max_length: 200 },
+      }
+      const withProp = { ...nodeType, properties: [prop] }
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH"
+          ? jsonResponse(
+              {
+                type: "validation_failed",
+                title: "Validation failed",
+                status: 422,
+                detail: "Constraints on an existing property can only be loosened",
+                code: "invalid_constraint",
+                errors: [{ loc: ["body", "constraints"], code: "invalid_constraint", msg: "Constraint is not valid." }],
+              },
+              422,
+            )
+          : jsonResponse([withProp]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withProp]) })
+      await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
+      await user.click(await screen.findByRole("button", { name: /edit property notes/i }))
+      const dialog = await screen.findByRole("dialog")
+      const maxLength = within(dialog).getByLabelText(/^maximum length/i)
+      expect(maxLength).toHaveValue("200")
+      await user.clear(maxLength)
+      await user.type(maxLength, "100")
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(maxLength).toHaveAttribute("aria-invalid", "true"))
+      expect(within(dialog).getAllByText(/can only be loosened/i).length).toBeGreaterThan(0)
+      expect((await patchBodies(fetchMock))[0]).toEqual({ constraints: { max_length: 100 }, confirm: false })
     })
   })
 })

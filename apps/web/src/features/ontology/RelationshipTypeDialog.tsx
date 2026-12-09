@@ -17,8 +17,17 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
-import { ontologyKeys, useCreateRelationshipType, useNodeTypes, useUpdateRelationshipType } from "./api"
+import {
+  CONFIRM_DOWNGRADE_MESSAGE,
+  ontologyFieldErrors,
+  ontologyKeys,
+  useCreateRelationshipType,
+  useNodeTypes,
+  useUpdateRelationshipType,
+} from "./api"
 import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
+import { isDowngrade, type Distribution } from "./distribution"
+import { DistributionDefaultField } from "./DistributionDefaultField"
 import { EndpointPicker, RelationshipSentence, type EndpointOption, type EndpointSelection } from "./EndpointPicker"
 import { MutationAlert } from "./MutationAlert"
 
@@ -83,7 +92,10 @@ function RelationshipTypeForm({
   const [selfLoop, setSelfLoop] = useState(relationshipType?.allow_self_loop ?? false)
   const [source, setSource] = useState<EndpointSelection>(initialSelection(relationshipType?.source_types))
   const [target, setTarget] = useState<EndpointSelection>(initialSelection(relationshipType?.target_types))
+  const [distribution, setDistribution] = useState<Distribution>(relationshipType?.distribution_default ?? "standard")
+  const [confirmed, setConfirmed] = useState(false)
   const [errors, setErrors] = useState<{
+    distribution?: string
     label?: string
     key?: string
     forward?: string
@@ -97,6 +109,7 @@ function RelationshipTypeForm({
     key: useId(),
     keyHint: useId(),
     keyError: useId(),
+    confirm: useId(),
     forward: useId(),
     forwardError: useId(),
     inverse: useId(),
@@ -107,6 +120,8 @@ function RelationshipTypeForm({
   }
 
   const key = customKey ?? deriveKey(label)
+  const server = ontologyFieldErrors(mutation.error)
+  const downgrade = isDowngrade(relationshipType?.distribution_default, distribution)
   // Symmetric: the inverse is the forward label and the target mirrors the source.
   const effectiveInverse = symmetric ? forward : inverse
   const effectiveTarget = symmetric ? source : target
@@ -146,11 +161,12 @@ function RelationshipTypeForm({
     if (!source.any && source.ids.length > MAX_ENDPOINTS) next.source = `Choose at most ${MAX_ENDPOINTS} types.`
     if (!symmetric && !target.any && target.ids.length === 0) next.target = "Choose at least one type, or Any type."
     if (!symmetric && !target.any && target.ids.length > MAX_ENDPOINTS) next.target = `Choose at most ${MAX_ENDPOINTS} types.`
+    if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
     setErrors(next)
-    const order: (keyof typeof next)[] = ["label", "key", "forward", "inverse", "source", "target"]
+    const order: (keyof typeof next)[] = ["label", "key", "forward", "inverse", "source", "target", "distribution"]
     const first = order.find((k) => next[k])
     if (first) {
-      const fieldIds = { label: ids.label, key: ids.key, forward: ids.forward, inverse: ids.inverse, source: ids.source, target: ids.target } as Record<string, string>
+      const fieldIds = { label: ids.label, key: ids.key, forward: ids.forward, inverse: ids.inverse, source: ids.source, target: ids.target, distribution: ids.confirm } as Record<string, string>
       if (fieldIds[first]) document.getElementById(fieldIds[first])?.focus()
       return
     }
@@ -175,7 +191,8 @@ function RelationshipTypeForm({
             add_target_type_ids: addTarget,
             source_any: source.any && relationshipType.source_types !== null,
             target_any: effectiveTarget.any && relationshipType.target_types !== null,
-            confirm: false,
+            ...(distribution !== relationshipType.distribution_default ? { distribution_default: distribution } : {}),
+            confirm: downgrade,
           },
         },
         { onSuccess: done },
@@ -193,7 +210,7 @@ function RelationshipTypeForm({
           source_type_ids: source.any ? null : source.ids,
           target_type_ids: effectiveTarget.any ? null : effectiveTarget.ids,
           allow_self_loop: selfLoop,
-          distribution_default: "standard",
+          distribution_default: distribution,
         },
         { onSuccess: done },
       )
@@ -397,6 +414,23 @@ function RelationshipTypeForm({
           })}
         </div>
       </fieldset>
+
+      <DistributionDefaultField
+        value={distribution}
+        initial={relationshipType?.distribution_default}
+        onChange={(next) => {
+          setDistribution(next)
+          setErrors((prev) => ({ ...prev, distribution: undefined }))
+          if (server.distribution_default) mutation.reset()
+        }}
+        confirmed={confirmed}
+        onConfirmedChange={(next) => {
+          setConfirmed(next)
+          if (next) setErrors((prev) => ({ ...prev, distribution: undefined }))
+        }}
+        error={errors.distribution ?? server.distribution_default}
+        confirmInputId={ids.confirm}
+      />
 
       <MutationAlert error={mutation.error} onReload={reload} />
 

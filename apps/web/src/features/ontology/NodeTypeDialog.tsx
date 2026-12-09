@@ -2,7 +2,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
-import type { NodeType } from "@/api/types"
+import type { NodeType, NodeTypeUpdate } from "@/api/types"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -17,9 +18,16 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
-import { ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
+import { CONFIRM_DOWNGRADE_MESSAGE, ontologyFieldErrors, ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
 import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
+import { isDowngrade, type Distribution } from "./distribution"
+import { DistributionDefaultField } from "./DistributionDefaultField"
+import { IconPicker } from "./IconPicker"
 import { MutationAlert } from "./MutationAlert"
+
+export const ICON_UNRECOGNISED_NOTICE = "Stored icon is not supported; choose one"
+
+type IconKey = NonNullable<NodeTypeUpdate["icon"]>
 
 const LABEL_MAX = 120
 const DESCRIPTION_MAX = 2000
@@ -38,7 +46,7 @@ export function NodeTypeDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
         {/* Form state lives inside the content so it resets whenever the dialog closes. */}
         <NodeTypeForm workspaceId={workspaceId} nodeType={nodeType} close={() => onOpenChange(false)} />
       </DialogContent>
@@ -63,9 +71,26 @@ function NodeTypeForm({
   const [label, setLabel] = useState(nodeType?.label ?? "")
   const [description, setDescription] = useState(nodeType?.description ?? "")
   const [color, setColor] = useState<string | null>(nodeType?.color ?? null)
+  const [icon, setIcon] = useState<string | null>(nodeType?.icon ?? null)
+  const [iconTouched, setIconTouched] = useState(false)
+  const [distribution, setDistribution] = useState<Distribution>(nodeType?.distribution_default ?? "standard")
+  const [confirmed, setConfirmed] = useState(false)
   const [customKey, setCustomKey] = useState<string | null>(null)
-  const [errors, setErrors] = useState<{ label?: string; key?: string }>({})
-  const ids = { label: useId(), labelError: useId(), key: useId(), keyHint: useId(), keyError: useId(), description: useId() }
+  const [errors, setErrors] = useState<{ label?: string; key?: string; distribution?: string }>({})
+  const ids = {
+    label: useId(),
+    labelError: useId(),
+    key: useId(),
+    keyHint: useId(),
+    keyError: useId(),
+    description: useId(),
+    icon: useId(),
+    iconNotice: useId(),
+    iconError: useId(),
+    confirm: useId(),
+  }
+  const server = ontologyFieldErrors(mutation.error)
+  const downgrade = isDowngrade(nodeType?.distribution_default, distribution)
 
   const derived = deriveKey(label)
   const key = customKey ?? derived
@@ -78,9 +103,10 @@ function NodeTypeForm({
     else if (trimmed.length > LABEL_MAX) next.label = `Use at most ${LABEL_MAX} characters.`
     if (!editing && customKey !== null && !KEY_PATTERN.test(customKey))
       next.key = "Start with a lowercase letter; use only a-z, 0-9 and _ (max 63)."
+    if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
     setErrors(next)
-    if (next.label || next.key) {
-      document.getElementById(next.label ? ids.label : ids.key)?.focus()
+    if (next.label || next.key || next.distribution) {
+      document.getElementById(next.label ? ids.label : next.key ? ids.key : ids.confirm)?.focus()
       return
     }
     const done = (saved: NodeType) => {
@@ -88,15 +114,17 @@ function NodeTypeForm({
       close()
     }
     if (nodeType) {
-      update.mutate(
-        { nodeType, body: { label: trimmed, description: description.trim() || null, color, confirm: false } },
-        { onSuccess: done },
-      )
+      const body: NodeTypeUpdate = { label: trimmed, description: description.trim() || null, color, confirm: downgrade }
+      // Only a deliberate icon change is sent, so re-saving a type with an unsupported stored icon never touches it.
+      if (iconTouched && (icon !== nodeType.icon || nodeType.icon_unrecognised)) body.icon = icon as IconKey | null
+      if (distribution !== nodeType.distribution_default) body.distribution_default = distribution
+      update.mutate({ nodeType, body }, { onSuccess: done })
     } else {
       create.mutate(
         {
           label: trimmed,
-          distribution_default: "standard",
+          distribution_default: distribution,
+          ...(icon ? { icon: icon as IconKey } : {}),
           ...(customKey !== null ? { key: customKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),
@@ -215,6 +243,53 @@ function NodeTypeForm({
           })}
         </div>
       </fieldset>
+
+      <div className="flex flex-col gap-1.5">
+        <span id={ids.icon} className="text-sm font-medium leading-none">
+          Icon
+        </span>
+        {editing && nodeType.icon_unrecognised && !iconTouched ? (
+          <Alert id={ids.iconNotice}>
+            <AlertDescription>{ICON_UNRECOGNISED_NOTICE}</AlertDescription>
+          </Alert>
+        ) : null}
+        <IconPicker
+          value={icon}
+          onChange={(next) => {
+            setIcon(next)
+            setIconTouched(true)
+            if (server.icon) mutation.reset()
+          }}
+          invalid={Boolean(server.icon)}
+          describedBy={
+            [editing && nodeType.icon_unrecognised && !iconTouched ? ids.iconNotice : null, server.icon ? ids.iconError : null]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+        />
+        {server.icon ? (
+          <p id={ids.iconError} className="text-xs text-destructive">
+            {server.icon}
+          </p>
+        ) : null}
+      </div>
+
+      <DistributionDefaultField
+        value={distribution}
+        initial={nodeType?.distribution_default}
+        onChange={(next) => {
+          setDistribution(next)
+          setErrors((prev) => ({ ...prev, distribution: undefined }))
+          if (server.distribution_default) mutation.reset()
+        }}
+        confirmed={confirmed}
+        onConfirmedChange={(next) => {
+          setConfirmed(next)
+          if (next) setErrors((prev) => ({ ...prev, distribution: undefined }))
+        }}
+        error={errors.distribution ?? server.distribution_default}
+        confirmInputId={ids.confirm}
+      />
 
       <MutationAlert error={mutation.error} onReload={reload} />
 
