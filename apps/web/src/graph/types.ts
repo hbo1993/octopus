@@ -30,6 +30,8 @@ export interface GraphLayout {
   strategy: "organic" | "incremental"
   /** The layout algorithm runs only when this value changes. */
   runToken?: number
+  /** Seed for reproducible organic layouts (same seed + same elements → same layout). */
+  seed?: number
 }
 
 export interface GraphCanvasCallbacks {

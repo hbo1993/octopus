@@ -1,10 +1,11 @@
-import cytoscape, { type Core, type EdgeHandlesInstance, type ElementDefinition, type NodeSingular } from "cytoscape"
+import cytoscape, { type Core, type EdgeHandlesInstance, type ElementDefinition, type Layouts, type NodeSingular } from "cytoscape"
 import edgehandles from "cytoscape-edgehandles"
 import fcose from "cytoscape-fcose"
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
 
 import type { Point } from "../geometry"
 import { placeIncremental } from "../incremental"
+import { seededPositions } from "../seed"
 import type { StoredPosition } from "../positions"
 import type { CanvasEdge, CanvasNode, GraphCanvasHandle, GraphCanvasProps } from "../types"
 import { buildStylesheet, readCanvasTheme } from "./style"
@@ -17,7 +18,8 @@ function register() {
   registered = true
 }
 
-const FIT_PADDING = 48
+/** Generous padding so labels (drawn below nodes) stay inside the canvas after fit. */
+const FIT_PADDING = 72
 
 function nodeData(n: CanvasNode) {
   return { id: n.id, label: n.label, typeKey: n.typeKey, draft: n.isDraft, ...(n.color ? { color: n.color } : {}) }
@@ -46,6 +48,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   const ehRef = useRef<EdgeHandlesInstance | null>(null)
   const latest = useRef(props)
   const lastRunToken = useRef<number | undefined>(undefined)
+  const runningLayout = useRef<Layouts | null>(null)
 
   useEffect(() => {
     latest.current = props
@@ -98,12 +101,24 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     // Theme: restyle (no re-layout) when the root's class/style changes.
     const observer = new MutationObserver(() => cy.style(buildStylesheet(readCanvasTheme())))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] })
-    const resize = new ResizeObserver(() => cy.resize())
+    // Keep the viewport centre fixed when panels open/close, so the user's context doesn't slide off-canvas.
+    let size = { w: el.clientWidth, h: el.clientHeight }
+    const resize = new ResizeObserver(() => {
+      const next = { w: el.clientWidth, h: el.clientHeight }
+      cy.resize()
+      if (size.w > 0 && size.h > 0) cy.panBy({ x: (next.w - size.w) / 2, y: (next.h - size.h) / 2 })
+      size = next
+    })
     resize.observe(el)
 
     return () => {
       observer.disconnect()
       resize.disconnect()
+      // StrictMode (dev) unmounts and remounts with a fresh instance: stop the old layout so its
+      // layoutstop can't report stale positions, and forget the run token so the new instance lays out.
+      runningLayout.current?.stop()
+      runningLayout.current = null
+      lastRunToken.current = undefined
       ehRef.current?.destroy()
       ehRef.current = null
       cy.destroy()
@@ -185,10 +200,21 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         .filter(([id, p]) => p.pinned && wantNodes.has(id))
         .map(([nodeId, p]) => ({ nodeId, position: { x: p.x, y: p.y } }))
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+      // Reproducible: fcose 2.2 has no seed option, so start non-pinned nodes from seeded positions
+      // and run with randomize: false (requires quality "default" or "proof").
+      const fixedIds = new Set(fixed.map((f) => f.nodeId))
+      const start = seededPositions(
+        cy.nodes().map((n) => n.id()).filter((id) => !fixedIds.has(id)),
+        layout.seed ?? 0,
+      )
+      cy.batch(() => {
+        for (const [id, p] of Object.entries(start)) cy.getElementById(id).position(p)
+        for (const f of fixed) cy.getElementById(f.nodeId).position(f.position)
+      })
       const run = cy.layout({
         name: "fcose",
         quality: "default",
-        randomize: true,
+        randomize: false,
         animate: !reduceMotion,
         animationDuration: 400,
         fit: true,
@@ -199,7 +225,12 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         nodeRepulsion: () => 9000,
         fixedNodeConstraint: fixed.length ? fixed : undefined,
       } as cytoscape.LayoutOptions)
+      runningLayout.current?.stop()
+      runningLayout.current = run
       run.one("layoutstop", () => {
+        if (runningLayout.current !== run || cyRef.current !== cy) return
+        runningLayout.current = null
+        cy.fit(undefined, FIT_PADDING)
         const delta: Record<string, StoredPosition> = {}
         cy.nodes().forEach((node) => {
           delta[node.id()] = { ...roundPos(node.position()), ...(positions[node.id()]?.pinned ? { pinned: true } : {}) }
@@ -230,7 +261,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       if (Object.keys(delta).length) on.positionsChanged(delta)
     }
-  }, [elements, layout.runToken, layout.strategy])
+  }, [elements, layout.runToken, layout.strategy, layout.seed])
 
   // Positions pushed from outside (e.g. restored session); only moves nodes whose stored position differs.
   const { positions } = props

@@ -5,30 +5,52 @@ import { NODE_LIMIT, type Neighbourhood, type NeighbourhoodEdge, type Neighbourh
 export interface GraphView {
   nodes: Map<string, NeighbourhoodNode>
   edges: Map<string, NeighbourhoodEdge>
-  /** True when merging expansions hit the visible-node cap. */
+  /** True when merging hit the visible-node cap. */
   capped: boolean
+  /** Distinct nodes offered by all parts before the cap. */
+  total: number
 }
 
-/** Union of the focus neighbourhood, expansions and locally added edges; existing nodes keep their first-seen order. */
-export function mergeView(parts: (Neighbourhood | undefined)[], extraEdges: NeighbourhoodEdge[], cap = NODE_LIMIT): GraphView {
+/**
+ * One server neighbourhood merged into the view. "all": every node (focus, expansions).
+ * "self": only the part's focus node — used to keep an entity that was connected from the
+ * graph in view without pulling in its other neighbours.
+ */
+export interface ViewPart {
+  data: Neighbourhood | undefined
+  mode: "all" | "self"
+}
+
+/** Optimistic additions shown until the server data has been refetched. */
+export interface ViewExtras {
+  nodes: NeighbourhoodNode[]
+  edges: NeighbourhoodEdge[]
+}
+
+/** Union of the parts and optimistic extras; existing nodes keep their first-seen order. */
+export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], edges: [] }, cap = NODE_LIMIT): GraphView {
   const nodes = new Map<string, NeighbourhoodNode>()
   const edges = new Map<string, NeighbourhoodEdge>()
+  const offered = new Set<string>()
   let capped = false
-  for (const part of parts) {
-    if (!part) continue
-    for (const n of part.nodes) {
-      if (nodes.has(n.id)) continue
-      if (nodes.size >= cap) {
-        capped = true
-        continue
-      }
-      nodes.set(n.id, n)
+  const offer = (n: NeighbourhoodNode) => {
+    offered.add(n.id)
+    if (nodes.has(n.id)) return
+    if (nodes.size >= cap) {
+      capped = true
+      return
     }
+    nodes.set(n.id, n)
   }
-  for (const e of [...parts.flatMap((p) => p?.edges ?? []), ...extraEdges]) {
+  for (const { data, mode } of parts) {
+    if (!data) continue
+    for (const n of data.nodes) if (mode === "all" || n.id === data.focus_id) offer(n)
+  }
+  for (const n of extras.nodes) offer(n)
+  for (const e of [...parts.flatMap((p) => p.data?.edges ?? []), ...extras.edges]) {
     if (nodes.has(e.source_id) && nodes.has(e.target_id) && !edges.has(e.id)) edges.set(e.id, e)
   }
-  return { nodes, edges, capped }
+  return { nodes, edges, capped, total: offered.size }
 }
 
 export function toCanvasElements(view: GraphView): GraphElements {
@@ -80,12 +102,12 @@ export function groupByLabel(incidents: Incident[]): [string, Incident[]][] {
   return [...map.entries()]
 }
 
-/** Live-region text, e.g. "Demo PM, Person, 6 relationships, selected". */
+/** Live-region text, e.g. "Demo PM, Person, 6 relationships in view, selected". */
 export function describeNode(view: GraphView, nodeId: string, selected: boolean): string {
   const node = view.nodes.get(nodeId)
   if (!node) return ""
   const count = incidentEdges(view, nodeId).length
-  const parts = [node.display_name, node.type.label, `${count} ${count === 1 ? "relationship" : "relationships"}`]
+  const parts = [node.display_name, node.type.label, `${count} ${count === 1 ? "relationship" : "relationships"} in view`]
   if (node.is_draft) parts.push("incomplete")
   if (selected) parts.push("selected")
   return parts.join(", ")

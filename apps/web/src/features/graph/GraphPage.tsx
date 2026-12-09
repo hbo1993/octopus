@@ -1,13 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { Crosshair, Expand, LayoutGrid, List, Maximize2, Plus, Spline } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { useRelationshipTypes } from "@/features/ontology/api"
+import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { ConnectDialog, type ConnectEndpoint } from "@/features/relationships/ConnectDialog"
 import { relationshipChoices } from "@/features/relationships/relationshipChoices"
 import type { Relationship } from "@/features/relationships/api"
@@ -15,6 +15,7 @@ import { TypeChip } from "@/features/relationships/TypeChip"
 import { useWorkspace } from "@/features/workspaces/api"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
 import { clearOtherWorkspacePositions, loadPositions, savePositions, type Positions } from "@/graph/positions"
+import { seedFromString } from "@/graph/seed"
 import type { GraphLayout } from "@/graph/types"
 import { cn } from "@/lib/utils"
 
@@ -30,7 +31,7 @@ import {
 } from "./api"
 import { FocusPicker } from "./FocusPicker"
 import { GraphInspector } from "./GraphInspector"
-import { describeNode, incidentEdges, mergeView, toCanvasElements } from "./view"
+import { describeNode, incidentEdges, mergeView, toCanvasElements, type ViewExtras } from "./view"
 
 export type GraphDepth = 1 | 2
 
@@ -80,26 +81,67 @@ function edgeFromRelationship(rel: Relationship): NeighbourhoodEdge {
   }
 }
 
+function nodeFromEndpoint(
+  end: Relationship["source"],
+  depth: number,
+  types: { id: string; key: string; label: string; color: string | null }[] | undefined,
+): NeighbourhoodNode {
+  const type = types?.find((t) => t.key === end.type_key)
+  return {
+    id: end.id,
+    display_name: end.display_name,
+    type: type ? { id: type.id, key: type.key, label: type.label, color: type.color } : { id: end.type_key, key: end.type_key, label: end.type_key, color: null },
+    is_draft: false,
+    depth,
+    expandable: true,
+  }
+}
+
+const VIEWER_CONNECT_REASON = "Viewers can't add relationships"
+
 function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; focus: string; depth: GraphDepth }) {
   const go = useGraphNavigate(workspaceId)
   const queryClient = useQueryClient()
   const workspace = useWorkspace(workspaceId)
   const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
+  const viewerLoaded = workspace.data !== undefined && !canEdit
   const relTypes = useRelationshipTypes(workspaceId)
+  const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const base = useNeighbourhood(workspaceId, focus, depth)
 
   const [expanded, setExpanded] = useState<string[]>([])
   const expansions = useExpansions(workspaceId, expanded)
-  const [extraEdges, setExtraEdges] = useState<NeighbourhoodEdge[]>([])
-  const expansionData = expansions.map((q) => q.data)
-  const expansionKey = expansions.map((q) => q.dataUpdatedAt).join(",")
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- expansionKey tracks expansion data identity
-  const view = useMemo(() => mergeView([base.data, ...expansionData], extraEdges), [base.data, expansionKey, extraEdges])
+  /** Entities connected from the graph that were outside the view: kept in view (node only). */
+  const [included, setIncluded] = useState<string[]>([])
+  const inclusions = useExpansions(workspaceId, included)
+  /** Optimistic edges/nodes from connects; shown only until every graph query has refetched since. */
+  const [optimistic, setOptimistic] = useState<(ViewExtras & { addedAt: number })[]>([])
+  const queries = [base, ...expansions, ...inclusions]
+  const oldestUpdate = Math.min(...queries.map((q) => q.dataUpdatedAt))
+  const isPendingRefresh = (o: { addedAt: number }) => oldestUpdate < o.addedAt
+  const dataKey = queries.map((q) => q.dataUpdatedAt).join(",")
+  const view = useMemo(
+    () => {
+      const live = optimistic.filter(isPendingRefresh)
+      return mergeView(
+        [
+          { data: base.data, mode: "all" },
+          ...expansions.map((q) => ({ data: q.data, mode: "all" as const })),
+          ...inclusions.map((q) => ({ data: q.data, mode: "self" as const })),
+        ],
+        { nodes: live.flatMap((o) => o.nodes), edges: live.flatMap((o) => o.edges) },
+      )
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks every query's data identity
+    [dataKey, optimistic],
+  )
   const elements = useMemo(() => toCanvasElements(view), [view])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
   const [layout, setLayout] = useState<GraphLayout>(() =>
-    Object.keys(positions).length > 0 ? { strategy: "incremental" } : { strategy: "organic", runToken: 1 },
+    Object.keys(positions).length > 0
+      ? { strategy: "incremental", seed: seedFromString(focus) }
+      : { strategy: "organic", runToken: 1, seed: seedFromString(focus) },
   )
   useEffect(() => {
     savePositions(workspaceId, focus, positions)
@@ -115,6 +157,7 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   const [message, setMessage] = useState("")
   const [expandTarget, setExpandTarget] = useState<string | null>(null)
   const canvas = useRef<GraphCanvasHandle>(null)
+  const viewerReasonId = useId()
 
   useEffect(() => {
     if (base.isSuccess) recentFocus.push(workspaceId, focus)
@@ -171,7 +214,7 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
 
   const openConnect = (fromId: string, toId?: string) => {
     if (!canEdit) {
-      setMessage("View only: adding relationships needs editor access")
+      setMessage(VIEWER_CONNECT_REASON)
       return
     }
     const from = view.nodes.get(fromId)
@@ -181,10 +224,27 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   }
 
   const onCreated = (rel: Relationship) => {
-    // Add in place now; refresh in the background. Positions are untouched, so no re-layout.
-    setExtraEdges((prev) => [...prev, edgeFromRelationship(rel)])
+    // Add in place now; refresh in the background. Positions are untouched, so no re-layout:
+    // an endpoint outside the view is added and placed incrementally next to its connected node.
+    const addedAt = Date.now()
+    const newNodes: NeighbourhoodNode[] = []
+    for (const [end, other] of [
+      [rel.source, rel.target],
+      [rel.target, rel.source],
+    ] as const) {
+      const anchor = view.nodes.get(other.id)
+      if (!view.nodes.has(end.id) && anchor) newNodes.push(nodeFromEndpoint(end, anchor.depth + 1, nodeTypes.data))
+    }
+    setOptimistic((prev) => [...prev.filter(isPendingRefresh), { nodes: newNodes, edges: [edgeFromRelationship(rel)], addedAt }])
+    if (newNodes.length) {
+      setIncluded((prev) => [...new Set([...prev, ...newNodes.map((n) => n.id)])])
+      setLayout((l) => ({ ...l, strategy: "incremental" }))
+    }
     void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
-    setMessage(`Relationship recorded: ${rel.source.display_name} ${rel.label_from_source} ${rel.target.display_name}`)
+    setMessage(
+      `Relationship recorded: ${rel.source.display_name} ${rel.label_from_source} ${rel.target.display_name}` +
+        (newNodes.length ? `. Added ${newNodes.map((n) => n.display_name).join(", ")} to the view.` : ""),
+    )
   }
 
   const onKeyCommand = (command: KeyCommand) => {
@@ -305,7 +365,7 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
           size="sm"
           variant="outline"
           className={toolbarButton}
-          onClick={() => setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1 }))}
+          onClick={() => setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1, seed: l.seed }))}
         >
           <LayoutGrid aria-hidden /> Re-layout
         </Button>
@@ -331,6 +391,24 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
             >
               <Spline aria-hidden /> Drag to connect
             </Button>
+          </>
+        ) : viewerLoaded ? (
+          <>
+            {/* aria-disabled keeps it focusable so the reason is discoverable (UI_DESIGN §3b viewer state). */}
+            <Button
+              size="sm"
+              variant="outline"
+              className={cn(toolbarButton, "cursor-not-allowed opacity-50")}
+              aria-disabled="true"
+              aria-describedby={viewerReasonId}
+              title={VIEWER_CONNECT_REASON}
+              onClick={() => setMessage(VIEWER_CONNECT_REASON)}
+            >
+              <Plus aria-hidden /> Connect…
+            </Button>
+            <span id={viewerReasonId} className="sr-only">
+              {VIEWER_CONNECT_REASON}
+            </span>
           </>
         ) : null}
         <Button
@@ -363,7 +441,14 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
           .
         </Notice>
       ))}
-      {view.capped ? <Notice>This view reached {view.nodes.size} entities. Refocus on an entity to explore further.</Notice> : null}
+      {view.capped ? (
+        <Notice>
+          Showing {view.nodes.size} of {view.total} — refine filters or{" "}
+          <Link to="/w/$workspaceId/entities" params={{ workspaceId }} className="underline underline-offset-2">
+            open the table
+          </Link>
+        </Notice>
+      ) : null}
       {failed.length > 0 ? (
         <Alert variant="destructive" role="alert" className="rounded-none border-x-0 border-t-0">
           <AlertDescription className="flex flex-wrap items-center gap-2">

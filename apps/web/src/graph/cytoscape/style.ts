@@ -95,9 +95,12 @@ export function buildStylesheet(theme: CanvasTheme): StylesheetJson {
     },
     { selector: "edge.is-selected", style: { "line-color": theme.focus, "target-arrow-color": theme.focus, width: 2.5 } },
     {
+      // Keyboard-active node: an outline ring in the node's own shape (no square overlay).
       selector: "node.is-active",
-      style: { "overlay-color": theme.focus, "overlay-opacity": 0.18, "overlay-padding": 8 },
+      style: { "outline-width": 3, "outline-color": theme.focus, "outline-offset": 3, "outline-opacity": 0.6 },
     },
+    // Suppress Cytoscape's default square press/active overlay.
+    { selector: "node:active, edge:active", style: { "overlay-opacity": 0 } },
     { selector: "edge.is-active", style: { "line-color": theme.focus, "target-arrow-color": theme.focus, width: 3 } },
     { selector: "node.connect-invalid", style: { opacity: 0.35 } },
     // edgehandles interaction classes
