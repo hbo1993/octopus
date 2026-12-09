@@ -412,6 +412,8 @@ CREATE TABLE node (
 
 CREATE TABLE node_alias (workspace_id, id, node_id, alias text NOT NULL, is_personal_data boolean DEFAULT true,
   FOREIGN KEY (workspace_id, node_id) REFERENCES node(workspace_id, id) ON DELETE CASCADE);
+-- As built in M1.3 (migration 0012): node_alias(workspace_id, id, node_id, alias CHECK 1..300 chars,
+--   created_at, created_by); no is_personal_data yet (M3.4). UNIQUE (workspace_id, node_id, octopus_name_key(alias)).
 
 CREATE TABLE property_value (
   workspace_id, id, property_def_id uuid NOT NULL,
@@ -463,6 +465,12 @@ Handler-enforced rules, all under the advisory lock in §6.3:
 - for AI-origin writes, strength is set only when the user stated it (ADR-0006), recorded through `strength_basis`
 
 **Association display.** An Assignment is a normal node with `ASSIGNED_PERSON` and `ASSIGNED_TO` edges. The collapsed edge is a query-time projection between the slot-1 and slot-2 participants. An association missing a required participant gets `is_draft=true` with issue `missing_participant:assignee`.
+
+**As built in M1.3 (migrations 0011 and 0012).**
+- `node.archive_batch_id` and `relationship.archive_batch_id` name the cascade unit of one `graph.archive_node`. The node and every relationship that was active when it was archived share one fresh batch ID. A CHECK (`archive_batch_id IS NULL OR lifecycle = 'archived'`) keeps a batch on archived rows only. Relationships archived on their own (`graph.archive_relationship`) carry no batch, and `graph.restore_relationship` clears it. Restore semantics are in §5.6.
+- `node_alias` is shipped without `is_personal_data` (deferred to M3.4 with the deletion ledger). Aliases are not claims: `octopus_app` has SELECT, INSERT and DELETE under member RLS. Commands replace the whole list (at most 20, each 1–300 characters, no control characters). Two aliases with the same name key, or an alias whose key equals the node's display name, give 422 `duplicate_alias` at `["aliases", i]`. Reads order by `lower(alias), id`. Audit records the field key `aliases`, never alias text.
+- `octopus_name_key(text) = lower(regexp_replace(btrim($1), '\s+', ' ', 'g'))` (`IMMUTABLE STRICT`) is the single name-normalisation rule. It backs `node_name_key_idx (workspace_id, node_type_id, octopus_name_key(display_name))`, `node_alias_key_idx`, the per-node alias uniqueness index, and the candidate query in §7.3. Python never re-implements it.
+- Record-level distribution on nodes: create takes `distribution` (`null` = type default; below the default → 422 `distribution_below_default`); update may upgrade `standard → internal_only` (editor, audited as `distribution`), and any downgrade returns 403 `forbidden_action` for every role and origin until `governance.downgrade_distribution` (§12, M1.12).
 
 ### 5.4 Evidence
 ```sql
@@ -531,7 +539,9 @@ End relationship = set `valid_to` in place with snapshot (`reason='end'`). Delet
 - Relationships archived individually carry no batch and stay archived. A CHECK allows a batch only on archived rows.
 - Delete: `graph.delete_node` needs the `node_impact` preview `fingerprint`. Without it the command answers `409 confirmation_required`, code `preview_required`; with a fingerprint that no longer matches, code `preview_stale`.
 - The hard delete runs through `octopus_delete_node(uuid)`, a `SECURITY DEFINER` function that requires membership of the active workspace context. `octopus_app` has EXECUTE on it but still no DELETE grant.
-- Until the tombstone arrives (M3.4), the `graph.delete_node` audit event (IDs only) is the deletion record.
+- The preview `node_impact` (`GET …/nodes/{id}/impact`) lists every incident relationship in any lifecycle (capped at 100 rows), `relationship_count`, `active_relationship_count` and `evidence_count` (always 0 until evidence exists, M1.6). Its `fingerprint` is SHA-256 hex over the node ID, the node version and the sorted `(relationship id, version)` pairs. The command recomputes it under the node's `FOR UPDATE` lock, so a relationship created after the preview can never be deleted unseen. Nothing is deleted on a refusal.
+- `octopus_delete_node` deletes the incident relationships, then the node (`property_value` and `node_alias` cascade), and returns the deleted relationship IDs. The audit event has `target_ids = [node_id, *relationship_ids]` and `field_keys = []`. Deleting an archived node is allowed. `graph.delete_node` is editor (§4.2 "Delete (error correction)"), `ai_exposure="confirmation"`, `lock="share"`.
+- Until the tombstone arrives (M3.4), the `graph.delete_node` audit event (IDs only) is the deletion record. Undo of delete is not offered (M1.11 undo covers reversible commands only).
 
 Relationship `source_id`, `target_id` and type are immutable. To retarget, use delete (error) or end + create.
 
@@ -646,6 +656,7 @@ WHERE s.workspace_id=:ws AND s.term_norm % f_norm(:q) AND n.merged_into_id IS NU
   AND (:type IS NULL OR n.node_type_id=:type)
 GROUP BY n.id ORDER BY exact DESC, score DESC LIMIT 10;
 ```
+- **As built in M1.3 (exact name key, no extensions).** `node_search` and the trigram query above arrive with M1.10 search. Until then the duplicate check (`find_possible_duplicates`, shared by `graph.create_node` and `GET …/nodes/possible-duplicates`) matches the candidate's display name and aliases against active nodes of the same type by equality of `octopus_name_key` (§5.3), on display name or alias, at most 10 candidates. Archived nodes are not candidates. M1.10 replaces the match with trigram/unaccent similarity behind the same signature. An empty result means "no match found", never "unique".
 - Relationship-label search (G05) matches `forward_label` and `inverse_label` on the small `relationship_type` table.
 - The 'simple' text-search config is language-agnostic, which suits multilingual names.
 
@@ -984,7 +995,13 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 - **CP2 implementation choice (provisional), reserved keys.** Property keys `display_name` and `lifecycle` are reserved and unavailable as property keys.
 - **CP2 implementation choice (provisional), ontology serialization.** `graph.*` commands take `FOR SHARE` on the workspace row so they serialize with ontology changes.
 - **CP3 implementation choice (provisional), scope deferrals.** CP3 ships relationships with type, direction, forward/inverse labels and endpoint rules only. Validity/as-of dates, the context node, cardinality, duplicate policies beyond "identical active relationship" (`duplicate_relationship`), end-versus-delete semantics and associations move to M1.4; strength moves to M1.7. Relationship properties are deferred, so the exclusive-arc work on `property_value` (relationship-side composite FKs, partial unique indexes, exclusive-arc CHECK, owner-kind generalisation of the compiler cache) moves to M1.4. New relationship write commands already use `lock="share"` under `graph.*` names.
-- **CP3 implementation choice (provisional), node archive.** Archiving a node hides its relationships from lists and the graph; it does not archive them, and restoring the node brings them back. The spec G01 cascade (archiving relationships with the node) moves to M1.3.
+- **CP3 implementation choice (provisional), node archive.** Done in M1.3: archiving a node now archives its active relationships in one batch, and restoring brings them back (§5.3, §5.6). Migration 0011 backfilled CP3-era archived nodes into batches.
+- **M1.3 implementation choice (provisional), archive cascade.** One `archive_batch_id` per node archive. Restore reactivates batch relationships whose other end is active and moves the rest into the other end's batch, so no relationship is orphaned. Relationships archived on their own stay archived. Batch reassignment on restore is not audited (no lifecycle change).
+- **M1.3 implementation choice (provisional), delete with preview.** `graph.delete_node` requires the `node_impact` fingerprint (`preview_required` / `preview_stale`, both 409 `confirmation_required`). Hard delete via the `SECURITY DEFINER` `octopus_delete_node`; `octopus_app` keeps no DELETE grant on claim tables. The `graph.delete_node` = editor row was transcribed from spec §4.2 and awaits product-owner review. Tombstone deferred to M3.4.
+- **M1.3 implementation choice (provisional), aliases.** `node_alias` without `is_personal_data` (M3.4); whole-list replace; `duplicate_alias` rejected rather than silently dropped. Alias search in the list `q` waits for M1.10.
+- **M1.3 implementation choice (provisional), duplicate check.** Exact `octopus_name_key` equality, same type, active nodes only, on create only (not on rename or alias edit). 409 `confirmation_required`, code `possible_duplicate`, `conflicting_ids` (at most 10); `acknowledge_duplicates=true` proceeds. An AI call with `acknowledge_duplicates=true` must be staged by the M2 classifier. No `pg_trgm`/`unaccent` until M1.10.
+- **M1.3 implementation choice (provisional), record distribution.** Nodes only; property-value and relationship record distribution and effective classification wait for M1.6. A downgrade is refused for everyone until the manual-only `governance.downgrade_distribution` (M1.12).
+- **M1.3 implementation choice (provisional), table view.** `GET …/nodes?type=<key>&with_properties=true` returns each item's active `properties`; `with_properties` without `type` gives 422 `type_required`.
 - **CP3 implementation choice (provisional), relationship-type edits.** Edits are loosening-only: label, description, colour, forward/inverse labels, adding allowed endpoint types and opening an end to any type. Tightening, and changing symmetric or self-loop, wait for M1.9 migrations.
 - **CP3 implementation choice (provisional), API errors.** A neighbourhood traversal that exceeds its time budget returns 503 with error type `traversal_timeout` (the UI offers depth 1 or retry). An unknown relationship-type key in a filter returns 422. Restoring a relationship whose type is archived is rejected.
 - **CP3 implementation choice (provisional), graph edge set.** `GET /graph/edges?ids=` (1–300 node IDs, member read) returns the active relationships whose both endpoints are listed and active, in the neighbourhood edge shape. The graph view calls it with every node in view so links between nodes from different neighbourhood responses are shown. Unknown and foreign IDs match nothing (no 404, no oracle). Neighbourhood and edge-set queries return at most 5,000 edges (`ORDER BY id LIMIT`). Depth (1–2), limit (1–300) and the ID count are enforced in the shared query layer as well as at HTTP.

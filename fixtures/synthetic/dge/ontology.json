@@ -1,0 +1,58 @@
+{
+  "description": "Synthetic DGE reference ontology (W03). Labels only; no person names, no real data. Loaded through the normal ontology commands.",
+  "node_types": [
+    {
+      "key": "person",
+      "label": "Person",
+      "icon": "user",
+      "properties": []
+    },
+    {
+      "key": "organization",
+      "label": "Organization",
+      "icon": "building-2",
+      "properties": [
+        {
+          "key": "kind",
+          "label": "Kind",
+          "datatype": "single_select",
+          "options": [
+            { "key": "government_institution", "label": "Government institution" },
+            { "key": "ministry", "label": "Ministry" },
+            { "key": "consulting_company", "label": "Consulting company" }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "project",
+      "label": "Project",
+      "icon": "folder-kanban",
+      "properties": [
+        {
+          "key": "budget_available_until",
+          "label": "Budget available until",
+          "datatype": "date"
+        }
+      ]
+    }
+  ],
+  "relationship_types": [
+    {
+      "key": "contributes_to",
+      "label": "Contributes to",
+      "forward_label": "contributes to",
+      "inverse_label": "has contributor",
+      "source_types": ["person"],
+      "target_types": ["project"]
+    },
+    {
+      "key": "leads",
+      "label": "Leads",
+      "forward_label": "leads",
+      "inverse_label": "led by",
+      "source_types": ["person"],
+      "target_types": ["project"]
+    }
+  ]
+}

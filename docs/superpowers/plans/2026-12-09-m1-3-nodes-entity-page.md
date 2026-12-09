@@ -154,7 +154,7 @@
 - Produces routes `GET /api/v1/workspaces/{ws}/nodes/{node_id}/impact` (member) and `POST …/nodes/{node_id}/delete` (`If-Match`, CSRF, returns 200 `DeletedNodeOut`).
 - Produces in web `entities/api.ts`: `useNodeImpact(workspaceId, nodeId, {enabled}: {enabled: boolean})` and `useDeleteNode(workspaceId)`. The latter takes `{node: Pick<Node,"id"|"version">, fingerprint: string}`.
 
-- [ ] **Step 1: Write the failing API tests** in `test_node_archive_delete.py`:
+- [x] **Step 1: Write the failing API tests** in `test_node_archive_delete.py`:
   - `test_archive_cascades_to_active_relationships`: A–B and A–C active, B–D unrelated. After archiving A:
     - A and both of A's relationships are `archived`; B–D stays `active`;
     - the audit row for `graph.archive_node` has `target_ids` ⊇ {A, A–B, A–C} and `field_keys == ["lifecycle"]`;
@@ -180,14 +180,14 @@
     - `test_delete_function_ignores_foreign_node` (a workspace B ID under workspace A context returns `{}` and deletes nothing).
   - In `test_migration_0011.py`: seed a CP3-style archived node with an active relationship at 0010; upgrade; the relationship is archived with the node's batch and `archived_at`; downgrade, then upgrade again.
   - Add the `graph.delete_node` cell to `role_matrix.yaml` (viewer deny, editor allow, admin allow, ai confirmation). Add a delete branch to `test_graph_role_matrix_api_cells`: the admin takes the preview, the actor deletes with that fingerprint, and the viewer gets 403.
-- [ ] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_node_archive_delete.py tests/test_migration_0011.py tests/test_rls_cp3.py tests/test_role_matrix.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_node_archive_delete.py tests/test_migration_0011.py tests/test_rls_cp3.py tests/test_role_matrix.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Write migration 0011 in the 0010 style: the columns, the backfill, and the function (owner, `REVOKE ALL … FROM PUBLIC`, `GRANT EXECUTE … TO octopus_app`).
   - Rework `_set_archived` for the cascade and restore rules in decision 1. Lock the node `FOR UPDATE`, then the incident relationships `FOR UPDATE` in `id` order.
   - Factor the relationship-row SQL of `_list_node_relationships` into a helper reused by `fetch_node_impact`.
   - `handle_delete_node`: lock the node, check the version, recompute the impact fingerprint, call `SELECT octopus_delete_node(:id)`.
   - `restore_relationship` clears `archive_batch_id`.
-- [ ] **Step 4: Write the failing vitest cases** in `EntityPage.test.tsx`:
+- [x] **Step 4: Write the failing vitest cases** in `EntityPage.test.tsx`:
   - `archive dialog states the cascade count`: the impact has 2 active relationships, and the dialog reads "Archive Demo PM and its 2 relationships?".
   - `delete dialog lists incident relationships and sends the fingerprint`:
     - it shows each row as "<label> <other name>" and "Evidence: none recorded";
@@ -197,9 +197,9 @@
     - on success it navigates to the entities list with a toast.
   - `refreshes the preview on preview_stale`: the 409 code `preview_stale` refetches the impact and shows "This entity changed since the preview. Review the updated list."
   - `viewer sees no delete or archive action`
-- [ ] **Step 5: Implement `DeleteEntityDialog`** (an AlertDialog with loading, error and empty-list states, and keyboard operable). Wire Archive and Delete into `EntityPage` behind `canEdit`. The archive copy uses `active_relationship_count`.
-- [ ] **Step 6: Run** the full API suite, then `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 7: Commit** `feat(graph): archive cascade and delete with preview (G01)`.
+- [x] **Step 5: Implement `DeleteEntityDialog`** (an AlertDialog with loading, error and empty-list states, and keyboard operable). Wire Archive and Delete into `EntityPage` behind `canEdit`. The archive copy uses `active_relationship_count`.
+- [x] **Step 6: Run** the full API suite, then `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 7: Commit** `feat(graph): archive cascade and delete with preview (G01)`.
 
 ### Task 2: Aliases and the possible-duplicate warning (G11)
 
@@ -223,7 +223,7 @@
 - Produces route `GET …/nodes/possible-duplicates?type=&name=&alias=` (member, `alias` repeatable at most 20). It is declared before `/nodes/{node_id}`.
 - Produces in web: `usePossibleDuplicates(workspaceId, {type, name, aliases}, {enabled})`; `AliasesField({value, onChange, errors})`; `DuplicateWarning({workspaceId, candidates, onCreateAnyway})`.
 
-- [ ] **Step 1: Write the failing API tests** in `test_aliases_duplicates.py`:
+- [x] **Step 1: Write the failing API tests** in `test_aliases_duplicates.py`:
   - `test_create_and_replace_aliases`:
     - create with `["D. PM", "PM Demo"]`, and GET returns them in `lower(alias)` order;
     - PATCH `aliases: ["Demo P."]` replaces the list; PATCH without `aliases` keeps it;
@@ -245,14 +245,14 @@
   - `test_delete_cascades_aliases` (owner query: no `node_alias` rows remain).
   - In `test_rls_cp2.py`: add two dedicated cases rather than extending the shared `TABLES` tuple, because `node_alias` has no UPDATE grant: `test_node_alias_invisible_to_non_member` and `test_node_alias_cross_workspace_isolated`.
   - In `test_migration_0012.py`: upgrade, downgrade, upgrade on seeded nodes, which are unchanged.
-- [ ] **Step 2: Run** `uv --directory apps/api run pytest tests/test_aliases_duplicates.py tests/test_migration_0012.py tests/test_rls_cp2.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** `uv --directory apps/api run pytest tests/test_aliases_duplicates.py tests/test_migration_0012.py tests/test_rls_cp2.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Migration 0012: the function, the table, member RLS (select/insert/delete for app, all for owner), and `GRANT SELECT, INSERT, DELETE ON node_alias TO octopus_app`.
   - Alias validation runs in one SQL round trip: `SELECT octopus_name_key(x) FROM unnest(:aliases)` together with the display name's key. Map collisions to `duplicate_alias` at the later index.
   - Replacement is delete-all plus insert, only when the key multiset changed (otherwise a no-op with no audit).
   - `find_possible_duplicates` uses one query over `node` ∪ `node_alias`, keyed on `octopus_name_key`, with `ORDER BY lower(display_name), id LIMIT :limit`.
   - Create runs it after validation and before any insert.
-- [ ] **Step 4: Write the failing vitest cases:**
+- [x] **Step 4: Write the failing vitest cases:**
   - `AliasesField.test.tsx`: `adds and removes aliases by keyboard`. Type, press Enter to add, focus the chip's remove button and press Enter to remove. Each chip has an accessible name "Remove alias <text>".
   - `EntitiesPage.test.tsx`:
     - `create shows possible duplicates with links and creates anyway`: the first POST gets the 409 `possible_duplicate`; the dialog calls `possible-duplicates` and shows "Possible duplicate" with a link to `/w/<ws>/entities/<id>` named "Demo PM"; "Create anyway" re-POSTs with `acknowledge_duplicates: true`; the input is kept throughout.
@@ -260,9 +260,9 @@
   - `EntityPage.test.tsx`:
     - `shows aliases as also known as`;
     - `edits aliases and maps duplicate_alias to the alias field`.
-- [ ] **Step 5: Implement** `AliasesField` and `DuplicateWarning` with the existing shadcn components. Add aliases to the create dialog and the entity page edit form. Map `["aliases", i]` errors in `mapFieldErrors` by adding an `aliases: Record<number,string>` field.
-- [ ] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and the web test, lint and typecheck. Expected: PASS.
-- [ ] **Step 7: Commit** `feat(graph): aliases and possible-duplicate warning (G11)`.
+- [x] **Step 5: Implement** `AliasesField` and `DuplicateWarning` with the existing shadcn components. Add aliases to the create dialog and the entity page edit form. Map `["aliases", i]` errors in `mapFieldErrors` by adding an `aliases: Record<number,string>` field.
+- [x] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and the web test, lint and typecheck. Expected: PASS.
+- [x] **Step 7: Commit** `feat(graph): aliases and possible-duplicate warning (G11)`.
 
 ### Task 3: Record-level distribution and the type table view
 
@@ -279,7 +279,7 @@
 - Produces `InternalOnlyTag()`. It renders `⊘ Internal only` with the UI_DESIGN §1.3 tooltip "Visible to all workspace members. Excluded from exports, client handovers and templates." It renders no padlock icon and never uses the words private, restricted or secure.
 - Produces `EntityTable({workspaceId, nodeType, rows})`.
 
-- [ ] **Step 1: Write the failing API tests** in `test_node_distribution_table.py`:
+- [x] **Step 1: Write the failing API tests** in `test_node_distribution_table.py`:
   - `test_record_distribution_rules`:
     - on a standard type, create with `internal_only` gives the node `distribution == "internal_only"` and the audit `field_keys` contain `"distribution"`;
     - on an Internal Only type, create with `standard` gives 422 `distribution_below_default` at `["distribution"]`;
@@ -289,20 +289,20 @@
   - `test_list_with_properties`: `type=person&with_properties=true` returns each item's active `properties` (unknown absent, empty and none distinct); without `with_properties` the key is absent; `with_properties=true` without `type` gives 422 `type_required`.
   - `test_list_with_properties_respects_archived_filter_and_paging`: the cursor still works; archived nodes are excluded unless `include_archived`.
   - `test_update_distribution_parity_policy_unchanged`: `graph.update_node` is still `direct_eligible`; the upgrade goes through the same command.
-- [ ] **Step 2: Run** `uv --directory apps/api run pytest tests/test_node_distribution_table.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** `uv --directory apps/api run pytest tests/test_node_distribution_table.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Create: `distribution = requested or type default`; reject a value below the default.
   - Update: compare with the stored value and raise `ForbiddenAction("Downgrading Internal Only is an administrator governance action")` before any write.
   - `list_nodes` with `with_properties` loads the active values for the page's node IDs in one query, reusing `_property_out`.
-- [ ] **Step 4: Write the failing vitest cases:**
+- [x] **Step 4: Write the failing vitest cases:**
   - `create offers Internal only, defaulting to the type default`: on an Internal Only type, Standard is disabled with the hint "This type defaults to Internal only."
   - `entity page shows the Internal only tag and can mark a record Internal only`: after saving, the checkbox is disabled with the copy "Only an administrator can change this back to Standard."
   - `table view shows one column per property when a type is selected`: the column headers equal the property labels in display order; the cells show Unknown, Empty and None distinctly; the name links to the entity page.
   - `table view hides property columns when no type is selected`
   - `lists show the Internal only tag`
-- [ ] **Step 5: Implement** `InternalOnlyTag` and `EntityTable`. On `EntitiesPage`, request `with_properties` only when a type filter is set; keep loading, empty, error and permission-denied states.
-- [ ] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and the web test, lint and typecheck. Expected: PASS.
-- [ ] **Step 7: Commit** `feat(graph): record-level distribution and type table view`.
+- [x] **Step 5: Implement** `InternalOnlyTag` and `EntityTable`. On `EntitiesPage`, request `with_properties` only when a type filter is set; keep loading, empty, error and permission-denied states.
+- [x] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and the web test, lint and typecheck. Expected: PASS.
+- [x] **Step 7: Commit** `feat(graph): record-level distribution and type table view`.
 
 ### Task 4: DGE Project fixture, W03 proof, the M1.3 e2e and docs
 
@@ -314,7 +314,7 @@
 - Consumes all routes from Tasks 1–3.
 - Produces `tests/dge.py`: `async def load_dge_ontology(client: AsyncClient, ws: str, admin: SignedInUser) -> dict[str, str]`. It creates every node type, property and relationship type in `ontology.json` through the ontology routes, resolving type keys to IDs, and returns a key → id map.
 
-- [ ] **Step 1: Write the fixture and the failing tests.**
+- [x] **Step 1: Write the fixture and the failing tests.**
   - `ontology.json` per decision 8: synthetic labels, and no person names in the schema.
   - In `test_projects_as_entities.py`:
     - `test_project_is_a_configured_node_type`: after loading, `project` is an ordinary node type (same response shape, editable by an admin, archivable).
@@ -328,8 +328,8 @@
       - no `POLICY` key, `Policy` field or `role_matrix.yaml` text contains "project" (case-insensitive);
       - `SELECT qual, with_check FROM pg_policies` contains no "project";
       - no table in `information_schema.columns` has a column name containing "project".
-- [ ] **Step 2: Run** `uv --directory apps/api run pytest tests/test_projects_as_entities.py -q`. Expected: FAIL until the loader exists, then PASS. These tests prove existing behaviour plus Tasks 1–3, so no product code is expected here. If one fails for a product reason, fix it in the owning task's files and note it in the commit.
-- [ ] **Step 3: Write the Playwright spec `m1-3.spec.ts`** (synthetic users `admin13`, `editor13`, `viewer13`). It follows the `m1-2.spec.ts` helpers.
+- [x] **Step 2: Run** `uv --directory apps/api run pytest tests/test_projects_as_entities.py -q`. Expected: FAIL until the loader exists, then PASS. These tests prove existing behaviour plus Tasks 1–3, so no product code is expected here. If one fails for a product reason, fix it in the owning task's files and note it in the commit.
+- [x] **Step 3: Write the Playwright spec `m1-3.spec.ts`** (synthetic users `admin13`, `editor13`, `viewer13`). It follows the `m1-2.spec.ts` helpers.
   - **Setup:** the admin creates types Person and Project and the relationship type "contributes to".
   - **Duplicate warning:** the editor creates "Demo PM" with alias "D. PM". Creating "demo pm" shows "Possible duplicate" with a link to the first entity; "Create anyway" creates it; the entities list shows two.
   - **Internal Only:** the editor marks one Internal only; the tag shows on the page and in the list.
@@ -337,12 +337,12 @@
   - **Delete:** the editor deletes the duplicate. The dialog lists its relationships and the button names the count. After deletion the old URL shows Not found.
   - **Table view:** selecting type Project shows the property columns.
   - **Viewer:** no Archive, Delete or New entity buttons; a forced `POST …/nodes/{id}/delete` returns 403.
-- [ ] **Step 4: Run all checks:**
+- [x] **Step 4: Run all checks:**
   - `make test lint typecheck`;
   - `pnpm --dir apps/web test`, `lint`, `typecheck`, `build` and `test:build`;
   - the e2e: `OCTOPUS_CI_E2E=1 ./scripts/ci.sh`, or start the stack and run `pnpm --dir apps/web exec playwright test`.
   - Expected: all pass, including `cp2`, `cp3` and `m1-2`. Their archive expectations may need copy updates only; no assertion may be weakened.
-- [ ] **Step 5: Update the docs:**
+- [x] **Step 5: Update the docs:**
   - `docs/DATA_MODEL.md`:
     - §5.3: `node_alias` as built (no `is_personal_data` yet), `archive_batch_id` semantics, `octopus_name_key`;
     - §5.6: delete through `octopus_delete_node`, the preview fingerprint, the tombstone deferred to M3.4;
@@ -354,7 +354,7 @@
     - the possible-duplicate warning in create.
   - `docs/ROADMAP.md`: add an "M1.3 status (2026-12-xx)" line in the M1.2 style. It lists what is done, the verification run, and "Out of scope and carried": display-name rules (M1.4/M1.6), match keys (M3.1), staleness (M3.2), trigram search and alias search (M1.10), the record downgrade (M1.12), value/relationship record distribution (M1.6), tombstones (M3.4) and the graph table toggle (M1.10).
   - `README.md`: add an "M1.3 (nodes and entity page)" bullet after CP3.
-- [ ] **Step 6: Commit** `feat: DGE project fixture, W03 proof, M1.3 e2e and docs`.
+- [x] **Step 6: Commit** `feat: DGE project fixture, W03 proof, M1.3 e2e and docs`.
 
 ## Self-review notes
 
