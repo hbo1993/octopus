@@ -101,7 +101,7 @@ export function DeleteEntityDialog({
         </AlertDialogHeader>
 
         {stale ? (
-          <Alert>
+          <Alert role="status">
             <AlertDescription>{STALE_PREVIEW_COPY}</AlertDescription>
           </Alert>
         ) : null}

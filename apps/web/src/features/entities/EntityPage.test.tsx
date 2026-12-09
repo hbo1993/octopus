@@ -575,7 +575,10 @@ describe("EntityPage", () => {
       const dialog = await screen.findByRole("alertdialog")
       await user.click(await within(dialog).findByRole("button", { name: "Delete entity and 3 relationships" }))
 
-      expect(await within(dialog).findByText("This entity changed since the preview. Review the updated list.")).toBeInTheDocument()
+      const notice = await within(dialog).findByText("This entity changed since the preview. Review the updated list.")
+      // A polite status, not an alert: nothing failed, the list was refreshed for review.
+      expect(notice.closest('[role="status"]')).not.toBeNull()
+      expect(notice.closest('[role="alert"]')).toBeNull()
       expect(await within(dialog).findByText("funds Synthetic Delta")).toBeInTheDocument()
       expect(within(dialog).getByRole("button", { name: "Delete entity and 4 relationships" })).toBeInTheDocument()
       expect(impactCalls).toBe(2)
