@@ -503,4 +503,32 @@ describe("GraphPage", () => {
     expect(alert).toHaveTextContent(copy)
     if (status === 422) expect(within(alert).getByRole("link", { name: /open entity page/i })).toHaveAttribute("href", `/w/${WS}/entities/${PM}`)
   })
+
+  it("toggle expands and collapses associations", async () => {
+    const ASSIGNMENT_T = { id: "66666666-6666-4666-8666-666666666663", key: "assignment", label: "Assignment", color: null }
+    const AS1 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    const assignment = { ...node(AS1, "Demo FDE A – Education Ontology", ASSIGNMENT_T), collapse: { source_id: FDE, target_id: PROJECT, edge_ids: ["p1", "p2"] } }
+    const participantEdges: NeighbourhoodEdge[] = [
+      { id: "p1", type_key: "assigned_person", source_id: AS1, target_id: FDE, label: "assigns", inverse_label: "assigned through", is_symmetric: false },
+      { id: "p2", type_key: "assigned_to", source_id: AS1, target_id: PROJECT, label: "assigned to", inverse_label: "has assignment", is_symmetric: false },
+    ]
+    const hood: Neighbourhood = { ...focusHood, nodes: [...focusHood.nodes, assignment], edges: [...focusHood.edges, ...participantEdges], total_nodes: 4 }
+    setup({ hood })
+    await mount(PM)
+    await canvasWidget()
+    await waitFor(() => expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toEqual({ sourceId: FDE, targetId: PROJECT }))
+    expect(canvas.props?.elements.edges.some((e) => e.id === "p1")).toBe(false)
+
+    const toggle = screen.getByRole("button", { name: "Expand associations" })
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    await userEvent.click(toggle)
+    const pressed = screen.getByRole("button", { name: "Collapse associations" })
+    expect(pressed).toHaveAttribute("aria-pressed", "true")
+    expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toBeUndefined()
+    expect(canvas.props?.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["p1", "p2"]))
+
+    await userEvent.click(pressed)
+    expect(screen.getByRole("button", { name: "Expand associations" })).toHaveAttribute("aria-pressed", "false")
+    expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toEqual({ sourceId: FDE, targetId: PROJECT })
+  })
 })

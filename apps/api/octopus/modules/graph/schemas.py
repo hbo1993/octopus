@@ -17,8 +17,11 @@ from octopus.modules.ontology.compiler import (
 )
 from octopus.platform.text import NoControl
 
+DISPLAY_NAME_MAX = 300
 DisplayName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300), NoControl
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=DISPLAY_NAME_MAX),
+    NoControl,
 ]
 Alias = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300), NoControl
@@ -82,9 +85,42 @@ class _In(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+MAX_PARTICIPANTS = 20
+ParticipantRoleKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+
+
+class ParticipantIn(_In):
+    role_key: ParticipantRoleKey
+    node_id: UUID
+
+
+Participants = Annotated[
+    list[ParticipantIn],
+    Field(
+        max_length=MAX_PARTICIPANTS,
+        description=(
+            "Association types only (otherwise `not_an_association`): the participants created "
+            "with the node, in the same transaction, as one relationship per participant (the "
+            "association is the source) through the relationship rules (endpoints, cardinality, "
+            "duplicates). An unknown role is `unknown_participant_role` at "
+            '`["participants", i, "role_key"]`; a rule violation is reported at '
+            '`["participants", i, "node_id"]`. At most 20.'
+        ),
+    ),
+]
+DISPLAY_NAME_DOC = (
+    "Required, except for association types: omitted there, it is derived once as "
+    '"<end 1 participant> \u2013 <end 2 participant>" (en dash) from the participants in the two '
+    "display slots (`display_name_required` when either is not given exactly once). A name "
+    "derived from an Internal Only participant makes the association Internal Only. Afterwards "
+    "it is an ordinary, editable name."
+)
+
+
 class CreateNodeIn(_In):
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
-    display_name: DisplayName
+    display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
+    participants: Participants = Field(default_factory=lambda: list[ParticipantIn]())
     properties: PropertyInputs = Field(
         default_factory=lambda: dict[str, PropertyInput](), description=PROPERTIES_DOC
     )
@@ -212,6 +248,19 @@ class NodeOut(_NodeFields):
         )
     )
     aliases: list[str] = Field(description="Aliases in `lower(alias)` order.")
+    participants: list[ParticipantOut] = Field(
+        description=(
+            "Association types only: the active participant relationships (ended ones "
+            "included), in role order; empty for other types."
+        )
+    )
+    missing_participants: list[str] = Field(
+        description=(
+            "Required role keys without an active participant relationship (ended ones still "
+            "count). Computed at read time, never stored: deleting or archiving a participant "
+            "relationship makes the association incomplete without writing to it."
+        )
+    )
     created_at: datetime
 
 
@@ -390,6 +439,22 @@ class NodeRelationshipOut(BaseModel):
     )
 
 
+class ParticipantOut(BaseModel):
+    role_key: str
+    label: str
+    node: OtherNodeRef
+    relationship_id: UUID
+
+
+class CollapseRef(BaseModel):
+    """An association drawn as one edge: from its end 1 to its end 2 participant, replacing the
+    node and its two participant edges (``edge_ids``)."""
+
+    source_id: UUID
+    target_id: UUID
+    edge_ids: list[UUID]
+
+
 class NeighbourhoodNode(BaseModel):
     id: UUID
     display_name: str
@@ -397,6 +462,14 @@ class NeighbourhoodNode(BaseModel):
     is_draft: bool
     depth: int
     expandable: bool
+    collapse: CollapseRef | None = Field(
+        default=None,
+        description=(
+            "Set on an association node with exactly one shown (active, not ended) participant "
+            "in each display slot; null otherwise (it shows as a node). The canvas collapses it "
+            "only when both endpoints are in view."
+        ),
+    )
 
 
 class NeighbourhoodEdge(BaseModel):
@@ -472,3 +545,6 @@ class DeleteNodeIn(_In):
 class DeletedNodeOut(BaseModel):
     id: UUID
     deleted_relationship_ids: list[UUID]
+
+
+NodeOut.model_rebuild()

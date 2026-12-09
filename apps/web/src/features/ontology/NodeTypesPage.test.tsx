@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { setCsrfToken } from "@/api/client"
-import type { NodeType, PropertyDef, Workspace } from "@/api/types"
+import type { NodeType, PropertyDef, RelationshipType, Workspace } from "@/api/types"
 import { entityKeys } from "@/features/entities/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
@@ -44,6 +44,7 @@ const nodeType: NodeType = {
       version: 1,
     },
   ],
+  participants: [],
 }
 
 function workspace(role: Workspace["role"]): Workspace {
@@ -812,6 +813,155 @@ describe("NodeTypesPage", () => {
       await user.click(await screen.findByRole("button", { name: /edit property sector/i }))
       dialog = await screen.findByRole("dialog")
       expect(within(dialog).queryByRole("checkbox", { name: "Values have validity dates" })).not.toBeInTheDocument()
+    })
+  })
+
+  describe("association participants", () => {
+    const PERSON = { id: "66666666-6666-4666-8666-666666666601", key: "person", label: "Person" }
+    const assignment: NodeType = {
+      ...nodeType,
+      id: "66666666-6666-4666-8666-666666666602",
+      key: "assignment",
+      label: "Assignment",
+      is_association: true,
+      properties: [],
+      participants: [],
+    }
+    const ASSIGNMENT_REF = { id: assignment.id, key: assignment.key, label: assignment.label }
+    const relType = (id: string, label: string, extra: Partial<RelationshipType>): RelationshipType => ({
+      id,
+      key: label.toLowerCase().replace(/ /g, "_"),
+      label,
+      description: null,
+      color: null,
+      forward_label: label.toLowerCase(),
+      inverse_label: `inverse of ${label.toLowerCase()}`,
+      is_symmetric: false,
+      allow_self_loop: false,
+      context_types: null,
+      max_per_source: null,
+      max_per_target: null,
+      cardinality_scope: "global",
+      duplicate_policy: "flag_overlapping",
+      distribution_default: "standard",
+      source_types: null,
+      target_types: null,
+      archived_at: null,
+      version: 1,
+      ...extra,
+    })
+    const ASSIGNED_PERSON = relType("99999999-9999-4999-8999-999999999981", "Assigned Person", {
+      source_types: [ASSIGNMENT_REF],
+      target_types: [PERSON],
+    })
+    const ANY_SOURCE = relType("99999999-9999-4999-8999-999999999982", "Linked To", {})
+    const PEER = relType("99999999-9999-4999-8999-999999999983", "Peer Of", {
+      is_symmetric: true,
+      forward_label: "peer of",
+      inverse_label: "peer of",
+    })
+    const REPORTS = relType("99999999-9999-4999-8999-999999999984", "Reports To", { source_types: [PERSON] })
+
+    it("association type edits participant roles", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const created = {
+        id: "99999999-9999-4999-8999-999999999990",
+        role_key: "assignee",
+        label: "Assignee",
+        relationship_type: { id: ASSIGNED_PERSON.id, key: ASSIGNED_PERSON.key, label: ASSIGNED_PERSON.label },
+        required: true,
+        display_slot: 1,
+        version: 1,
+      }
+      const fetchMock = vi.fn(async (request: Request) => {
+        if (request.method === "POST") return jsonResponse(created, 201)
+        if (request.method === "PATCH") return jsonResponse({ ...created, label: "Person assigned", version: 2 })
+        if (request.url.includes("/relationship-types")) return jsonResponse([ASSIGNED_PERSON, ANY_SOURCE, PEER, REPORTS])
+        return jsonResponse([assignment])
+      })
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [assignment]) })
+      await user.click(await screen.findByRole("button", { name: /show properties of assignment/i }))
+      expect(screen.getByText("No participant roles yet.")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Add participant role to Assignment" }))
+      const dialog = await screen.findByRole("dialog")
+      await user.type(within(dialog).getByLabelText(/^label/i), "Assignee")
+      expect(within(dialog).getByLabelText(/^role key/i)).toHaveValue("assignee")
+      const select = within(dialog).getByLabelText(/^relationship type/i)
+      await waitFor(() => expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "Assigned Person", "Linked To"]))
+      await user.selectOptions(select, "Assigned Person")
+      expect(within(dialog).getByRole("checkbox", { name: "Required" })).toBeChecked()
+      const ends = within(dialog).getByRole("radiogroup", { name: "Display as edge" })
+      await user.click(within(ends).getByRole("radio", { name: "End 1" }))
+      await user.click(within(dialog).getByRole("button", { name: "Add role" }))
+
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+      expect(new URL(post.url).pathname).toBe(`/api/v1/workspaces/${WS}/node-types/${assignment.id}/participants`)
+      expect(await post.clone().json()).toEqual({
+        role_key: "assignee",
+        label: "Assignee",
+        relationship_type_id: ASSIGNED_PERSON.id,
+        required: true,
+        display_slot: 1,
+      })
+    })
+
+    it("lists roles and edits label, required and end without the immutable fields", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const role = {
+        id: "99999999-9999-4999-8999-999999999990",
+        role_key: "assignee",
+        label: "Assignee",
+        relationship_type: { id: ASSIGNED_PERSON.id, key: ASSIGNED_PERSON.key, label: ASSIGNED_PERSON.label },
+        required: true,
+        display_slot: 1,
+        version: 4,
+      }
+      const withRole = { ...assignment, participants: [role] }
+      const fetchMock = vi.fn(async (request: Request) => {
+        if (request.method === "PATCH") return jsonResponse({ ...role, required: false, display_slot: null, version: 5 })
+        if (request.url.includes("/relationship-types")) return jsonResponse([ASSIGNED_PERSON])
+        return jsonResponse([withRole])
+      })
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withRole]) })
+      await user.click(await screen.findByRole("button", { name: /show properties of assignment/i }))
+      const list = screen.getByRole("list", { name: "Participant roles of Assignment" })
+      expect(within(list).getByText("Assignee")).toBeInTheDocument()
+      expect(within(list).getByText(/via Assigned Person/)).toBeInTheDocument()
+      expect(within(list).getByText("End 1")).toBeInTheDocument()
+      await user.click(within(list).getByRole("button", { name: "Edit role Assignee of Assignment" }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).queryByLabelText(/^role key/i)).not.toBeInTheDocument()
+      await user.click(within(dialog).getByRole("checkbox", { name: "Required" }))
+      await user.click(within(dialog).getByRole("radio", { name: "Not shown" }))
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+      expect(patch.headers.get("If-Match")).toBe('"4"')
+      expect(await patch.clone().json()).toEqual({ required: false, display_slot: null })
+    })
+
+    it("viewers see roles read-only", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([])))
+      const role = {
+        id: "99999999-9999-4999-8999-999999999990",
+        role_key: "assignee",
+        label: "Assignee",
+        relationship_type: { id: ASSIGNED_PERSON.id, key: ASSIGNED_PERSON.key, label: ASSIGNED_PERSON.label },
+        required: true,
+        display_slot: null,
+        version: 1,
+      }
+      const withRole = { ...assignment, participants: [role] }
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("viewer", [withRole]) })
+      await userEvent.click(await screen.findByRole("button", { name: /show properties of assignment/i }))
+      expect(screen.getByRole("list", { name: "Participant roles of Assignment" })).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /add participant role/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /edit role/i })).not.toBeInTheDocument()
     })
   })
 })

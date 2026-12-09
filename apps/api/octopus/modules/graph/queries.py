@@ -23,6 +23,7 @@ from octopus.modules.graph.schemas import (
     MAX_ALIASES,
     Alias,
     ClaimOut,
+    CollapseRef,
     DisplayName,
     DuplicateCandidate,
     DuplicateCandidates,
@@ -37,6 +38,7 @@ from octopus.modules.graph.schemas import (
     NodeRelationshipOut,
     NodeSummary,
     OtherNodeRef,
+    ParticipantOut,
     PropertyValueOut,
     RelationshipOut,
     RelationshipTypeKey,
@@ -172,9 +174,12 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
             {"ws": workspace_id, "id": node_id},
         )
     ).scalars()
+    participants, missing = await _participants(session, workspace_id, node_id, row["type_id"])
     return NodeOut(
         **_summary(row).model_dump(exclude={"properties"}),
         aliases=list(aliases),
+        participants=participants,
+        missing_participants=missing,
         claim=ClaimOut(
             claim_type=row["claim_type"],
             origin=row["origin"],
@@ -188,6 +193,54 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         missing_required=[k for k in required if k not in props],
         created_at=row["created_at"],
     )
+
+
+# Association participants (plan M1.4 decision 10): every role of the node's type with its
+# active participant relationships (ended ones included); a required role with none is missing.
+# One query, at read time, so the flag cannot go stale.
+_PARTICIPANTS_SQL = text(
+    "SELECT d.role_key, d.label, d.required, r.id AS rel_id, o.id AS o_id, "
+    "o.display_name AS o_name, ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
+    "ot.color AS ot_color FROM association_participant_def d "
+    "LEFT JOIN relationship r ON r.workspace_id = d.workspace_id AND r.source_id = :id "
+    "AND r.relationship_type_id = d.relationship_type_id AND r.lifecycle = 'active' "
+    "LEFT JOIN node o ON o.workspace_id = r.workspace_id AND o.id = r.target_id "
+    "LEFT JOIN node_type ot ON ot.workspace_id = o.workspace_id AND ot.id = o.node_type_id "
+    "WHERE d.workspace_id = :ws AND d.node_type_id = :nt "
+    "ORDER BY d.created_at, d.id, lower(o.display_name), r.id"
+)
+
+
+async def _participants(
+    session: AsyncSession, workspace_id: UUID, node_id: UUID, node_type_id: UUID
+) -> tuple[list[ParticipantOut], list[str]]:
+    rows = (
+        (
+            await session.execute(
+                _PARTICIPANTS_SQL, {"ws": workspace_id, "id": node_id, "nt": node_type_id}
+            )
+        )
+        .mappings()
+        .all()
+    )
+    participants = [
+        ParticipantOut(
+            role_key=r["role_key"],
+            label=r["label"],
+            node=OtherNodeRef(
+                id=r["o_id"],
+                display_name=r["o_name"],
+                type=StyledTypeRef(
+                    id=r["ot_id"], key=r["ot_key"], label=r["ot_label"], color=r["ot_color"]
+                ),
+            ),
+            relationship_id=r["rel_id"],
+        )
+        for r in rows
+        if r["rel_id"] is not None
+    ]
+    missing = [r["role_key"] for r in rows if r["required"] and r["rel_id"] is None]
+    return participants, missing
 
 
 def _property_out(v: Any) -> PropertyValueOut:
@@ -886,6 +939,7 @@ async def get_neighbourhood(
                 .all()
             }
             deg = await _degrees(s, ws, kept, types)
+            collapse = await association_collapse(s, ws, kept)
             edge_rows = (
                 (
                     await s.execute(
@@ -925,6 +979,7 @@ async def get_neighbourhood(
                 is_draft=i["is_draft"],
                 depth=reached[n],
                 expandable=outside > 0 or (n != focus and degree > HUB_LIMIT),
+                collapse=collapse.get(n),
             )
         )
     return Neighbourhood(
@@ -934,6 +989,46 @@ async def get_neighbourhood(
         truncated=truncated,
         total_nodes=min(len(ordered), TOTAL_NODES_BOUND),
     )
+
+
+# The collapse projection (plan M1.4 decision 10): for association nodes, the shown (active, not
+# ended) participant relationships of roles that have a display slot.
+_COLLAPSE_SQL = text(
+    "SELECT r.source_id AS a, d.display_slot AS slot, r.id AS rel_id, r.target_id AS o "  # noqa: S608
+    "FROM relationship r "
+    "JOIN node a ON a.workspace_id = r.workspace_id AND a.id = r.source_id "
+    "JOIN node_type nt ON nt.workspace_id = a.workspace_id AND nt.id = a.node_type_id "
+    "AND nt.is_association "
+    "JOIN association_participant_def d ON d.workspace_id = r.workspace_id "
+    "AND d.node_type_id = a.node_type_id AND d.relationship_type_id = r.relationship_type_id "
+    "AND d.display_slot IS NOT NULL "
+    "JOIN node o ON o.workspace_id = r.workspace_id AND o.id = r.target_id "
+    "AND o.lifecycle = 'active' "
+    f"WHERE r.workspace_id = :ws AND {_SHOWN} AND r.source_id = ANY(CAST(:ids AS uuid[])) "
+    "ORDER BY r.id"
+)
+
+
+async def association_collapse(
+    s: AsyncSession, ws: UUID, node_ids: list[UUID]
+) -> dict[UUID, CollapseRef]:
+    """Collapse references for the association nodes among ``node_ids``: set when the node has
+    exactly one shown participant in each display slot (otherwise absent: it shows as a node).
+    A read, so the canvas and later AI tools share one definition."""
+    if not node_ids:
+        return {}
+    rows = (await s.execute(_COLLAPSE_SQL, {"ws": ws, "ids": node_ids})).mappings().all()
+    slots: dict[UUID, dict[int, list[tuple[UUID, UUID]]]] = {}
+    for r in rows:
+        slots.setdefault(r["a"], {}).setdefault(r["slot"], []).append((r["o"], r["rel_id"]))
+    out: dict[UUID, CollapseRef] = {}
+    for node_id, by_slot in slots.items():
+        one, two = by_slot.get(1, []), by_slot.get(2, [])
+        if len(one) == 1 and len(two) == 1:
+            out[node_id] = CollapseRef(
+                source_id=one[0][0], target_id=two[0][0], edge_ids=[one[0][1], two[0][1]]
+            )
+    return out
 
 
 def _edge(e: Any) -> NeighbourhoodEdge:

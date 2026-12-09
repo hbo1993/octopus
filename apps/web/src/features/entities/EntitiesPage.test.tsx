@@ -25,6 +25,7 @@ function type(key: string, label: string, properties: NodeType["properties"] = [
     archived_at: null,
     version: 1,
     properties,
+    participants: [],
   }
 }
 const organisation = type("organisation", "Organisation", [
@@ -588,6 +589,93 @@ describe("EntitiesPage", () => {
       fetchMock.mockImplementation((r) => (new URL(r.url).pathname.endsWith("/nodes") ? new Promise<Response>(() => {}) : inner(r)))
       await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
       expect(await screen.findByRole("status", { name: /loading entities/i })).toBeInTheDocument()
+    })
+  })
+
+  it("creating an association picks participants and may leave the name blank", async () => {
+    const user = userEvent.setup()
+    const project = { ...type("project", "Project"), id: "66666666-6666-4666-8666-666666666670" }
+    const ref = (t: NodeType) => ({ id: t.id, key: t.key, label: t.label })
+    const assignedPerson = { id: "99999999-9999-4999-8999-999999999981", key: "assigned_person", label: "Assigned Person" }
+    const assignedTo = { id: "99999999-9999-4999-8999-999999999982", key: "assigned_to", label: "Assigned To" }
+    const assignment: NodeType = {
+      ...type("assignment", "Assignment"),
+      id: "66666666-6666-4666-8666-666666666671",
+      is_association: true,
+      participants: [
+        { id: "99999999-9999-4999-8999-999999999991", role_key: "assignee", label: "Assignee", relationship_type: assignedPerson, required: true, display_slot: 1, version: 1 },
+        { id: "99999999-9999-4999-8999-999999999992", role_key: "project", label: "Project", relationship_type: assignedTo, required: true, display_slot: 2, version: 1 },
+      ],
+    }
+    const relType = (r: typeof assignedPerson, target: NodeType) => ({
+      ...r,
+      description: null,
+      color: null,
+      forward_label: r.label.toLowerCase(),
+      inverse_label: "has assignment",
+      is_symmetric: false,
+      allow_self_loop: false,
+      context_types: null,
+      max_per_source: null,
+      max_per_target: null,
+      cardinality_scope: "global",
+      duplicate_policy: "flag_overlapping",
+      distribution_default: "standard",
+      source_types: [ref(assignment)],
+      target_types: [ref(target)],
+      archived_at: null,
+      version: 1,
+    })
+    const FDE = "00000000-0000-4000-8000-0000000000f1"
+    const EDU = "00000000-0000-4000-8000-0000000000e1"
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    fetchMock.mockImplementation(async (request) => {
+      const url = new URL(request.url)
+      if (request.method === "POST")
+        return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "Demo FDE A – Education Ontology" }, 201)
+      if (url.pathname.endsWith("/node-types")) return jsonResponse([person, project, assignment])
+      if (url.pathname.endsWith("/relationship-types")) return jsonResponse([relType(assignedPerson, person), relType(assignedTo, project)])
+      if (url.pathname === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "editor", version: 1 })
+      if (url.pathname.endsWith("/nodes")) {
+        const t = url.searchParams.get("type")
+        const q = url.searchParams.get("q")
+        if (t === "person" && q)
+          return jsonResponse({ items: [summary(1, { id: FDE, display_name: "Demo FDE A", type: ref(person) })], next_cursor: null })
+        if (t === "project" && q)
+          return jsonResponse({ items: [summary(2, { id: EDU, display_name: "Education Ontology", type: ref(project) })], next_cursor: null })
+        return jsonResponse({ items: [], next_cursor: null })
+      }
+      return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
+    })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Assignment" }))
+    const name = within(dialog).getByRole("textbox", { name: /display name/i })
+    expect(name).not.toHaveAttribute("aria-required")
+    expect(within(dialog).getByText("Leave blank to name it after its participants")).toBeInTheDocument()
+
+    const participants = within(dialog).getByRole("group", { name: "Participants" })
+    await user.type(await within(participants).findByRole("searchbox", { name: "Search Person entities for Assignee" }), "Demo")
+    await user.click(await within(participants).findByRole("button", { name: /Demo FDE A/ }))
+    await user.type(within(participants).getByRole("searchbox", { name: "Search Project entities for Project" }), "Edu")
+    await user.click(await within(participants).findByRole("button", { name: /Education Ontology/ }))
+    expect(within(participants).getByRole("button", { name: "Clear Assignee Demo FDE A" })).toBeInTheDocument()
+    const searches = nodeCalls(fetchMock).filter((u) => u.searchParams.get("q"))
+    expect(searches.map((u) => u.searchParams.get("type"))).toEqual(expect.arrayContaining(["person", "project"]))
+
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
+    expect(await post.clone().json()).toEqual({
+      node_type_key: "assignment",
+      properties: {},
+      mode: "active",
+      participants: [
+        { role_key: "assignee", node_id: FDE },
+        { role_key: "project", node_id: EDU },
+      ],
     })
   })
 })

@@ -11,6 +11,7 @@ from octopus.modules.commands.bus import dispatch
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.ontology import queries
 from octopus.modules.ontology.commands import (
+    AddParticipantDef,
     AddPropertyDef,
     ArchiveNodeType,
     ArchiveRelationshipType,
@@ -19,8 +20,10 @@ from octopus.modules.ontology.commands import (
     RestoreNodeType,
     RestoreRelationshipType,
     UpdateNodeType,
+    UpdateParticipantDef,
     UpdatePropertyDef,
     UpdateRelationshipType,
+    handle_add_participant_def,
     handle_add_property_def,
     handle_archive_node_type,
     handle_archive_relationship_type,
@@ -29,17 +32,21 @@ from octopus.modules.ontology.commands import (
     handle_restore_node_type,
     handle_restore_relationship_type,
     handle_update_node_type,
+    handle_update_participant_def,
     handle_update_property_def,
     handle_update_relationship_type,
 )
 from octopus.modules.ontology.schemas import (
+    AddParticipantDefIn,
     AddPropertyDefIn,
     CreateNodeTypeIn,
     CreateRelationshipTypeIn,
     NodeTypeOut,
+    ParticipantDefOut,
     PropertyDefOut,
     RelationshipTypeOut,
     UpdateNodeTypeIn,
+    UpdateParticipantDefIn,
     UpdatePropertyDefIn,
     UpdateRelationshipTypeIn,
 )
@@ -114,6 +121,37 @@ async def update_property_def(
         **body.model_dump(exclude_unset=True),
     )
     out: PropertyDefOut = (await dispatch(ctx, cmd, handle_update_property_def)).value
+    return out
+
+
+@router.post(
+    "/node-types/{node_type_id}/participants", status_code=201, dependencies=[CsrfProtected]
+)
+async def add_participant_def(
+    node_type_id: UUID, body: AddParticipantDefIn, ctx: Member
+) -> ParticipantDefOut:
+    cmd = AddParticipantDef(node_type_id=node_type_id, **body.model_dump())
+    out: ParticipantDefOut = (await dispatch(ctx, cmd, handle_add_participant_def)).value
+    return out
+
+
+@router.patch(
+    "/node-types/{node_type_id}/participants/{participant_id}", dependencies=[CsrfProtected]
+)
+async def update_participant_def(
+    node_type_id: UUID,
+    participant_id: UUID,
+    body: UpdateParticipantDefIn,
+    request: Request,
+    ctx: Member,
+) -> ParticipantDefOut:
+    cmd = UpdateParticipantDef(
+        node_type_id=node_type_id,
+        participant_id=participant_id,
+        expected_version=parse_if_match(request),
+        **body.model_dump(exclude_unset=True),
+    )
+    out: ParticipantDefOut = (await dispatch(ctx, cmd, handle_update_participant_def)).value
     return out
 
 

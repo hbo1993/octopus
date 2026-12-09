@@ -12,7 +12,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from octopus.platform.db import workspace_session
 from tests.helpers import OwnerDB, forged_context
 
-TABLES = ("relationship_type", "relationship")
+TABLES = ("relationship_type", "relationship", "association_participant_def")
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,7 @@ class Seed:
     node_b: uuid.UUID
     relationship_type: uuid.UUID
     relationship: uuid.UUID
+    association_participant_def: uuid.UUID
 
     def id_of(self, table: str) -> uuid.UUID:
         return getattr(self, table)
@@ -32,8 +33,8 @@ class Seed:
 async def _seed(owner_db: OwnerDB, name: str, email: str) -> Seed:
     user = await owner_db.insert_user(email)
     ws = await owner_db.insert_workspace(name, user)
-    nt, na, nb, rt, rel = (uuid.uuid4() for _ in range(5))
-    p = {"ws": ws, "u": user, "nt": nt, "na": na, "nb": nb, "rt": rt, "rel": rel}
+    nt, na, nb, rt, rel, apd = (uuid.uuid4() for _ in range(6))
+    p = {"ws": ws, "u": user, "nt": nt, "na": na, "nb": nb, "rt": rt, "rel": rel, "apd": apd}
     async with owner_db.connect(ws, user) as conn:
         await conn.execute(
             text(
@@ -66,7 +67,15 @@ async def _seed(owner_db: OwnerDB, name: str, email: str) -> Seed:
             ),
             p,
         )
-    return Seed(user, ws, nt, na, nb, rt, rel)
+        await conn.execute(
+            text(
+                "INSERT INTO association_participant_def (workspace_id, id, node_type_id, "
+                "role_key, label, relationship_type_id, created_by, updated_by) "
+                "VALUES (:ws, :apd, :nt, 'assignee', 'Assignee', :rt, :u, :u)"
+            ),
+            p,
+        )
+    return Seed(user, ws, nt, na, nb, rt, rel, apd)
 
 
 _INSERTS = {
@@ -80,6 +89,11 @@ _INSERTS = {
         "asserted_by, created_by, updated_by) "
         "VALUES (:ws, gen_random_uuid(), :rt, :na, :nb, :u, :u, :u)"
     ),
+    "association_participant_def": (
+        "INSERT INTO association_participant_def (workspace_id, id, node_type_id, role_key, "
+        "label, relationship_type_id, created_by, updated_by) "
+        "VALUES (:ws, gen_random_uuid(), :nt, 'other', 'Other', :rt, :u, :u)"
+    ),
 }
 
 
@@ -88,6 +102,7 @@ def _params(seed: Seed, user: uuid.UUID | None = None) -> dict[str, uuid.UUID]:
         "ws": seed.ws,
         "u": user or seed.user,
         "rt": seed.relationship_type,
+        "nt": seed.node_type,
         "na": seed.node_a,
         "nb": seed.node_b,
     }

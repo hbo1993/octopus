@@ -4,6 +4,8 @@ import { api, unwrap } from "@/api/client"
 import { isApiError } from "@/api/problem"
 import type {
   NodeType, NodeTypeCreate, NodeTypeUpdate,
+  ParticipantDefCreate,
+  ParticipantDefUpdate,
   PropertyDefCreate,
   PropertyDefUpdate,
   RelationshipType,
@@ -144,6 +146,43 @@ export function useUpdatePropertyDef(workspaceId: string) {
   })
 }
 
+export function useAddParticipantDef(workspaceId: string) {
+  const invalidate = useInvalidateOntology(workspaceId)
+  return useMutation({
+    mutationFn: ({ nodeTypeId, body }: { nodeTypeId: string; body: ParticipantDefCreate }) =>
+      unwrap(
+        api.POST("/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/participants", {
+          params: { path: { workspace_id: workspaceId, node_type_id: nodeTypeId } },
+          body,
+        }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
+export function useUpdateParticipantDef(workspaceId: string) {
+  const invalidate = useInvalidateOntology(workspaceId)
+  return useMutation({
+    mutationFn: ({
+      nodeTypeId,
+      participant,
+      body,
+    }: {
+      nodeTypeId: string
+      participant: { id: string; version: number }
+      body: ParticipantDefUpdate
+    }) =>
+      unwrap(
+        api.PATCH("/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/participants/{participant_id}", {
+          params: { path: { workspace_id: workspaceId, node_type_id: nodeTypeId, participant_id: participant.id } },
+          headers: ifMatch(participant.version),
+          body,
+        }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
 export function relationshipTypesQueryOptions(workspaceId: string, includeArchived = false) {
   return queryOptions({
     queryKey: includeArchived
@@ -258,9 +297,13 @@ const RULE_FIELDS: Record<string, RuleField> = {
 }
 
 /** Fixed client copy for known rule codes; other codes show the server's located message. */
+export const ASSOCIATION_HAS_PARTICIPANTS_MESSAGE =
+  "This type has participant roles, so it stays an association. Roles can't be removed yet."
+
 const RULE_COPY: Record<string, string> = {
   tightening_requires_migration: TIGHTENING_MESSAGE,
   context_type_not_capable: CONTEXT_NOT_CAPABLE_MESSAGE,
+  association_has_participants: ASSOCIATION_HAS_PARTICIPANTS_MESSAGE,
 }
 
 /** Field-level messages from an ontology write error, keyed by the form field they belong to. */

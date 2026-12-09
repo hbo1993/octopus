@@ -32,17 +32,20 @@ from octopus.modules.ontology.compiler import (
 )
 from octopus.modules.ontology.queries import (
     fetch_node_type,
+    fetch_participant_def,
     fetch_property_def,
     fetch_relationship_type,
 )
 from octopus.modules.ontology.schemas import (
     MAX_CONSTRAINT_KEYS,
     MAX_ENDPOINT_TYPES,
+    MAX_PARTICIPANT_DEFS,
     CardinalityScope,
     Color,
     Constraints,
     Datatype,
     Description,
+    DisplaySlot,
     Distribution,
     DuplicatePolicy,
     Icon,
@@ -542,6 +545,8 @@ async def handle_update_node_type(
             raise ValidationFailed(f"{f} cannot be cleared")
     if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
         await _check_context_type_unused(session, ws, cmd.node_type_id)
+    if "is_association" in changed and row["is_association"] and not cmd.is_association:
+        await _check_no_participants(session, ws, cmd.node_type_id)
     downgrade = False
     if "distribution_default" in changed:
         downgrade = _check_downgrade(
@@ -596,6 +601,29 @@ async def _check_context_type_unused(session: AsyncSession, ws: UUID, node_type_
                 }
             ],
             conflicting_ids=[str(i) for i in users],
+        )
+
+
+async def _check_no_participants(session: AsyncSession, ws: UUID, node_type_id: UUID) -> None:
+    """An association type with participant roles cannot stop being an association: its roles
+    would dangle (removing a role is a deferred M1.9 migration)."""
+    ids = list(
+        (
+            await session.execute(
+                text(
+                    "SELECT id FROM association_participant_def WHERE workspace_id = :ws "
+                    "AND node_type_id = :nt ORDER BY created_at, id"
+                ),
+                {"ws": ws, "nt": node_type_id},
+            )
+        ).scalars()
+    )
+    if ids:
+        raise _field_error(
+            "is_association",
+            "association_has_participants",
+            "This association type has participant roles.",
+            conflicting_ids=[str(i) for i in ids],
         )
 
 
@@ -993,9 +1021,13 @@ async def _check_endpoint_types(session: AsyncSession, ws: UUID, ids: list[UUID]
         raise ValidationFailed("Endpoint node type is archived", code="node_type_archived")
 
 
-def _field_error(field: str, code: str, msg: str, index: int | None = None) -> ValidationFailed:
+def _field_error(
+    field: str, code: str, msg: str, index: int | None = None, **extra: Any
+) -> ValidationFailed:
     loc: list[str | int] = ["body", field] + ([] if index is None else [index])
-    return ValidationFailed(msg, code=code, errors=[{"loc": loc, "code": code, "msg": msg}])
+    return ValidationFailed(
+        msg, code=code, errors=[{"loc": loc, "code": code, "msg": msg}], **extra
+    )
 
 
 async def _check_context_types(
@@ -1383,4 +1415,217 @@ async def handle_restore_relationship_type(
 ) -> CommandResult:
     return await _set_rt_archived(
         session, ctx, cmd.relationship_type_id, cmd.expected_version, False
+    )
+
+
+# --- Association participants (plan M1.4 decision 10) ---------------------------------------
+
+
+class AddParticipantDef(Command):
+    name: ClassVar[str] = "ontology.add_participant_def"
+    node_type_id: UUID
+    role_key: str
+    label: Label
+    relationship_type_id: UUID
+    required: bool = True
+    display_slot: DisplaySlot | None = None
+
+
+class UpdateParticipantDef(Command):
+    """Only fields in ``model_fields_set`` change; ``display_slot=None`` clears the slot. The role
+    key and the relationship type are immutable (changing them is a deferred M1.9 migration)."""
+
+    name: ClassVar[str] = "ontology.update_participant_def"
+    node_type_id: UUID
+    participant_id: UUID
+    expected_version: int
+    label: Label | None = None
+    required: bool | None = None
+    display_slot: DisplaySlot | None = None
+
+
+async def _participant_defs(session: AsyncSession, ws: UUID, node_type_id: UUID) -> list[Any]:
+    return list(
+        (
+            await session.execute(
+                text(
+                    "SELECT id, role_key, relationship_type_id, display_slot "
+                    "FROM association_participant_def WHERE workspace_id = :ws "
+                    "AND node_type_id = :nt"
+                ),
+                {"ws": ws, "nt": node_type_id},
+            )
+        )
+        .mappings()
+        .all()
+    )
+
+
+def _slot_taken() -> ValidationFailed:
+    return _field_error(
+        "display_slot", "display_slot_taken", "Another role already uses this collapsed-edge end."
+    )
+
+
+async def handle_add_participant_def(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: AddParticipantDef
+) -> CommandResult:
+    ws = _ws(ctx)
+    await _bump_revision(session, ws)
+    nt = (
+        (
+            await session.execute(
+                text(
+                    "SELECT is_association, archived_at FROM node_type "
+                    "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                ),
+                {"ws": ws, "id": cmd.node_type_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if nt is None:
+        raise NotFound()
+    rt = (
+        (
+            await session.execute(
+                text(
+                    "SELECT is_symmetric, source_types, archived_at FROM relationship_type "
+                    "WHERE workspace_id = :ws AND id = :id FOR SHARE"
+                ),
+                {"ws": ws, "id": cmd.relationship_type_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if rt is None:
+        raise NotFound()
+    if not nt["is_association"]:
+        raise ValidationFailed(
+            "Only association node types have participant roles",
+            code="not_an_association",
+            errors=[
+                {
+                    "loc": ["path", "node_type_id"],
+                    "code": "not_an_association",
+                    "msg": "This node type is not an association.",
+                }
+            ],
+        )
+    if nt["archived_at"] is not None:
+        raise ValidationFailed("Node type is archived", code="node_type_archived")
+    if rt["archived_at"] is not None:
+        raise _field_error(
+            "relationship_type_id",
+            "relationship_type_archived",
+            "This relationship type is archived.",
+        )
+    if rt["is_symmetric"]:
+        raise _field_error(
+            "relationship_type_id",
+            "participant_type_symmetric",
+            "A participant role needs a directed (not symmetric) relationship type.",
+        )
+    if rt["source_types"] is not None and cmd.node_type_id not in rt["source_types"]:
+        raise _field_error(
+            "relationship_type_id",
+            "participant_source_mismatch",
+            "The relationship type's source must allow this association type.",
+        )
+    if not KEY_RE.fullmatch(cmd.role_key):
+        raise _field_error("role_key", "invalid_key", "Invalid role key.")
+    existing = await _participant_defs(session, ws, cmd.node_type_id)
+    if len(existing) >= MAX_PARTICIPANT_DEFS:
+        raise ValidationFailed(
+            f"An association type can have at most {MAX_PARTICIPANT_DEFS} participant roles",
+            code="too_many_participants",
+        )
+    if any(d["role_key"] == cmd.role_key for d in existing):
+        raise _field_error("role_key", "duplicate_role_key", "This role key already exists.")
+    if any(d["relationship_type_id"] == cmd.relationship_type_id for d in existing):
+        raise _field_error(
+            "relationship_type_id",
+            "participant_type_in_use",
+            "Another role of this type already uses this relationship type.",
+        )
+    if cmd.display_slot is not None and any(
+        d["display_slot"] == cmd.display_slot for d in existing
+    ):
+        raise _slot_taken()
+    def_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO association_participant_def (workspace_id, id, node_type_id, role_key, "
+            "label, relationship_type_id, required, display_slot, created_by, updated_by) "
+            "VALUES (:ws, :id, :nt, :role, :label, :rt, :req, :slot, :uid, :uid)"
+        ),
+        {
+            "ws": ws,
+            "id": def_id,
+            "nt": cmd.node_type_id,
+            "role": cmd.role_key,
+            "label": cmd.label,
+            "rt": cmd.relationship_type_id,
+            "req": cmd.required,
+            "slot": cmd.display_slot,
+            "uid": ctx.user_id,
+        },
+    )
+    fields = ["role_key", "label", "relationship_type_id", "required"]
+    if cmd.display_slot is not None:
+        fields.append("display_slot")
+    return CommandResult(
+        value=await fetch_participant_def(session, ws, cmd.node_type_id, def_id),
+        target_ids=[cmd.node_type_id, def_id],
+        field_keys=fields,
+    )
+
+
+async def handle_update_participant_def(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: UpdateParticipantDef
+) -> CommandResult:
+    ws = _ws(ctx)
+    await _bump_revision(session, ws)
+    row = await _locked_row(
+        session,
+        "association_participant_def",
+        "workspace_id = :ws AND node_type_id = :nt AND id = :id",
+        {"ws": ws, "nt": cmd.node_type_id, "id": cmd.participant_id},
+        cmd.expected_version,
+    )
+    fs = cmd.model_fields_set
+    for f in ("label", "required"):
+        if f in fs and getattr(cmd, f) is None:
+            raise ValidationFailed(f"{f} cannot be cleared")
+    values = {
+        f: getattr(cmd, f)
+        for f in ("label", "required", "display_slot")
+        if f in fs and getattr(cmd, f) != row[f]
+    }
+    if values.get("display_slot") is not None and any(
+        d["display_slot"] == values["display_slot"] and d["id"] != cmd.participant_id
+        for d in await _participant_defs(session, ws, cmd.node_type_id)
+    ):
+        raise _slot_taken()
+    if not values:
+        return CommandResult(
+            value=await fetch_participant_def(session, ws, cmd.node_type_id, cmd.participant_id),
+            target_ids=[cmd.node_type_id, cmd.participant_id],
+            audit=False,
+        )
+    sets = ", ".join(f"{f} = :{f}" for f in values)
+    await session.execute(
+        text(
+            f"UPDATE association_participant_def SET {sets}, "  # noqa: S608 - fixed names
+            "version = version + 1, updated_at = now(), updated_by = :uid "
+            "WHERE workspace_id = :ws AND id = :id"
+        ),
+        {**values, "uid": ctx.user_id, "ws": ws, "id": cmd.participant_id},
+    )
+    return CommandResult(
+        value=await fetch_participant_def(session, ws, cmd.node_type_id, cmd.participant_id),
+        target_ids=[cmd.node_type_id, cmd.participant_id],
+        field_keys=list(values),
     )

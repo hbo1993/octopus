@@ -214,6 +214,11 @@ class NodeTypeOut(BaseModel):
     is_association: bool
     is_context_capable: bool
     properties: list[PropertyDefOut]
+    participants: list[ParticipantDefOut] = Field(
+        description=(
+            "Participant roles of an association type, in creation order; empty for other types."
+        )
+    )
 
 
 MAX_ENDPOINT_TYPES = 100
@@ -326,3 +331,59 @@ class RelationshipTypeOut(BaseModel):
     max_per_target: int | None
     cardinality_scope: CardinalityScope
     duplicate_policy: DuplicatePolicy
+
+
+# --- Association participants (plan M1.4 decision 10) ---------------------------------------
+
+MAX_PARTICIPANT_DEFS = 20
+DisplaySlot = Literal[1, 2]
+
+
+class AddParticipantDefIn(_In):
+    """A participant role of an association type, bound to one relationship type whose source is
+    the association. The type must be an association (``not_an_association``); the relationship
+    type must be active, not symmetric (``participant_type_symmetric``) and its source must be
+    any type or include this type (``participant_source_mismatch``). Role key, display slot and
+    relationship type are unique per type; at most 20 roles per type (``too_many_participants``).
+    The role key and the relationship type are immutable."""
+
+    role_key: Key
+    label: Label
+    relationship_type_id: UUID
+    required: bool = Field(
+        default=True,
+        description="An association without an active participant in this role is incomplete.",
+    )
+    display_slot: DisplaySlot | None = Field(
+        default=None,
+        description=(
+            "End 1 or 2 of the collapsed edge drawn for the association and the order of its "
+            "derived display name; null = not shown as an end."
+        ),
+    )
+
+
+class UpdateParticipantDefIn(_In):
+    """Only fields sent change; ``display_slot: null`` clears the slot."""
+
+    label: Label | None = None
+    required: bool | None = None
+    display_slot: DisplaySlot | None = None
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> UpdateParticipantDefIn:
+        _require_set(self, ("label", "required"))
+        return self
+
+
+class ParticipantDefOut(BaseModel):
+    id: UUID
+    role_key: str
+    label: str
+    relationship_type: EndpointTypeOut
+    required: bool
+    display_slot: int | None
+    version: int
+
+
+NodeTypeOut.model_rebuild()

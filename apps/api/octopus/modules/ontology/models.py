@@ -1,4 +1,4 @@
-"""Ontology tables (SQLAlchemy Core descriptions of migrations 0003, 0006, 0008, 0014).
+"""Ontology tables (SQLAlchemy Core descriptions of migrations 0003, 0006, 0008, 0014, 0017).
 
 DDL lives in Alembic.
 
@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     Integer,
     MetaData,
+    SmallInteger,
     Table,
     Text,
     UniqueConstraint,
@@ -112,4 +113,20 @@ relationship_type = Table(
     Column("cardinality_scope", Text, nullable=False),
     Column("duplicate_policy", Text, nullable=False),
     UniqueConstraint("workspace_id", "key"),
+)
+
+association_participant_def = Table(
+    "association_participant_def",
+    metadata,
+    *_shared(),
+    Column("node_type_id", UUID(as_uuid=True), nullable=False),
+    Column("role_key", Text, nullable=False),
+    Column("label", Text, nullable=False),
+    Column("relationship_type_id", UUID(as_uuid=True), nullable=False),
+    Column("required", Boolean, nullable=False),
+    Column("display_slot", SmallInteger),
+    Column("version", Integer, nullable=False),
+    UniqueConstraint("workspace_id", "node_type_id", "role_key"),
+    UniqueConstraint("workspace_id", "node_type_id", "display_slot"),
+    UniqueConstraint("workspace_id", "node_type_id", "relationship_type_id"),
 )

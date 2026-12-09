@@ -48,6 +48,7 @@ const nodeType: NodeType = {
   color: null,
   archived_at: null,
   version: 1,
+  participants: [],
   properties: [
     def("alpha", "Alpha", "short_text"),
     def("beta", "Beta", "short_text"),
@@ -89,6 +90,8 @@ function node(overrides: Partial<Node> = {}): Node {
     missing_required: [],
     saved_as_draft: false,
     aliases: [],
+    participants: [],
+    missing_participants: [],
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
     ...overrides,
@@ -873,5 +876,63 @@ describe("EntityPage", () => {
       await screen.findByRole("heading", { name: "Synthetic Org" })
       expect(document.querySelector('header [data-icon="briefcase"]')).not.toBeNull()
     })
+  })
+
+  it("association shows participants and an Incomplete banner", async () => {
+    const PROJECT_ID = "14141414-1414-4141-8141-141414141414"
+    const assignmentType: NodeType = {
+      ...nodeType,
+      key: "assignment",
+      label: "Assignment",
+      is_association: true,
+      properties: [],
+      participants: [
+        {
+          id: "15151515-1515-4151-8151-151515151511",
+          role_key: "assignee",
+          label: "Assignee",
+          relationship_type: { id: "16161616-1616-4161-8161-161616161611", key: "assigned_person", label: "Assigned Person" },
+          required: true,
+          display_slot: 1,
+          version: 1,
+        },
+        {
+          id: "15151515-1515-4151-8151-151515151512",
+          role_key: "project",
+          label: "Project",
+          relationship_type: { id: "16161616-1616-4161-8161-161616161612", key: "assigned_to", label: "Assigned To" },
+          required: true,
+          display_slot: 2,
+          version: 1,
+        },
+      ],
+    }
+    const current = node({
+      type: { id: TYPE_ID, key: "assignment", label: "Assignment" },
+      display_name: "Demo FDE A – Education Ontology",
+      properties: {},
+      participants: [
+        {
+          role_key: "project",
+          label: "Project",
+          relationship_id: "17171717-1717-4171-8171-171717171717",
+          node: { id: PROJECT_ID, display_name: "Education Ontology", type: { id: "18181818-1818-4181-8181-181818181818", key: "project", label: "Project", color: null } },
+        },
+      ],
+      missing_participants: ["assignee"],
+    })
+    setup(
+      "viewer",
+      (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([assignmentType]) : undefined),
+      current,
+    )
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    expect(await screen.findByText("Incomplete — missing: Assignee")).toBeInTheDocument()
+    const section = screen.getByRole("region", { name: "Participants" })
+    const link = within(section).getByRole("link", { name: "Education Ontology" })
+    expect(link).toHaveAttribute("href", `/w/${WS}/entities/${PROJECT_ID}`)
+    expect(within(section).getByText("Project")).toBeInTheDocument()
+    expect(within(section).getByText("Assignee")).toBeInTheDocument()
+    expect(within(section).getByText("Missing")).toBeInTheDocument()
   })
 })

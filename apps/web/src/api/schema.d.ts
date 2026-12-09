@@ -215,6 +215,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Participant Def */
+        post: operations["add_participant_def_api_v1_workspaces__workspace_id__node_types__node_type_id__participants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/participants/{participant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Participant Def */
+        patch: operations["update_participant_def_api_v1_workspaces__workspace_id__node_types__node_type_id__participants__participant_id__patch"];
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties": {
         parameters: {
             query?: never;
@@ -667,6 +701,37 @@ export interface components {
              */
             role: "viewer" | "editor" | "admin";
         };
+        /**
+         * AddParticipantDefIn
+         * @description A participant role of an association type, bound to one relationship type whose source is
+         *     the association. The type must be an association (``not_an_association``); the relationship
+         *     type must be active, not symmetric (``participant_type_symmetric``) and its source must be
+         *     any type or include this type (``participant_source_mismatch``). Role key, display slot and
+         *     relationship type are unique per type; at most 20 roles per type (``too_many_participants``).
+         *     The role key and the relationship type are immutable.
+         */
+        AddParticipantDefIn: {
+            /**
+             * Display Slot
+             * @description End 1 or 2 of the collapsed edge drawn for the association and the order of its derived display name; null = not shown as an end.
+             */
+            display_slot?: (1 | 2) | null;
+            /** Label */
+            label: string;
+            /**
+             * Relationship Type Id
+             * Format: uuid
+             */
+            relationship_type_id: string;
+            /**
+             * Required
+             * @description An association without an active participant in this role is incomplete.
+             * @default true
+             */
+            required: boolean;
+            /** Role Key */
+            role_key: string;
+        };
         /** AddPropertyDefIn */
         AddPropertyDefIn: {
             /** Constraints */
@@ -777,6 +842,25 @@ export interface components {
             /** Verification */
             verification: string;
         };
+        /**
+         * CollapseRef
+         * @description An association drawn as one edge: from its end 1 to its end 2 participant, replacing the
+         *     node and its two participant edges (``edge_ids``).
+         */
+        CollapseRef: {
+            /** Edge Ids */
+            edge_ids: string[];
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+        };
         /** CreateNodeIn */
         CreateNodeIn: {
             /**
@@ -790,8 +874,11 @@ export interface components {
              * @description Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.
              */
             aliases?: string[];
-            /** Display Name */
-            display_name: string;
+            /**
+             * Display Name
+             * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). A name derived from an Internal Only participant makes the association Internal Only. Afterwards it is an ordinary, editable name.
+             */
+            display_name?: string | null;
             /**
              * Distribution
              * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
@@ -806,6 +893,11 @@ export interface components {
             mode: "active" | "draft";
             /** Node Type Key */
             node_type_key: string;
+            /**
+             * Participants
+             * @description Association types only (otherwise `not_an_association`): the participants created with the node, in the same transaction, as one relationship per participant (the association is the source) through the relationship rules (endpoints, cardinality, duplicates). An unknown role is `unknown_participant_role` at `["participants", i, "role_key"]`; a rule violation is reported at `["participants", i, "node_id"]`. At most 20.
+             */
+            participants?: components["schemas"]["ParticipantIn"][];
             /**
              * Properties
              * @description Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.
@@ -1151,6 +1243,8 @@ export interface components {
         };
         /** NeighbourhoodNode */
         NeighbourhoodNode: {
+            /** @description Set on an association node with exactly one shown (active, not ended) participant in each display slot; null otherwise (it shows as a node). The canvas collapses it only when both endpoints are in view. */
+            collapse?: components["schemas"]["CollapseRef"] | null;
             /** Depth */
             depth: number;
             /** Display Name */
@@ -1240,10 +1334,20 @@ export interface components {
             /** Lifecycle */
             lifecycle: string;
             /**
+             * Missing Participants
+             * @description Required role keys without an active participant relationship (ended ones still count). Computed at read time, never stored: deleting or archiving a participant relationship makes the association incomplete without writing to it.
+             */
+            missing_participants: string[];
+            /**
              * Missing Required
              * @description Required property keys without an answer (unknown), in display order; empty when the record is complete.
              */
             missing_required: string[];
+            /**
+             * Participants
+             * @description Association types only: the active participant relationships (ended ones included), in role order; empty for other types.
+             */
+            participants: components["schemas"]["ParticipantOut"][];
             /** Properties */
             properties: {
                 [key: string]: components["schemas"]["PropertyValueOut"];
@@ -1378,6 +1482,11 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+            /**
+             * Participants
+             * @description Participant roles of an association type, in creation order; empty for other types.
+             */
+            participants: components["schemas"]["ParticipantDefOut"][];
             /** Properties */
             properties: components["schemas"]["PropertyDefOut"][];
             /** Version */
@@ -1432,6 +1541,48 @@ export interface components {
              */
             id: string;
             type: components["schemas"]["StyledTypeRef"];
+        };
+        /** ParticipantDefOut */
+        ParticipantDefOut: {
+            /** Display Slot */
+            display_slot: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            relationship_type: components["schemas"]["EndpointTypeOut"];
+            /** Required */
+            required: boolean;
+            /** Role Key */
+            role_key: string;
+            /** Version */
+            version: number;
+        };
+        /** ParticipantIn */
+        ParticipantIn: {
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Role Key */
+            role_key: string;
+        };
+        /** ParticipantOut */
+        ParticipantOut: {
+            /** Label */
+            label: string;
+            node: components["schemas"]["OtherNodeRef"];
+            /**
+             * Relationship Id
+             * Format: uuid
+             */
+            relationship_id: string;
+            /** Role Key */
+            role_key: string;
         };
         /** PropertyDefOut */
         PropertyDefOut: {
@@ -1726,6 +1877,18 @@ export interface components {
             label?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * UpdateParticipantDefIn
+         * @description Only fields sent change; ``display_slot: null`` clears the slot.
+         */
+        UpdateParticipantDefIn: {
+            /** Display Slot */
+            display_slot?: (1 | 2) | null;
+            /** Label */
+            label?: string | null;
+            /** Required */
+            required?: boolean | null;
         };
         /**
          * UpdatePropertyDefIn
@@ -2397,6 +2560,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_participant_def_api_v1_workspaces__workspace_id__node_types__node_type_id__participants_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddParticipantDefIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantDefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_participant_def_api_v1_workspaces__workspace_id__node_types__node_type_id__participants__participant_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                participant_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateParticipantDefIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantDefOut"];
                 };
             };
             /** @description Validation Error */

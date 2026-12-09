@@ -13,6 +13,7 @@ from octopus.modules.ontology.schemas import (
     EndpointTypeOut,
     NodeTypeOut,
     OptionOut,
+    ParticipantDefOut,
     PropertyDefOut,
     RelationshipTypeOut,
 )
@@ -53,7 +54,9 @@ def property_out(row: Any) -> PropertyDefOut:
     )
 
 
-def node_type_out(row: Any, properties: list[PropertyDefOut]) -> NodeTypeOut:
+def node_type_out(
+    row: Any, properties: list[PropertyDefOut], participants: list[ParticipantDefOut]
+) -> NodeTypeOut:
     """A stored icon outside the curated set is kept in the row but reported as unrecognised."""
     d = dict(row)
     icon: str | None = d.pop("icon")
@@ -63,6 +66,7 @@ def node_type_out(row: Any, properties: list[PropertyDefOut]) -> NodeTypeOut:
         icon=icon if recognised else None,
         icon_unrecognised=not recognised,
         properties=properties,
+        participants=participants,
     )
 
 
@@ -122,7 +126,50 @@ async def _fetch_types(
     by_type: dict[UUID, list[PropertyDefOut]] = {}
     for p in props:
         by_type.setdefault(p["node_type_id"], []).append(property_out(p))
-    return [node_type_out(t, by_type.get(t["id"], [])) for t in types]
+    parts: dict[UUID, list[ParticipantDefOut]] = {}
+    for d in await _participant_rows(session, workspace_id, only):
+        parts.setdefault(d["node_type_id"], []).append(participant_out(d))
+    return [node_type_out(t, by_type.get(t["id"], []), parts.get(t["id"], [])) for t in types]
+
+
+_PARTICIPANT_SQL = text(
+    "SELECT d.id, d.node_type_id, d.role_key, d.label, d.required, d.display_slot, d.version, "
+    "rt.id AS rt_id, rt.key AS rt_key, rt.label AS rt_label "
+    "FROM association_participant_def d JOIN relationship_type rt "
+    "ON rt.workspace_id = d.workspace_id AND rt.id = d.relationship_type_id "
+    "WHERE d.workspace_id = :ws "
+    "AND (CAST(:only AS uuid) IS NULL OR d.node_type_id = CAST(:only AS uuid)) "
+    "AND (CAST(:id AS uuid) IS NULL OR d.id = CAST(:id AS uuid)) "
+    "ORDER BY d.created_at, d.id"
+)
+
+
+async def _participant_rows(
+    session: AsyncSession, workspace_id: UUID, only: UUID | None, def_id: UUID | None = None
+) -> list[Any]:
+    rows = await session.execute(_PARTICIPANT_SQL, {"ws": workspace_id, "only": only, "id": def_id})
+    return list(rows.mappings().all())
+
+
+def participant_out(d: Any) -> ParticipantDefOut:
+    return ParticipantDefOut(
+        id=d["id"],
+        role_key=d["role_key"],
+        label=d["label"],
+        relationship_type=EndpointTypeOut(id=d["rt_id"], key=d["rt_key"], label=d["rt_label"]),
+        required=d["required"],
+        display_slot=d["display_slot"],
+        version=d["version"],
+    )
+
+
+async def fetch_participant_def(
+    session: AsyncSession, workspace_id: UUID, node_type_id: UUID, def_id: UUID
+) -> ParticipantDefOut:
+    rows = await _participant_rows(session, workspace_id, node_type_id, def_id)
+    if not rows:
+        raise NotFound()
+    return participant_out(rows[0])
 
 
 async def fetch_node_type(

@@ -73,6 +73,7 @@ from octopus.modules.graph.queries import (
 )
 from octopus.modules.graph.rules import (
     Candidate,
+    RelTypeRules,
     canonical,
     check_relationship_rules,
     load_rules,
@@ -80,12 +81,15 @@ from octopus.modules.graph.rules import (
     lock_relationship_anchors,
 )
 from octopus.modules.graph.schemas import (
+    DISPLAY_NAME_MAX,
+    MAX_PARTICIPANTS,
     Aliases,
     DeletedNodeOut,
     DeletedRelationshipOut,
     DisplayName,
     Distribution,
     Fingerprint,
+    ParticipantIn,
     PropertyValidities,
     RelationshipTypeKeyStr,
 )
@@ -120,9 +124,15 @@ type SaveMode = Literal["active", "draft"]
 
 
 class CreateNode(Command):
+    """``display_name=None`` is allowed for association types only (derived from participants).
+    ``participants`` (association types only) are created with the node, atomically."""
+
     name: ClassVar[str] = "graph.create_node"
     node_type_key: str
-    display_name: DisplayName
+    display_name: DisplayName | None = None
+    participants: list[ParticipantIn] = Field(
+        default_factory=lambda: list[ParticipantIn](), max_length=MAX_PARTICIPANTS
+    )
     properties: PropertyInputs = Field(default_factory=lambda: dict[str, PropertyInput]())
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str]())
@@ -365,8 +375,9 @@ async def handle_create_node(
         (
             await session.execute(
                 text(
-                    "SELECT id, archived_at, distribution_default::text AS distribution "
-                    "FROM node_type WHERE workspace_id = :ws AND key = :k FOR SHARE"
+                    "SELECT id, archived_at, distribution_default::text AS distribution, "
+                    "is_association FROM node_type WHERE workspace_id = :ws AND key = :k "
+                    "FOR SHARE"
                 ),
                 {"ws": ws, "k": cmd.node_type_key},
             )
@@ -378,11 +389,15 @@ async def handle_create_node(
         raise NotFound()
     if nt["archived_at"] is not None:
         raise ValidationFailed("Node type is archived", code="node_type_archived")
+    if not nt["is_association"]:
+        _check_plain_create(cmd)
     compiled = await get_compiled(session, ws, nt["id"])
     parsed = compiled.validate_inputs(
         _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
     )
     _check_save_mode(compiled, cmd.mode, parsed)
+    roles = await _resolve_participants(session, ws, nt["id"], cmd.participants)
+    display_name, name_floor = await _display_name(session, ws, cmd, roles)
     distribution: str = cmd.distribution or nt["distribution"]
     if _RANK[distribution] < _RANK[nt["distribution"]]:
         raise ValidationFailed(
@@ -394,12 +409,15 @@ async def handle_create_node(
                 }
             ]
         )
-    _check_alias_keys(*await _name_keys(session, cmd.display_name, cmd.aliases))
+    # No laundering (spec 4.3): a name derived from an Internal Only participant keeps that
+    # classification. Raising it is never a downgrade, so an explicit "standard" is raised too.
+    distribution = max(distribution, name_floor, key=_RANK.__getitem__)
+    _check_alias_keys(*await _name_keys(session, display_name, cmd.aliases))
     defs = await _defs(session, ws, nt["id"])
     _check_property_validity(cmd.property_validity, defs, dict(parsed), {})
     if not cmd.acknowledge_duplicates and (
         candidates := await find_possible_duplicates(
-            session, ws, nt["id"], [cmd.display_name, *cmd.aliases]
+            session, ws, nt["id"], [display_name, *cmd.aliases]
         )
     ):
         raise ConfirmationRequired(
@@ -420,7 +438,7 @@ async def handle_create_node(
             "ws": ws,
             "id": node_id,
             "nt": nt["id"],
-            "name": cmd.display_name,
+            "name": display_name,
             "draft": cmd.mode == "draft" or not compiled.is_complete(parsed),
             "saved": cmd.mode == "draft",
             "dist": distribution,
@@ -439,16 +457,162 @@ async def handle_create_node(
             validity=to_columns(cmd.property_validity.get(key)),
         )
     await _insert_aliases(session, ctx, node_id, cmd.aliases)
+    rel_ids = await _create_participants(session, ctx, node_id, cmd.participants, roles)
     return CommandResult(
         value=await fetch_node(session, ws, node_id),
-        target_ids=[node_id],
+        target_ids=[node_id, *rel_ids],
         field_keys=[
             "display_name",
             *(["distribution"] if distribution != nt["distribution"] else []),
             *(["aliases"] if cmd.aliases else []),
+            *(["participants"] if cmd.participants else []),
             *sorted(parsed),
         ],
     )
+
+
+# --- Associations (plan M1.4 decision 10) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Role:
+    relationship_type_id: UUID
+    display_slot: int | None
+
+
+def _check_plain_create(cmd: CreateNode) -> None:
+    """A non-association type takes no participants and needs a display name."""
+    if cmd.participants:
+        msg = "Only association types take participants."
+        raise ValidationFailed(
+            msg,
+            code="not_an_association",
+            errors=[{"loc": ["participants"], "code": "not_an_association", "msg": msg}],
+        )
+    if cmd.display_name is None:
+        raise ValidationFailed(
+            errors=[{"loc": ["display_name"], "code": "required", "msg": "Field is required."}]
+        )
+
+
+async def _resolve_participants(
+    session: AsyncSession, ws: UUID, node_type_id: UUID, participants: list[ParticipantIn]
+) -> dict[str, _Role]:
+    """The type's roles by key; every given role must be one (``unknown_participant_role``).
+    Participant nodes are locked ``FOR SHARE`` (node rows before any advisory lock)."""
+    if not participants:
+        return {}
+    rows = await session.execute(
+        text(
+            "SELECT role_key, relationship_type_id, display_slot FROM association_participant_def "
+            "WHERE workspace_id = :ws AND node_type_id = :nt"
+        ),
+        {"ws": ws, "nt": node_type_id},
+    )
+    roles = {r[0]: _Role(r[1], r[2]) for r in rows.all()}
+    errors = [
+        {
+            "loc": ["participants", i, "role_key"],
+            "code": "unknown_participant_role",
+            "msg": "This association type has no such participant role.",
+        }
+        for i, p in enumerate(participants)
+        if p.role_key not in roles
+    ]
+    if errors:
+        raise ValidationFailed(code="unknown_participant_role", errors=errors)
+    await lock_nodes(session, ws, [p.node_id for p in participants])
+    return roles
+
+
+def _name_required(msg: str) -> ValidationFailed:
+    return ValidationFailed(
+        msg,
+        code="display_name_required",
+        errors=[{"loc": ["display_name"], "code": "display_name_required", "msg": msg}],
+    )
+
+
+async def _display_name(
+    session: AsyncSession, ws: UUID, cmd: CreateNode, roles: dict[str, _Role]
+) -> tuple[str, str]:
+    """(display name, classification floor). An omitted name is derived once from the end 1 and
+    end 2 participants; it is ``internal_only`` when either participant is."""
+    if cmd.display_name is not None:
+        return cmd.display_name, "standard"
+    ends = [
+        [p.node_id for p in cmd.participants if roles[p.role_key].display_slot == slot]
+        for slot in (1, 2)
+    ]
+    if any(len(e) != 1 for e in ends):
+        raise _name_required(
+            "Enter a name, or choose exactly one participant for each end of the association."
+        )
+    rows = (
+        await session.execute(
+            text(
+                "SELECT id, display_name, distribution::text FROM node "
+                "WHERE workspace_id = :ws AND id = ANY(:ids)"
+            ),
+            {"ws": ws, "ids": [ends[0][0], ends[1][0]]},
+        )
+    ).all()
+    by_id = {r[0]: (r[1], r[2]) for r in rows}
+    (first, d1), (second, d2) = by_id[ends[0][0]], by_id[ends[1][0]]
+    name = f"{first} \u2013 {second}"
+    if len(name) > DISPLAY_NAME_MAX:
+        raise _name_required("The participants' names are too long to combine; enter a name.")
+    floor = "internal_only" if "internal_only" in (d1, d2) else "standard"
+    return name, floor
+
+
+def _at_participant(exc: ValidationFailed, index: int) -> ValidationFailed:
+    """A rule violation of participant ``index``, reported at ``["participants", i, "node_id"]``
+    with its code and extras (``conflicting_ids``, ``scope``, ...) kept."""
+    extra = dict(exc.extra)
+    code = extra.get("code")
+    extra["errors"] = [
+        {
+            "loc": ["participants", index, "node_id"],
+            "code": code or "invalid",
+            "msg": exc.detail or "This participant breaks a relationship rule.",
+        }
+    ]
+    return ValidationFailed(exc.detail, **extra)
+
+
+async def _create_participants(
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    node_id: UUID,
+    participants: list[ParticipantIn],
+    roles: dict[str, _Role],
+) -> list[UUID]:
+    """One relationship per participant (the association is the source), through the shared rule
+    checker: all anchors locked once in sorted order, then check and insert in input order, so
+    later participants see earlier ones (cardinality and duplicates apply among them too)."""
+    if not participants:
+        return []
+    ws = _ws(ctx)
+    rules: dict[UUID, RelTypeRules] = {}
+    items: list[tuple[int, RelTypeRules, Candidate]] = []
+    for i, p in enumerate(participants):
+        type_id = roles[p.role_key].relationship_type_id
+        if type_id not in rules:
+            rules[type_id] = await load_rules(session, ws, type_id=type_id)
+        rt = rules[type_id]
+        if rt.archived:
+            raise _at_participant(_type_archived(), i)
+        items.append((i, rt, Candidate(node_id, p.node_id, None, to_columns(None))))
+    await lock_relationship_anchors(session, ws, [(rt, c) for _, rt, c in items])
+    rel_ids: list[UUID] = []
+    for i, rt, c in items:
+        try:
+            await check_relationship_rules(session, ws, rt, c)
+        except ValidationFailed as exc:
+            raise _at_participant(exc, i) from None
+        rel_ids.append(await _insert_relationship(session, ctx, rt, c))
+    return rel_ids
 
 
 async def _locked_node(
@@ -1003,6 +1167,35 @@ def _type_archived() -> ValidationFailed:
     return ValidationFailed("Relationship type is archived", code="relationship_type_archived")
 
 
+async def _insert_relationship(
+    session: AsyncSession, ctx: WorkspaceContext, rt: RelTypeRules, c: Candidate
+) -> UUID:
+    """Insert a checked candidate, stamped with its type's distribution default (ADR-0002)."""
+    ws = _ws(ctx)
+    rel_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
+            "target_id, context_node_id, distribution, created_by, updated_by, asserted_by, "
+            f"{VALIDITY_COLUMNS_SQL}) "
+            "SELECT :ws, :id, :rt, :s, :t, :ctx, rt.distribution_default, :uid, :uid, :uid, "
+            f"{VALIDITY_PARAMS_SQL} FROM relationship_type rt "
+            "WHERE rt.workspace_id = :ws AND rt.id = :rt"
+        ),
+        {
+            "ws": ws,
+            "id": rel_id,
+            "rt": rt.id,
+            "s": c.source_id,
+            "t": c.target_id,
+            "ctx": c.context_node_id,
+            "uid": ctx.user_id,
+            **c.validity.as_params(),
+        },
+    )
+    return rel_id
+
+
 async def handle_create_relationship(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateRelationship
 ) -> CommandResult:
@@ -1015,36 +1208,7 @@ async def handle_create_relationship(
     candidate = Candidate(source, target, cmd.context_node_id, to_columns(cmd.validity))
     await lock_relationship_anchors(session, ws, [(rt, candidate)])
     await check_relationship_rules(session, ws, rt, candidate)
-    distribution = (
-        await session.execute(
-            text(
-                "SELECT distribution_default::text FROM relationship_type "
-                "WHERE workspace_id = :ws AND id = :id"
-            ),
-            {"ws": ws, "id": rt.id},
-        )
-    ).scalar_one()
-    rel_id = uuid4()
-    await session.execute(
-        text(
-            "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
-            "target_id, context_node_id, distribution, created_by, updated_by, asserted_by, "
-            f"{VALIDITY_COLUMNS_SQL}) "
-            "VALUES (:ws, :id, :rt, :s, :t, :ctx, CAST(:dist AS distribution), :uid, :uid, :uid, "
-            f"{VALIDITY_PARAMS_SQL})"
-        ),
-        {
-            "ws": ws,
-            "id": rel_id,
-            "rt": rt.id,
-            "s": source,
-            "t": target,
-            "ctx": cmd.context_node_id,
-            "dist": distribution,
-            "uid": ctx.user_id,
-            **candidate.validity.as_params(),
-        },
-    )
+    rel_id = await _insert_relationship(session, ctx, rt, candidate)
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),
         target_ids=[rel_id],

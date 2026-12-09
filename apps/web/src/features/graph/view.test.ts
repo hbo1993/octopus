@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import type { NeighbourhoodNode } from "./api"
+import type { Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
 import { mergeView, toCanvasElements } from "./view"
 
 const INITIATIVE = "61616161-6161-4161-8161-616161616161"
@@ -39,5 +39,60 @@ describe("toCanvasElements", () => {
     const view = mergeView([{ mode: "all", data: { focus_id: "a", nodes: [n("a", INITIATIVE, "initiative")], edges: [], truncated: false, total: 1 } as never }])
     expect(toCanvasElements(view).nodes[0].iconKey).toBeUndefined()
     expect(toCanvasElements(view, new Map([[INITIATIVE, "not-an-icon"]])).nodes[0].iconKey).toBeUndefined()
+  })
+})
+
+describe("toCanvasElements association collapse", () => {
+  const ASSIGNMENT_T = "63636363-6363-4363-8363-636363636363"
+  const fde = n("fde", PERSON, "person")
+  const project = n("edu", INITIATIVE, "project")
+  const assignment: NeighbourhoodNode = {
+    ...n("as1", ASSIGNMENT_T, "assignment"),
+    display_name: "Demo FDE A – Education Ontology",
+    collapse: { source_id: "fde", target_id: "edu", edge_ids: ["p1", "p2"] },
+  }
+  const edge = (id: string, source: string, target: string): NeighbourhoodEdge => ({
+    id,
+    type_key: "assigned",
+    source_id: source,
+    target_id: target,
+    label: "assigned",
+    inverse_label: "has assignment",
+    is_symmetric: false,
+  })
+  const hood = (nodes: NeighbourhoodNode[]): Neighbourhood => ({
+    focus_id: "fde",
+    nodes,
+    edges: [edge("p1", "as1", "fde"), edge("p2", "as1", "edu"), edge("x", "fde", "edu")],
+    truncated: false,
+    total_nodes: nodes.length,
+  })
+
+  it("collapses an association only when both endpoints are in view", () => {
+    const view = mergeView([{ mode: "all", data: hood([fde, project, assignment]) }])
+    const { nodes, edges } = toCanvasElements(view)
+    expect(nodes.find((c) => c.id === "as1")?.association).toEqual({ sourceId: "fde", targetId: "edu" })
+    expect(edges.map((e) => e.id)).toEqual(["x"])
+
+    const partial = mergeView([{ mode: "all", data: hood([fde, assignment]) }])
+    const out = toCanvasElements(partial)
+    expect(out.nodes.find((c) => c.id === "as1")?.association).toBeUndefined()
+    expect(out.edges.map((e) => e.id)).toEqual(["p1"])
+  })
+
+  it("does not collapse when collapseAssociations is false", () => {
+    const view = mergeView([{ mode: "all", data: hood([fde, project, assignment]) }])
+    const { nodes, edges } = toCanvasElements(view, new Map(), { collapseAssociations: false })
+    expect(nodes.find((c) => c.id === "as1")?.association).toBeUndefined()
+    expect(edges.map((e) => e.id).sort()).toEqual(["p1", "p2", "x"])
+  })
+
+  it("keeps the association as a node when it has other relationships in view", () => {
+    const other = n("pm", PERSON, "person")
+    const data = hood([fde, project, assignment, other])
+    data.edges.push(edge("p3", "as1", "pm"))
+    const { nodes, edges } = toCanvasElements(mergeView([{ mode: "all", data }]))
+    expect(nodes.find((c) => c.id === "as1")?.association).toBeUndefined()
+    expect(edges.map((e) => e.id).sort()).toEqual(["p1", "p2", "p3", "x"])
   })
 })

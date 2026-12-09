@@ -35,6 +35,57 @@
         "title": "AddMemberIn",
         "type": "object"
       },
+      "AddParticipantDefIn": {
+        "additionalProperties": false,
+        "description": "A participant role of an association type, bound to one relationship type whose source is\nthe association. The type must be an association (``not_an_association``); the relationship\ntype must be active, not symmetric (``participant_type_symmetric``) and its source must be\nany type or include this type (``participant_source_mismatch``). Role key, display slot and\nrelationship type are unique per type; at most 20 roles per type (``too_many_participants``).\nThe role key and the relationship type are immutable.",
+        "properties": {
+          "display_slot": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "End 1 or 2 of the collapsed edge drawn for the association and the order of its derived display name; null = not shown as an end.",
+            "title": "Display Slot"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "relationship_type_id": {
+            "format": "uuid",
+            "title": "Relationship Type Id",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "description": "An association without an active participant in this role is incomplete.",
+            "title": "Required",
+            "type": "boolean"
+          },
+          "role_key": {
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+            "title": "Role Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_key",
+          "label",
+          "relationship_type_id"
+        ],
+        "title": "AddParticipantDefIn",
+        "type": "object"
+      },
       "AddPropertyDefIn": {
         "additionalProperties": false,
         "properties": {
@@ -323,6 +374,36 @@
         "title": "ClaimOut",
         "type": "object"
       },
+      "CollapseRef": {
+        "description": "An association drawn as one edge: from its end 1 to its end 2 participant, replacing the\nnode and its two participant edges (``edge_ids``).",
+        "properties": {
+          "edge_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Edge Ids",
+            "type": "array"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "target_id",
+          "edge_ids"
+        ],
+        "title": "CollapseRef",
+        "type": "object"
+      },
       "CreateNodeIn": {
         "additionalProperties": false,
         "properties": {
@@ -344,10 +425,18 @@
             "type": "array"
           },
           "display_name": {
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Display Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required, except for association types: omitted there, it is derived once as \"<end 1 participant> \u2013 <end 2 participant>\" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). A name derived from an Internal Only participant makes the association Internal Only. Afterwards it is an ordinary, editable name.",
+            "title": "Display Name"
           },
           "distribution": {
             "anyOf": [
@@ -379,6 +468,15 @@
             "maxLength": 63,
             "title": "Node Type Key",
             "type": "string"
+          },
+          "participants": {
+            "description": "Association types only (otherwise `not_an_association`): the participants created with the node, in the same transaction, as one relationship per participant (the association is the source) through the relationship rules (endpoints, cardinality, duplicates). An unknown role is `unknown_participant_role` at `[\"participants\", i, \"role_key\"]`; a rule violation is reported at `[\"participants\", i, \"node_id\"]`. At most 20.",
+            "items": {
+              "$ref": "#/components/schemas/ParticipantIn"
+            },
+            "maxItems": 20,
+            "title": "Participants",
+            "type": "array"
           },
           "properties": {
             "additionalProperties": {
@@ -417,8 +515,7 @@
           }
         },
         "required": [
-          "node_type_key",
-          "display_name"
+          "node_type_key"
         ],
         "title": "CreateNodeIn",
         "type": "object"
@@ -1210,6 +1307,17 @@
       },
       "NeighbourhoodNode": {
         "properties": {
+          "collapse": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollapseRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on an association node with exactly one shown (active, not ended) participant in each display slot; null otherwise (it shows as a node). The canvas collapses it only when both endpoints are in view."
+          },
           "depth": {
             "title": "Depth",
             "type": "integer"
@@ -1349,12 +1457,28 @@
             "title": "Lifecycle",
             "type": "string"
           },
+          "missing_participants": {
+            "description": "Required role keys without an active participant relationship (ended ones still count). Computed at read time, never stored: deleting or archiving a participant relationship makes the association incomplete without writing to it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Participants",
+            "type": "array"
+          },
           "missing_required": {
             "description": "Required property keys without an answer (unknown), in display order; empty when the record is complete.",
             "items": {
               "type": "string"
             },
             "title": "Missing Required",
+            "type": "array"
+          },
+          "participants": {
+            "description": "Association types only: the active participant relationships (ended ones included), in role order; empty for other types.",
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Participants",
             "type": "array"
           },
           "properties": {
@@ -1396,6 +1520,8 @@
           "properties",
           "missing_required",
           "aliases",
+          "participants",
+          "missing_participants",
           "created_at"
         ],
         "title": "NodeOut",
@@ -1700,6 +1826,14 @@
             "title": "Label",
             "type": "string"
           },
+          "participants": {
+            "description": "Participant roles of an association type, in creation order; empty for other types.",
+            "items": {
+              "$ref": "#/components/schemas/ParticipantDefOut"
+            },
+            "title": "Participants",
+            "type": "array"
+          },
           "properties": {
             "items": {
               "$ref": "#/components/schemas/PropertyDefOut"
@@ -1725,7 +1859,8 @@
           "distribution_default",
           "is_association",
           "is_context_capable",
-          "properties"
+          "properties",
+          "participants"
         ],
         "title": "NodeTypeOut",
         "type": "object"
@@ -1849,6 +1984,105 @@
           "type"
         ],
         "title": "OtherNodeRef",
+        "type": "object"
+      },
+      "ParticipantDefOut": {
+        "properties": {
+          "display_slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Slot"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "relationship_type": {
+            "$ref": "#/components/schemas/EndpointTypeOut"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "role_key": {
+            "title": "Role Key",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "role_key",
+          "label",
+          "relationship_type",
+          "required",
+          "display_slot",
+          "version"
+        ],
+        "title": "ParticipantDefOut",
+        "type": "object"
+      },
+      "ParticipantIn": {
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "role_key": {
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+            "title": "Role Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_key",
+          "node_id"
+        ],
+        "title": "ParticipantIn",
+        "type": "object"
+      },
+      "ParticipantOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/OtherNodeRef"
+          },
+          "relationship_id": {
+            "format": "uuid",
+            "title": "Relationship Id",
+            "type": "string"
+          },
+          "role_key": {
+            "title": "Role Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_key",
+          "label",
+          "node",
+          "relationship_id"
+        ],
+        "title": "ParticipantOut",
         "type": "object"
       },
       "PropertyDefOut": {
@@ -2686,6 +2920,53 @@
           }
         },
         "title": "UpdateNodeTypeIn",
+        "type": "object"
+      },
+      "UpdateParticipantDefIn": {
+        "additionalProperties": false,
+        "description": "Only fields sent change; ``display_slot: null`` clears the slot.",
+        "properties": {
+          "display_slot": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Slot"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required"
+          }
+        },
+        "title": "UpdateParticipantDefIn",
         "type": "object"
       },
       "UpdatePropertyDefIn": {
@@ -4061,6 +4342,142 @@
           }
         },
         "summary": "Archive Node Type",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/participants": {
+      "post": {
+        "operationId": "add_participant_def_api_v1_workspaces__workspace_id__node_types__node_type_id__participants_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddParticipantDefIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipantDefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Participant Def",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/participants/{participant_id}": {
+      "patch": {
+        "operationId": "update_participant_def_api_v1_workspaces__workspace_id__node_types__node_type_id__participants__participant_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "participant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Participant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateParticipantDefIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipantDefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Participant Def",
         "tags": [
           "ontology"
         ]

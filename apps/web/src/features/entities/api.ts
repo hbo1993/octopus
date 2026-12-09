@@ -197,6 +197,8 @@ export interface MappedFieldErrors {
   aliases: Record<number, string>
   /** Errors located at ["property_validity", key, ...], by property key. */
   validity: Record<string, string>
+  /** Errors located at ["participants", i, ...], by position in the submitted `participants`. */
+  participants: Record<number, string>
   /** Errors located elsewhere (e.g. node_type_key); shown as a general message. */
   other: string[]
 }
@@ -213,6 +215,11 @@ const CODE_COPY: Record<string, string> = {
   unknown_property: "This property is not defined for this type.",
   duplicate_alias: "This alias repeats the name or another alias.",
   distribution_below_default: "This type now defaults to Internal only. Choose Internal only, or reload the type.",
+  endpoint_not_allowed: "An entity of this type can't fill this role.",
+  cardinality_violation: "This role can't take another participant here.",
+  duplicate_relationship: "This participant is already linked in an overlapping period.",
+  node_archived: "This entity is archived.",
+  unknown_participant_role: "This role no longer exists. Reload the type.",
 }
 
 /** `invalid_format` depends on the datatype; other datatypes keep the server message. */
@@ -228,7 +235,7 @@ const INVALID_FORMAT_COPY: Partial<Record<PropertyDef["datatype"], string>> = {
  * type's property definitions) make datatype-dependent copy possible; without them the server `msg` is used.
  */
 export function mapFieldErrors(error: unknown, defs: readonly Pick<PropertyDef, "key" | "datatype">[] = []): MappedFieldErrors {
-  const mapped: MappedFieldErrors = { properties: {}, aliases: {}, validity: {}, other: [] }
+  const mapped: MappedFieldErrors = { properties: {}, aliases: {}, validity: {}, participants: {}, other: [] }
   if (!isApiError(error, "validation_failed")) return mapped
   for (const { loc, code, msg } of error.fieldErrors) {
     const path = loc[0] === "body" ? loc.slice(1) : loc
@@ -245,6 +252,7 @@ export function mapFieldErrors(error: unknown, defs: readonly Pick<PropertyDef, 
     else if (aliasIndex !== null) mapped.aliases[aliasIndex] ??= message
     else if (path[0] === "properties" && typeof path[1] === "string") mapped.properties[path[1]] ??= message
     else if (path[0] === "property_validity" && typeof path[1] === "string") mapped.validity[path[1]] ??= message
+    else if (path[0] === "participants" && typeof path[1] === "number") mapped.participants[path[1]] ??= message
     else mapped.other.push(message)
   }
   return mapped

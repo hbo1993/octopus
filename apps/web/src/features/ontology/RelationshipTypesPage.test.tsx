@@ -28,6 +28,7 @@ function nodeType(id: string, key: string, label: string, contextCapable = false
     version: 1,
     distribution_default: "standard",
     properties: [],
+    participants: [],
   }
 }
 

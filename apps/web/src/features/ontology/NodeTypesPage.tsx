@@ -32,6 +32,7 @@ import { iconInk } from "@/graph/reactflow/icons"
 import { useNodeTypes, useSetNodeTypeArchived } from "./api"
 import { datatypeLabel } from "./datatypes"
 import { NodeTypeDialog } from "./NodeTypeDialog"
+import { ParticipantsEditor } from "./ParticipantsEditor"
 import { PropertyDefDialog } from "./PropertyDefDialog"
 
 function TypeChip({ nodeType }: { nodeType: NodeType }) {
@@ -159,6 +160,7 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                   <div className="flex items-center gap-2">
                     <span className="truncate font-medium">{nt.label}</span>
                     {archived ? <Badge variant="outline">Archived</Badge> : null}
+                    {nt.is_association ? <Badge variant="outline">Association</Badge> : null}
                   </div>
                   <span className="font-mono text-xs text-fg-faint">{nt.key}</span>
                 </div>
@@ -207,6 +209,7 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                       </Button>
                     </div>
                   ) : null}
+                  {nt.is_association ? <ParticipantsEditor workspaceId={workspaceId} nodeType={nt} /> : null}
                 </div>
               ) : null}
             </li>

@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { errorMessage, isApiError } from "@/api/problem"
-import type { Member, Node, NodeUpdate, PropertyDef, PropertyInput } from "@/api/types"
+import type { Member, Node, NodeUpdate, ParticipantDef, PropertyDef, PropertyInput } from "@/api/types"
 import { EmptyState, ErrorState, NotFoundState, PageSkeleton, PermissionDeniedState, RedirectingState } from "@/components/states/States"
 import {
   AlertDialog,
@@ -40,6 +40,7 @@ import { sortDefs } from "./defs"
 import { DeleteEntityDialog } from "./DeleteEntityDialog"
 import { draftFromServer, entityStatus, sameDraft, validateDraft, type Draft, type SaveMode } from "./draft"
 import { PropertyField } from "./PropertyField"
+import { incompleteParticipantsText } from "./participants"
 import { PropertyValueView } from "./PropertyValueView"
 
 export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeId: string }) {
@@ -63,6 +64,7 @@ export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeI
       node={node.data}
       defs={sortDefs(nodeType?.properties ?? [])}
       iconKey={nodeType?.icon ?? null}
+      roles={nodeType?.participants ?? []}
       canEdit={workspace.data?.role === "editor" || workspace.data?.role === "admin"}
       reload={() => void node.refetch()}
     />
@@ -74,6 +76,7 @@ function EntityView({
   node,
   defs,
   iconKey,
+  roles,
   canEdit,
   reload: refetch,
 }: {
@@ -81,6 +84,8 @@ function EntityView({
   node: Node
   defs: PropertyDef[]
   iconKey: string | null
+  /** Participant roles of an association type (empty otherwise). */
+  roles: ParticipantDef[]
   canEdit: boolean
   reload: () => void
 }) {
@@ -276,6 +281,11 @@ function EntityView({
           </AlertDescription>
         </Alert>
       ) : null}
+      {node.missing_participants.length > 0 && !archived ? (
+        <Alert>
+          <AlertDescription>{incompleteParticipantsText(node, roles)}</AlertDescription>
+        </Alert>
+      ) : null}
       {status && !editing && !archived ? (
         <Alert>
           <AlertDescription>
@@ -403,6 +413,8 @@ function EntityView({
         </div>
       )}
 
+      {roles.length > 0 || node.participants.length > 0 ? <ParticipantsBlock workspaceId={workspaceId} node={node} roles={roles} /> : null}
+
       <RelationshipsSection workspaceId={workspaceId} node={node} canEdit={canEdit} />
 
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
@@ -495,5 +507,53 @@ function ReadRow({ def, value, members }: { def: PropertyDef; value: Node["prope
         {def.is_temporal && value?.validity ? <ValidityText validity={value.validity} /> : null}
       </div>
     </div>
+  )
+}
+
+/**
+ * The association's participants by role (plan M1.4 decision 10). Changes go through the relationships below; a
+ * required role without a participant shows as Missing.
+ */
+function ParticipantsBlock({ workspaceId, node, roles }: { workspaceId: string; node: Node; roles: ParticipantDef[] }) {
+  const headingId = useId()
+  const known = new Set(roles.map((r) => r.role_key))
+  const rows = [
+    ...roles.map((r) => ({ key: r.role_key, label: r.label, required: r.required })),
+    // A participant whose role definition is not loaded still shows, under its server label.
+    ...node.participants.filter((p) => !known.has(p.role_key)).map((p) => ({ key: p.role_key, label: p.label, required: false })),
+  ].filter((row, i, all) => all.findIndex((x) => x.key === row.key) === i)
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h2 id={headingId} className="text-lg font-semibold">
+        Participants
+      </h2>
+      <dl className="divide-y rounded-xl border bg-card">
+        {rows.map((row) => {
+          const filled = node.participants.filter((p) => p.role_key === row.key)
+          return (
+            <div key={row.key} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
+              <dt className="w-40 shrink-0 font-medium">{row.label}</dt>
+              <dd className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
+                {filled.length === 0 ? (
+                  <span className="text-muted-foreground">{row.required ? "Missing" : "None"}</span>
+                ) : (
+                  filled.map((p) => (
+                    <Link
+                      key={p.relationship_id}
+                      to="/w/$workspaceId/entities/$nodeId"
+                      params={{ workspaceId, nodeId: p.node.id }}
+                      className="underline underline-offset-2"
+                    >
+                      {p.node.display_name}
+                    </Link>
+                  ))
+                )}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+      <p className="text-xs text-muted-foreground">Change participants through the relationships below.</p>
+    </section>
   )
 }

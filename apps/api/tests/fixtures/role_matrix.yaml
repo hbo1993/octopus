@@ -11,6 +11,8 @@
 # graph.update_relationship and graph.delete_relationship (editor, confirmation) are transcribed
 # from §4.2 "Create/edit nodes, relationships" and "Delete (error correction)" in M1.4 (update is
 # confirmation because every field it changes overwrites a claim, ADR-0006); PO must review.
+# ontology.add_participant_def and ontology.update_participant_def (admin only, confirmation)
+# join the ontology rows in M1.4 (spec 4.2 "Ontology / schema changes"); PO must review.
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -73,6 +75,18 @@ commands:
     editor: deny
     admin: allow
   ontology.update_property_def:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.add_participant_def:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.update_participant_def:
     requires: workspace_role
     ai: confirmation
     viewer: deny

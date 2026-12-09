@@ -121,6 +121,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
     cmd = CreateNode(
         node_type_key=body.node_type_key,
         display_name=body.display_name,
+        participants=body.participants,
         properties=body.properties,
         mode=body.mode,
         aliases=body.aliases,

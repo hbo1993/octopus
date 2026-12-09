@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { Crosshair, Expand, LayoutGrid, List, Maximize2, Plus, Spline } from "lucide-react"
+import { Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, Plus, Spline } from "lucide-react"
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -153,7 +153,13 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
     [parts, optimistic, edgeSet.data, edgeSet.isPlaceholderData, oldestUpdate],
   )
   const iconByTypeId = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
-  const elements = useMemo(() => toCanvasElements(view, iconByTypeId), [view, iconByTypeId])
+  // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
+  const [collapseAssociations, setCollapseAssociations] = useState(true)
+  const elements = useMemo(
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations }),
+    [view, iconByTypeId, collapseAssociations],
+  )
+  const hasAssociations = useMemo(() => [...view.nodes.values()].some((n) => n.collapse), [view])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
   const [layout, setLayout] = useState<GraphLayout>(() =>
@@ -395,6 +401,17 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
         >
           <LayoutGrid aria-hidden /> Re-layout
         </Button>
+        {hasAssociations ? (
+          <Button
+            size="sm"
+            variant={collapseAssociations ? "outline" : "default"}
+            className={toolbarButton}
+            aria-pressed={!collapseAssociations}
+            onClick={() => setCollapseAssociations((on) => !on)}
+          >
+            <Hexagon aria-hidden /> {collapseAssociations ? "Expand associations" : "Collapse associations"}
+          </Button>
+        ) : null}
         {canEdit ? (
           <>
             <Button

@@ -21,6 +21,7 @@ const project: NodeType = {
   color: null,
   archived_at: null,
   version: 1,
+  participants: [],
   properties: [
     {
       id: "77777777-7777-4777-8777-777777777777",

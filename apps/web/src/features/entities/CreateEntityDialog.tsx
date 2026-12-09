@@ -21,9 +21,12 @@ import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
 import { DuplicateWarning } from "./DuplicateWarning"
 import { validateDraft, type Draft, type SaveMode } from "./draft"
+import { participantsBody, type ParticipantValue } from "./participants"
+import { ParticipantsField } from "./ParticipantsField"
 import { PropertyField } from "./PropertyField"
 
 export const DISPLAY_NAME_MAX = 300
+export const DERIVED_NAME_HINT = "Leave blank to name it after its participants"
 
 export function CreateEntityDialog({
   workspaceId,
@@ -59,10 +62,14 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   /** Dates of temporal property values, by key; untouched = Unknown → Open-ended (not sent). */
   const [validities, setValidities] = useState<Record<string, ValidityDraft>>({})
+  const [participants, setParticipants] = useState<ParticipantValue>({})
+  /** The `participants` of the last request, so located errors (by index) map back to roles. */
+  const [sentRoles, setSentRoles] = useState<string[]>([])
   const [submitted, setSubmitted] = useState(false)
   const typeId = useId()
   const nameId = useId()
   const nameErrorId = useId()
+  const nameHintId = useId()
 
   const available = useMemo(() => (types.data ?? []).filter((t) => t.archived_at === null), [types.data])
   const nodeType: NodeType | undefined = available.find((t) => t.key === typeKey)
@@ -85,7 +92,11 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     properties: Object.fromEntries(Object.entries(mapped.properties).filter(([k]) => !touched.has(`p:${k}`))),
     aliases: touched.has("aliases") ? {} : mapped.aliases,
     validity: Object.fromEntries(Object.entries(mapped.validity).filter(([k]) => !touched.has(`v:${k}`))),
+    participants: touched.has("participants")
+      ? {}
+      : Object.fromEntries(Object.entries(mapped.participants).flatMap(([i, m]) => (sentRoles[Number(i)] ? [[sentRoles[Number(i)], m]] : []))),
   }
+  const association = nodeType?.is_association ?? false
   // The server found active entities sharing a name key (409 possible_duplicate). The warning stays until the
   // type, name or aliases change, since those decide the match; other edits are kept and sent by "Create anyway".
   const duplicateError = isApiError(create.error, "confirmation_required") && create.error.code === "possible_duplicate"
@@ -97,7 +108,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const trimmed = displayName.trim()
   const nameError =
     server.displayName ??
-    (submitted && !trimmed
+    (submitted && !trimmed && !association
       ? "A display name is required."
       : submitted && trimmed.length > DISPLAY_NAME_MAX
         ? `Use at most ${DISPLAY_NAME_MAX} characters.`
@@ -110,7 +121,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   /** The body for the current form state, or null when client-side validation fails (errors are shown). */
   const buildBody = (mode: SaveMode): NodeCreateBody | null => {
     setSubmitted(true)
-    if (!nodeType || !trimmed || trimmed.length > DISPLAY_NAME_MAX) return null
+    if (!nodeType || (!trimmed && !nodeType.is_association) || trimmed.length > DISPLAY_NAME_MAX) return null
     if (defs.some((d) => validateDraft(d, draftFor(d), undefined, memberIds))) return null
     // Only what the form shows is sent: a kept default is the user's choice; Unknown is never sent.
     const properties: Record<string, PropertyInput> = {}
@@ -124,11 +135,14 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
         dates[def.key] = toValidity(v)
       }
     }
+    const chosen = nodeType.is_association ? participantsBody(nodeType, participants) : []
     const body: NodeCreateBody = {
       node_type_key: nodeType.key,
-      display_name: trimmed,
+      // Blank on an association: the server derives the name from the end 1 and end 2 participants.
+      ...(trimmed ? { display_name: trimmed } : {}),
       properties,
       mode,
+      ...(chosen.length ? { participants: chosen } : {}),
       ...(aliases.length ? { aliases } : {}),
       ...(Object.keys(dates).length ? { property_validity: dates } : {}),
       // Omitted = the type default, decided by the server; only a stricter choice is sent.
@@ -151,6 +165,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   }
 
   const send = (body: NodeCreateBody) => {
+    setSentRoles((body.participants ?? []).map((p) => p.role_key))
     setLastMode(body.mode)
     setPendingMode(body.mode)
     create.mutate(body, {
@@ -202,6 +217,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                 setTypeKey(v)
                 setDrafts({})
                 setValidities({})
+                setParticipants({})
                 setDistributionChoice(null)
                 setSubmitted(false)
               }}
@@ -229,10 +245,15 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                 touch("name")
                 setDisplayName(e.target.value)
               }}
-              aria-required
+              aria-required={association ? undefined : true}
               aria-invalid={nameError ? true : undefined}
-              aria-describedby={nameError ? nameErrorId : undefined}
+              aria-describedby={[association ? nameHintId : null, nameError ? nameErrorId : null].filter(Boolean).join(" ") || undefined}
             />
+            {association ? (
+              <p id={nameHintId} className="text-xs text-muted-foreground">
+                {DERIVED_NAME_HINT}
+              </p>
+            ) : null}
             {nameError ? (
               <p id={nameErrorId} className="text-xs text-destructive">
                 {nameError}
@@ -240,6 +261,18 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
             ) : null}
           </div>
 
+          {nodeType?.is_association ? (
+            <ParticipantsField
+              workspaceId={workspaceId}
+              nodeType={nodeType}
+              value={participants}
+              onChange={(next) => {
+                touch("participants")
+                setParticipants(next)
+              }}
+              errors={server.participants}
+            />
+          ) : null}
           {nodeType ? (
             defs.length === 0 ? (
               <p className="text-sm text-muted-foreground">{nodeType.label} has no properties defined yet.</p>

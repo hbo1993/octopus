@@ -65,14 +65,44 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
   return { nodes, edges, capped, total: offered.size }
 }
 
+export interface CanvasOptions {
+  /** Draw associations with a server collapse reference as one edge (default true). */
+  collapseAssociations?: boolean
+}
+
+/**
+ * Association nodes drawn collapsed (plan M1.4 decision 10): the server's `collapse` reference is
+ * used only when both participants are in view and the node has no other relationship in view
+ * (collapsing would hide it). Returns node id → collapse reference.
+ */
+function collapsible(view: GraphView): Map<string, NonNullable<NeighbourhoodNode["collapse"]>> {
+  const out = new Map<string, NonNullable<NeighbourhoodNode["collapse"]>>()
+  for (const n of view.nodes.values()) {
+    const c = n.collapse
+    if (!c || !view.nodes.has(c.source_id) || !view.nodes.has(c.target_id)) continue
+    const own = new Set(c.edge_ids)
+    const shown = [...view.edges.values()].filter((e) => e.source_id === n.id || e.target_id === n.id)
+    if (shown.every((e) => own.has(e.id))) out.set(n.id, c)
+  }
+  return out
+}
+
 /**
  * Display elements for the canvas. `iconByTypeId`: node type id → ontology icon key (from the node
  * types list; neighbourhood nodes carry no icon). A null or unrecognised icon gives no `iconKey`.
+ * Collapsed associations get `CanvasNode.association` and their participant edges are dropped.
  */
-export function toCanvasElements(view: GraphView, iconByTypeId: ReadonlyMap<string, string | null> = new Map()): GraphElements {
+export function toCanvasElements(
+  view: GraphView,
+  iconByTypeId: ReadonlyMap<string, string | null> = new Map(),
+  options: CanvasOptions = {},
+): GraphElements {
+  const collapsed = options.collapseAssociations === false ? new Map() : collapsible(view)
+  const dropped = new Set([...collapsed.values()].flatMap((c) => c.edge_ids))
   return {
     nodes: [...view.nodes.values()].map((n) => {
       const icon = iconByTypeId.get(n.type.id)
+      const c = collapsed.get(n.id)
       return {
         id: n.id,
         label: n.display_name,
@@ -80,15 +110,18 @@ export function toCanvasElements(view: GraphView, iconByTypeId: ReadonlyMap<stri
         color: n.type.color ?? null,
         isDraft: n.is_draft,
         ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
+        ...(c ? { association: { sourceId: c.source_id, targetId: c.target_id } } : {}),
       }
     }),
-    edges: [...view.edges.values()].map((e) => ({
-      id: e.id,
-      source: e.source_id,
-      target: e.target_id,
-      label: e.label,
-      symmetric: e.is_symmetric,
-    })),
+    edges: [...view.edges.values()]
+      .filter((e) => !dropped.has(e.id))
+      .map((e) => ({
+        id: e.id,
+        source: e.source_id,
+        target: e.target_id,
+        label: e.label,
+        symmetric: e.is_symmetric,
+      })),
   }
 }
 

@@ -74,6 +74,34 @@ async def _relationship_type_cell(
     return await client.post(f"{base}/{rt['id']}/{action}", headers=hdr)
 
 
+async def _participant_def_cell(
+    client: AsyncClient, command: str, root: str, admin: SignedInUser, actor: SignedInUser
+) -> Any:
+    r = await client.post(
+        f"{root}/node-types",
+        json={"label": "Fixture Association", "is_association": True},
+        headers=admin.headers,
+    )
+    assoc = r.json()
+    r = await client.post(
+        f"{root}/relationship-types",
+        json={"label": "Fixture Part", "forward_label": "part", "inverse_label": "trap"},
+        headers=admin.headers,
+    )
+    body = {"role_key": "member", "label": "Member", "relationship_type_id": r.json()["id"]}
+    url = f"{root}/node-types/{assoc['id']}/participants"
+    if command == "ontology.add_participant_def":
+        return await client.post(url, json=body, headers=actor.headers)
+    r = await client.post(url, json=body, headers=admin.headers)
+    assert r.status_code == 201, r.text
+    part = r.json()
+    return await client.patch(
+        f"{url}/{part['id']}",
+        json={"label": "Renamed"},
+        headers={**actor.headers, "If-Match": f'"{part["version"]}"'},
+    )
+
+
 ONTOLOGY_COMMANDS = sorted(c for c in load_matrix() if c.startswith("ontology."))
 
 
@@ -122,6 +150,8 @@ async def test_ontology_role_matrix_api_cells(
         )
     elif command.endswith("_relationship_type"):
         r = await _relationship_type_cell(client, command, root, admin, actor)
+    elif command.endswith("_participant_def"):
+        r = await _participant_def_cell(client, command, root, admin, actor)
     elif command == "ontology.add_property_def":
         r = await client.post(
             f"{base}/{nt['id']}/properties",

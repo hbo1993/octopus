@@ -7,6 +7,7 @@ import uuid
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from octopus.platform.db import app_engine, workspace_session
 from octopus.platform.errors import NotFound
@@ -167,6 +168,7 @@ TENANT_TABLES = (
     "notification",
     "audit_event",
     "distribution_default_downgrade",
+    "association_participant_def",
 )
 
 _INSERT_DOWNGRADE = (
@@ -202,6 +204,21 @@ async def _raw_app_tx_execute(
         return (await conn.execute(text(sql), params)).rowcount
 
 
+async def _seed_participant_def(conn: AsyncConnection, ws: uuid.UUID, user: uuid.UUID) -> None:
+    p = {"ws": ws, "u": user, "nt": uuid.uuid4(), "rt": uuid.uuid4()}
+    for sql in (
+        "INSERT INTO node_type (workspace_id, id, key, label, is_association, created_by, "
+        "updated_by) VALUES (:ws, :nt, 'assignment', 'Assignment', true, :u, :u)",
+        "INSERT INTO relationship_type (workspace_id, id, key, label, forward_label, "
+        "inverse_label, created_by, updated_by) "
+        "VALUES (:ws, :rt, 'assigned_person', 'Assigned Person', 'assigns', 'assigned', :u, :u)",
+        "INSERT INTO association_participant_def (workspace_id, node_type_id, role_key, label, "
+        "relationship_type_id, created_by, updated_by) "
+        "VALUES (:ws, :nt, 'assignee', 'Assignee', :rt, :u, :u)",
+    ):
+        await conn.execute(text(sql), p)
+
+
 async def test_rls_requires_membership_not_just_workspace_context(owner_db: OwnerDB) -> None:
     """M2: a real workspace_id with a non-member user_id sees nothing and writes nothing."""
     alice, _bob, ws_a, _ws_b = await _two_workspaces(owner_db)
@@ -222,6 +239,7 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
             {"ws": ws_a, "u": alice},
         )
         await conn.execute(text(_INSERT_DOWNGRADE), {"ws": ws_a, "d": uuid.uuid4(), "u": alice})
+        await _seed_participant_def(conn, ws_a, alice)
     # Sanity: the real member sees rows in every table under the same context.
     for table in TENANT_TABLES:
         assert await _raw_app_tx_count(table, ws_a, alice) > 0, table
