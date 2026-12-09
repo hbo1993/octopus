@@ -77,11 +77,19 @@ async def test_record_distribution_rules(env: Env, owner_db: OwnerDB) -> None:
     )
     assert "distribution" in list(audit[0]["field_keys"])
 
-    # Omitted = the type default; explicit standard on a standard type is not audited as a choice.
-    r = await _create(env, plain["key"], "Demo Standard Record")
+    # Explicit standard on a standard type equals the default, so it is not audited as a choice.
+    r = await _create(env, plain["key"], "Demo Standard Record", distribution="standard")
     assert r.status_code == 201, r.text
     standard = r.json()
     assert standard["distribution"] == "standard"
+    audit = await owner_db.fetch(
+        "SELECT field_keys FROM audit_event WHERE command = 'graph.create_node' "
+        "ORDER BY occurred_at, id",
+        None,
+        uuid.UUID(env.ws),
+    )
+    assert "distribution" not in list(audit[1]["field_keys"])
+    # Omitted = the type default.
     r = await _create(env, secret["key"], "Demo Defaulted Record")
     assert r.status_code == 201, r.text
     assert r.json()["distribution"] == "internal_only"
@@ -137,7 +145,8 @@ async def test_record_distribution_rules(env: Env, owner_db: OwnerDB) -> None:
 
 async def test_distribution_on_summaries(env: Env) -> None:
     plain = await _type(env, "Synthetic Plain")
-    assert (await _create(env, plain["key"], "Demo A", distribution="internal_only")).status_code
+    r = await _create(env, plain["key"], "Demo A", distribution="internal_only")
+    assert r.status_code == 201, r.text
     assert (await _create(env, plain["key"], "Demo B")).status_code == 201
     r = await env.list(type=plain["key"])
     assert r.status_code == 200, r.text
@@ -242,3 +251,74 @@ async def test_update_distribution_parity_policy_unchanged(env: Env, owner_db: O
         uuid.UUID(env.ws),
     )
     assert [(list(r["field_keys"]), r["source"]) for r in rows] == [(["distribution"], "ai")]
+
+
+async def test_distribution_upgrade_with_stale_if_match_conflicts(
+    env: Env, owner_db: OwnerDB
+) -> None:
+    plain = await _type(env, "Synthetic Plain")
+    node = (await _create(env, plain["key"], "Demo Stale")).json()
+    r = await env.patch(node["id"], {"display_name": "Demo Stale Renamed"}, node["version"])
+    assert r.status_code == 200, r.text
+    r = await env.patch(node["id"], {"distribution": "internal_only"}, node["version"])
+    assert r.status_code == 409, r.text
+    assert r.json()["type"] == "version_conflict"
+    assert await _stored_distribution(owner_db, env, node["id"]) == "standard"
+
+
+async def test_viewer_cannot_change_distribution(env: Env, owner_db: OwnerDB) -> None:
+    viewer = await create_test_session("viewer@synthetic.test")
+    r = await env.client.post(
+        f"{env.root}/members",
+        json={"email": viewer.email, "role": "viewer", "reason": "Synthetic setup"},
+        headers=env.admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    plain = await _type(env, "Synthetic Plain")
+    node = (await _create(env, plain["key"], "Demo Viewer Target")).json()
+    r = await env.client.patch(
+        f"{env.root}/nodes/{node['id']}",
+        json={"distribution": "internal_only"},
+        headers={**viewer.headers, "If-Match": f'"{node["version"]}"'},
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["type"] == "forbidden_action"
+    assert await _stored_distribution(owner_db, env, node["id"]) == "standard"
+
+
+async def test_with_properties_across_workspaces(env: Env, client: AsyncClient) -> None:
+    """Same semantics as the plain list: a foreign type key matches nothing, an outsider 404s."""
+    await _person(env)
+    r = await env.create("person", "Demo Person", {"title": val("Synthetic PM")})
+    assert r.status_code == 201, r.text
+    other_admin = await create_test_session("other@synthetic.test")
+    ws_b = await create_ws(client, other_admin, "Synthetic B")
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/node-types",
+        json={"label": "Synthetic Foreign"},
+        headers=other_admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    foreign_key = r.json()["key"]
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/nodes",
+        json={"node_type_key": foreign_key, "display_name": "Demo Foreign Node"},
+        headers=other_admin.headers,
+    )
+    assert r.status_code == 201, r.text
+
+    # A member of A asking for B's type key in A: no rows, exactly like the plain list.
+    for params in ({"type": foreign_key}, {"type": foreign_key, "with_properties": "true"}):
+        r = await env.list(**params)
+        assert r.status_code == 200, r.text
+        assert r.json()["items"] == [], params
+
+    # B's admin asking for A's table: 404, identical to a missing workspace.
+    for ws in (env.ws, str(uuid.uuid4())):
+        r = await client.get(
+            f"/api/v1/workspaces/{ws}/nodes",
+            params={"type": "person", "with_properties": "true"},
+            headers=other_admin.cookies,
+        )
+        assert r.status_code == 404, r.text
+        assert r.json()["type"] == "not_found"
