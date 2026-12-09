@@ -289,6 +289,26 @@ async def test_delete_archived_node_allowed(env: Env) -> None:
     assert r.json()["deleted_relationship_ids"] == [ab["id"]]
 
 
+async def test_delete_node_with_self_loop(env: Env, owner_db: OwnerDB) -> None:
+    person = await env.node_type("Person")
+    rt = await env.rel_type("Mentors", allow_self_loop=True)
+    a = await env.node(person["key"], "Synthetic Loop")
+    b = await env.node(person["key"], "Synthetic Other")
+    loop, ab = await _link(env, rt, a, a), await _link(env, rt, a, b)
+
+    impact = await _impact(env, a["id"])
+    assert impact["relationship_count"] == 2  # the self-loop is listed once
+    assert sorted(rel["id"] for rel in impact["relationships"]) == sorted([loop["id"], ab["id"]])
+    r = await _delete(env, a["id"], a["version"], {"confirm_fingerprint": impact["fingerprint"]})
+    assert r.status_code == 200, r.text
+    assert sorted(r.json()["deleted_relationship_ids"]) == sorted([loop["id"], ab["id"]])
+    got = await env.client.get(f"{env.root}/relationships/{loop['id']}", headers=env.admin.cookies)
+    assert got.status_code == 404
+    [row] = await _audit(owner_db, env.ws, "graph.delete_node")
+    assert sorted(str(t) for t in row["target_ids"]) == sorted([a["id"], loop["id"], ab["id"]])
+    await _node(env, b["id"])
+
+
 async def test_delete_version_conflict(env: Env) -> None:
     _, n = await _graph(env, "A")
     impact = await _impact(env, n["A"]["id"])
