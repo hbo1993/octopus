@@ -397,7 +397,7 @@ async def test_participant_rules_apply(env: Env, owner_db: OwnerDB) -> None:
     assert body["errors"][0]["loc"] == ["participants"]
 
 
-async def test_participant_cardinality_applies(env: Env) -> None:
+async def test_participant_cardinality_applies(env: Env, owner_db: OwnerDB) -> None:
     s = await Scene(env).build(with_defs=False)
     rt = await env.rel_type(
         "Single Lead",
@@ -420,7 +420,16 @@ async def test_participant_cardinality_applies(env: Env) -> None:
         ],
         display_name="Synthetic Lead Pair",
     )
-    _err(r, "cardinality_violation")
+    body = _err(r, "cardinality_violation")
+    assert body["errors"][0]["loc"] == ["participants", 1, "node_id"]
+    # The first participant's relationship was inserted before the second failed: all rolled back.
+    counts = await owner_db.fetch(
+        "SELECT (SELECT count(*) FROM node WHERE node_type_id = :nt) AS nodes, "
+        "(SELECT count(*) FROM relationship) AS rels",
+        {"nt": uuid.UUID(s.assignment["id"])},
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert counts == [{"nodes": 0, "rels": 0}]
 
 
 async def test_display_name_rules(env: Env) -> None:
@@ -532,3 +541,85 @@ async def test_neighbourhood_collapse_refs(env: Env) -> None:
     )
     nodes = {n["id"]: n for n in r.json()["nodes"]}
     assert nodes[node["id"]]["collapse"] is None
+
+
+async def test_archived_participant_is_node_archived_at_its_index(
+    env: Env, owner_db: OwnerDB
+) -> None:
+    s = await Scene(env).build()
+    r = await env.client.post(
+        f"{env.root}/nodes/{s.edu['id']}/archive",
+        headers={**env.editor.headers, "If-Match": f'"{s.edu["version"]}"'},
+    )
+    assert r.status_code == 200, r.text
+    r = await s.assign(s.both(), display_name="Synthetic Archived Assignment")
+    body = _err(r, "node_archived")
+    assert body["errors"][0]["loc"] == ["participants", 1, "node_id"]
+    counts = await owner_db.fetch(
+        "SELECT (SELECT count(*) FROM node WHERE node_type_id = :nt) AS nodes, "
+        "(SELECT count(*) FROM relationship) AS rels",
+        {"nt": uuid.UUID(s.assignment["id"])},
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert counts == [{"nodes": 0, "rels": 0}]
+
+
+async def test_ended_participant_has_no_collapse(env: Env) -> None:
+    s = await Scene(env).build()
+    node = (await s.assign(s.both())).json()
+    assignee = next(p for p in node["participants"] if p["role_key"] == "assignee")
+    r = await env.client.post(
+        f"{env.root}/relationships/{assignee['relationship_id']}/end",
+        json={"valid_to": {"date": "2026-01-31", "precision": "day"}},
+        headers={**env.editor.headers, "If-Match": '"1"'},
+    )
+    assert r.status_code == 200, r.text
+    r = await env.client.get(
+        f"{env.root}/graph/neighbourhood",
+        params={"focus": s.edu["id"], "depth": 1},
+        headers=env.viewer.cookies,
+    )
+    assert r.status_code == 200, r.text
+    nodes = {n["id"]: n for n in r.json()["nodes"]}
+    assert nodes[node["id"]]["collapse"] is None
+    # Ended still counts as a participant for completeness.
+    r = await env.client.get(f"{env.root}/nodes/{node['id']}", headers=env.viewer.cookies)
+    assert r.json()["missing_participants"] == []
+
+
+async def test_internal_only_non_slot_participant_keeps_standard(env: Env) -> None:
+    s = await Scene(env).build()
+    sponsored_by = await env.rel_type(
+        "Sponsored By",
+        forward_label="sponsored by",
+        inverse_label="sponsors",
+        source_type_ids=[s.assignment["id"]],
+        target_type_ids=[s.person["id"]],
+    )
+    r = await _add_def(
+        env,
+        s.assignment["id"],
+        {
+            "role_key": "sponsor",
+            "label": "Sponsor",
+            "relationship_type_id": sponsored_by["id"],
+            "required": False,
+        },
+    )
+    assert r.status_code == 201, r.text
+    r = await env.client.post(
+        f"{env.root}/nodes",
+        json={
+            "node_type_key": s.person["key"],
+            "display_name": "Demo Sponsor",
+            "distribution": "internal_only",
+        },
+        headers=env.editor.headers,
+    )
+    hidden = r.json()
+    r = await s.assign([*s.both(), {"role_key": "sponsor", "node_id": hidden["id"]}])
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert out["display_name"] == "Demo FDE A \u2013 Education Ontology"  # en dash
+    assert out["distribution"] == "standard"
+    assert sorted(p["role_key"] for p in out["participants"]) == ["assignee", "project", "sponsor"]

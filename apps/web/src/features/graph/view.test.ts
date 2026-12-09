@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
-import { mergeView, toCanvasElements } from "./view"
+import { collapsible, mergeView, toCanvasElements } from "./view"
 
 const INITIATIVE = "61616161-6161-4161-8161-616161616161"
 const PERSON = "62626262-6262-4262-8262-626262626262"
@@ -85,6 +85,16 @@ describe("toCanvasElements association collapse", () => {
     const { nodes, edges } = toCanvasElements(view, new Map(), { collapseAssociations: false })
     expect(nodes.find((c) => c.id === "as1")?.association).toBeUndefined()
     expect(edges.map((e) => e.id).sort()).toEqual(["p1", "p2", "x"])
+  })
+
+  it("never collapses the focused association", () => {
+    const data = { ...hood([fde, project, assignment]), focus_id: "as1" }
+    const view = mergeView([{ mode: "all", data }])
+    const { nodes, edges } = toCanvasElements(view, new Map(), { focusId: "as1" })
+    expect(nodes.find((c) => c.id === "as1")?.association).toBeUndefined()
+    expect(edges.map((e) => e.id).sort()).toEqual(["p1", "p2", "x"])
+    expect(collapsible(view, "as1").size).toBe(0)
+    expect(collapsible(view, "fde").size).toBe(1)
   })
 
   it("keeps the association as a node when it has other relationships in view", () => {

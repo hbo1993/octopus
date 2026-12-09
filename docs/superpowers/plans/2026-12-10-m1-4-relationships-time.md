@@ -149,6 +149,7 @@
       - **Deferred:** configurable display-name templates (M1.9); recomputing on participant rename and derived-name classification (M1.6).
     - **Collapsed display.** `NeighbourhoodNode.collapse = {source_id, target_id, edge_ids}` is set when an association node has exactly one active participant in each display slot (otherwise `null`, and it shows as a node).
       - The graph page collapses by default and offers a toggle labelled "Expand associations" / "Collapse associations" (`aria-pressed`).
+      - **Ruling (product owner, Task 4 fix round 1):** the toggle has the fixed label "Collapse associations" with `aria-pressed` true while collapsed; it is shown only when the client would collapse something, and the focused node is never collapsed.
       - `toCanvasElements` sets `CanvasNode.association` only when both endpoints are in view, and drops the two `edge_ids`.
       - **Deferred:** the server-side projection for path queries and AI (M1.5/M2); persisting the toggle in URL state (M1.10).
     - **Policies:** `ontology.add_participant_def` and `ontology.update_participant_def` join the admin/`confirmation` ontology rows. `graph.create_node` stays `direct_eligible`; the M2 classifier must count each participant toward the bulk threshold.

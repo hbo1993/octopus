@@ -21,7 +21,7 @@ import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
 import { DuplicateWarning } from "./DuplicateWarning"
 import { validateDraft, type Draft, type SaveMode } from "./draft"
-import { participantsBody, type ParticipantValue } from "./participants"
+import { DERIVED_INTERNAL_ONLY_HINT, derivedNameIsInternalOnly, participantsBody, type ParticipantValue } from "./participants"
 import { ParticipantsField } from "./ParticipantsField"
 import { PropertyField } from "./PropertyField"
 
@@ -272,6 +272,11 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
               }}
               errors={server.participants}
             />
+          ) : null}
+          {nodeType && derivedNameIsInternalOnly(nodeType, participants, displayName) ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {DERIVED_INTERNAL_ONLY_HINT}
+            </p>
           ) : null}
           {nodeType ? (
             defs.length === 0 ? (

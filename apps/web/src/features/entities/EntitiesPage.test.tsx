@@ -640,7 +640,7 @@ describe("EntitiesPage", () => {
         const t = url.searchParams.get("type")
         const q = url.searchParams.get("q")
         if (t === "person" && q)
-          return jsonResponse({ items: [summary(1, { id: FDE, display_name: "Demo FDE A", type: ref(person) })], next_cursor: null })
+          return jsonResponse({ items: [summary(1, { id: FDE, display_name: "Demo FDE A", type: ref(person), distribution: "internal_only" })], next_cursor: null })
         if (t === "project" && q)
           return jsonResponse({ items: [summary(2, { id: EDU, display_name: "Education Ontology", type: ref(project) })], next_cursor: null })
         return jsonResponse({ items: [], next_cursor: null })
@@ -662,6 +662,13 @@ describe("EntitiesPage", () => {
     await user.type(within(participants).getByRole("searchbox", { name: "Search Project entities for Project" }), "Edu")
     await user.click(await within(participants).findByRole("button", { name: /Education Ontology/ }))
     expect(within(participants).getByRole("button", { name: "Clear Assignee Demo FDE A" })).toBeInTheDocument()
+    // The derived name comes from an Internal Only participant: predicted inline, decided by the server.
+    const hint = "This entity will be Internal Only because its name comes from an Internal Only participant."
+    expect(within(dialog).getByText(hint)).toBeInTheDocument()
+    await user.type(name, "Synthetic Named Assignment")
+    expect(within(dialog).queryByText(hint)).not.toBeInTheDocument()
+    await user.clear(name)
+    expect(within(dialog).getByText(hint)).toBeInTheDocument()
     const searches = nodeCalls(fetchMock).filter((u) => u.searchParams.get("q"))
     expect(searches.map((u) => u.searchParams.get("type"))).toEqual(expect.arrayContaining(["person", "project"]))
 

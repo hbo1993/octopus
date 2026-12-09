@@ -32,7 +32,7 @@ import {
 } from "./api"
 import { FocusPicker } from "./FocusPicker"
 import { GraphInspector } from "./GraphInspector"
-import { describeNode, incidentEdges, mergeView, toCanvasElements, type ViewExtras } from "./view"
+import { collapsible, describeNode, incidentEdges, mergeView, toCanvasElements, type ViewExtras } from "./view"
 
 export type GraphDepth = 1 | 2
 
@@ -156,10 +156,11 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
   const [collapseAssociations, setCollapseAssociations] = useState(true)
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations }),
-    [view, iconByTypeId, collapseAssociations],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus }),
+    [view, iconByTypeId, collapseAssociations, focus],
   )
-  const hasAssociations = useMemo(() => [...view.nodes.values()].some((n) => n.collapse), [view])
+  // Offered only when the client would actually collapse something (both ends in view, not the focus).
+  const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
   const [layout, setLayout] = useState<GraphLayout>(() =>
@@ -404,12 +405,12 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
         {hasAssociations ? (
           <Button
             size="sm"
-            variant={collapseAssociations ? "outline" : "default"}
+            variant={collapseAssociations ? "default" : "outline"}
             className={toolbarButton}
-            aria-pressed={!collapseAssociations}
+            aria-pressed={collapseAssociations}
             onClick={() => setCollapseAssociations((on) => !on)}
           >
-            <Hexagon aria-hidden /> {collapseAssociations ? "Expand associations" : "Collapse associations"}
+            <Hexagon aria-hidden /> Collapse associations
           </Button>
         ) : null}
         {canEdit ? (

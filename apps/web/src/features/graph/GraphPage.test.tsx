@@ -519,16 +519,43 @@ describe("GraphPage", () => {
     await waitFor(() => expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toEqual({ sourceId: FDE, targetId: PROJECT }))
     expect(canvas.props?.elements.edges.some((e) => e.id === "p1")).toBe(false)
 
-    const toggle = screen.getByRole("button", { name: "Expand associations" })
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    // Product-owner ruling: fixed label, pressed = collapsed.
+    const toggle = screen.getByRole("button", { name: "Collapse associations" })
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
     await userEvent.click(toggle)
-    const pressed = screen.getByRole("button", { name: "Collapse associations" })
-    expect(pressed).toHaveAttribute("aria-pressed", "true")
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Collapse associations" })).toBe(toggle)
     expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toBeUndefined()
     expect(canvas.props?.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["p1", "p2"]))
 
-    await userEvent.click(pressed)
-    expect(screen.getByRole("button", { name: "Expand associations" })).toHaveAttribute("aria-pressed", "false")
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toEqual({ sourceId: FDE, targetId: PROJECT })
+  })
+
+  it("never collapses the focused association and hides the toggle when nothing collapses", async () => {
+    const ASSIGNMENT_T = { id: "66666666-6666-4666-8666-666666666663", key: "assignment", label: "Assignment", color: null }
+    const AS1 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    const assignmentHood: Neighbourhood = {
+      focus_id: AS1,
+      nodes: [
+        { ...node(AS1, "Demo FDE A – Education Ontology", ASSIGNMENT_T, 0), collapse: { source_id: FDE, target_id: PROJECT, edge_ids: ["p1", "p2"] } },
+        node(FDE, "Demo FDE A"),
+        node(PROJECT, "Education Ontology", PROJECT_T),
+      ],
+      edges: [
+        { id: "p1", type_key: "assigned_person", source_id: AS1, target_id: FDE, label: "assigns", inverse_label: "assigned through", is_symmetric: false },
+        { id: "p2", type_key: "assigned_to", source_id: AS1, target_id: PROJECT, label: "assigned to", inverse_label: "has assignment", is_symmetric: false },
+      ],
+      truncated: false,
+      total_nodes: 3,
+    }
+    setup({ hood: assignmentHood })
+    await mount(AS1)
+    await canvasWidget()
+    await waitFor(() => expect(canvas.props?.elements.nodes.map((n) => n.id)).toContain(AS1))
+    expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toBeUndefined()
+    expect(canvas.props?.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["p1", "p2"]))
+    expect(screen.queryByRole("button", { name: "Collapse associations" })).not.toBeInTheDocument()
   })
 })

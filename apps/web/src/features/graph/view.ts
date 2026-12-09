@@ -68,16 +68,19 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
 export interface CanvasOptions {
   /** Draw associations with a server collapse reference as one edge (default true). */
   collapseAssociations?: boolean
+  /** The view's focus node: never collapsed, so the focus always stays a visible node. */
+  focusId?: string
 }
 
 /**
  * Association nodes drawn collapsed (plan M1.4 decision 10): the server's `collapse` reference is
  * used only when both participants are in view and the node has no other relationship in view
- * (collapsing would hide it). Returns node id → collapse reference.
+ * (collapsing would hide it), and never for the focus node. Returns node id → collapse reference.
  */
-function collapsible(view: GraphView): Map<string, NonNullable<NeighbourhoodNode["collapse"]>> {
+export function collapsible(view: GraphView, focusId?: string): Map<string, NonNullable<NeighbourhoodNode["collapse"]>> {
   const out = new Map<string, NonNullable<NeighbourhoodNode["collapse"]>>()
   for (const n of view.nodes.values()) {
+    if (n.id === focusId) continue
     const c = n.collapse
     if (!c || !view.nodes.has(c.source_id) || !view.nodes.has(c.target_id)) continue
     const own = new Set(c.edge_ids)
@@ -97,7 +100,7 @@ export function toCanvasElements(
   iconByTypeId: ReadonlyMap<string, string | null> = new Map(),
   options: CanvasOptions = {},
 ): GraphElements {
-  const collapsed = options.collapseAssociations === false ? new Map() : collapsible(view)
+  const collapsed = options.collapseAssociations === false ? new Map() : collapsible(view, options.focusId)
   const dropped = new Set([...collapsed.values()].flatMap((c) => c.edge_ids))
   return {
     nodes: [...view.nodes.values()].map((n) => {
