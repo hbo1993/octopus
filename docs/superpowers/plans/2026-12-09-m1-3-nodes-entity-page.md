@@ -249,7 +249,7 @@
 - [x] **Step 3: Implement.**
   - Migration 0012: the function, the table, member RLS (select/insert/delete for app, all for owner), and `GRANT SELECT, INSERT, DELETE ON node_alias TO octopus_app`.
   - Alias validation runs in one SQL round trip: `SELECT octopus_name_key(x) FROM unnest(:aliases)` together with the display name's key. Map collisions to `duplicate_alias` at the later index.
-  - Replacement is delete-all plus insert, only when the key multiset changed (otherwise a no-op with no audit).
+  - Replacement is delete-all plus insert, only when the exact alias texts changed (otherwise a no-op with no audit). Name keys are for validation only, so a case- or spacing-only edit is saved (final-wave ruling: the user sees "Saved", so it must save).
   - `find_possible_duplicates` uses one query over `node` ∪ `node_alias`, keyed on `octopus_name_key`, with `ORDER BY lower(display_name), id LIMIT :limit`.
   - Create runs it after validation and before any insert.
 - [x] **Step 4: Write the failing vitest cases:**

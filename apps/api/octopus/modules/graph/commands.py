@@ -502,24 +502,24 @@ async def handle_update_node(
     renamed = new_name != node["display_name"]
     aliases_changed = False
     if cmd.aliases is not None or renamed:
-        current = list(
-            (
-                await session.execute(
-                    text(
-                        "SELECT octopus_name_key(alias) FROM node_alias "
-                        "WHERE workspace_id = :ws AND node_id = :n"
-                    ),
-                    {"ws": ws, "n": cmd.node_id},
-                )
-            ).scalars()
-        )
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT alias, octopus_name_key(alias) FROM node_alias "
+                    "WHERE workspace_id = :ws AND node_id = :n"
+                ),
+                {"ws": ws, "n": cmd.node_id},
+            )
+        ).all()
+        current_texts = [str(row[0]) for row in rows]
+        current_keys = [str(row[1]) for row in rows]
         if cmd.aliases is not None:
             name_key, keys = await _name_keys(session, new_name, cmd.aliases)
-            _check_alias_keys(name_key, keys)
-            aliases_changed = sorted(keys) != sorted(current)
+            _check_alias_keys(name_key, keys)  # name keys validate; exact text detects change
+            aliases_changed = sorted(cmd.aliases) != sorted(current_texts)
         else:
             name_key, _ = await _name_keys(session, new_name, [])
-            if name_key in current:  # a rename onto a kept alias would duplicate it
+            if name_key in current_keys:  # a rename onto a kept alias would duplicate it
                 raise ValidationFailed(
                     errors=[
                         {

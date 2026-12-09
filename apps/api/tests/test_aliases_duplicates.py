@@ -89,11 +89,20 @@ async def test_create_and_replace_aliases(env: Env, owner_db: OwnerDB) -> None:
     assert r.status_code == 200, r.text
     assert r.json()["aliases"] == ["Demo P."]  # omitted aliases = kept
 
-    # Same name keys (case and spacing only): a no-op, no version bump, no audit event.
+    # Case and spacing only: the exact text changed, so it is saved (the user sees "Saved").
     kept = r.json()
     r = await _patch(env, kept, {"aliases": ["demo   p."]})
     assert r.status_code == 200, r.text
-    assert r.json()["version"] == kept["version"]
+    recased = r.json()
+    assert recased["aliases"] == ["demo   p."]
+    assert recased["version"] == kept["version"] + 1
+    assert (await _get(env, created["id"]))["aliases"] == ["demo   p."]
+
+    # The exact same list again (outer whitespace is stripped on input): a no-op, no version
+    # bump, no audit event.
+    r = await _patch(env, recased, {"aliases": ["  demo   p.  "]})
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == recased["version"]
 
     audit = await owner_db.fetch(
         "SELECT * FROM audit_event WHERE command IN ('graph.create_node', 'graph.update_node') "
@@ -105,6 +114,7 @@ async def test_create_and_replace_aliases(env: Env, owner_db: OwnerDB) -> None:
         ["display_name", "aliases"],
         ["aliases"],
         ["display_name"],
+        ["aliases"],
     ]
     dump = repr(audit).lower()
     for text in ("d. pm", "pm demo", "demo p."):
