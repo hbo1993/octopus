@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { budgetTable, countMismatches, fpsFromTrace, fpsFromWindows, hardGateTable, median, percentile, type BenchResults, type RunSample, type ScenarioSummary, type TraceEvent } from "./metrics.ts"
+import { budgetTable, countMismatches, fpsFromTrace, fpsFromWindows, fpsVarianceVerdicts, hardGateTable, median, percentile, renderReport, type BenchResults, type RunSample, type ScenarioSummary, type TraceEvent } from "./metrics.ts"
 
 /** A presented frame as Chrome's PipelineReporter reports it (async begin event). */
 function frame(tsUs: number, seq: number, state = "STATE_PRESENTED_ALL"): TraceEvent {
@@ -139,6 +139,38 @@ describe("hardGateTable / budgetTable", () => {
     const md = hardGateTable(r, 1)
     expect(md).toContain("React Flow (best control: cull=0)")
     expect(cellsOf(md, "| Pan/zoom fps at 1k visible elements (M)")[5]).toMatch(/^PASS \(70\.0 fps/)
+  })
+})
+
+describe("session variance wording", () => {
+  // The committed 2026-12 shape: React Flow main run M 24.0 / S 42.4; control run M 30.3 (cull=1) and 31.7 (cull=0), S 51.4 (cull=0).
+  function spike(): BenchResults {
+    const r = results()
+    r.scenarios = r.scenarios.map((s) => (s.lib === "reactflow" && s.throttle === 1 && (s.dataset === "M" || s.dataset === "S") ? summary("reactflow", s.dataset, 1, s.dataset === "M" ? 24 : 42.4) : s))
+    r.controls = {
+      meta: {},
+      scenarios: [
+        { ...summary("reactflow", "M", 1, 30.3), cull: true },
+        { ...summary("reactflow", "M", 1, 31.7), cull: false },
+        { ...summary("reactflow", "S", 1, 51.4), cull: false },
+      ],
+    }
+    return r
+  }
+  const extra = { machine: "", method: "", reproduce: "", caveats: "", validity: "" }
+
+  it("M fails robustly, the S verdict is within session variance, and the decision rests on M (matches bench.md and ADR-0014)", () => {
+    const md = renderReport(spike(), extra)
+    expect(md).toContain("a 26% difference")
+    expect(md).toContain("**The M gate fails robustly:** React Flow measured 31.7 fps against ≥ 50, so it would need +58%. Even the 26% session variance only lifts it to about 40 fps.")
+    expect(md).toContain("**The S verdict is within the observed session variance:** React Flow measured 51.4 fps against ≥ 60, so it needs +17%. A different session could plausibly pass S.")
+    expect(md).toContain("The decision ([ADR-0014](../decisions/0014-graph-library-spike-result.md)) therefore rests on the M gate alone.")
+    expect(md).not.toContain("No hard-gate fps verdict is close enough")
+  })
+
+  it("says no verdict can flip only when every fps verdict clears the variance", () => {
+    expect(fpsVarianceVerdicts(spike(), 10)).toContain("No hard-gate fps verdict is close enough to its threshold for it to flip.")
+    expect(fpsVarianceVerdicts(spike(), 10)).toContain("**The S gate fails robustly:**")
   })
 })
 

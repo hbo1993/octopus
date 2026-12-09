@@ -802,7 +802,7 @@ function reportText(samples: FullSample[], opts: Options, meta: Record<string, u
     "- Cytoscape renders pan/zoom frames from its layered texture cache (bitmaps of the node/edge layers, redrawn at full quality when motion stops); this is the library's normal behaviour and the frames do move every frame, but visual quality during motion is a Task 6 judgement.",
     `- Label level of detail (corrected in fix round 1): both canvases hide labels below zoom 0.4 (\`lod.labelZoomThreshold\`), and each library fits the same graph to a different zoom. In the zoom window React Flow's zoom band (${zoomBand("reactflow")}) crosses 0.4 on every burst, so its labels toggle on and off throughout the window (a restyle each time), while Cytoscape's band (${zoomBand("cytoscape")}) stays above 0.4, so Cytoscape draws labels on every frame. The two libraries therefore did not draw comparable content with the default LOD; the \`lod=0\` control rows (labels always on, both libraries) are the like-for-like comparison.`,
     "- Cytoscape injects one `<style id=\"__________cytoscape_stylesheet\">` (`.__________cytoscape_container { position: relative; }`) on mount; without `'unsafe-inline'` it is blocked. The canvas still renders and lays out because the adapter's container is already positioned. A pre-existing element with that id (e.g. a same-origin `<link id=\"__________cytoscape_stylesheet\">`) would stop the injection.",
-    "- Fonts: the app's Vite build inlines one small woff2 subset as a `data:` URI, which the §4.9 `font-src 'self'` blocks (seen in the first CSP smoke run, identical for both libraries). The bench build sets `assetsInlineLimit` to emit fonts as files so the CSP results isolate library behaviour; the app build still needs the same fix (not changed here).",
+    "- Fonts: the app's Vite build inlines one small woff2 subset as a `data:` URI, which the §4.9 `font-src 'self'` blocks (seen in the first CSP smoke run, identical for both libraries). The bench build sets `assetsInlineLimit` to emit fonts as files so the CSP results isolate library behaviour; the app build still needs the same fix (not changed here). *Superseded by commit f7a41ba: `apps/web/vite.config.ts` now emits fonts as files, and the bench build inherits that setting.*",
     "- Cytoscape draws to canvas, so its DOM counts are not comparable with React Flow's (which culls off-screen nodes above 150 nodes).",
     "- The subjective criteria (UX quality, card richness, keyboard/a11y, dev ergonomics) are not measured here; they are Task 6.",
   ].join("\n")
@@ -817,7 +817,7 @@ function reportText(samples: FullSample[], opts: Options, meta: Record<string, u
     "pnpm bench:csp --csp strict         # serve the bench build with the §4.9 CSP (or --csp inline / none)",
     "```",
     "",
-    "Keep the laptop awake and plugged in (the full run was wrapped in `caffeinate -dims`), close other heavy apps, and let the headed Chrome windows stay on screen. Bench URL parameters: `lib`, `dataset`, `cap`, `connect=1`, `tuned=1`, `theme`, `lod`, `ontology=strict`.",
+    "Keep the laptop awake and plugged in (the full run was wrapped in `caffeinate -dims`), close other heavy apps, and let the headed Chrome windows stay on screen. Bench URL parameters: `lib`, `dataset`, `cap`, `connect=1`, `tuned=1`, `theme`, `lod`, `cull` (0 or 1, forces React Flow culling off or on), `ontology=strict`.",
   ].join("\n")
   return { machine, method, validity, caveats, reproduce }
 }

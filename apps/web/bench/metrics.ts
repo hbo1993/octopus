@@ -513,10 +513,54 @@ function bundleTables(b: BundleResult): string {
   for (const [lib, x] of Object.entries(b.libraryOnly)) lines.push(`| ${LIB_LABEL[lib] ?? lib} | ${f1(x.gzKB)} KB | ${x.packages.join(", ")} |`)
   lines.push("", "| App build lazy chunk (Vite manifest) | gz | Notes | Files |", "|---|---|---|---|")
   for (const c of b.appManifest) lines.push(`| ${c.chunk} | ${f1(c.gzKB)} KB | ${c.note} | ${c.files.map((f) => `${f.file} ${f1(f.gzKB)} KB`).join("; ")} |`)
+  // Results recorded before React Flow left the app build carry the old row label (bundle.ts now labels it "bench-mode build").
+  if (b.appManifest.some((c) => c.chunk === "ReactFlowCanvas lazy chunk (+ layout worker)"))
+    lines.push(
+      "",
+      "React Flow is dev/bench only since the spike's final fix (ADR-0014): the app build emits no React Flow chunk, CSS or layout worker (`pnpm --dir apps/web test:build`). The React Flow row above was measured while it was still an app lazy chunk; `bench/bundle.ts` now measures it from the app pages built in mode `bench` (same chunk contents).",
+    )
   return lines.join("\n")
 }
 
-/** The full markdown report (docs/benchmarks/2026-12-graph-spike.md). */
+/**
+ * How robust each React Flow fps hard-gate verdict is to the observed session-to-session spread `variancePct`.
+ * Uses the React Flow candidate column (best control if measured, else the adapter default), 1×.
+ */
+export function fpsVarianceVerdicts(results: BenchResults, variancePct: number): string {
+  const best = bestReactFlowCull(results)
+  const candidate = (dataset: string) => (best !== undefined ? findControl(results, "reactflow", dataset, 1, { cull: best }) : undefined) ?? find(results, "reactflow", dataset, 1)
+  const v = variancePct / 100
+  const robustFails: string[] = []
+  let fragile = 0
+  const parts: string[] = []
+  for (const [name, gate] of [["M", GATES.fpsM], ["S", GATES.fpsS]] as const) {
+    const s = candidate(name)
+    if (!s) continue
+    const fps = s.panZoom.fps
+    const measured = `React Flow measured ${f1(fps)} fps against ≥ ${gate}`
+    if (fps < gate) {
+      const need = ((gate / fps - 1) * 100).toFixed(0)
+      if (fps * (1 + v) < gate) {
+        robustFails.push(name)
+        parts.push(`**The ${name} gate fails robustly:** ${measured}, so it would need +${need}%. Even the ${variancePct.toFixed(0)}% session variance only lifts it to about ${f0(fps * (1 + v))} fps.`)
+      } else {
+        fragile++
+        parts.push(`**The ${name} verdict is within the observed session variance:** ${measured}, so it needs +${need}%. A different session could plausibly pass ${name}.`)
+      }
+    } else if (fps * (1 - v) < gate) {
+      fragile++
+      parts.push(`**The ${name} verdict is within the observed session variance:** ${measured} and passes by ${((fps / gate - 1) * 100).toFixed(0)}%. A different session could plausibly fail ${name}.`)
+    } else {
+      parts.push(`**The ${name} gate passes robustly:** ${measured}.`)
+    }
+  }
+  if (!fragile) parts.push("No hard-gate fps verdict is close enough to its threshold for it to flip.")
+  else if (robustFails.length)
+    parts.push(`The decision ([ADR-0014](../decisions/0014-graph-library-spike-result.md)) therefore rests on the ${robustFails.join(" and ")} gate${robustFails.length > 1 ? "s" : ""} alone.`)
+  else parts.push("A React Flow fps verdict could flip in another session: re-measure before relying on it.")
+  return parts.join(" ")
+}
+
 /** Session-to-session spread: React Flow M 1× pan+zoom fps, main run (default) vs control run (cull=1 = default). */
 function sessionNote(results: BenchResults): string {
   const main = find(results, "reactflow", "M", 1)
@@ -525,12 +569,13 @@ function sessionNote(results: BenchResults): string {
   const ctrlL = findControl(results, "reactflow", "L", 1, {})
   if (!main || !ctrl) return ""
   const diff = (Math.abs(ctrl.panZoom.fps - main.panZoom.fps) / main.panZoom.fps) * 100
-  return `**Sessions.** Columns tagged "(main run)" and "(control run)" come from two measurement sessions on the same machine and Chrome version. The same React Flow configuration (default culling, M, 1×) measured ${f1(main.panZoom.fps)} fps in the main run and ${f1(ctrl.panZoom.fps)} fps in the control run, a ${diff.toFixed(0)}% difference${mainL && ctrlL ? `; React Flow L footprint after interaction was ${f0(mainL.memory.rendererFootprintMB)} MB (main) vs ${f0(ctrlL.memory.rendererFootprintMB)} MB (control)` : ""}. Treat session-to-session variance for React Flow as roughly that large. No hard-gate fps verdict is close enough to its threshold for it to flip.`
+  return `**Sessions.** Columns tagged "(main run)" and "(control run)" come from two measurement sessions on the same machine and Chrome version. The same React Flow configuration (default culling, M, 1×) measured ${f1(main.panZoom.fps)} fps in the main run and ${f1(ctrl.panZoom.fps)} fps in the control run, a ${diff.toFixed(0)}% difference${mainL && ctrlL ? `; React Flow L footprint after interaction was ${f0(mainL.memory.rendererFootprintMB)} MB (main) vs ${f0(ctrlL.memory.rendererFootprintMB)} MB (control)` : ""}. Treat session-to-session variance for React Flow as roughly that large. ${fpsVarianceVerdicts(results, diff)}`
 }
 
 const P95_NOTE =
   "**p95 method differs by column.** Main-run pan+zoom p95 is the larger of the two windows' p95 (method at the time; traces are not stored, so it cannot be recomputed). Control-run p95 pools the frame intervals of both windows (`fpsFromWindows`). fps (the gated value) is computed the same way in both."
 
+/** The full markdown report (docs/benchmarks/2026-12-graph-spike.md). */
 export function renderReport(results: BenchResults, extra: { machine: string; method: string; reproduce: string; caveats: string; validity: string }): string {
   return [
     "# M1.1 graph library spike: benchmark measurements",

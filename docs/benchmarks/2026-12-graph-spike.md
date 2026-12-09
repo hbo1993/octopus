@@ -194,6 +194,8 @@ Main run. Where a figure differs from the budget or control tables (e.g. React F
 | GraphPage route chunk | 186.3 KB | includes Cytoscape.js + fcose + edgehandles (default implementation) and the graph page code | GraphPage.js 186.3 KB |
 | ReactFlowCanvas lazy chunk (+ layout worker) | 102.3 KB | loaded on top of the GraphPage chunk | ReactFlowCanvas.js 93.4 KB; ReactFlowCanvas.css 3.1 KB; layout.worker.js 5.9 KB |
 
+React Flow is dev/bench only since the spike's final fix (ADR-0014): the app build emits no React Flow chunk, CSS or layout worker (`pnpm --dir apps/web test:build`). The React Flow row above was measured while it was still an app lazy chunk; `bench/bundle.ts` now measures it from the app pages built in mode `bench` (same chunk contents).
+
 ## Measurement validity checks
 
 - Rendered counts equal across libraries for every dataset and setting: yes (the run fails otherwise).
