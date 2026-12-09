@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from octopus.modules.ontology.compiler import get_compiled
 from octopus.platform import db
+from octopus.platform.errors import ValidationFailed
 from tests.conftest import SignedInUser, create_test_session
 from tests.helpers import OwnerDB
 from tests.test_workspaces import create_ws
@@ -294,8 +295,9 @@ async def test_compiled_cache_sees_each_command(env: Env) -> None:
     assert r.status_code == 200
     async with db.workspace_session(ws, env.admin.user_id) as s:
         c = await get_compiled(s, ws, tid)
-        with pytest.raises(Exception, match="Validation failed"):
+        with pytest.raises(ValidationFailed) as exc:
             c.validate_inputs({"l": {"state": "value", "value": "a"}})
+        assert [e["code"] for e in exc.value.extra["errors"]] == ["deprecated_option"]
 
 
 async def test_audit_records_keys_not_labels_values(env: Env, owner_db: OwnerDB) -> None:
@@ -511,21 +513,30 @@ async def test_foreign_ids_not_found(client: AsyncClient, env: Env) -> None:
     other_ws = await create_ws(client, mallory, "Other WS")
     base = f"/api/v1/workspaces/{other_ws}/node-types"
     hdr = {**mallory.headers, "If-Match": '"1"'}
-    # Foreign node type / property IDs under my own workspace behave as missing.
-    for r in (
-        await client.patch(f"{base}/{nt['id']}", json={"label": "x"}, headers=hdr),
-        await client.post(f"{base}/{nt['id']}/archive", headers=hdr),
-        await client.post(
-            f"{base}/{nt['id']}/properties",
-            json={"label": "x", "datatype": "boolean"},
-            headers=mallory.headers,
-        ),
-        await client.patch(
-            f"{base}/{nt['id']}/properties/{prop['id']}", json={"label": "x"}, headers=hdr
-        ),
-    ):
-        assert r.status_code == 404, r.text
-        assert r.json()["type"] == "not_found"
+
+    async def probe(type_id: str, prop_id: str) -> list[tuple[int, Any]]:
+        out = (
+            await client.patch(f"{base}/{type_id}", json={"label": "x"}, headers=hdr),
+            await client.post(f"{base}/{type_id}/archive", headers=hdr),
+            await client.post(f"{base}/{type_id}/restore", headers=hdr),
+            await client.post(
+                f"{base}/{type_id}/properties",
+                json={"label": "x", "datatype": "boolean"},
+                headers=mallory.headers,
+            ),
+            await client.patch(
+                f"{base}/{type_id}/properties/{prop_id}", json={"label": "x"}, headers=hdr
+            ),
+        )
+        return [(r.status_code, r.json()) for r in out]
+
+    # Foreign node type / property IDs under my own workspace behave exactly like missing ones.
+    foreign = await probe(nt["id"], prop["id"])
+    missing = await probe(str(uuid.uuid4()), str(uuid.uuid4()))
+    assert foreign == missing
+    assert all(
+        got == (404, {"type": "not_found", "title": "Not found", "status": 404}) for got in foreign
+    )
     # Non-members see the same 404 on the foreign workspace itself.
     foreign = f"/api/v1/workspaces/{env.ws}/node-types"
     for r in (
@@ -660,3 +671,29 @@ async def test_ontology_errors_never_echo_submitted_values(env: Env) -> None:
     for r in cases:
         assert r.status_code == 422, r.text
         assert s not in r.text, r.text
+
+
+async def test_archive_and_restore_audit_and_stale_version(env: Env, owner_db: OwnerDB) -> None:
+    nt = await env.create_type("Archivable")
+    r = await env.post(f"/{nt['id']}/archive", version=1)
+    assert r.status_code == 200 and r.json()["version"] == 2
+    stale = await env.post(f"/{nt['id']}/restore", version=1)
+    assert (stale.status_code, stale.json()["type"]) == (409, "version_conflict")
+    assert stale.json()["current_version"] == 2
+    assert (await env.list(include_archived="true"))[0]["archived_at"] is not None
+    r = await env.post(f"/{nt['id']}/restore", version=2)
+    assert r.status_code == 200 and r.json()["archived_at"] is None
+    stale = await env.post(f"/{nt['id']}/archive", version=2)
+    assert (stale.status_code, stale.json()["current_version"]) == (409, 3)
+    events = await owner_db.fetch(
+        "SELECT command, target_ids, field_keys FROM audit_event "
+        "WHERE command IN ('ontology.archive_node_type', 'ontology.restore_node_type') "
+        "ORDER BY occurred_at",
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert [e["command"] for e in events] == [
+        "ontology.archive_node_type",
+        "ontology.restore_node_type",
+    ]
+    assert all(e["field_keys"] == ["archived_at"] for e in events)
+    assert all(e["target_ids"] == [uuid.UUID(nt["id"])] for e in events)  # stale calls: no audit

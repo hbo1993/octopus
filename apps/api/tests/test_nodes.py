@@ -226,13 +226,23 @@ async def test_empty_and_none_states_roundtrip(env: Env, stake: dict[str, Any]) 
     assert "value" not in props["active"]
     got = (await env.get(node["id"])).json()["properties"]
     assert got["budget"]["state"] == "empty" and got["active"]["state"] == "none"
-    # empty -> value supersedes
+    # empty -> value supersedes: a new row (new id) with the next row version
+    before = props["budget"]
     r = await env.patch(node["id"], {"properties": {"budget": val("0")}}, 1)
-    assert r.json()["properties"]["budget"] == {
-        **r.json()["properties"]["budget"],
-        "state": "value",
-        "value": "0",
-    }
+    after = r.json()["properties"]["budget"]
+    assert (after["state"], after["value"]) == ("value", "0")
+    assert after["id"] != before["id"]
+    assert after["version"] == before["version"] + 1
+    # value -> none and none -> empty supersede the same way
+    r = await env.patch(node["id"], {"properties": {"budget": NONE, "active": EMPTY}}, 2)
+    budget, active = r.json()["properties"]["budget"], r.json()["properties"]["active"]
+    assert budget["state"] == "none" and budget["id"] != after["id"]
+    assert budget["version"] == after["version"] + 1
+    assert active["state"] == "empty" and active["id"] != props["active"]["id"]
+    assert active["version"] == props["active"]["version"] + 1
+    # re-sending the same state is a no-op (same row, same version)
+    r = await env.patch(node["id"], {"properties": {"budget": NONE}}, 3)
+    assert r.json()["version"] == 3 and r.json()["properties"]["budget"] == budget
 
 
 async def test_noop_update_keeps_version(
@@ -431,7 +441,9 @@ async def test_foreign_ids_not_found(client: AsyncClient, env: Env, stake: dict[
     assert (await env.get(type_b["id"])).status_code == 404
     r1 = await env.create(type_b["key"], "Smuggled")
     r2 = await env.create("random_key", "Smuggled")
-    assert (r1.status_code, r1.json()) == (r2.status_code, r2.json()) == (404, r2.json())
+    not_found = {"type": "not_found", "title": "Not found", "status": 404}
+    assert (r1.status_code, r1.json()) == (404, not_found)
+    assert (r2.status_code, r2.json()) == (404, not_found)
     # the foreign workspace is not touched and B's list is not visible via A
     assert (await env.list()).json()["items"] == []
 
@@ -843,3 +855,173 @@ async def test_lone_surrogates_are_422_not_500(env: Env, stake: dict[str, Any]) 
         r = await env.client.post(f"{env.root}/nodes", content=raw, headers=headers)
         assert r.status_code == 422, r.text
         assert r.json()["errors"][0]["code"] == "invalid_characters"
+
+
+# ---- CP2 QA gaps ----------------------------------------------------------------------------
+
+
+async def test_concurrent_patches_same_version_one_wins(
+    env: Env, stake: dict[str, Any], owner_db: OwnerDB
+) -> None:
+    import asyncio
+
+    node = (await env.create(stake["key"], "Race", {"title": val("T")})).json()
+    r1, r2 = await asyncio.gather(
+        env.patch(node["id"], {"properties": {"budget": val("1"), "title": val("A")}}, 1),
+        env.patch(node["id"], {"properties": {"budget": val("2"), "title": val("B")}}, 1),
+    )
+    codes = sorted([r1.status_code, r2.status_code])
+    assert codes == [200, 409], (r1.text, r2.text)
+    loser = r1 if r1.status_code == 409 else r2
+    winner = r2 if loser is r1 else r1
+    assert loser.json()["type"] == "version_conflict"
+    assert loser.json()["current_version"] == 2
+    assert winner.json()["version"] == 2
+    got = (await env.get(node["id"])).json()
+    assert got["version"] == 2
+    assert got["properties"]["title"] == winner.json()["properties"]["title"]
+    rows = await owner_db.fetch(
+        "SELECT property_def_id, count(*) AS n FROM property_value "
+        "WHERE node_id = :n AND lifecycle = 'active' GROUP BY property_def_id",
+        {"n": uuid.UUID(node["id"])},
+        workspace_id=uuid.UUID(env.ws),
+    )
+    assert rows and all(r["n"] == 1 for r in rows)
+
+
+async def test_non_member_gets_404_on_nodes_routes(
+    client: AsyncClient, env: Env, stake: dict[str, Any]
+) -> None:
+    node = (await env.create(stake["key"], "Private")).json()
+    mallory = await create_test_session("mallory@synthetic.test")
+    rand = str(uuid.uuid4())
+
+    async def probe(ws: str, node_id: str) -> list[tuple[int, Any]]:
+        root = f"/api/v1/workspaces/{ws}"
+        h = {**mallory.headers, "If-Match": '"1"'}
+        out = (
+            await client.get(f"{root}/nodes", headers=mallory.cookies),
+            await client.get(f"{root}/nodes/{node_id}", headers=mallory.cookies),
+            await client.post(
+                f"{root}/nodes",
+                json={"node_type_key": stake["key"], "display_name": "X"},
+                headers=mallory.headers,
+            ),
+            await client.patch(f"{root}/nodes/{node_id}", json={"display_name": "X"}, headers=h),
+            await client.post(f"{root}/nodes/{node_id}/archive", headers=h),
+            await client.post(f"{root}/nodes/{node_id}/restore", headers=h),
+        )
+        return [(r.status_code, r.json()) for r in out]
+
+    foreign = await probe(env.ws, node["id"])
+    missing = await probe(rand, rand)
+    assert foreign == missing
+    assert all(code == 404 and body["type"] == "not_found" for code, body in foreign)
+    assert (await env.get(node["id"])).json() == node  # untouched
+
+
+async def test_viewer_can_read_nodes(client: AsyncClient, env: Env, stake: dict[str, Any]) -> None:
+    node = (await env.create(stake["key"], "Readable")).json()
+    viewer = await create_test_session("viewer@synthetic.test")
+    r = await env.admin_post(
+        "/members", {"email": viewer.email, "role": "viewer", "reason": "Synthetic setup"}
+    )
+    assert r.status_code == 201
+    r = await client.get(f"{env.root}/nodes", headers=viewer.cookies)
+    assert r.status_code == 200
+    assert [n["id"] for n in r.json()["items"]] == [node["id"]]
+    r = await client.get(f"{env.root}/nodes/{node['id']}", headers=viewer.cookies)
+    assert r.status_code == 200 and r.json() == node
+
+    # A viewer cannot write, and cannot probe: foreign and missing ids answer identically.
+    async def probe(node_id: str) -> list[tuple[int, Any]]:
+        h = {**viewer.headers, "If-Match": '"1"'}
+        out = (
+            await client.patch(
+                f"{env.root}/nodes/{node_id}", json={"display_name": "x"}, headers=h
+            ),
+            await client.post(f"{env.root}/nodes/{node_id}/archive", headers=h),
+            await client.post(f"{env.root}/nodes/{node_id}/restore", headers=h),
+        )
+        return [(r.status_code, r.json()) for r in out]
+
+    other = await create_test_session("other@synthetic.test")
+    ws_b = await create_ws(client, other)
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/node-types", json={"label": "Thing"}, headers=other.headers
+    )
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/nodes",
+        json={"node_type_key": r.json()["key"], "display_name": "Foreign"},
+        headers=other.headers,
+    )
+    foreign, missing = await probe(r.json()["id"]), await probe(str(uuid.uuid4()))
+    assert foreign == missing
+    assert all(code == 403 and body["type"] == "forbidden_action" for code, body in foreign)
+    assert (await probe(node["id"])) == foreign  # same answer for an existing node too
+
+
+async def _counts(owner_db: OwnerDB, ws: uuid.UUID, node_id: str) -> dict[str, Any]:
+    nid = uuid.UUID(node_id)
+    values = await owner_db.fetch(
+        "SELECT lifecycle, value, version FROM property_value WHERE node_id = :n "
+        "ORDER BY lifecycle, value::text",
+        {"n": nid},
+        workspace_id=ws,
+    )
+    node = await owner_db.fetch(
+        "SELECT version, display_name FROM node WHERE id = :n", {"n": nid}, workspace_id=ws
+    )
+    audits = await owner_db.fetch(
+        "SELECT id FROM audit_event WHERE command = 'graph.update_node'", workspace_id=ws
+    )
+    return {"values": values, "node": node, "audits": len(audits)}
+
+
+async def test_update_rolls_back_atomically(
+    env: Env, stake: dict[str, Any], owner_db: OwnerDB, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = uuid.UUID(env.ws)
+    node = (await env.create(stake["key"], "Atomic", {"title": val("Old")})).json()
+    before = await _counts(owner_db, ws, node["id"])
+    assert [v["lifecycle"] for v in before["values"]] == ["active"]
+
+    # One valid changed property (sorted first) plus one invalid one: nothing is applied.
+    r = await env.patch(node["id"], {"properties": {"budget": val("1e3"), "title": val("New")}}, 1)
+    assert r.status_code == 422
+    assert await _counts(owner_db, ws, node["id"]) == before
+    got = (await env.get(node["id"])).json()
+    assert got["properties"]["title"]["value"] == "Old" and got["version"] == 1
+
+    # Failure after the supersede insert and the node update (audit append fails): rolled back.
+    async def boom(*_: Any, **__: Any) -> None:
+        raise RuntimeError("forced failure after the handler ran")
+
+    monkeypatch.setattr(bus, "append_audit", boom)
+    with pytest.raises(RuntimeError):
+        await env.patch(
+            node["id"], {"display_name": "Renamed", "properties": {"title": val("New")}}, 1
+        )
+    monkeypatch.undo()
+    assert await _counts(owner_db, ws, node["id"]) == before
+    got = (await env.get(node["id"])).json()
+    assert got["properties"]["title"]["value"] == "Old"
+    assert got["display_name"] == "Atomic" and got["version"] == 1
+    # and the node is still writable afterwards (no leaked lock or half-applied state)
+    r = await env.patch(node["id"], {"properties": {"title": val("New")}}, 1)
+    assert r.status_code == 200 and r.json()["version"] == 2
+
+
+async def test_stale_if_match_conflicts_for_node_archive_and_restore(
+    env: Env, stake: dict[str, Any]
+) -> None:
+    node = (await env.create(stake["key"], "Stale")).json()
+    stale = await env.act(node["id"], "archive", 5)
+    assert (stale.status_code, stale.json()["type"]) == (409, "version_conflict")
+    assert stale.json()["current_version"] == 1
+    assert (await env.act(node["id"], "archive", 1)).status_code == 200
+    stale = await env.act(node["id"], "restore", 1)
+    assert (stale.status_code, stale.json()["type"]) == (409, "version_conflict")
+    assert stale.json()["current_version"] == 2
+    assert (await env.get(node["id"])).json()["lifecycle"] == "archived"
+    assert (await env.act(node["id"], "restore", 2)).status_code == 200
