@@ -286,3 +286,76 @@ async def test_delete_cascades_aliases(env: Env, owner_db: OwnerDB) -> None:
     )
     assert r.status_code == 200, r.text
     assert await _alias_rows(owner_db, env.ws) == []
+
+
+async def test_duplicate_match_alias_to_alias_and_name_to_alias(env: Env) -> None:
+    s = await _seed_duplicates(env)
+    person, demo = s["person"]["key"], s["demo"]
+
+    # Candidate name against an existing alias.
+    r = await _dups(env, type=person, name=" d.   PM ")
+    [item] = r.json()["items"]
+    assert (item["id"], item["matched_on"], item["matched_term"]) == (demo["id"], "alias", "D. PM")
+    r = await _create(env, person, "d. pm")
+    assert r.status_code == 409, r.text
+    assert r.json()["conflicting_ids"] == [demo["id"]]
+
+    # Candidate alias against an existing alias.
+    r = await _create(env, person, "Unrelated Name", aliases=["D.  pm"])
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "possible_duplicate"
+    assert r.json()["conflicting_ids"] == [demo["id"]]
+
+
+async def test_duplicate_candidates_capped_at_ten(env: Env) -> None:
+    person = await env.node_type("Person")
+    ids: list[str] = []
+    for _ in range(12):
+        r = await _create(env, person["key"], "Synthetic Twin", acknowledge_duplicates=True)
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["id"])
+    r = await _dups(env, type=person["key"], name="synthetic twin")
+    assert r.status_code == 200, r.text
+    assert len(r.json()["items"]) == 10
+    r = await _create(env, person["key"], "Synthetic Twin")
+    assert r.status_code == 409, r.text
+    conflicting = r.json()["conflicting_ids"]
+    assert len(conflicting) == 10 and set(conflicting) <= set(ids)
+
+
+async def test_create_with_archived_nodes_name_is_not_a_duplicate(env: Env) -> None:
+    s = await _seed_duplicates(env)
+    r = await _create(env, s["person"]["key"], "archived person")
+    assert r.status_code == 201, r.text
+
+
+async def test_alias_patch_with_stale_if_match_conflicts(env: Env, owner_db: OwnerDB) -> None:
+    person = await env.node_type("Person")
+    node = (await _create(env, person["key"], "Demo PM", aliases=["Keep Me"])).json()
+    current = (await _patch(env, node, {"display_name": "Demo PM Renamed"})).json()
+    r = await _patch(env, node, {"aliases": ["Lost Edit"]})  # node carries the old version
+    assert r.status_code == 409, r.text
+    assert r.json()["type"] == "version_conflict"
+    after = await _get(env, node["id"])
+    assert after["aliases"] == ["Keep Me"]
+    assert after["version"] == current["version"]
+    assert [a["alias"] for a in await _alias_rows(owner_db, env.ws)] == ["Keep Me"]
+
+
+async def test_possible_duplicate_409_writes_nothing(env: Env, owner_db: OwnerDB) -> None:
+    s = await _seed_duplicates(env)
+    ws = uuid.UUID(env.ws)
+
+    async def counts() -> tuple[int, int, int]:
+        [row] = await owner_db.fetch(
+            "SELECT (SELECT count(*) FROM node) AS n, (SELECT count(*) FROM node_alias) AS a, "
+            "(SELECT count(*) FROM audit_event) AS e",
+            None,
+            ws,
+        )
+        return int(row["n"]), int(row["a"]), int(row["e"])
+
+    before = await counts()
+    r = await _create(env, s["person"]["key"], "Demo PM", aliases=["Fresh Alias", "Another One"])
+    assert r.status_code == 409, r.text
+    assert await counts() == before
