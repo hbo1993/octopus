@@ -1255,6 +1255,12 @@ async def handle_update_relationship_type(
             values["inverse_label"] = forward
     values = {f: v for f, v in values.items() if v != row[f]}
 
+    # A max on a symmetric type is unsupported whatever its direction; say so before the
+    # loosening check would call it "tightening".
+    if symmetric:
+        _check_rule_shape(
+            True, row["context_types"], "global", cmd.max_per_source, cmd.max_per_target
+        )
     # Rule fields (M1.4 decision 1): loosening only, compared in the fixed orders.
     for f in rules:
         wanted, current = getattr(cmd, f), row[f]

@@ -14,7 +14,21 @@ const PERSON = "66666666-6666-4666-8666-666666666661"
 const PROJECT = "66666666-6666-4666-8666-666666666662"
 
 function nodeType(id: string, key: string, label: string, contextCapable = false): NodeType {
-  return { id, key, label, description: null, icon: null, icon_unrecognised: false, is_association: false, is_context_capable: contextCapable, color: null, archived_at: null, version: 1, distribution_default: "standard", properties: [] }
+  return {
+    id,
+    key,
+    label,
+    description: null,
+    icon: null,
+    icon_unrecognised: false,
+    is_association: false,
+    is_context_capable: contextCapable,
+    color: null,
+    archived_at: null,
+    version: 1,
+    distribution_default: "standard",
+    properties: [],
+  }
 }
 
 const leads: RelationshipType = {
@@ -28,7 +42,12 @@ const leads: RelationshipType = {
   is_symmetric: false,
   source_types: [{ id: PERSON, key: "person", label: "Person" }],
   target_types: null,
-  allow_self_loop: false, context_types: null, max_per_source: null, max_per_target: null, cardinality_scope: "global", duplicate_policy: "flag_overlapping",
+  allow_self_loop: false,
+  context_types: null,
+  max_per_source: null,
+  max_per_target: null,
+  cardinality_scope: "global",
+  duplicate_policy: "flag_overlapping",
   distribution_default: "standard",
   version: 2,
   archived_at: null,
@@ -513,6 +532,49 @@ describe("RelationshipTypesPage", () => {
       expect(body).not.toHaveProperty("max_per_target")
       expect(body).not.toHaveProperty("cardinality_scope")
       expect(body).not.toHaveProperty("duplicate_policy")
+    })
+
+    it("edit mode disables tightening choices and explains locked context types", async () => {
+      const user = userEvent.setup()
+      const ruled: RelationshipType = {
+        ...leads,
+        context_types: [{ id: PROJECT, key: "project", label: "Project" }],
+        cardinality_scope: "per_active_period",
+        duplicate_policy: "flag_overlapping",
+      }
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([ruled])))
+      await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [ruled]) })
+      await user.click(await screen.findByRole("button", { name: /edit leads/i }))
+      const dialog = await screen.findByRole("dialog")
+
+      const contextGroup = within(dialog).getByRole("group", { name: /context types/i })
+      expect(contextGroup).toHaveAccessibleDescription(/existing context types are locked/i)
+
+      const scope = within(dialog).getByRole("combobox", { name: "Scope" })
+      expect(scope).toHaveAccessibleDescription(/can be loosened, not tightened/i)
+      await user.click(scope)
+      expect(screen.getByRole("option", { name: "Overall (default)" })).toHaveAttribute("aria-disabled", "true")
+      expect(screen.getByRole("option", { name: "Per active period" })).not.toHaveAttribute("aria-disabled")
+      expect(screen.getByRole("option", { name: "Per context node" })).not.toHaveAttribute("aria-disabled")
+      await user.keyboard("{Escape}")
+
+      const duplicates = within(dialog).getByRole("combobox", { name: "Duplicates" })
+      expect(duplicates).toHaveAccessibleDescription(/Flag saves it and marks it as a possible duplicate; Reject refuses to save it/)
+      await user.click(duplicates)
+      expect(screen.getByRole("option", { name: "Reject overlapping" })).toHaveAttribute("aria-disabled", "true")
+      expect(screen.getByRole("option", { name: "Allow" })).not.toHaveAttribute("aria-disabled")
+    })
+
+    it("create mode offers every scope and duplicate choice", async () => {
+      const user = userEvent.setup()
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([leads])))
+      await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      const dialog = await openCreate(user)
+      const scope = within(dialog).getByRole("combobox", { name: "Scope" })
+      expect(scope).not.toHaveAccessibleDescription(/not tightened/i)
+      await user.click(scope)
+      for (const name of ["Overall (default)", "Per active period", "Per context node"])
+        expect(screen.getByRole("option", { name })).not.toHaveAttribute("aria-disabled")
     })
 
     it("tightening_requires_migration maps to the field", async () => {

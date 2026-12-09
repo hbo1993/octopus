@@ -218,8 +218,22 @@ export function useSetRelationshipTypeArchived(workspaceId: string) {
 export const CONFIRM_DOWNGRADE_MESSAGE = "Tick the confirmation to change the default to Standard."
 
 export const TIGHTENING_MESSAGE = "Narrowing this rule needs a migration (not available yet)."
-export const CONTEXT_TYPE_IN_USE_MESSAGE =
-  "Relationship types use this node type as their context. Remove it from them first."
+const CONTEXT_IN_USE_TAIL = "so it can't be turned off. Context types can't be removed yet."
+
+/**
+ * `context_type_in_use`: names the blocking relationship types when known (archived ones
+ * included, since they also count), otherwise their number. No dead-end advice: context types are
+ * add-only until M1.9 migrations exist.
+ */
+export function contextInUseMessage(blocking: string[] | number): string {
+  if (typeof blocking === "number") {
+    if (blocking <= 0) return `Relationship types use this as a context type, ${CONTEXT_IN_USE_TAIL}`
+    return `${blocking} relationship type${blocking === 1 ? "" : "s"} use${blocking === 1 ? "s" : ""} this as a context type, ${CONTEXT_IN_USE_TAIL}`
+  }
+  const list =
+    blocking.length <= 1 ? blocking.join("") : `${blocking.slice(0, -1).join(", ")} and ${blocking[blocking.length - 1]}`
+  return `Used as a context type by ${list}, ${CONTEXT_IN_USE_TAIL}`
+}
 export const CONTEXT_NOT_CAPABLE_MESSAGE = "Only context-capable node types can be context types."
 
 /** Rule fields of node and relationship types (M1.4); context type lists share one key. */
@@ -246,7 +260,6 @@ const RULE_FIELDS: Record<string, RuleField> = {
 /** Fixed client copy for known rule codes; other codes show the server's located message. */
 const RULE_COPY: Record<string, string> = {
   tightening_requires_migration: TIGHTENING_MESSAGE,
-  context_type_in_use: CONTEXT_TYPE_IN_USE_MESSAGE,
   context_type_not_capable: CONTEXT_NOT_CAPABLE_MESSAGE,
 }
 
@@ -285,7 +298,9 @@ export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): On
     else if (loc[0] === "icon") out.icon ??= message
     else if (loc[0] === "distribution_default") out.distribution_default ??= message
     else if (loc[0] === "reason") out.reason ??= message
-    else if (typeof loc[0] === "string" && loc[0] in RULE_FIELDS) out.rules[RULE_FIELDS[loc[0]]] ??= RULE_COPY[fe.code] ?? message
+    else if (typeof loc[0] === "string" && loc[0] in RULE_FIELDS)
+      out.rules[RULE_FIELDS[loc[0]]] ??=
+        fe.code === "context_type_in_use" ? contextInUseMessage(error.conflictingIds.length) : (RULE_COPY[fe.code] ?? message)
   }
   return out
 }

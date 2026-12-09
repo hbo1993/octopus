@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from octopus.platform.config import Settings
 from tests.helpers import OwnerDB
@@ -139,16 +140,19 @@ async def test_0014_checks_reject_invalid_rules(owner_db: OwnerDB) -> None:
         "created_by": ":u",
         "updated_by": ":u",
     }
-    bad: list[dict[str, str]] = [
-        {"max_per_source": "0"},
-        {"max_per_target": "1001"},
-        {"cardinality_scope": "'sometimes'"},
-        {"duplicate_policy": "'never'"},
-        {"cardinality_scope": "'per_context_node'"},  # no context types
-        {"context_types": "'{}'"},
-        {"is_symmetric": "true", "inverse_label": "'reports to'", "max_per_source": "1"},
+    bad: list[tuple[dict[str, str], str]] = [
+        ({"max_per_source": "0"}, "relationship_type_max_per_source_range"),
+        ({"max_per_target": "1001"}, "relationship_type_max_per_target_range"),
+        ({"cardinality_scope": "'sometimes'"}, "relationship_type_cardinality_scope_valid"),
+        ({"duplicate_policy": "'never'"}, "relationship_type_duplicate_policy_valid"),
+        ({"cardinality_scope": "'per_context_node'"}, "relationship_type_scope_requires_context"),
+        ({"context_types": "'{}'"}, "relationship_type_context_types_size"),
+        (
+            {"is_symmetric": "true", "inverse_label": "'reports to'", "max_per_source": "1"},
+            "relationship_type_symmetric_no_max",
+        ),
     ]
-    for extra in bad:
+    for extra, constraint in bad:
         row = base | extra
         try:
             async with owner_db.connect(ws, user) as conn:
@@ -159,7 +163,9 @@ async def test_0014_checks_reject_invalid_rules(owner_db: OwnerDB) -> None:
                     ),
                     {"ws": ws, "id": uuid.uuid4(), "u": user},
                 )
-        except Exception as exc:
-            assert "check" in str(exc).lower(), (extra, exc)
+        except IntegrityError as exc:
+            # The named 0014 CHECK fired, not some other constraint.
+            assert getattr(exc.orig, "sqlstate", None) == "23514", (extra, exc)
+            assert f'"{constraint}"' in str(exc), (extra, exc)
         else:
             raise AssertionError(f"accepted: {extra}")

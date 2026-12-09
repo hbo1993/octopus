@@ -32,7 +32,17 @@ import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./dist
 import { DistributionDefaultField } from "./DistributionDefaultField"
 import { EndpointPicker, RelationshipSentence, type EndpointOption, type EndpointSelection } from "./EndpointPicker"
 import { MutationAlert } from "./MutationAlert"
-import { DUPLICATE_OPTIONS, MAX_PER_LIMIT, SCOPE_OPTIONS, type CardinalityScope, type DuplicatePolicy } from "./rules"
+import {
+  DUPLICATE_OPTIONS,
+  DUPLICATE_POLICY_LOOSENING_ORDER,
+  LOOSEN_ONLY_HINT,
+  MAX_PER_LIMIT,
+  SCOPE_LOOSENING_ORDER,
+  SCOPE_OPTIONS,
+  tightens,
+  type CardinalityScope,
+  type DuplicatePolicy,
+} from "./rules"
 
 const LABEL_MAX = 120
 const DESCRIPTION_MAX = 2000
@@ -438,6 +448,11 @@ function RelationshipTypeForm({
           allowAny={false}
           filter={(t) => t.is_context_capable}
           emptyText="No context-capable node types yet. Mark a node type as Context-capable to name it as a context, for example a project."
+          note={
+            lockedContext.length
+              ? "Existing context types are locked: more can be added, but removing one needs a migration (not available yet)."
+              : undefined
+          }
           error={server.rules.context_types}
           id={ids.context}
           status={pickerStatus}
@@ -475,7 +490,7 @@ function RelationshipTypeForm({
               </div>
             ))}
             <p id={ids.maxHint} className="text-xs text-muted-foreground sm:col-span-2">
-              Empty = no limit. A limit can be raised or removed later, not lowered.
+              Empty = no limit. A limit can be raised or removed later, not lowered or added.
             </p>
           </div>
         )}
@@ -500,7 +515,11 @@ function RelationshipTypeForm({
               </SelectTrigger>
               <SelectContent>
                 {SCOPE_OPTIONS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>
+                  <SelectItem
+                    key={o.value}
+                    value={o.value}
+                    disabled={editing && tightens(SCOPE_LOOSENING_ORDER, relationshipType.cardinality_scope, o.value)}
+                  >
                     {o.label}
                   </SelectItem>
                 ))}
@@ -508,6 +527,7 @@ function RelationshipTypeForm({
             </Select>
             <p id={ids.scopeHint} className="text-xs text-muted-foreground">
               Which relationships count toward a limit: all of them, those whose periods overlap, or those that also share a context.
+              {editing ? ` ${LOOSEN_ONLY_HINT}` : null}
             </p>
             {fieldError(ids.scopeError, server.rules.cardinality_scope)}
           </div>
@@ -531,14 +551,20 @@ function RelationshipTypeForm({
               </SelectTrigger>
               <SelectContent>
                 {DUPLICATE_OPTIONS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>
+                  <SelectItem
+                    key={o.value}
+                    value={o.value}
+                    disabled={editing && tightens(DUPLICATE_POLICY_LOOSENING_ORDER, relationshipType.duplicate_policy, o.value)}
+                  >
                     {o.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <p id={ids.duplicatesHint} className="text-xs text-muted-foreground">
-              Same type, same ends, same context and overlapping dates.
+              A duplicate has the same type, ends and context, with overlapping dates. Flag saves it and marks it as a
+              possible duplicate; Reject refuses to save it.
+              {editing ? ` ${LOOSEN_ONLY_HINT}` : null}
             </p>
             {fieldError(ids.duplicatesError, server.rules.duplicate_policy)}
           </div>

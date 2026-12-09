@@ -18,6 +18,21 @@ export const DUPLICATE_OPTIONS: { value: DuplicatePolicy; label: string }[] = [
 
 export const MAX_PER_LIMIT = 1000
 
+/**
+ * Loosening orders, mirroring SCOPE_LOOSENING_ORDER and DUPLICATE_POLICY_LOOSENING_ORDER in
+ * apps/api/octopus/modules/ontology/commands.py. Only used to disable choices the server would
+ * reject with tightening_requires_migration; the server still decides.
+ */
+export const SCOPE_LOOSENING_ORDER: readonly CardinalityScope[] = ["global", "per_active_period", "per_context_node"]
+export const DUPLICATE_POLICY_LOOSENING_ORDER: readonly DuplicatePolicy[] = ["reject_overlapping", "flag_overlapping", "allow"]
+
+/** True when moving from `current` to `wanted` would narrow the rule. */
+export function tightens<T>(order: readonly T[], current: T, wanted: T): boolean {
+  return order.indexOf(wanted) < order.indexOf(current)
+}
+
+export const LOOSEN_ONLY_HINT = "Existing rules can be loosened, not tightened."
+
 export function scopeLabel(value: CardinalityScope) {
   return SCOPE_OPTIONS.find((o) => o.value === value)?.label ?? value
 }

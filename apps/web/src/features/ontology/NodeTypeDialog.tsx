@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { isApiError } from "@/api/problem"
 import type { NodeType, NodeTypeUpdate } from "@/api/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -18,7 +19,16 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
-import { CONFIRM_DOWNGRADE_MESSAGE, hasFieldErrors, ontologyFieldErrors, ontologyKeys, useCreateNodeType, useUpdateNodeType } from "./api"
+import {
+  CONFIRM_DOWNGRADE_MESSAGE,
+  contextInUseMessage,
+  hasFieldErrors,
+  ontologyFieldErrors,
+  ontologyKeys,
+  useCreateNodeType,
+  useRelationshipTypes,
+  useUpdateNodeType,
+} from "./api"
 import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
 import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./distribution"
 import { DistributionDefaultField } from "./DistributionDefaultField"
@@ -99,6 +109,20 @@ function NodeTypeForm({
   }
   const downgrade = isDowngrade(nodeType?.distribution_default, distribution)
   const server = ontologyFieldErrors(mutation.error, downgrade)
+  // context_type_in_use: name the blocking relationship types (archived ones count too).
+  const inUseIds =
+    isApiError(mutation.error, "validation_failed") && mutation.error.code === "context_type_in_use"
+      ? mutation.error.conflictingIds
+      : []
+  const blockers = useRelationshipTypes(workspaceId, { includeArchived: true, enabled: inUseIds.length > 0 })
+  const blockerNames = inUseIds.map((id) => {
+    const rt = blockers.data?.find((t) => t.id === id)
+    return rt ? `${rt.label}${rt.archived_at ? " (archived)" : ""}` : null
+  })
+  const contextError =
+    inUseIds.length > 0 && blockerNames.every((n) => n !== null)
+      ? contextInUseMessage(blockerNames as string[])
+      : server.rules.is_context_capable
 
   const derived = deriveKey(label)
   const key = customKey ?? derived
@@ -296,11 +320,11 @@ function NodeTypeForm({
           checked={contextCapable}
           onChange={(next) => {
             setContextCapable(next)
-            if (server.rules.is_context_capable) mutation.reset()
+            if (contextError) mutation.reset()
           }}
           hintId={ids.contextHint}
           errorId={ids.contextError}
-          error={server.rules.is_context_capable}
+          error={contextError}
         />
         <FlagCheckbox
           label="Association"

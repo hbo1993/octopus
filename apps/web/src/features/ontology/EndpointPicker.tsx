@@ -34,6 +34,7 @@ export function EndpointPicker({
   filter,
   allowAny = true,
   emptyText,
+  note,
 }: {
   legend: string
   options: EndpointOption[]
@@ -49,15 +50,18 @@ export function EndpointPicker({
   filter?: (t: NodeType) => boolean
   allowAny?: boolean
   emptyText?: string
+  /** Extra explanation shown under the list and announced with the group (e.g. why rows are locked). */
+  note?: string
 }) {
   const errorId = useId()
+  const noteId = useId()
   const shown = filter
     ? options.filter((o) => lockedIds.includes(o.id) || (o.nodeType !== undefined && filter(o.nodeType)))
     : options
   const toggle = (id: string, checked: boolean) =>
     onChange({ any: false, ids: checked ? [...value.ids, id] : value.ids.filter((x) => x !== id) })
   return (
-    <fieldset id={id} tabIndex={-1} className="flex flex-col gap-1.5 outline-none" aria-describedby={error ? errorId : undefined}>
+    <fieldset id={id} tabIndex={-1} className="flex flex-col gap-1.5 outline-none" aria-describedby={[note ? noteId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}>
       <legend className="mb-1 text-sm font-medium">{legend}</legend>
       {allowAny ? (
         <label className="flex items-center gap-2 text-sm">
@@ -111,6 +115,11 @@ export function EndpointPicker({
           })}
         </ul>
       )}
+      {note ? (
+        <p id={noteId} className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      ) : null}
       {error ? (
         <p id={errorId} className="text-xs text-destructive">
           {error}

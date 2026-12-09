@@ -291,3 +291,133 @@ async def test_rule_fields_audit_keys_only(env: Env, owner_db: OwnerDB) -> None:
         assert e["row"]["target_ids"] == [rt["id"]]
     node_events = await _audit(owner_db, env, "ontology.update_node_type")
     assert [e["field_keys"] for e in node_events] == [["is_context_capable"]]
+
+
+async def test_scope_cannot_move_back_from_per_context_node(env: Env) -> None:
+    project = await env.flag_context(await env.node_type("Project"))
+    rt = await env.rel_type_ok(
+        context_type_ids=[project["id"]], cardinality_scope="per_context_node", max_per_source=1
+    )
+    for scope in ("per_active_period", "global"):
+        body = _err(
+            await env.patch(
+                f"/relationship-types/{rt['id']}", {"cardinality_scope": scope}, rt["version"]
+            )
+        )
+        assert body["code"] == "tightening_requires_migration"
+        assert body["errors"][0]["loc"] == ["body", "cardinality_scope"]
+    assert await env.rel_type_by_id(rt["id"]) == rt
+
+
+async def test_symmetric_type_rejects_a_max_on_update(env: Env) -> None:
+    rt = await env.rel_type_ok(
+        "Peer", forward_label="peers", inverse_label="peers", is_symmetric=True
+    )
+    for field in ("max_per_source", "max_per_target"):
+        body = _err(await env.patch(f"/relationship-types/{rt['id']}", {field: 2}, rt["version"]))
+        assert body["code"] == "cardinality_not_supported_for_symmetric"
+        assert body["errors"][0]["loc"] == ["body", field]
+    # Clearing (already null) is a no-op, not an error.
+    r = await env.patch(f"/relationship-types/{rt['id']}", {"max_per_source": None}, rt["version"])
+    assert r.status_code == 200 and r.json()["version"] == rt["version"]
+    assert await env.rel_type_by_id(rt["id"]) == rt
+
+
+async def test_archived_relationship_type_still_blocks_unflag(env: Env) -> None:
+    project = await env.flag_context(await env.node_type("Project"))
+    rt = await env.rel_type_ok(context_type_ids=[project["id"]])
+    r = await env.client.post(
+        f"{env.root}/relationship-types/{rt['id']}/archive", headers=env.hdr(rt["version"])
+    )
+    assert r.status_code == 200, r.text
+    body = _err(
+        await env.patch(
+            f"/node-types/{project['id']}", {"is_context_capable": False}, project["version"]
+        )
+    )
+    assert body["code"] == "context_type_in_use"
+    assert body["conflicting_ids"] == [rt["id"]]
+
+
+async def test_foreign_workspace_context_type_is_not_found(client: AsyncClient, env: Env) -> None:
+    mallory = await create_test_session("mallory@synthetic.test")
+    other_ws = await create_ws(client, mallory, "Synthetic Other")
+    r = await client.post(
+        f"/api/v1/workspaces/{other_ws}/node-types",
+        json={"label": "Foreign Project", "is_context_capable": True},
+        headers=mallory.headers,
+    )
+    assert r.status_code == 201, r.text
+    foreign = r.json()["id"]
+    r = await env.rel_type(context_type_ids=[foreign])
+    assert r.status_code == 404 and r.json()["type"] == "not_found"
+    rt = await env.rel_type_ok("Leads")
+    r = await env.patch(
+        f"/relationship-types/{rt['id']}", {"add_context_type_ids": [foreign]}, rt["version"]
+    )
+    assert r.status_code == 404 and r.json()["type"] == "not_found"
+    assert await env.rel_type_by_id(rt["id"]) == rt
+
+
+@pytest.mark.parametrize("role", ["editor", "viewer"])
+async def test_non_admins_cannot_set_rule_fields(client: AsyncClient, env: Env, role: str) -> None:
+    member = await create_test_session(f"{role}@synthetic.test")
+    r = await client.post(
+        f"{env.root}/members",
+        json={"email": member.email, "role": role, "reason": "Synthetic setup"},
+        headers=env.admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    project = await env.flag_context(await env.node_type("Project"))
+    rt = await env.rel_type_ok(context_type_ids=[project["id"]], max_per_source=1)
+
+    def hdr(version: int | None = None) -> dict[str, str]:
+        h = dict(member.headers)
+        if version is not None:
+            h["If-Match"] = f'"{version}"'
+        return h
+
+    attempts = [
+        client.post(
+            f"{env.root}/node-types",
+            json={"label": "Assignment", "is_association": True, "is_context_capable": True},
+            headers=hdr(),
+        ),
+        client.patch(
+            f"{env.root}/node-types/{project['id']}",
+            json={"is_context_capable": False},
+            headers=hdr(project["version"]),
+        ),
+        client.post(
+            f"{env.root}/node-types/{project['id']}/properties",
+            json={"label": "Phase", "datatype": "short_text", "is_temporal": True},
+            headers=hdr(),
+        ),
+        client.post(
+            f"{env.root}/relationship-types",
+            json={
+                "label": "Leads",
+                "forward_label": "leads",
+                "inverse_label": "led by",
+                "context_type_ids": [project["id"]],
+                "max_per_source": 1,
+                "cardinality_scope": "per_context_node",
+                "duplicate_policy": "reject_overlapping",
+            },
+            headers=hdr(),
+        ),
+        client.patch(
+            f"{env.root}/relationship-types/{rt['id']}",
+            json={"max_per_source": None, "duplicate_policy": "allow"},
+            headers=hdr(rt["version"]),
+        ),
+    ]
+    for attempt in attempts:
+        r = await attempt
+        assert r.status_code == 403, r.text
+        assert r.json()["type"] == "forbidden_action"
+    assert await env.rel_type_by_id(rt["id"]) == rt
+    listed = {t["key"]: t for t in await env.get("/node-types")}
+    assert set(listed) == {"project"}
+    assert listed["project"]["is_context_capable"] is True
+    assert listed["project"]["properties"] == []

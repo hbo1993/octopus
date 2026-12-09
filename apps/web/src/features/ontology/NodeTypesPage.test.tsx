@@ -19,7 +19,9 @@ const nodeType: NodeType = {
   label: "Organisation",
   description: null,
   icon: null,
-  icon_unrecognised: false, is_association: false, is_context_capable: false,
+  icon_unrecognised: false,
+  is_association: false,
+  is_context_capable: false,
   distribution_default: "standard",
   color: "#1343F0",
   archived_at: null,
@@ -34,7 +36,8 @@ const nodeType: NodeType = {
       required_for_complete: false,
       is_personal_data: false,
       distribution_default: "standard",
-      default_value: null, is_temporal: false,
+      default_value: null,
+      is_temporal: false,
       options: [{ key: "energy", label: "Energy", order: 1, deprecated: false }],
       constraints: {},
       display_order: 1,
@@ -721,27 +724,34 @@ describe("NodeTypesPage", () => {
       expect(await post.clone().json()).toMatchObject({ is_association: true, is_context_capable: false })
     })
 
-    it("maps context_type_in_use to the context-capable flag", async () => {
+    const LEADS_ID = "99999999-9999-4999-8999-999999999991"
+    const REPORTS_TO_ID = "99999999-9999-4999-8999-999999999992"
+    const inUseError = {
+      type: "validation_failed",
+      title: "Validation failed",
+      status: 422,
+      code: "context_type_in_use",
+      conflicting_ids: [LEADS_ID, REPORTS_TO_ID],
+      errors: [
+        {
+          loc: ["body", "is_context_capable"],
+          code: "context_type_in_use",
+          msg: "Relationship types use this node type as a context type.",
+        },
+      ],
+    }
+
+    async function unflag(relationshipTypes: () => Response) {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const flagged = { ...nodeType, is_context_capable: true }
       vi.stubGlobal(
         "fetch",
-        vi.fn(async (request: Request) =>
-          request.method === "PATCH"
-            ? jsonResponse(
-                {
-                  type: "validation_failed",
-                  title: "Validation failed",
-                  status: 422,
-                  code: "context_type_in_use",
-                  conflicting_ids: ["99999999-9999-4999-8999-999999999991"],
-                  errors: [{ loc: ["body", "is_context_capable"], code: "context_type_in_use", msg: "Relationship types use this node type as a context type." }],
-                },
-                422,
-              )
-            : jsonResponse([flagged]),
-        ),
+        vi.fn(async (request: Request) => {
+          if (request.method === "PATCH") return jsonResponse(inUseError, 422)
+          if (request.url.includes("/relationship-types")) return relationshipTypes()
+          return jsonResponse([flagged])
+        }),
       )
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [flagged]) })
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
@@ -749,10 +759,35 @@ describe("NodeTypesPage", () => {
       const contextFlag = within(dialog).getByRole("checkbox", { name: "Context-capable" })
       await user.click(contextFlag)
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      return { dialog, contextFlag }
+    }
+
+    it("context_type_in_use names the blocking relationship types, archived ones included", async () => {
+      const rt = (id: string, label: string, archived_at: string | null) => ({
+        id,
+        key: label.toLowerCase().replace(" ", "_"),
+        label,
+        archived_at,
+      })
+      const { dialog, contextFlag } = await unflag(() =>
+        jsonResponse([rt(LEADS_ID, "Leads", null), rt(REPORTS_TO_ID, "Reports To", "2026-12-01T00:00:00Z")]),
+      )
       await waitFor(() =>
-        expect(contextFlag).toHaveAccessibleDescription(/Relationship types use this node type as their context\. Remove it from them first\./),
+        expect(contextFlag).toHaveAccessibleDescription(
+          /Used as a context type by Leads and Reports To \(archived\), so it can't be turned off\. Context types can't be removed yet\./,
+        ),
       )
       expect(contextFlag).toHaveAttribute("aria-invalid", "true")
+      expect(within(dialog).queryByText(/remove it from them/i)).not.toBeInTheDocument()
+    })
+
+    it("context_type_in_use falls back to a count when the relationship types can't load", async () => {
+      const { contextFlag } = await unflag(() => jsonResponse({ type: "internal_error", title: "Boom", status: 500 }, 500))
+      await waitFor(() =>
+        expect(contextFlag).toHaveAccessibleDescription(
+          /2 relationship types use this as a context type, so it can't be turned off\. Context types can't be removed yet\./,
+        ),
+      )
     })
 
     it("add property offers validity dates only on create", async () => {
