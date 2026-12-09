@@ -41,6 +41,11 @@ POLICY: Final[dict[str, Policy]] = {
             "update_property_def",
         )
     },
+    # Entity commands: editors act directly; archive/restore need confirmation when AI-driven.
+    "graph.create_node": Policy(required_role="editor", ai_exposure="direct_eligible"),
+    "graph.update_node": Policy(required_role="editor", ai_exposure="direct_eligible"),
+    "graph.archive_node": Policy(required_role="editor", ai_exposure="confirmation"),
+    "graph.restore_node": Policy(required_role="editor", ai_exposure="confirmation"),
 }
 
 

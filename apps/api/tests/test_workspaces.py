@@ -180,7 +180,7 @@ def _cells() -> list[tuple[str, str, str]]:
     return [
         (command, role, MATRIX[command][role])
         for command in MATRIX
-        if not command.startswith("ontology.")  # exercised in test_role_matrix.py
+        if not command.startswith(("ontology.", "graph."))  # see test_role_matrix.py
         for role in ("viewer", "editor", "admin")
     ]
 

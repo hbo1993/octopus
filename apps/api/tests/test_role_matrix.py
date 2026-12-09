@@ -110,6 +110,68 @@ async def test_ontology_role_matrix_api_cells(
         assert r.json()["type"] == "forbidden_action"
 
 
+GRAPH_COMMANDS = sorted(c for c in load_matrix() if c.startswith("graph."))
+
+
+def _graph_cells() -> list[tuple[str, str, str]]:
+    return [(c, r, load_matrix()[c][r]) for c in GRAPH_COMMANDS for r in ROLES]
+
+
+@pytest.mark.parametrize(("command", "role", "outcome"), _graph_cells())
+async def test_graph_role_matrix_api_cells(
+    client: AsyncClient, command: str, role: str, outcome: str
+) -> None:
+    admin = await create_test_session("admin@synthetic.test")
+    ws, actor = await _setup(client, role)
+    root = f"/api/v1/workspaces/{ws}"
+    r = await client.post(
+        f"{root}/node-types", json={"label": "Fixture Type"}, headers=admin.headers
+    )
+    nt = r.json()
+    r = await client.post(
+        f"{root}/nodes",
+        json={"node_type_key": nt["key"], "display_name": "Fixture"},
+        headers=admin.headers,
+    )
+    node = r.json()
+    if_match = {"If-Match": '"1"'}
+    if command == "graph.create_node":
+        r = await client.post(
+            f"{root}/nodes",
+            json={"node_type_key": nt["key"], "display_name": "Other"},
+            headers=actor.headers,
+        )
+    elif command == "graph.update_node":
+        r = await client.patch(
+            f"{root}/nodes/{node['id']}",
+            json={"display_name": "Renamed"},
+            headers={**actor.headers, **if_match},
+        )
+    elif command == "graph.archive_node":
+        r = await client.post(
+            f"{root}/nodes/{node['id']}/archive", headers={**actor.headers, **if_match}
+        )
+    else:
+        assert command == "graph.restore_node"
+        r = await client.post(
+            f"{root}/nodes/{node['id']}/archive", headers={**admin.headers, **if_match}
+        )
+        assert r.status_code == 200
+        r = await client.post(
+            f"{root}/nodes/{node['id']}/restore",
+            headers={**actor.headers, "If-Match": '"2"'},
+        )
+    if outcome == "allow":
+        assert r.status_code in (200, 201), r.text
+    else:
+        assert r.status_code == 403, r.text
+        assert r.json()["type"] == "forbidden_action"
+
+
 def test_every_matrix_command_has_an_http_cell_test() -> None:
-    covered = {c for c in load_matrix() if c.startswith(("ontology.", "membership.", "workspace."))}
+    covered = {
+        c
+        for c in load_matrix()
+        if c.startswith(("ontology.", "membership.", "workspace.", "graph."))
+    }
     assert covered == set(load_matrix()), "add an HTTP cell test for every new matrix command"

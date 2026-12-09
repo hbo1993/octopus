@@ -48,6 +48,8 @@ class CommandResult:
     value: Any
     target_ids: list[UUID] = field(default_factory=lambda: list[UUID]())
     field_keys: list[str] = field(default_factory=lambda: list[str]())
+    # False only for handlers that changed nothing (an idempotent no-op writes no audit event).
+    audit: bool = True
 
 
 type Handler[C: Command] = Callable[[AsyncSession, WorkspaceContext, C], Awaitable[CommandResult]]
@@ -116,11 +118,12 @@ async def dispatch[C: Command](ctx: WorkspaceContext, cmd: C, handler: Handler[C
             raise RuntimeError("command finished without a workspace context")
         if policy.required_role != "org_creator" and audit_ws != ctx.workspace_id:
             raise RuntimeError("handler changed the workspace context")
-        await append_audit(
-            session,
-            effective.model_copy(update={"workspace_id": audit_ws}),
-            cmd.name,
-            result.target_ids,
-            result.field_keys,
-        )
+        if result.audit:
+            await append_audit(
+                session,
+                effective.model_copy(update={"workspace_id": audit_ws}),
+                cmd.name,
+                result.target_ids,
+                result.field_keys,
+            )
         return result

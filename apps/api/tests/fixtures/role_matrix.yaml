@@ -2,7 +2,9 @@
 # ("Membership, roles, governance settings ... — admin only"; workspace creation is an
 # organization-level permission held outside any workspace; schema/ontology changes are admin
 # only). Product-owner reviewed source. The ontology.* rows (admin only, ai: confirmation, i.e.
-# AI may only act behind explicit preview and confirmation) were confirmed by the product owner.
+# AI may only act behind explicit preview and confirmation) were confirmed by the product owner,
+# as were the graph.* rows (create/update: editor, direct_eligible; archive/restore: editor,
+# confirmation).
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -69,4 +71,28 @@ commands:
     ai: confirmation
     viewer: deny
     editor: deny
+    admin: allow
+  graph.create_node:
+    requires: workspace_role
+    ai: direct_eligible
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.update_node:
+    requires: workspace_role
+    ai: direct_eligible
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.archive_node:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.restore_node:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
     admin: allow

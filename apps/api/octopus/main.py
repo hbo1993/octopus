@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.sessions import SessionMiddleware
 
+from octopus.modules.graph.api import router as graph_router
 from octopus.modules.identity.api import auth_router, me_router
 from octopus.modules.identity.oidc import OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE, OidcClient
 from octopus.modules.ontology.api import router as ontology_router
@@ -64,4 +65,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(me_router)
     app.include_router(workspaces_router)
     app.include_router(ontology_router)
+    app.include_router(graph_router)
     return app

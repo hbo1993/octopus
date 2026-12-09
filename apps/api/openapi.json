@@ -232,6 +232,98 @@
         "title": "ChangeRoleIn",
         "type": "object"
       },
+      "ClaimOut": {
+        "properties": {
+          "asserted_by": {
+            "format": "uuid",
+            "title": "Asserted By",
+            "type": "string"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "distribution": {
+            "title": "Distribution",
+            "type": "string"
+          },
+          "lifecycle": {
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "verification": {
+            "title": "Verification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_type",
+          "origin",
+          "verification",
+          "lifecycle",
+          "distribution",
+          "asserted_by",
+          "recorded_at"
+        ],
+        "title": "ClaimOut",
+        "type": "object"
+      },
+      "CreateNodeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "node_type_key": {
+            "maxLength": 63,
+            "title": "Node Type Key",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "empty": "#/components/schemas/EmptyInput",
+                  "none": "#/components/schemas/NoneInput",
+                  "value": "#/components/schemas/ValueInput"
+                },
+                "propertyName": "state"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ValueInput"
+                },
+                {
+                  "$ref": "#/components/schemas/EmptyInput"
+                },
+                {
+                  "$ref": "#/components/schemas/NoneInput"
+                }
+              ]
+            },
+            "title": "Properties",
+            "type": "object"
+          }
+        },
+        "required": [
+          "node_type_key",
+          "display_name"
+        ],
+        "title": "CreateNodeIn",
+        "type": "object"
+      },
       "CreateNodeTypeIn": {
         "additionalProperties": false,
         "properties": {
@@ -316,6 +408,21 @@
           "data_flag"
         ],
         "title": "CreateWorkspaceIn",
+        "type": "object"
+      },
+      "EmptyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "empty",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "EmptyInput",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -405,6 +512,140 @@
         "title": "MemberOut",
         "type": "object"
       },
+      "NodeOut": {
+        "properties": {
+          "claim": {
+            "$ref": "#/components/schemas/ClaimOut"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_draft": {
+            "title": "Is Draft",
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PropertyValueOut"
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TypeRef"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "display_name",
+          "is_draft",
+          "lifecycle",
+          "updated_at",
+          "version",
+          "claim",
+          "properties",
+          "created_at"
+        ],
+        "title": "NodeOut",
+        "type": "object"
+      },
+      "NodePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NodeSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "NodePage",
+        "type": "object"
+      },
+      "NodeSummary": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_draft": {
+            "title": "Is Draft",
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TypeRef"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "display_name",
+          "is_draft",
+          "lifecycle",
+          "updated_at",
+          "version"
+        ],
+        "title": "NodeSummary",
+        "type": "object"
+      },
       "NodeTypeOut": {
         "properties": {
           "archived_at": {
@@ -489,6 +730,21 @@
           "properties"
         ],
         "title": "NodeTypeOut",
+        "type": "object"
+      },
+      "NoneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "none",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "NoneInput",
         "type": "object"
       },
       "OptionIn": {
@@ -627,6 +883,131 @@
           "version"
         ],
         "title": "PropertyDefOut",
+        "type": "object"
+      },
+      "PropertyValueOut": {
+        "properties": {
+          "conformance": {
+            "title": "Conformance",
+            "type": "string"
+          },
+          "deprecated_option": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deprecated Option"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "value",
+              "empty",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "version",
+          "conformance"
+        ],
+        "title": "PropertyValueOut",
+        "type": "object"
+      },
+      "TypeRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "label"
+        ],
+        "title": "TypeRef",
+        "type": "object"
+      },
+      "UpdateNodeIn": {
+        "additionalProperties": false,
+        "description": "Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "properties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "empty": "#/components/schemas/EmptyInput",
+                      "none": "#/components/schemas/NoneInput",
+                      "value": "#/components/schemas/ValueInput"
+                    },
+                    "propertyName": "state"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValueInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmptyInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoneInput"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Properties",
+            "type": "object"
+          }
+        },
+        "title": "UpdateNodeIn",
         "type": "object"
       },
       "UpdateNodeTypeIn": {
@@ -807,6 +1188,25 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValueInput": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "value",
+            "title": "State",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "state",
+          "value"
+        ],
+        "title": "ValueInput",
         "type": "object"
       },
       "WorkspaceOut": {
@@ -1738,6 +2138,392 @@
         "summary": "Restore Node Type",
         "tags": [
           "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes": {
+      "get": {
+        "operationId": "list_nodes_api_v1_workspaces__workspace_id__nodes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 600,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Nodes",
+        "tags": [
+          "graph"
+        ]
+      },
+      "post": {
+        "operationId": "create_node_api_v1_workspaces__workspace_id__nodes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}": {
+      "get": {
+        "operationId": "get_node_api_v1_workspaces__workspace_id__nodes__node_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Node",
+        "tags": [
+          "graph"
+        ]
+      },
+      "patch": {
+        "operationId": "update_node_api_v1_workspaces__workspace_id__nodes__node_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/archive": {
+      "post": {
+        "operationId": "archive_node_api_v1_workspaces__workspace_id__nodes__node_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/restore": {
+      "post": {
+        "operationId": "restore_node_api_v1_workspaces__workspace_id__nodes__node_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Node",
+        "tags": [
+          "graph"
         ]
       }
     },

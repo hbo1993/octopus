@@ -1,0 +1,365 @@
+"""Entity commands (nodes and their claim-row property values).
+
+Shared by every caller (HTTP now, AI tools later): validation comes from the compiled ontology
+validator, authorization from the command bus. Rules:
+
+* ``node.version`` increments on any change to the node or its values; ``expected_version`` is
+  checked while the node row is locked ``FOR UPDATE``, which also serializes concurrent edits.
+* Overwrite = supersede: a new active row is inserted and the old row becomes ``superseded``
+  (``superseded_by_id``). Clear = the old row becomes ``archived``; unknown has no row.
+* Unchanged values are no-ops. If nothing changes there is no version bump and no audit event.
+* Audit ``field_keys`` hold property keys (and ``display_name`` / ``lifecycle``), never values.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, ClassVar
+from uuid import UUID, uuid4
+
+from pydantic import Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
+from octopus.modules.graph.queries import fetch_node
+from octopus.modules.graph.schemas import DisplayName
+from octopus.modules.ontology.compiler import CompiledType, PropertyInput, get_compiled
+from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
+
+type Parsed = dict[str, Any]  # {"state": ..., "value": ...} as validated by the compiler
+
+
+class CreateNode(Command):
+    name: ClassVar[str] = "graph.create_node"
+    node_type_key: str
+    display_name: DisplayName
+    properties: dict[str, PropertyInput] = Field(default_factory=lambda: dict[str, PropertyInput]())
+
+
+class UpdateNode(Command):
+    """``None`` for a property clears it to unknown; ``display_name=None`` keeps the name."""
+
+    name: ClassVar[str] = "graph.update_node"
+    node_id: UUID
+    expected_version: int
+    display_name: DisplayName | None = None
+    properties: dict[str, PropertyInput | None] = Field(
+        default_factory=lambda: dict[str, PropertyInput | None]()
+    )
+
+
+class ArchiveNode(Command):
+    name: ClassVar[str] = "graph.archive_node"
+    node_id: UUID
+    expected_version: int
+
+
+class RestoreNode(Command):
+    name: ClassVar[str] = "graph.restore_node"
+    node_id: UUID
+    expected_version: int
+
+
+def _ws(ctx: WorkspaceContext) -> UUID:
+    if ctx.workspace_id is None:
+        raise NotFound()
+    return ctx.workspace_id
+
+
+def _raw(inputs: dict[str, PropertyInput] | dict[str, PropertyInput | None]) -> dict[str, Any]:
+    return {k: (None if v is None else v.model_dump()) for k, v in inputs.items()}
+
+
+def _same(state: str, old: Any, new: Any) -> bool:
+    if state != "value":
+        return True
+    if isinstance(old, list) and isinstance(new, list):  # multi_select: order is not meaning
+        return sorted(old) == sorted(new)  # pyright: ignore[reportUnknownArgumentType]
+    return bool(old == new)
+
+
+async def _def_ids(session: AsyncSession, ws: UUID, node_type_id: UUID) -> dict[str, UUID]:
+    rows = (
+        await session.execute(
+            text(
+                "SELECT key, id FROM property_def WHERE workspace_id = :ws "
+                "AND node_type_id = :nt AND deprecated_at IS NULL"
+            ),
+            {"ws": ws, "nt": node_type_id},
+        )
+    ).all()
+    return {r[0]: r[1] for r in rows}
+
+
+_INSERT_VALUE = text(
+    "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, value_state, value, "
+    "lifecycle, version, created_by, updated_by, asserted_by) "
+    "VALUES (:ws, :id, :def, :node, :state, CAST(:value AS jsonb), "
+    "CAST(:lifecycle AS claim_lifecycle), :version, :uid, :uid, :uid)"
+)
+
+
+async def _insert_value(
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    node_id: UUID,
+    def_id: UUID,
+    parsed: Parsed,
+    *,
+    lifecycle: str = "active",
+    version: int = 1,
+) -> UUID:
+    new_id = uuid4()
+    await session.execute(
+        _INSERT_VALUE,
+        {
+            "ws": ctx.workspace_id,
+            "id": new_id,
+            "def": def_id,
+            "node": node_id,
+            "state": parsed["state"],
+            "value": json.dumps(parsed["value"]) if parsed["state"] == "value" else None,
+            "lifecycle": lifecycle,
+            "version": version,
+            "uid": ctx.user_id,
+        },
+    )
+    return new_id
+
+
+async def handle_create_node(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: CreateNode
+) -> CommandResult:
+    ws = _ws(ctx)
+    nt = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, archived_at FROM node_type WHERE workspace_id = :ws AND key = :k "
+                    "FOR SHARE"
+                ),
+                {"ws": ws, "k": cmd.node_type_key},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if nt is None:
+        raise NotFound()
+    if nt["archived_at"] is not None:
+        raise ValidationFailed("Node type is archived", code="node_type_archived")
+    compiled = await get_compiled(session, ws, nt["id"])
+    parsed = compiled.validate_inputs(_raw(cmd.properties), mode="draft")
+    defs = await _def_ids(session, ws, nt["id"])
+
+    node_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
+            "created_by, updated_by, asserted_by) "
+            "VALUES (:ws, :id, :nt, :name, :draft, :uid, :uid, :uid)"
+        ),
+        {
+            "ws": ws,
+            "id": node_id,
+            "nt": nt["id"],
+            "name": cmd.display_name,
+            "draft": not compiled.is_complete({k: True for k in parsed}),
+            "uid": ctx.user_id,
+        },
+    )
+    for key, value in sorted(parsed.items()):
+        assert value is not None  # create inputs cannot be None
+        await _insert_value(session, ctx, node_id, defs[key], value.model_dump())
+    return CommandResult(
+        value=await fetch_node(session, ws, node_id),
+        target_ids=[node_id],
+        field_keys=["display_name", *sorted(parsed)],
+    )
+
+
+async def _locked_node(
+    session: AsyncSession, ws: UUID, node_id: UUID, expected: int
+) -> dict[str, Any]:
+    row = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, node_type_id, display_name, lifecycle, version, is_draft "
+                    "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                ),
+                {"ws": ws, "id": node_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    if row["version"] != expected:
+        raise VersionConflict(current_version=row["version"])
+    return dict(row)
+
+
+async def _active_values(
+    session: AsyncSession, ws: UUID, node_id: UUID
+) -> dict[str, dict[str, Any]]:
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT pv.id, pv.property_def_id, pv.value_state, pv.value, pv.version, "
+                    "pd.key FROM property_value pv JOIN property_def pd "
+                    "ON pd.workspace_id = pv.workspace_id AND pd.id = pv.property_def_id "
+                    "WHERE pv.workspace_id = :ws AND pv.node_id = :n AND pv.lifecycle = 'active' "
+                    "AND pd.deprecated_at IS NULL FOR UPDATE OF pv"
+                ),
+                {"ws": ws, "n": node_id},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return {r["key"]: dict(r) for r in rows}
+
+
+async def _apply(
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    node_id: UUID,
+    key: str,
+    current: dict[str, Any] | None,
+    wanted: Parsed | None,
+    def_id: UUID,
+) -> bool:
+    """Apply one property change; returns True if anything changed."""
+    ws = _ws(ctx)
+    if wanted is None:  # clear to unknown
+        if current is None:
+            return False
+        await _set_lifecycle(session, ws, current["id"], "archived", None)
+        return True
+    if (
+        current is not None
+        and current["value_state"] == wanted["state"]
+        and _same(wanted["state"], current["value"], wanted.get("value"))
+    ):
+        return False
+    if current is None:
+        await _insert_value(session, ctx, node_id, def_id, wanted)
+        return True
+    # Supersede. The active-row unique index and the superseded<->superseded_by_id CHECK/FK
+    # cannot both hold at once, so: insert the new row parked as archived, retire the old row
+    # pointing at it, then activate the new row (all in this transaction).
+    new_id = await _insert_value(
+        session, ctx, node_id, def_id, wanted, lifecycle="archived", version=current["version"] + 1
+    )
+    await _set_lifecycle(session, ws, current["id"], "superseded", new_id)
+    await _set_lifecycle(session, ws, new_id, "active", None)
+    return True
+
+
+async def _set_lifecycle(
+    session: AsyncSession, ws: UUID, value_id: UUID, lifecycle: str, superseded_by: UUID | None
+) -> None:
+    await session.execute(
+        text(
+            "UPDATE property_value SET lifecycle = CAST(:lc AS claim_lifecycle), "
+            "superseded_by_id = :sup, updated_at = now() "
+            "WHERE workspace_id = :ws AND id = :id"
+        ),
+        {"lc": lifecycle, "sup": superseded_by, "ws": ws, "id": value_id},
+    )
+
+
+async def handle_update_node(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: UpdateNode
+) -> CommandResult:
+    ws = _ws(ctx)
+    node = await _locked_node(session, ws, cmd.node_id, cmd.expected_version)
+    if node["lifecycle"] == "archived":
+        raise ValidationFailed("Node is archived", code="node_archived")
+    compiled: CompiledType = await get_compiled(session, ws, node["node_type_id"])
+    active = await _active_values(session, ws, cmd.node_id)
+    parsed = compiled.validate_inputs(
+        _raw(cmd.properties),
+        existing={k: v["value"] for k, v in active.items()},
+        mode="draft",
+    )
+    defs = await _def_ids(session, ws, node["node_type_id"])
+
+    changed: list[str] = []
+    for key in sorted(parsed):
+        value = parsed[key]
+        wanted = None if value is None else value.model_dump()
+        if await _apply(session, ctx, cmd.node_id, key, active.get(key), wanted, defs[key]):
+            changed.append(key)
+            if wanted is None:
+                active.pop(key)
+            else:
+                active[key] = {**wanted, "value_state": wanted["state"]}
+    renamed = cmd.display_name is not None and cmd.display_name != node["display_name"]
+    if not changed and not renamed:
+        return CommandResult(
+            value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
+        )
+    await session.execute(
+        text(
+            "UPDATE node SET display_name = :name, is_draft = :draft, version = version + 1, "
+            "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+        ),
+        {
+            "name": cmd.display_name if renamed else node["display_name"],
+            "draft": not compiled.is_complete(active),
+            "uid": ctx.user_id,
+            "ws": ws,
+            "id": cmd.node_id,
+        },
+    )
+    return CommandResult(
+        value=await fetch_node(session, ws, cmd.node_id),
+        target_ids=[cmd.node_id],
+        field_keys=(["display_name"] if renamed else []) + changed,
+    )
+
+
+async def _set_archived(
+    session: AsyncSession, ctx: WorkspaceContext, node_id: UUID, expected: int, archive: bool
+) -> CommandResult:
+    ws = _ws(ctx)
+    node = await _locked_node(session, ws, node_id, expected)
+    if (node["lifecycle"] == "archived") == archive:
+        raise ValidationFailed(
+            "Node is already archived" if archive else "Node is not archived",
+            code="node_archived" if archive else "node_not_archived",
+        )
+    await session.execute(
+        text(
+            "UPDATE node SET lifecycle = CAST(:lc AS claim_lifecycle), "
+            "archived_at = CASE WHEN :archive THEN now() END, version = version + 1, "
+            "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+        ),
+        {
+            "lc": "archived" if archive else "active",
+            "archive": archive,
+            "uid": ctx.user_id,
+            "ws": ws,
+            "id": node_id,
+        },
+    )
+    return CommandResult(
+        value=await fetch_node(session, ws, node_id), target_ids=[node_id], field_keys=["lifecycle"]
+    )
+
+
+async def handle_archive_node(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ArchiveNode
+) -> CommandResult:
+    return await _set_archived(session, ctx, cmd.node_id, cmd.expected_version, True)
+
+
+async def handle_restore_node(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: RestoreNode
+) -> CommandResult:
+    return await _set_archived(session, ctx, cmd.node_id, cmd.expected_version, False)
