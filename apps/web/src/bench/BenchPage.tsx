@@ -644,7 +644,7 @@ function BenchCanvas({ params }: { params: BenchParams }) {
           interaction={{ connect: params.connect, connectMode: params.connect, canConnect, dragPin: true, lasso: true }}
           overlays={overlays}
           // The bench pre-caps by BFS (toCanvasElements); growth from addNodes/live stream stays visible.
-          lod={{ labelZoomThreshold: params.lod, maxVisible: Number.POSITIVE_INFINITY }}
+          lod={{ labelZoomThreshold: params.lod, maxVisible: Number.POSITIVE_INFINITY, ...(params.cull === undefined ? {} : { cullOffscreen: params.cull }) }}
           on={{
             select,
             activate: (id) => select([id]),

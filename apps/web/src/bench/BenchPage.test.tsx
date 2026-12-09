@@ -193,6 +193,13 @@ describe("BenchPage", () => {
     expect(parseBenchSearch("?dataset=evil&cap=-3")).toMatchObject({ dataset: "M", cap: 1500 })
   })
 
+  it("cull param: absent keeps the adapter default, 0/1 force culling off/on, anything else is ignored", () => {
+    expect(parseBenchSearch("?lib=reactflow")).not.toHaveProperty("cull")
+    expect(parseBenchSearch("?cull=0").cull).toBe(false)
+    expect(parseBenchSearch("?cull=1").cull).toBe(true)
+    expect(parseBenchSearch("?cull=yes")).not.toHaveProperty("cull")
+  })
+
   it("loads the dataset into GraphCanvas, exposes the hooks and measures zero displacement on add", async () => {
     window.history.replaceState(null, "", "/__bench?lib=cytoscape&dataset=S")
     render(<BenchPage />)

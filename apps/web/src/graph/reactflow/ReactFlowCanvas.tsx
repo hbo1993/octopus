@@ -35,7 +35,7 @@ const ARIA_LABELS = {
 const FIT_PADDING = "72px"
 const MIN_ZOOM = 0.15
 const MAX_ZOOM = 3
-/** Above this many nodes, React Flow mounts only elements intersecting the viewport. */
+/** Above this many nodes, React Flow mounts only elements intersecting the viewport (unless lod.cullOffscreen says otherwise). */
 const CULL_ABOVE = 150
 
 type AssociationNode = CanvasNode & { association: NonNullable<CanvasNode["association"]> }
@@ -90,6 +90,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
   const { elements, layout, selection, activeId, overlays, interaction, positions } = props
   const maxVisible = props.lod?.maxVisible
   const labelZoomThreshold = props.lod?.labelZoomThreshold
+  const cullOffscreen = props.lod?.cullOffscreen
 
   // What is drawn: plain nodes (capped by lod.maxVisible in element order), edges between them, and
   // collapsed associations whose two participants are drawn.
@@ -332,7 +333,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & { handleRef?: Re
             nodeOrigin={[0.5, 0.5]}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
-            onlyRenderVisibleElements={view.nodes.length > CULL_ABOVE}
+            onlyRenderVisibleElements={cullOffscreen ?? view.nodes.length > CULL_ABOVE}
             onNodesChange={onNodesChange}
             onNodeClick={(event, node) => toggleOrSelect(node.id, event)}
             onEdgeClick={(event, edge) => toggleOrSelect(edge.id, event)}

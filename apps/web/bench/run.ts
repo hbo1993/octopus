@@ -23,6 +23,7 @@ import { buildBench, cspHeader, startBenchPreview } from "./csp-preview.ts"
 import {
   countMismatches,
   fpsFromTrace,
+  fpsFromWindows,
   renderReport,
   scenarioKey,
   summarize,
@@ -75,6 +76,8 @@ interface Options {
   production: boolean
   out: string
   full: boolean
+  /** --controls: run only the fix-round control matrix and merge it into the existing results JSON at --out. */
+  controls: boolean
 }
 
 function parseArgs(argv: string[]): Options {
@@ -88,6 +91,10 @@ function parseArgs(argv: string[]): Options {
   if (lib && !ALL_LIBS.includes(lib)) throw new Error(`--lib must be one of ${ALL_LIBS.join(", ")}`)
   if (dataset && !ALL_DATASETS.includes(dataset)) throw new Error(`--dataset must be one of ${ALL_DATASETS.join(", ")}`)
   const full = !lib && !dataset && !throttle && !get("repeats")
+  const controls = argv.includes("--controls")
+  const skips = argv.filter((a) => a.startsWith("--skip-"))
+  // Never overwrite the committed results with a partial run: a full run that skips parts needs an explicit --out.
+  if (full && !controls && skips.length && !get("out")) throw new Error(`refusing to write docs/benchmarks with ${skips.join(" ")}; pass --out <path> for a partial run`)
   return {
     libs: lib ? [lib] : ALL_LIBS,
     datasets: dataset ? [dataset] : ALL_DATASETS,
@@ -98,8 +105,9 @@ function parseArgs(argv: string[]): Options {
     csp: !argv.includes("--skip-csp"),
     bundle: !argv.includes("--skip-bundle"),
     production: !argv.includes("--skip-production"),
-    out: get("out") ?? (full ? path.join(repoRoot, "docs/benchmarks/2026-12-graph-spike") : path.join(webRoot, "node_modules/.tmp/bench-partial")),
+    out: get("out") ?? (full || controls ? path.join(repoRoot, "docs/benchmarks/2026-12-graph-spike") : path.join(webRoot, "node_modules/.tmp/bench-partial")),
     full,
+    controls,
   }
 }
 
@@ -121,10 +129,12 @@ async function newPage(browser: Browser, dsf: number): Promise<{ context: Browse
   return { context, page, cdp }
 }
 
-function benchUrl(base: string, s: { lib: string; dataset: string; connect: boolean; tuned: boolean }) {
+function benchUrl(base: string, s: { lib: string; dataset: string; connect: boolean; tuned: boolean; cull?: boolean; lod?: number }) {
   const q = new URLSearchParams({ lib: s.lib, dataset: s.dataset, cap: String(CAP), theme: "light" })
   if (s.connect) q.set("connect", "1")
   if (s.tuned) q.set("tuned", "1")
+  if (s.cull !== undefined) q.set("cull", s.cull ? "1" : "0")
+  if (s.lod !== undefined) q.set("lod", String(s.lod))
   return `${base}?${q.toString()}`
 }
 
@@ -286,6 +296,8 @@ interface Scenario {
   connect: boolean
   tuned: boolean
   throttle: number
+  cull?: boolean
+  lod?: number
 }
 
 type FullSample = RunSample & { memoryDetail: Awaited<ReturnType<typeof measureMemory>>; wheelDelta: number; inputEvents: { pan: number; zoom: number; drag: number }; emptyPointDistancePx: number; durationMs: number }
@@ -305,6 +317,8 @@ async function runOnce(base: string, s: Scenario, repeat: number, dsf: number): 
       const b = (window as BenchWindow).__octopusBench!
       return { ...b.layoutMs(), compute: b.layoutCompute() }
     })
+    // Memory baseline right after ready (cold layout done, no interaction yet): the library's own cost.
+    const memoryAtReady = await measureMemory(browser, cdp)
     await page.evaluate(() => (window as BenchWindow).__octopusBench!.runLayout())
     const warm = await page.evaluate(() => (window as BenchWindow).__octopusBench!.layoutMs())
     const counts = await page.evaluate(() => (window as BenchWindow).__octopusBench!.visibleCounts())
@@ -397,14 +411,16 @@ async function runOnce(base: string, s: Scenario, repeat: number, dsf: number): 
     const raw = JSON.parse(buffer.toString("utf8")) as { traceEvents?: TraceEvent[] } | TraceEvent[]
     const all = Array.isArray(raw) ? raw : (raw.traceEvents ?? [])
     const pid = renderer(all)
-    const events2 = pid === undefined ? all : all.filter((e) => e.pid === pid)
+    // Frames must come from the page's renderer only; never fall back to every process's frames.
+    if (pid === undefined) throw new Error("trace has no bench:pan:start mark with a pid; cannot select the page renderer")
+    const events2 = all.filter((e) => e.pid === pid)
     const pan = windowOf(all, "pan")
     const zoom = windowOf(all, "zoom")
     const drag = windowOf(all, "drag")
     const panStats = fpsFromTrace(events2, pan)
     const zoomStats = fpsFromTrace(events2, zoom)
     // Pan+zoom = both windows together (frames / total window time), excluding the gap between them.
-    const panZoom: FrameStats = combine(events2, [pan, zoom])
+    const panZoom: FrameStats = fpsFromWindows(events2, [pan, zoom])
 
     // Close a connect picker the drag may have opened (connect=1), move off the canvas, then add 20 nodes.
     await page.keyboard.press("Escape")
@@ -427,6 +443,7 @@ async function runOnce(base: string, s: Scenario, repeat: number, dsf: number): 
       vsyncMs: vsyncIntervalMs(events2),
       maxDisplacementPx: add.maxDisplacementPx,
       memory,
+      memoryAtReady,
       memoryDetail: memory,
       validity: {
         cardShownDuringPanZoom: cardShown,
@@ -442,13 +459,6 @@ async function runOnce(base: string, s: Scenario, repeat: number, dsf: number): 
   } finally {
     await browser.close()
   }
-}
-
-function combine(events: TraceEvent[], windows: { startUs: number; endUs: number }[]): FrameStats {
-  const parts = windows.map((w) => ({ w, s: fpsFromTrace(events, w) }))
-  const frames = parts.reduce((a, p) => a + p.s.frames, 0)
-  const seconds = parts.reduce((a, p) => a + (p.w.endUs - p.w.startUs) / 1e6, 0)
-  return { fps: seconds > 0 ? frames / seconds : 0, p95FrameMs: Math.max(...parts.map((p) => p.s.p95FrameMs)), frames }
 }
 
 async function cspRun(lib: string, mode: "inline" | "strict", port: number, shotDir: string): Promise<CspResult> {
@@ -532,6 +542,109 @@ function sh(cmd: string, args: string[]): string {
   }
 }
 
+/**
+ * Run a plan: plan[r] is the ordered scenario list of repeat r+1 (libraries/configs interleaved inside each
+ * repeat, so drift hits all equally). One retry per failed run.
+ */
+async function measurePlan(plan: Scenario[][], dsf: number, progressFile: string): Promise<{ samples: FullSample[]; failures: string[] }> {
+  const server = await startBenchPreview({ csp: "none", port: 4180 })
+  const samples: FullSample[] = []
+  const failures: string[] = []
+  const total = plan.reduce((a, r) => a + r.length, 0)
+  let n = 0
+  try {
+    for (const [r, list] of plan.entries()) {
+      const repeat = r + 1
+      for (const s of list) {
+        n++
+        let sample: FullSample | null = null
+        for (let attempt = 1; attempt <= 2 && !sample; attempt++) {
+          try {
+            sample = await runOnce(server.url, s, repeat, dsf)
+          } catch (e) {
+            const msg = `${scenarioKey(s)} #${repeat} attempt ${attempt}: ${(e as Error).message.split("\n")[0]}`
+            console.error(`  ! ${msg}`)
+            failures.push(msg)
+          }
+        }
+        if (sample) {
+          samples.push(sample)
+          console.log(
+            `[${n}/${total}] ${scenarioKey(s)} #${repeat}: layout ${sample.layoutColdMs} ms, pan+zoom ${sample.panZoom.fps.toFixed(1)} fps, drag ${sample.drag.fps.toFixed(1)} fps, Δ ${sample.maxDisplacementPx.toFixed(2)} px, footprint ready ${sample.memoryAtReady?.rendererFootprintMB?.toFixed(0)} → ${sample.memory.rendererFootprintMB?.toFixed(0)} MB, ${sample.counts.nodes}/${sample.counts.edges}${sample.validity.cardShownDuringPanZoom ? " CARD" : ""}${sample.validity.panned ? "" : " NOPAN"}${sample.validity.zoomed ? "" : " NOZOOM"} (${(sample.durationMs / 1000).toFixed(0)} s)`,
+          )
+        }
+        writeFileSync(progressFile, JSON.stringify({ samples, failures }, null, 1))
+      }
+    }
+  } finally {
+    await server.close()
+  }
+  return { samples, failures }
+}
+
+/**
+ * Fix-round control matrix (review of Task 5), merged into the existing results JSON as `controls`:
+ * React Flow S/M with culling forced off and on; both libraries S/M with labels always on (lod=0), React Flow
+ * also with lod=0 and culling off; Cytoscape S/M defaults re-measured in the same session; memory at ready vs
+ * after interaction at L (1×) for both libraries plus React Flow with culling off.
+ */
+function controlPlan(repeats: number): Scenario[][] {
+  const base = { connect: false, tuned: true }
+  const fps: Omit<Scenario, "throttle" | "dataset">[] = [
+    { ...base, lib: "cytoscape" },
+    { ...base, lib: "reactflow", cull: false },
+    { ...base, lib: "reactflow", cull: true },
+    { ...base, lib: "cytoscape", lod: 0 },
+    { ...base, lib: "reactflow", lod: 0 },
+    { ...base, lib: "reactflow", cull: false, lod: 0 },
+  ]
+  const memory: Scenario[] = [
+    { ...base, lib: "cytoscape", dataset: "L", throttle: 1 },
+    { ...base, lib: "reactflow", dataset: "L", throttle: 1 },
+    { ...base, lib: "reactflow", dataset: "L", throttle: 1, cull: false },
+  ]
+  return Array.from({ length: repeats }, () => [...[1, 4].flatMap((throttle) => ["S", "M"].flatMap((dataset) => fps.map((c) => ({ ...c, dataset, throttle })))), ...memory])
+}
+
+async function runControls(opts: Options) {
+  const file = `${opts.out}.json`
+  const results = JSON.parse(readFileSync(file, "utf8")) as BenchResults & { meta: Record<string, unknown> & { machine: Record<string, unknown>; browser: { version: string }; deviceScaleFactor: number; repeats: number } }
+  if (opts.build) buildBench()
+  const browser = await launch()
+  const chromeVersion = browser.version()
+  await browser.close()
+  const progressFile = path.join(webRoot, "node_modules/.tmp/bench-controls-progress.json")
+  const { samples, failures } = await measurePlan(controlPlan(opts.repeats), results.meta.deviceScaleFactor ?? opts.dsf, progressFile)
+  const mismatches = countMismatches(samples)
+  if (mismatches.length) {
+    console.error(`Rendered counts differ across libraries (raw samples in ${progressFile}):\n${mismatches.join("\n")}`)
+    process.exit(1)
+  }
+  const mainVersion = results.meta.browser.version
+  results.controls = {
+    meta: {
+      generatedAt: new Date().toISOString(),
+      gitCommit: sh("git", ["-C", repoRoot, "rev-parse", "--short", "HEAD"]),
+      browser: chromeVersion,
+      sameChromeAsMainRun: chromeVersion === mainVersion,
+      sameMachine: sh("sysctl", ["-n", "hw.model"]) === results.meta.machine.model,
+      repeats: opts.repeats,
+      failures,
+      description: [
+        `Measured in a separate session (${new Date().toISOString().slice(0, 16)}Z) on the same machine, Google Chrome ${chromeVersion} (${chromeVersion === mainVersion ? "same version as the main run" : `main run used ${mainVersion}`}), same harness, ${opts.repeats} repeats, medians, configurations interleaved inside each repeat.`,
+        "React Flow `cull=1` equals the adapter default for S, M and L (all above the 150-node culling threshold); `cull=0` mounts every element and skips per-viewport visibility recomputation.",
+        "`lod=0` keeps labels on at every zoom for both libraries, so both draw the same content; the default `lod=0.4` hides labels below zoom 0.4.",
+        "Cytoscape S/M defaults were re-measured in this session so every row of this table compares like with like. The hard-gate and budget tables use the main run for the default columns and this run for the React Flow best-control column and for memory.",
+      ].join(" "),
+    },
+    scenarios: summarize(samples),
+    samples,
+  }
+  writeFileSync(file, `${JSON.stringify(results, null, 1)}\n`)
+  writeFileSync(`${opts.out}.md`, renderReport(results, reportText((results.samples ?? []) as FullSample[], { ...opts, dsf: results.meta.deviceScaleFactor, repeats: results.meta.repeats }, results.meta, results)))
+  console.log(`merged controls into ${file} and re-rendered ${opts.out}.md${failures.length ? ` (${failures.length} failed attempts)` : ""}`)
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
   // --from-json <file>: re-render the markdown from saved raw results (no measuring).
@@ -540,10 +653,11 @@ async function main() {
     const file = process.argv[fromJson + 1]
     const results = JSON.parse(readFileSync(file, "utf8")) as BenchResults & { meta: Record<string, unknown> & { machine: Record<string, unknown>; browser: { version: string }; deviceScaleFactor: number; repeats: number } }
     const md = file.replace(/\.json$/, ".md")
-    writeFileSync(md, renderReport(results, reportText((results.samples ?? []) as FullSample[], { ...opts, dsf: results.meta.deviceScaleFactor, repeats: results.meta.repeats }, results.meta)))
+    writeFileSync(md, renderReport(results, reportText((results.samples ?? []) as FullSample[], { ...opts, dsf: results.meta.deviceScaleFactor, repeats: results.meta.repeats }, results.meta, results)))
     console.log(`wrote ${md}`)
     return
   }
+  if (opts.controls) return runControls(opts)
   if (opts.build) buildBench()
   const progressFile = path.join(webRoot, "node_modules/.tmp/bench-progress.json")
   const shotDir = path.join(webRoot, "node_modules/.tmp/bench-shots")
@@ -556,43 +670,10 @@ async function main() {
   }
   if (opts.production) for (const dataset of opts.datasets.filter((d) => d === "S" || d === "M")) scenarios.push({ lib: "", dataset, connect: false, tuned: false, throttle: 0 })
 
-  const server = await startBenchPreview({ csp: "none", port: 4180 })
-  const samples: FullSample[] = []
-  const failures: string[] = []
-  const total = opts.repeats * opts.throttles.length * scenarios.length * opts.libs.length
-  let n = 0
-  try {
-    // Libraries interleaved inside each repeat, so drift (thermal, background load) hits both equally.
-    for (let repeat = 1; repeat <= opts.repeats; repeat++) {
-      for (const throttle of opts.throttles) {
-        for (const sc of scenarios) {
-          for (const lib of opts.libs) {
-            const s = { ...sc, lib, throttle }
-            n++
-            let sample: FullSample | null = null
-            for (let attempt = 1; attempt <= 2 && !sample; attempt++) {
-              try {
-                sample = await runOnce(server.url, s, repeat, opts.dsf)
-              } catch (e) {
-                const msg = `${scenarioKey(s)} #${repeat} attempt ${attempt}: ${(e as Error).message.split("\n")[0]}`
-                console.error(`  ! ${msg}`)
-                failures.push(msg)
-              }
-            }
-            if (sample) {
-              samples.push(sample)
-              console.log(
-                `[${n}/${total}] ${scenarioKey(s)} #${repeat}: layout ${sample.layoutColdMs} ms, pan+zoom ${sample.panZoom.fps.toFixed(1)} fps, drag ${sample.drag.fps.toFixed(1)} fps, Δ ${sample.maxDisplacementPx.toFixed(2)} px, heap ${sample.memory.jsHeapUsedMB.toFixed(0)} MB, footprint ${sample.memory.rendererFootprintMB?.toFixed(0)} MB, rss ${sample.memory.rendererRssMB?.toFixed(0)} MB, ${sample.counts.nodes}/${sample.counts.edges}${sample.validity.cardShownDuringPanZoom ? " CARD" : ""}${sample.validity.panned ? "" : " NOPAN"}${sample.validity.zoomed ? "" : " NOZOOM"} (${(sample.durationMs / 1000).toFixed(0)} s)`,
-              )
-            }
-            writeFileSync(progressFile, JSON.stringify({ samples, failures }, null, 1))
-          }
-        }
-      }
-    }
-  } finally {
-    await server.close()
-  }
+  const plan: Scenario[][] = []
+  for (let repeat = 1; repeat <= opts.repeats; repeat++)
+    plan.push(opts.throttles.flatMap((throttle) => scenarios.flatMap((sc) => opts.libs.map((lib) => ({ ...sc, lib, throttle })))))
+  const { samples, failures } = await measurePlan(plan, opts.dsf, progressFile)
 
   const mismatches = countMismatches(samples)
   if (mismatches.length) {
@@ -645,11 +726,21 @@ async function main() {
 
   mkdirSync(path.dirname(opts.out), { recursive: true })
   writeFileSync(`${opts.out}.json`, `${JSON.stringify(results, null, 1)}\n`)
-  writeFileSync(`${opts.out}.md`, renderReport(results, reportText(samples, opts, meta)))
+  writeFileSync(`${opts.out}.md`, renderReport(results, reportText(samples, opts, meta, results)))
   console.log(`wrote ${opts.out}.md and ${opts.out}.json${failures.length ? ` (${failures.length} failed attempts)` : ""}`)
 }
 
-function reportText(samples: FullSample[], opts: Options, meta: Record<string, unknown> & { machine: Record<string, unknown>; browser: { version: string } }) {
+/** Median zoom band [min, max] seen in the zoom windows at S and M, default settings. */
+function zoomBandOf(samples: FullSample[], lib: string): string {
+  const xs = samples.filter((s) => s.lib === lib && (s.dataset === "S" || s.dataset === "M") && s.tuned && !s.connect && s.validity.zoomRange)
+  if (!xs.length) return "n/a"
+  const lo = xs.map((s) => s.validity.zoomRange![0]).sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+  const hi = xs.map((s) => s.validity.zoomRange![1]).sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+  return `${lo.toFixed(2)}–${hi.toFixed(2)}`
+}
+
+function reportText(samples: FullSample[], opts: Options, meta: Record<string, unknown> & { machine: Record<string, unknown>; browser: { version: string } }, results: BenchResults) {
+  const zoomBand = (lib: string) => zoomBandOf(samples, lib)
   const vsync = samples.map((s) => s.vsyncMs).filter((v): v is number => v !== null)
   const refresh = vsync.length ? 1000 / (vsync.reduce((a, b) => a + b, 0) / vsync.length) : NaN
   const m = meta.machine
@@ -664,7 +755,7 @@ function reportText(samples: FullSample[], opts: Options, meta: Record<string, u
     "- **Build:** production-like bench build (`bench.html` + `vite.bench.config.ts`, mode `bench`: React production build, no StrictMode, bundled lazy chunks), served by Vite preview on 127.0.0.1. Not the dev server. The app build (`index.html`) contains no bench code (`bench/productionBuild.test.ts`).",
     `- **Scenarios:** both libraries × datasets S, M, L (cap ${CAP}), hub, parallel, labels with \`tuned=1\` and \`connect=0\`; plus M with \`connect=1\`. Production settings (\`tuned=0\`) for S and M as context. Each at 1× and with a 4× CPU throttle (CDP \`Emulation.setCPUThrottlingRate\`, set before navigation). ${opts.repeats} repeats per scenario, libraries interleaved within each repeat; tables show the median.`,
     "- **Each run:** fresh browser and context → load → `ready` → cold layout (`layoutMs().cold`: runToken change to two rAFs after layoutDone; animation off) → one `runLayout()` (warm) → rendered counts → Chrome trace (`disabled-by-default-devtools.timeline.frame`, `blink.user_timing`) of: 5 s pan (mouse drag from the grid point farthest from any node, Lissajous path, ±220×±130 px) → 5 s wheel zoom at the same point (direction flips every 10 events; per-event delta calibrated per library so 10 events ≈ ×1.6 zoom, keeping the zoom inside its limits) → 3 s drag of the node nearest the centre (two 100 px circles) → `addNodes(20)` displacement → forced GC → memory.",
-    "- **fps:** from trace frame timings only: Chrome `PipelineReporter` frames with state `STATE_PRESENTED_ALL` whose begin timestamp lies inside the interaction window (between `performance.mark` events), divided by the window length. p95 frame time = 95th percentile of intervals between consecutive presented frames. Pan+zoom fps = frames in both windows / both window lengths (the gates use it). Pointer moves are dispatched back to back as fast as the page acknowledges them (Cytoscape S pan reaches the display rate, so the harness is not the cap); wheel events go through CDP `Input.dispatchMouseEvent` with up to 3 in flight, because an awaited wheel is acknowledged only after ~2 frames and would cap zoom input at half the display rate. Input event counts per window are in the JSON (`inputEvents`).",
+    "- **fps:** from trace frame timings only: Chrome `PipelineReporter` frames with state `STATE_PRESENTED_ALL` whose begin timestamp lies inside the interaction window (between `performance.mark` events), divided by the window length. p95 frame time = 95th percentile of intervals between consecutive presented frames. Pan+zoom fps = frames in both windows / both window lengths (the gates use it); its p95 pools the frame intervals of both windows (fix round 1; the main-run pan+zoom p95 values were computed as the larger of the two windows' p95 before this fix and are kept as recorded, since traces are not stored; the control-run values use the pooled p95). Pointer moves are dispatched back to back as fast as the page acknowledges them (Cytoscape S pan reaches the display rate, so the harness is not the cap); wheel events go through CDP `Input.dispatchMouseEvent` with up to 3 in flight, because an awaited wheel is acknowledged only after ~2 frames and would cap zoom input at half the display rate. Input event counts per window are in the JSON (`inputEvents`).",
     "- **Selection/hover:** the selection is empty during the pan/zoom windows and the pointer stays on empty canvas; a MutationObserver flags any hover/selection card shown during them (see validity). The drag window necessarily hovers the dragged node, so its card is shown there; drag fps is reported but not used for a gate.",
     "- **Counts:** the runner fails the whole run if rendered node/edge counts (`visibleCounts()` nodes/edges, before `addNodes`) differ across libraries for any dataset and setting.",
     "- **Memory metric:** gate figure = physical footprint of the tab's renderer process (macOS `footprint -p <pid>`, `phys_footprint`, the metric behind Chrome Task Manager's \"Memory footprint\" on macOS), after a forced GC (CDP `HeapProfiler.collectGarbage`). The renderer pid comes from CDP `SystemInfo.getProcessInfo` (one page per browser; the largest renderer); it includes the React Flow layout worker and excludes the GPU and browser processes. Also reported: renderer resident set size (`ps -o rss`, includes shared mappings, so it is larger), CDP `Performance.getMetrics` `JSHeapUsedSize` (main-thread JS heap) and CDP `Memory.getDOMCounters` DOM nodes.",
@@ -672,7 +763,7 @@ function reportText(samples: FullSample[], opts: Options, meta: Record<string, u
     "- **Bundle:** gzip level 9 of minified production output. Gate figure: a production build of an entry importing only that implementation (`CytoscapeCanvas` or `ReactFlowCanvas`), React external, all emitted JS + CSS + the React Flow worker. Library-only builds and the app build's Vite manifest chunks are shown for context.",
   ].join("\n")
 
-  const flagged = samples.filter((s) => s.validity.cardShownDuringPanZoom || !s.validity.panned || !s.validity.zoomed)
+  const flagged = [...samples, ...((results.controls?.samples ?? []) as FullSample[])].filter((s) => s.validity.cardShownDuringPanZoom || !s.validity.panned || !s.validity.zoomed)
   const rfCompute = (t: number) => {
     const xs = samples.filter((s) => s.lib === "reactflow" && s.dataset === "M" && !s.connect && s.tuned && s.throttle === t).map((s) => s.layoutComputeMs ?? NaN)
     return xs.length ? xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)] : NaN
@@ -709,7 +800,7 @@ function reportText(samples: FullSample[], opts: Options, meta: Record<string, u
     "- Chrome auto-updates on this machine: development smoke runs used 158.0.8127.89; the version above is read when the report is written. Repeat 1 ran slower in most scenarios (see validity), possibly first-launch effects after the update and the build; medians absorb it but borderline values (React Flow S layout at 1×) straddle the gate across repeats.",
     "- `Emulation.setCPUThrottlingRate` slows the page's main thread; the validity section shows how much it slowed the worker-based layout, which affects how comparable the 4× layout times are.",
     "- Cytoscape renders pan/zoom frames from its layered texture cache (bitmaps of the node/edge layers, redrawn at full quality when motion stops); this is the library's normal behaviour and the frames do move every frame, but visual quality during motion is a Task 6 judgement.",
-    "- Label level of detail: both canvases hide labels below zoom 0.4 (`lod.labelZoomThreshold`). Each library fits the same graph to a different zoom (React Flow's layout spreads wider), so at fit Cytoscape typically draws labels while React Flow does not. Cytoscape therefore draws more per frame in these runs, not less.",
+    `- Label level of detail (corrected in fix round 1): both canvases hide labels below zoom 0.4 (\`lod.labelZoomThreshold\`), and each library fits the same graph to a different zoom. In the zoom window React Flow's zoom band (${zoomBand("reactflow")}) crosses 0.4 on every burst, so its labels toggle on and off throughout the window (a restyle each time), while Cytoscape's band (${zoomBand("cytoscape")}) stays above 0.4, so Cytoscape draws labels on every frame. The two libraries therefore did not draw comparable content with the default LOD; the \`lod=0\` control rows (labels always on, both libraries) are the like-for-like comparison.`,
     "- Cytoscape injects one `<style id=\"__________cytoscape_stylesheet\">` (`.__________cytoscape_container { position: relative; }`) on mount; without `'unsafe-inline'` it is blocked. The canvas still renders and lays out because the adapter's container is already positioned. A pre-existing element with that id (e.g. a same-origin `<link id=\"__________cytoscape_stylesheet\">`) would stop the injection.",
     "- Fonts: the app's Vite build inlines one small woff2 subset as a `data:` URI, which the §4.9 `font-src 'self'` blocks (seen in the first CSP smoke run, identical for both libraries). The bench build sets `assetsInlineLimit` to emit fonts as files so the CSP results isolate library behaviour; the app build still needs the same fix (not changed here).",
     "- Cytoscape draws to canvas, so its DOM counts are not comparable with React Flow's (which culls off-screen nodes above 150 nodes).",

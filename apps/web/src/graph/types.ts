@@ -102,8 +102,12 @@ export interface GraphCanvasProps {
   }
   /** Visual emphasis only; never changes elements or layout. */
   overlays?: GraphOverlays
-  /** Level of detail: hide labels below a zoom level; render at most `maxVisible` nodes (in element order). */
-  lod?: { labelZoomThreshold: number; maxVisible: number }
+  /**
+   * Level of detail: hide labels below a zoom level; render at most `maxVisible` nodes (in element order).
+   * `cullOffscreen` (M1.1 spike control): force viewport culling on or off where the library supports it;
+   * undefined keeps the implementation default.
+   */
+  lod?: { labelZoomThreshold: number; maxVisible: number; cullOffscreen?: boolean }
   on: GraphCanvasCallbacks
 }
 

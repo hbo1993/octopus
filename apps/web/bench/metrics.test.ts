@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { fpsFromTrace, gateTable, median, percentile, type BenchResults, type ScenarioSummary, type TraceEvent } from "./metrics.ts"
+import { budgetTable, countMismatches, fpsFromTrace, fpsFromWindows, hardGateTable, median, percentile, type BenchResults, type RunSample, type ScenarioSummary, type TraceEvent } from "./metrics.ts"
 
 /** A presented frame as Chrome's PipelineReporter reports it (async begin event). */
 function frame(tsUs: number, seq: number, state = "STATE_PRESENTED_ALL"): TraceEvent {
@@ -79,32 +79,105 @@ function summary(lib: string, dataset: string, throttle: number, fps: number, ex
   }
 }
 
-describe("gateTable", () => {
+function results(): BenchResults {
+  const scenarios: ScenarioSummary[] = []
+  for (const throttle of [1, 4]) {
+    for (const dataset of ["S", "M", "L"]) {
+      scenarios.push(summary("cytoscape", dataset, throttle, 100))
+      // React Flow misses the M gate (≥ 50 fps) at 1× and S layout budget.
+      scenarios.push(summary("reactflow", dataset, throttle, dataset === "M" ? 31.5 : 100, dataset === "S" ? { layoutColdMs: 600 } : {}))
+    }
+  }
+  return {
+    scenarios,
+    production: [],
+    csp: [
+      { lib: "cytoscape", mode: "inline", violations: [], ready: true, rendered: true, laidOut: true, layoutCompute: "n/a", errors: [] },
+      { lib: "reactflow", mode: "inline", violations: [], ready: true, rendered: true, laidOut: true, layoutCompute: "worker", errors: [] },
+    ],
+    bundle: { perLibrary: { cytoscape: { gzKB: 150, files: [] }, reactflow: { gzKB: 120, files: [] } }, appManifest: [], libraryOnly: {} },
+  }
+}
+
+const cellsOf = (md: string, prefix: string) =>
+  md
+    .split("\n")
+    .find((l) => l.startsWith(prefix))!
+    .split("|")
+    .map((c) => c.trim())
+
+describe("hardGateTable / budgetTable", () => {
   it("table renders gate failures as FAIL", () => {
-    const scenarios: ScenarioSummary[] = []
-    for (const throttle of [1, 4]) {
-      for (const dataset of ["S", "M", "L"]) {
-        scenarios.push(summary("cytoscape", dataset, throttle, 100))
-        // React Flow misses the M gate (≥ 50 fps) at 4×.
-        scenarios.push(summary("reactflow", dataset, throttle, dataset === "M" && throttle === 4 ? 31.5 : 100))
-      }
-    }
-    const results: BenchResults = {
-      scenarios,
-      production: [],
-      csp: [
-        { lib: "cytoscape", mode: "inline", violations: [], ready: true, rendered: true, laidOut: true, layoutCompute: "n/a", errors: [] },
-        { lib: "reactflow", mode: "inline", violations: [], ready: true, rendered: true, laidOut: true, layoutCompute: "worker", errors: [] },
-      ],
-      bundle: { perLibrary: { cytoscape: { gzKB: 150, files: [] }, reactflow: { gzKB: 120, files: [] } }, appManifest: [], libraryOnly: {} },
-    }
-    const md = gateTable(results)
-    const row = md.split("\n").find((l) => l.startsWith("| Pan/zoom fps at 1k visible elements (M)"))!
-    expect(row).toBeDefined()
-    const cells = row.split("|").map((c) => c.trim())
-    // | criterion | gate | cy 1× | cy 4× | rf 1× | rf 4× |
+    const md = hardGateTable(results(), 1)
+    // | criterion | gate | Cytoscape | React Flow (adapter default) |
+    const cells = cellsOf(md, "| Pan/zoom fps at 1k visible elements (M)")
     expect(cells[3]).toMatch(/^PASS/)
-    expect(cells[6]).toMatch(/^FAIL \(31\.5 fps\)/)
-    expect(md).toContain("FAIL")
+    expect(cells[4]).toMatch(/^FAIL \(31\.5 fps/)
+  })
+
+  it("budgets read within/over budget, never PASS/FAIL, and hard gates exclude budget rows", () => {
+    const gates = hardGateTable(results(), 1)
+    expect(gates).not.toContain("Initial layout")
+    expect(gates).not.toContain("Bundle size")
+    const budgets = budgetTable(results(), 1)
+    const layout = cellsOf(budgets, "| Initial layout time S / M")
+    expect(layout[4]).toMatch(/^within budget/)
+    expect(layout[5]).toMatch(/^over budget \(0\.60 s/)
+    expect(budgets).not.toMatch(/PASS|FAIL/)
+  })
+
+  it("adds the best React Flow control column, chosen by 1× M fps", () => {
+    const r = results()
+    r.controls = {
+      meta: {},
+      scenarios: [
+        { ...summary("reactflow", "M", 1, 40), cull: true },
+        { ...summary("reactflow", "M", 1, 70), cull: false },
+        { ...summary("reactflow", "S", 1, 90), cull: false },
+      ],
+    }
+    const md = hardGateTable(r, 1)
+    expect(md).toContain("React Flow (best control: cull=0)")
+    expect(cellsOf(md, "| Pan/zoom fps at 1k visible elements (M)")[5]).toMatch(/^PASS \(70\.0 fps/)
+  })
+})
+
+function sample(lib: string, dataset: string, nodes: number, edges: number, extra: Partial<RunSample> = {}): RunSample {
+  const s = summary(lib, dataset, 1, 100)
+  return { ...s, repeat: 1, counts: { nodes, edges }, validity: { cardShownDuringPanZoom: false, panned: true, zoomed: true, zoomRange: null }, ...extra }
+}
+
+describe("countMismatches", () => {
+  it("passes when both libraries render the same counts per dataset and settings", () => {
+    expect(countMismatches([sample("cytoscape", "S", 273, 673), sample("reactflow", "S", 273, 673), sample("cytoscape", "M", 910, 2410), sample("reactflow", "M", 910, 2410)])).toEqual([])
+  })
+
+  it("reports a dataset whose rendered counts differ across libraries", () => {
+    const out = countMismatches([sample("cytoscape", "S", 273, 673), sample("reactflow", "S", 300, 673)])
+    expect(out).toHaveLength(1)
+    expect(out[0]).toContain("S|connect=0|tuned=1")
+  })
+
+  it("compares control settings separately (a cull=0 run is not compared with a default run)", () => {
+    expect(countMismatches([sample("reactflow", "S", 273, 673, { cull: false }), sample("cytoscape", "S", 270, 673)])).toEqual([])
+  })
+})
+
+describe("fpsFromWindows", () => {
+  it("pools frames and intervals over windows and never counts the gap between them", () => {
+    const events: TraceEvent[] = []
+    let seq = 0
+    // Window A: 0..1 s at 100 fps (10 ms); window B: 2..3 s at 50 fps (20 ms). Gap frames are ignored.
+    for (let t = 0; t < 1_000_000; t += 10_000) events.push(frame(t, seq++))
+    for (let t = 1_000_000; t < 2_000_000; t += 5_000) events.push(frame(t, seq++))
+    for (let t = 2_000_000; t < 3_000_000; t += 20_000) events.push(frame(t, seq++))
+    const r = fpsFromWindows(events, [
+      { startUs: 0, endUs: 1_000_000 },
+      { startUs: 2_000_000, endUs: 3_000_000 },
+    ])
+    expect(r.frames).toBe(150)
+    expect(r.fps).toBeCloseTo(75, 5)
+    // Pooled intervals: 99 × 10 ms and 49 × 20 ms -> p95 is 20 ms; the 1 s gap is not an interval.
+    expect(r.p95FrameMs).toBeCloseTo(20, 5)
   })
 })

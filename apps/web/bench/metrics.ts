@@ -66,6 +66,25 @@ export function fpsFromTrace(events: TraceEvent[], window: { startUs: number; en
   return { fps: inside.length / seconds, p95FrameMs: intervals.length ? percentile(intervals, 95) : seconds * 1000, frames: inside.length }
 }
 
+/**
+ * fps and p95 over several interaction windows together: frames in all windows / total window time; p95 over
+ * the pooled frame intervals (intervals are taken inside each window only, never across the gap between them).
+ */
+export function fpsFromWindows(events: TraceEvent[], windows: { startUs: number; endUs: number }[]): FrameStats {
+  const times = presentedFrameTimes(events)
+  let frames = 0
+  let seconds = 0
+  const intervals: number[] = []
+  for (const w of windows) {
+    const inside = times.filter((t) => t >= w.startUs && t < w.endUs)
+    frames += inside.length
+    seconds += (w.endUs - w.startUs) / 1e6
+    for (let i = 1; i < inside.length; i++) intervals.push((inside[i] - inside[i - 1]) / 1000)
+  }
+  if (!frames || seconds <= 0) return { fps: 0, p95FrameMs: 0, frames: 0 }
+  return { fps: frames / seconds, p95FrameMs: intervals.length ? percentile(intervals, 95) : seconds * 1000, frames }
+}
+
 /** Median interval (ms) between BeginFrame events: the display refresh the renderer was driven at. */
 export function vsyncIntervalMs(events: TraceEvent[]): number | null {
   const ts = events
@@ -113,7 +132,15 @@ export interface MemorySample {
   jsEventListeners: number | null
 }
 
-export interface RunSample {
+/** Control-run settings (fix round 1): absent = the adapter/bench default. */
+export interface ControlSettings {
+  /** &cull=0|1: React Flow viewport culling forced off/on. */
+  cull?: boolean
+  /** &lod=<n>: label zoom threshold (0 = labels always on). */
+  lod?: number
+}
+
+export interface RunSample extends ControlSettings {
   lib: string
   dataset: string
   throttle: number
@@ -132,10 +159,12 @@ export interface RunSample {
   vsyncMs: number | null
   maxDisplacementPx: number
   memory: MemorySample
+  /** Same metrics right after `ready` (after the cold layout, before any interaction), forced GC first. */
+  memoryAtReady?: MemorySample
   validity: { cardShownDuringPanZoom: boolean; panned: boolean; zoomed: boolean; zoomRange: [number, number] | null }
 }
 
-export interface ScenarioSummary {
+export interface ScenarioSummary extends ControlSettings {
   lib: string
   dataset: string
   throttle: number
@@ -155,6 +184,7 @@ export interface ScenarioSummary {
   /** Largest displacement over the repeats (a gate uses the worst run, not the median). */
   maxDisplacementPx: number
   memory: MemorySample
+  memoryAtReady?: MemorySample
 }
 
 export interface CspResult {
@@ -184,8 +214,16 @@ export interface BundleResult {
   libraryOnly: Record<string, { gzKB: number; packages: string[] }>
 }
 
+export interface ControlRun {
+  meta: Record<string, unknown>
+  scenarios: ScenarioSummary[]
+  samples?: RunSample[]
+}
+
 export interface BenchResults {
   meta?: Record<string, unknown>
+  /** Fix-round control runs (culling, label LOD, memory baseline), measured separately and merged. */
+  controls?: ControlRun
   scenarios: ScenarioSummary[]
   production: ScenarioSummary[]
   csp: CspResult[]
@@ -199,8 +237,19 @@ const medianOrNull = (xs: (number | null)[]): number | null => {
   return v.length ? median(v) : null
 }
 
-export const scenarioKey = (s: { lib: string; dataset: string; throttle: number; connect: boolean; tuned: boolean }) =>
-  `${s.lib}|${s.dataset}|${s.throttle}x|connect=${s.connect ? 1 : 0}|tuned=${s.tuned ? 1 : 0}`
+const controlSuffix = (s: ControlSettings) => `${s.cull === undefined ? "" : `|cull=${s.cull ? 1 : 0}`}${s.lod === undefined ? "" : `|lod=${s.lod}`}`
+
+export const scenarioKey = (s: { lib: string; dataset: string; throttle: number; connect: boolean; tuned: boolean } & ControlSettings) =>
+  `${s.lib}|${s.dataset}|${s.throttle}x|connect=${s.connect ? 1 : 0}|tuned=${s.tuned ? 1 : 0}${controlSuffix(s)}`
+
+const memoryMedian = (xs: MemorySample[]): MemorySample => ({
+  jsHeapUsedMB: median(xs.map((m) => m.jsHeapUsedMB)),
+  jsHeapTotalMB: median(xs.map((m) => m.jsHeapTotalMB)),
+  rendererFootprintMB: medianOrNull(xs.map((m) => m.rendererFootprintMB)),
+  rendererRssMB: medianOrNull(xs.map((m) => m.rendererRssMB)),
+  domNodes: medianOrNull(xs.map((m) => m.domNodes)),
+  jsEventListeners: medianOrNull(xs.map((m) => m.jsEventListeners)),
+})
 
 /** Median of each metric over the repeats of one scenario (the displacement keeps the worst run). */
 export function summarize(samples: RunSample[]): ScenarioSummary[] {
@@ -214,6 +263,8 @@ export function summarize(samples: RunSample[]): ScenarioSummary[] {
       throttle: first.throttle,
       connect: first.connect,
       tuned: first.tuned,
+      ...(first.cull === undefined ? {} : { cull: first.cull }),
+      ...(first.lod === undefined ? {} : { lod: first.lod }),
       runs: g.length,
       counts: first.counts,
       layoutColdMs: median(g.map((s) => s.layoutColdMs)),
@@ -226,14 +277,8 @@ export function summarize(samples: RunSample[]): ScenarioSummary[] {
       drag: medianStats(g.map((s) => s.drag)),
       vsyncMs: medianOrNull(g.map((s) => s.vsyncMs)),
       maxDisplacementPx: Math.max(...g.map((s) => s.maxDisplacementPx)),
-      memory: {
-        jsHeapUsedMB: median(g.map((s) => s.memory.jsHeapUsedMB)),
-        jsHeapTotalMB: median(g.map((s) => s.memory.jsHeapTotalMB)),
-        rendererFootprintMB: medianOrNull(g.map((s) => s.memory.rendererFootprintMB)),
-        rendererRssMB: medianOrNull(g.map((s) => s.memory.rendererRssMB)),
-        domNodes: medianOrNull(g.map((s) => s.memory.domNodes)),
-        jsEventListeners: medianOrNull(g.map((s) => s.memory.jsEventListeners)),
-      },
+      memory: memoryMedian(g.map((s) => s.memory)),
+      ...(g.every((s) => s.memoryAtReady) ? { memoryAtReady: memoryMedian(g.map((s) => s.memoryAtReady!)) } : {}),
     }
   })
 }
@@ -245,7 +290,7 @@ export function summarize(samples: RunSample[]): ScenarioSummary[] {
 export function countMismatches(samples: RunSample[]): string[] {
   const byScenario = new Map<string, Map<string, string>>()
   for (const s of samples) {
-    const key = `${s.dataset}|connect=${s.connect ? 1 : 0}|tuned=${s.tuned ? 1 : 0}`
+    const key = `${s.dataset}|connect=${s.connect ? 1 : 0}|tuned=${s.tuned ? 1 : 0}${controlSuffix(s)}`
     const m = byScenario.get(key) ?? new Map<string, string>()
     m.set(`${s.lib} ${s.throttle}x #${s.repeat}`, `${s.counts.nodes}/${s.counts.edges}`)
     byScenario.set(key, m)
@@ -284,51 +329,99 @@ function cspCell(results: BenchResults, lib: string): string {
   return verdict(works(inline), `${inline.violations.length} violations, ${inline.rendered && inline.laidOut ? "renders and lays out" : "does not render"}${lib === "reactflow" ? `, layout ${inline.layoutCompute}` : ""}${strictText}`)
 }
 
-function maxDisplacement(results: BenchResults, lib: string, throttle: number): number | null {
-  const xs = results.scenarios.filter((s) => s.lib === lib && s.throttle === throttle && s.tuned).map((s) => s.maxDisplacementPx)
-  return xs.length ? Math.max(...xs) : null
+/** Control scenarios (fix round 1) by settings; `cull`/`lod` undefined = default. */
+function findControl(results: BenchResults, lib: string, dataset: string, throttle: number, settings: ControlSettings): ScenarioSummary | undefined {
+  return results.controls?.scenarios.find((s) => s.lib === lib && s.dataset === dataset && s.throttle === throttle && !s.connect && s.tuned && s.cull === settings.cull && s.lod === settings.lod)
 }
 
-/** UI_DESIGN §5 gate table: PASS/FAIL with the measured value, per library and throttle. */
-export function gateTable(results: BenchResults): string {
-  const header = `| Criterion | Gate (must pass) | ${LIBS.flatMap((l) => THROTTLES.map((t) => `${LIB_LABEL[l]} ${t}×`)).join(" | ")} |`
-  const sep = `|${"---|".repeat(2 + LIBS.length * THROTTLES.length)}`
-  const row = (criterion: string, gate: string, cell: (lib: string, throttle: number) => string) =>
-    `| ${criterion} | ${gate} | ${LIBS.flatMap((l) => THROTTLES.map((t) => cell(l, t))).join(" | ")} |`
-  const fpsCell = (dataset: string, gate: number) => (lib: string, t: number) => {
-    const s = find(results, lib, dataset, t)
-    return s ? verdict(s.panZoom.fps >= gate, `${f1(s.panZoom.fps)} fps`) : "n/a (not run)"
+/**
+ * The best React Flow adapter setting from the control runs: the culling choice with the higher 1× pan/zoom fps
+ * at M (default label LOD). No incumbent advantage: this column, not the default, is the React Flow candidate.
+ */
+export function bestReactFlowCull(results: BenchResults): boolean | undefined {
+  const options = [false, true]
+    .map((cull) => ({ cull, s: findControl(results, "reactflow", "M", 1, { cull }) }))
+    .filter((o): o is { cull: boolean; s: ScenarioSummary } => o.s !== undefined)
+  if (!options.length) return undefined
+  return options.sort((a, b) => b.s.panZoom.fps - a.s.panZoom.fps)[0].cull
+}
+
+type Column = { label: string; lib: string; get: (dataset: string, throttle: number) => ScenarioSummary | undefined; memory: () => ScenarioSummary | undefined; source: string }
+
+function columns(results: BenchResults): Column[] {
+  const best = bestReactFlowCull(results)
+  const cols: Column[] = LIBS.map((lib) => ({
+    label: `${LIB_LABEL[lib]}${lib === "reactflow" ? " (adapter default)" : ""}`,
+    lib,
+    get: (d: string, t: number) => find(results, lib, d, t),
+    // Memory: the control run's L sample has both the at-ready and the post-interaction figure.
+    memory: () => findControl(results, lib, "L", 1, {}) ?? find(results, lib, "L", 1),
+    source: "main run",
+  }))
+  if (best !== undefined) {
+    cols.push({
+      label: `React Flow (best control: cull=${best ? 1 : 0})`,
+      lib: "reactflow",
+      get: (d: string, t: number) => findControl(results, "reactflow", d, t, { cull: best }),
+      // Above 150 nodes the default culls, so cull=1 at L is the default L run.
+      memory: () => findControl(results, "reactflow", "L", 1, { cull: best }) ?? (best ? findControl(results, "reactflow", "L", 1, {}) : undefined),
+      source: "control run",
+    })
   }
-  const lines = [
-    header,
-    sep,
-    row("Pan/zoom fps at 1k visible elements (M)", "≥ 50 fps", fpsCell("M", GATES.fpsM)),
-    row("Pan/zoom fps at 300 visible elements (S)", "≥ 60 fps", fpsCell("S", GATES.fpsS)),
-    row("Works under the §4.9 CSP (no `unsafe-eval`)", "Yes", (lib, t) => (t === 1 ? cspCell(results, lib) : "same run (CSP is functional, run at 1×)")),
-    row("Initial layout time S / M", "≤ 0.5 s / ≤ 2 s", (lib, t) => {
-      const s = find(results, lib, "S", t)
-      const m = find(results, lib, "M", t)
-      if (!s || !m) return "n/a (not run)"
-      return verdict(s.layoutColdMs <= GATES.layoutSMs && m.layoutColdMs <= GATES.layoutMMs, `${(s.layoutColdMs / 1000).toFixed(2)} s / ${(m.layoutColdMs / 1000).toFixed(2)} s`)
-    }),
-    row("Incremental add: displacement of existing nodes", "0 px", (lib, t) => {
-      const d = maxDisplacement(results, lib, t)
-      return d === null ? "n/a (not run)" : verdict(d < GATES.displacementPx, `max ${d.toFixed(2)} px`)
-    }),
-    row("Keyboard navigation and a11y overlay feasibility", "Feasible", () => "Task 6 (not measured)"),
-    row("Bundle size added (gz)", "≤ 200 KB lazy chunk", (lib) => {
-      const b = results.bundle.perLibrary[lib]
-      return b ? verdict(b.gzKB <= GATES.bundleKB, `${f1(b.gzKB)} KB`) : "n/a"
-    }),
-    row("Memory at L (render cap 1,500)", "≤ 300 MB tab", (lib, t) => {
-      const s = find(results, lib, "L", t)
-      if (!s) return "n/a (not run)"
-      const fp = s.memory.rendererFootprintMB
-      return verdict(fp === null ? null : fp <= GATES.memoryMB, `footprint ${f0(fp)} MB; RSS ${f0(s.memory.rendererRssMB)} MB; JS heap ${f0(s.memory.jsHeapUsedMB)} MB`)
-    }),
-  ]
+  return cols
+}
+
+const budget = (within: boolean | null, value: string) => (within === null ? `n/a (${value})` : `${within ? "within budget" : "over budget"} (${value})`)
+
+/**
+ * Hard gates (UI_DESIGN §5), PASS/FAIL. Decided at 1×; at 4× the same rows are additional information only.
+ */
+export function hardGateTable(results: BenchResults, throttle = 1): string {
+  const cols = columns(results)
+  const lines = [`| Hard gate | Gate (must pass) | ${cols.map((c) => c.label).join(" | ")} |`, `|---|---|${cols.map(() => "---|").join("")}`]
+  const row = (criterion: string, gate: string, cell: (c: Column) => string) => lines.push(`| ${criterion} | ${gate} | ${cols.map(cell).join(" | ")} |`)
+  const fps = (dataset: string, gate: number) => (c: Column) => {
+    const s = c.get(dataset, throttle)
+    return s ? verdict(s.panZoom.fps >= gate, `${f1(s.panZoom.fps)} fps, p95 ${f1(s.panZoom.p95FrameMs)} ms`) : "n/a (not run)"
+  }
+  row("Pan/zoom fps at 1k visible elements (M)", "≥ 50 fps", fps("M", GATES.fpsM))
+  row("Pan/zoom fps at 300 visible elements (S)", "≥ 60 fps", fps("S", GATES.fpsS))
+  row("Works under the §4.9 CSP (no `unsafe-eval`)", "Yes", (c) => (c.source === "control run" ? "same as adapter default (culling does not affect CSP)" : cspCell(results, c.lib)))
+  row("Incremental add: displacement of existing nodes", "0 px", (c) => {
+    const xs = ["S", "M", "L", "hub", "parallel", "labels"].map((d) => c.get(d, throttle)?.maxDisplacementPx).filter((x): x is number => x !== undefined)
+    return xs.length ? verdict(Math.max(...xs) < GATES.displacementPx, `max ${Math.max(...xs).toFixed(2)} px over ${xs.length} datasets`) : "n/a (not run)"
+  })
+  row("Keyboard navigation and a11y overlay feasibility", "Feasible", () => "Task 6 (not measured)")
   return lines.join("\n")
 }
+
+/** Weighted criteria that carry a budget (UI_DESIGN §5): within/over budget, never PASS/FAIL. */
+export function budgetTable(results: BenchResults, throttle = 1): string {
+  const cols = columns(results)
+  const lines = [`| Weighted criterion with budget | Budget | Weight | ${cols.map((c) => c.label).join(" | ")} |`, `|---|---|---|${cols.map(() => "---|").join("")}`]
+  const row = (criterion: string, b: string, w: number, cell: (c: Column) => string) => lines.push(`| ${criterion} | ${b} | ${w} | ${cols.map(cell).join(" | ")} |`)
+  row("Initial layout time S / M", "≤ 0.5 s / ≤ 2 s", 15, (c) => {
+    const s = c.get("S", throttle)
+    const m = c.get("M", throttle)
+    return s && m ? budget(s.layoutColdMs <= GATES.layoutSMs && m.layoutColdMs <= GATES.layoutMMs, `${(s.layoutColdMs / 1000).toFixed(2)} s / ${(m.layoutColdMs / 1000).toFixed(2)} s`) : "n/a (not run)"
+  })
+  row("Bundle size added (gz)", "≤ 200 KB lazy chunk", 5, (c) => {
+    const b = results.bundle.perLibrary[c.lib]
+    return b ? budget(b.gzKB <= GATES.bundleKB, `${f1(b.gzKB)} KB`) : "n/a"
+  })
+  row("Memory at L (render cap 1,500), renderer footprint", "≤ 300 MB tab", 5, (c) => {
+    if (throttle !== 1) return "measured at 1× only"
+    const s = c.memory()
+    if (!s) return "n/a (not run)"
+    const after = s.memory.rendererFootprintMB
+    const ready = s.memoryAtReady?.rendererFootprintMB
+    return budget(after === null ? null : after <= GATES.memoryMB, `after interaction ${f0(after)} MB${ready === undefined ? "" : `; at ready ${f0(ready)} MB`}`)
+  })
+  return lines.join("\n")
+}
+
+/** Back-compat name: the 1× hard gates. */
+export const gateTable = (results: BenchResults) => hardGateTable(results, 1)
 
 /** UI_DESIGN §5 weighted criteria with the measured values (no scores: scoring is Task 6). */
 export function weightedTable(results: BenchResults): string {
@@ -366,6 +459,34 @@ function detailTable(rows: ScenarioSummary[]): string {
   for (const s of sorted) {
     lines.push(
       `| ${LIB_LABEL[s.lib] ?? s.lib} | ${s.dataset}${s.connect ? " (connect=1)" : ""} | ${s.throttle}× | ${s.counts.nodes} / ${s.counts.edges} | ${s.counts.domNodes ?? "canvas"} / ${s.counts.domEdges ?? "canvas"} | ${f0(s.layoutColdMs)} ms (${f0(s.layoutComputeMs)}) | ${f0(s.layoutWarmMs)} ms | ${s.layoutCompute} | ${f1(s.panZoom.fps)} (${f1(s.panZoom.p95FrameMs)}) | ${f1(s.pan.fps)} | ${f1(s.zoom.fps)} | ${f1(s.drag.fps)} | ${s.maxDisplacementPx.toFixed(2)} | ${f1(s.memory.jsHeapUsedMB)} | ${f0(s.memory.rendererFootprintMB)} | ${f0(s.memory.rendererRssMB)} | ${f0(s.memory.domNodes)} |`,
+    )
+  }
+  return lines.join("\n")
+}
+
+const settingsLabel = (s: ControlSettings) => `cull=${s.cull === undefined ? "default" : s.cull ? 1 : 0}, lod=${s.lod === undefined ? "0.4 (default)" : s.lod}`
+
+/** Control-run fps rows (fix round 1). */
+export function controlFpsTable(results: BenchResults): string {
+  const rows = (results.controls?.scenarios ?? []).filter((s) => s.dataset !== "L")
+  const lines = ["| Library | Settings | Dataset | Throttle | Pan+zoom fps (p95 ms) | Pan fps | Zoom fps | Layout cold | Runs |", "|---|---|---|---|---|---|---|---|---|"]
+  const sorted = [...rows].sort((a, b) => a.lib.localeCompare(b.lib) || settingsLabel(a).localeCompare(settingsLabel(b)) || a.dataset.localeCompare(b.dataset) || a.throttle - b.throttle)
+  for (const s of sorted)
+    lines.push(`| ${LIB_LABEL[s.lib]} | ${settingsLabel(s)} | ${s.dataset} | ${s.throttle}× | ${f1(s.panZoom.fps)} (${f1(s.panZoom.p95FrameMs)}) | ${f1(s.pan.fps)} | ${f1(s.zoom.fps)} | ${f0(s.layoutColdMs)} ms | ${s.runs} |`)
+  return lines.join("\n")
+}
+
+/** Memory at ready vs after interaction, L cap 1500, 1× (fix round 1). */
+export function controlMemoryTable(results: BenchResults): string {
+  const rows = (results.controls?.scenarios ?? []).filter((s) => s.dataset === "L")
+  const lines = [
+    "| Library | Settings | Footprint at ready | Footprint after interaction | JS heap at ready | JS heap after | DOM nodes at ready / after | RSS at ready / after |",
+    "|---|---|---|---|---|---|---|---|",
+  ]
+  for (const s of rows) {
+    const r = s.memoryAtReady
+    lines.push(
+      `| ${LIB_LABEL[s.lib]} | ${settingsLabel(s)} | ${f0(r?.rendererFootprintMB)} MB | ${f0(s.memory.rendererFootprintMB)} MB | ${f1(r?.jsHeapUsedMB)} MB | ${f1(s.memory.jsHeapUsedMB)} MB | ${f0(r?.domNodes)} / ${f0(s.memory.domNodes)} | ${f0(r?.rendererRssMB)} / ${f0(s.memory.rendererRssMB)} MB |`,
     )
   }
   return lines.join("\n")
@@ -410,16 +531,44 @@ export function renderReport(results: BenchResults, extra: { machine: string; me
     "",
     extra.method,
     "",
-    "## Gates (UI_DESIGN §5), tuned settings (decision basis)",
+    "## Hard gates (UI_DESIGN §5), decided at 1×",
     "",
-    "Medians of 3 runs per scenario. The displacement gate uses the worst run over all datasets.",
+    "PASS/FAIL. Tuned settings (`tuned=1`), medians of 3 runs. The displacement gate uses the worst run over all datasets. The React Flow \"best control\" column is the culling setting with the higher 1× M fps in the control run (see Control runs); there is no incumbent advantage, so that column is the React Flow candidate.",
     "",
-    gateTable(results),
+    hardGateTable(results, 1),
+    "",
+    "## Weighted criteria with budgets, 1×",
+    "",
+    "Within/over budget, not PASS/FAIL: these rows carry weight in the decision rule. Memory comes from the control run's L samples (both at-ready and post-interaction footprints measured there).",
+    "",
+    budgetTable(results, 1),
+    "",
+    "## Additional: 4× CPU throttle (not gating)",
+    "",
+    "UI_DESIGN §5 calls the 4× run additional. Shown for context; it does not decide a gate or budget.",
+    "",
+    hardGateTable(results, 4),
+    "",
+    budgetTable(results, 4),
     "",
     "## Weighted criteria: measured values (not scored)",
     "",
     weightedTable(results),
     "",
+    ...(results.controls
+      ? [
+          "## Control runs (fix round 1): culling, label LOD, memory baseline",
+          "",
+          String(results.controls.meta.description ?? ""),
+          "",
+          controlFpsTable(results),
+          "",
+          "Memory, L (cap 1,500), 1×, medians of 3:",
+          "",
+          controlMemoryTable(results),
+          "",
+        ]
+      : []),
     "## All scenarios, tuned settings (`tuned=1`, medians of 3)",
     "",
     detailTable(results.scenarios),

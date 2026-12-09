@@ -17,6 +17,8 @@ export interface BenchParams {
   tuned: boolean
   /** &ontology=strict: drop any-to-any relationship types, so invalid connect targets exist (and dim). */
   ontology: "default" | "strict"
+  /** &cull=0|1: force React Flow viewport culling off/on (M1.1 control run); absent = adapter default (cull above 150 nodes). */
+  cull?: boolean
 }
 
 export function parseBenchSearch(search: string): BenchParams {
@@ -35,6 +37,7 @@ export function parseBenchSearch(search: string): BenchParams {
     connect: q.get("connect") === "1",
     tuned: q.get("tuned") === "1",
     ontology: q.get("ontology") === "strict" ? "strict" : "default",
+    ...(q.get("cull") === "0" ? { cull: false } : q.get("cull") === "1" ? { cull: true } : {}),
   }
 }
 
