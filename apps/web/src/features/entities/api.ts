@@ -1,0 +1,142 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { api, unwrap } from "@/api/client"
+import { isApiError } from "@/api/problem"
+import type { Node, NodeCreate, NodeUpdate } from "@/api/types"
+import { ifMatch } from "@/features/ontology/api"
+import { workspaceKeys } from "@/features/workspaces/api"
+
+export interface EntityFilters {
+  type: string | null
+  q: string
+  includeArchived: boolean
+}
+
+export const PAGE_SIZE = 50
+
+/** All under ["w", workspaceId, ...] so switching workspaces drops them. */
+export const entityKeys = {
+  all: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "nodes"] as const,
+  list: (workspaceId: string, filters: EntityFilters) => [...entityKeys.all(workspaceId), "list", filters] as const,
+  detail: (workspaceId: string, nodeId: string) => [...entityKeys.all(workspaceId), "detail", nodeId] as const,
+}
+
+export function useNodes(workspaceId: string, filters: EntityFilters) {
+  return useInfiniteQuery({
+    queryKey: entityKeys.list(workspaceId, filters),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/nodes", {
+          params: {
+            path: { workspace_id: workspaceId },
+            query: {
+              ...(filters.type ? { type: filters.type } : {}),
+              ...(filters.q.trim() ? { q: filters.q.trim() } : {}),
+              ...(filters.includeArchived ? { include_archived: true } : {}),
+              limit: PAGE_SIZE,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ),
+    getNextPageParam: (last) => last.next_cursor,
+  })
+}
+
+export function useNode(workspaceId: string, nodeId: string) {
+  return useQuery({
+    queryKey: entityKeys.detail(workspaceId, nodeId),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/nodes/{node_id}", {
+          params: { path: { workspace_id: workspaceId, node_id: nodeId } },
+        }),
+      ),
+    staleTime: 15_000,
+    retry: (count, error) => !isApiError(error) && count < 1,
+  })
+}
+
+function useAfterWrite(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return (node?: Node) => {
+    if (node) queryClient.setQueryData(entityKeys.detail(workspaceId, node.id), node)
+    void queryClient.invalidateQueries({ queryKey: [...entityKeys.all(workspaceId), "list"] })
+    void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
+  }
+}
+
+export function useCreateNode(workspaceId: string) {
+  const after = useAfterWrite(workspaceId)
+  return useMutation({
+    mutationFn: (body: NodeCreate) =>
+      unwrap(api.POST("/api/v1/workspaces/{workspace_id}/nodes", { params: { path: { workspace_id: workspaceId } }, body })),
+    onSuccess: after,
+  })
+}
+
+export function useUpdateNode(workspaceId: string) {
+  const after = useAfterWrite(workspaceId)
+  return useMutation({
+    mutationFn: ({ node, body }: { node: Pick<Node, "id" | "version">; body: NodeUpdate }) =>
+      unwrap(
+        api.PATCH("/api/v1/workspaces/{workspace_id}/nodes/{node_id}", {
+          params: { path: { workspace_id: workspaceId, node_id: node.id } },
+          headers: ifMatch(node.version),
+          body,
+        }),
+      ),
+    onSuccess: after,
+  })
+}
+
+export function useSetNodeArchived(workspaceId: string) {
+  const after = useAfterWrite(workspaceId)
+  return useMutation({
+    mutationFn: ({ node, archive }: { node: Pick<Node, "id" | "version">; archive: boolean }) => {
+      const params = { path: { workspace_id: workspaceId, node_id: node.id } }
+      const headers = ifMatch(node.version)
+      return unwrap(
+        archive
+          ? api.POST("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/archive", { params, headers })
+          : api.POST("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/restore", { params, headers }),
+      )
+    },
+    onSuccess: after,
+  })
+}
+
+export interface MappedFieldErrors {
+  displayName?: string
+  properties: Record<string, string>
+  /** Errors located elsewhere (e.g. node_type_key); shown as a general message. */
+  other: string[]
+}
+
+const CODE_COPY: Record<string, string> = {
+  too_long: "This is too long.",
+  invalid_format: "Enter a number such as 12.5.",
+  out_of_range: "This is outside the allowed range.",
+  invalid_date: "Enter a valid date for the chosen precision.",
+  unknown_option: "Choose one of the listed options.",
+  deprecated_option: "This option is deprecated and can't be chosen again.",
+  duplicate_option: "Each option can be chosen once.",
+  invalid_url: "Enter a web address starting with http:// or https://.",
+  required: "This field is required.",
+  unknown_property: "This property is not defined for this type.",
+}
+
+/** Map server 422 `loc`s onto form fields: ["properties", key, ...] and ["display_name"]. */
+export function mapFieldErrors(error: unknown): MappedFieldErrors {
+  const mapped: MappedFieldErrors = { properties: {}, other: [] }
+  if (!isApiError(error, "validation_failed")) return mapped
+  for (const { loc, code, msg } of error.fieldErrors) {
+    const message = msg || CODE_COPY[code] || "This isn't valid."
+    const path = loc[0] === "body" ? loc.slice(1) : loc
+    if (path[0] === "display_name") mapped.displayName ??= message
+    else if (path[0] === "properties" && typeof path[1] === "string") mapped.properties[path[1]] ??= message
+    else mapped.other.push(message)
+  }
+  return mapped
+}

@@ -1,0 +1,199 @@
+import { useNavigate } from "@tanstack/react-router"
+import { useId, useMemo, useState, type FormEvent } from "react"
+import { toast } from "sonner"
+
+import type { NodeCreate, NodeType, PropertyInput } from "@/api/types"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useNodeTypes } from "@/features/ontology/api"
+import { MutationAlert } from "@/features/ontology/MutationAlert"
+
+import { mapFieldErrors, useCreateNode } from "./api"
+import { validateDraft, type Draft } from "./draft"
+import { PropertyField } from "./PropertyField"
+
+export const DISPLAY_NAME_MAX = 300
+
+export function CreateEntityDialog({
+  workspaceId,
+  open,
+  onOpenChange,
+  defaultTypeKey,
+}: {
+  workspaceId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  defaultTypeKey?: string | null
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
+        <CreateForm workspaceId={workspaceId} defaultTypeKey={defaultTypeKey ?? null} close={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: string; defaultTypeKey: string | null; close: () => void }) {
+  const navigate = useNavigate()
+  const types = useNodeTypes(workspaceId)
+  const create = useCreateNode(workspaceId)
+  const [typeKey, setTypeKey] = useState<string | null>(defaultTypeKey)
+  const [displayName, setDisplayName] = useState("")
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [submitted, setSubmitted] = useState(false)
+  const typeId = useId()
+  const nameId = useId()
+  const nameErrorId = useId()
+
+  const available = useMemo(() => (types.data ?? []).filter((t) => t.archived_at === null), [types.data])
+  const nodeType: NodeType | undefined = available.find((t) => t.key === typeKey)
+  const defs = useMemo(
+    () => [...(nodeType?.properties ?? [])].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
+    [nodeType],
+  )
+  const server = mapFieldErrors(create.error)
+
+  const trimmed = displayName.trim()
+  const nameError =
+    server.displayName ??
+    (submitted && !trimmed
+      ? "A display name is required."
+      : submitted && trimmed.length > DISPLAY_NAME_MAX
+        ? `Use at most ${DISPLAY_NAME_MAX} characters.`
+        : undefined)
+  const fieldError = (key: string, draft: Draft) => {
+    const def = defs.find((d) => d.key === key)
+    return (def ? validateDraft(def, draft) : undefined) ?? server.properties[key]
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    setSubmitted(true)
+    create.reset()
+    if (!nodeType || !trimmed || trimmed.length > DISPLAY_NAME_MAX) return
+    if (defs.some((d) => validateDraft(d, drafts[d.key] ?? null))) return
+    const properties: Record<string, PropertyInput> = {}
+    for (const def of defs) {
+      const draft = drafts[def.key] ?? null
+      if (draft !== null) properties[def.key] = draft
+    }
+    const body: NodeCreate = { node_type_key: nodeType.key, display_name: trimmed, properties }
+    create.mutate(body, {
+      onSuccess: (node) => {
+        toast.success(node.is_draft ? `Saved ${node.display_name} as incomplete` : `Created ${node.display_name}`, {
+          description: node.is_draft ? "Required fields are still missing. You can complete them later." : undefined,
+        })
+        close()
+        void navigate({ to: "/w/$workspaceId/entities/$nodeId", params: { workspaceId, nodeId: node.id } })
+      },
+    })
+  }
+
+  const required = defs.filter((d) => d.required_for_complete)
+
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <DialogHeader>
+        <DialogTitle>New entity</DialogTitle>
+        <DialogDescription>
+          Choose a type, name it, and fill in what you know. Anything you leave blank stays Unknown, and you can save before required fields are complete.
+        </DialogDescription>
+      </DialogHeader>
+
+      {types.isPending ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading types…
+        </p>
+      ) : available.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No node types are available yet. An administrator needs to define one first.</p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={typeId}>Type</Label>
+            <Select
+              value={typeKey ?? ""}
+              onValueChange={(v) => {
+                setTypeKey(v)
+                setDrafts({})
+                setSubmitted(false)
+              }}
+            >
+              <SelectTrigger id={typeId} className="w-64" aria-required>
+                <SelectValue placeholder="Choose a type" />
+              </SelectTrigger>
+              <SelectContent>
+                {available.map((t) => (
+                  <SelectItem key={t.id} value={t.key}>
+                    {t.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {submitted && !typeKey ? <p className="text-xs text-destructive">Choose a type.</p> : null}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={nameId}>Display name</Label>
+            <Input
+              id={nameId}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              aria-required
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? nameErrorId : undefined}
+            />
+            {nameError ? (
+              <p id={nameErrorId} className="text-xs text-destructive">
+                {nameError}
+              </p>
+            ) : null}
+          </div>
+
+          {nodeType ? (
+            defs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{nodeType.label} has no properties defined yet.</p>
+            ) : (
+              <div className="divide-y rounded-lg border" aria-label={`Properties of ${nodeType.label}`}>
+                {defs.map((def) => (
+                  <PropertyField
+                    key={def.id}
+                    def={def}
+                    draft={drafts[def.key] ?? null}
+                    onChange={(d) => setDrafts((prev) => ({ ...prev, [def.key]: d }))}
+                    error={fieldError(def.key, drafts[def.key] ?? null)}
+                    showError={submitted}
+                  />
+                ))}
+              </div>
+            )
+          ) : null}
+          {required.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Required to be complete: {required.map((d) => d.label).join(", ")}. You can save without them; the entity is marked Incomplete.
+            </p>
+          ) : null}
+        </>
+      )}
+
+      <MutationAlert error={create.error} onReload={() => void types.refetch()} />
+      {server.other.length ? (
+        <p role="alert" className="text-sm text-destructive">
+          {server.other.join(" ")}
+        </p>
+      ) : null}
+
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={close}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={create.isPending || available.length === 0}>
+          {create.isPending ? "Creating…" : "Create entity"}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}

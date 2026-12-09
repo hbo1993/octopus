@@ -1,0 +1,311 @@
+import { Link } from "@tanstack/react-router"
+import { Archive, ArrowLeft, Pencil, RotateCcw } from "lucide-react"
+import { useId, useMemo, useState, type FormEvent } from "react"
+import { toast } from "sonner"
+
+import { errorMessage, isApiError } from "@/api/problem"
+import type { Node, NodeUpdate, PropertyDef, PropertyInput } from "@/api/types"
+import { EmptyState, ErrorState, NotFoundState, PageSkeleton, PermissionDeniedState, RedirectingState } from "@/components/states/States"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { formatDateTime } from "@/lib/format"
+import { useNodeTypes } from "@/features/ontology/api"
+import { MutationAlert } from "@/features/ontology/MutationAlert"
+import { useWorkspace } from "@/features/workspaces/api"
+
+import { mapFieldErrors, useNode, useSetNodeArchived, useUpdateNode } from "./api"
+import { DISPLAY_NAME_MAX } from "./CreateEntityDialog"
+import { draftFromServer, missingRequired, sameDraft, validateDraft, type Draft } from "./draft"
+import { PropertyField } from "./PropertyField"
+import { PropertyValueView } from "./PropertyValueView"
+
+function sortDefs(defs: PropertyDef[]) {
+  return [...defs].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
+}
+
+export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeId: string }) {
+  const workspace = useWorkspace(workspaceId)
+  const node = useNode(workspaceId, nodeId)
+  const types = useNodeTypes(workspaceId, { includeArchived: true })
+
+  const error = node.error ?? types.error
+  if (isApiError(error, "unauthenticated")) return <RedirectingState />
+  if (isApiError(node.error, "not_found")) return <NotFoundState />
+  if (isApiError(node.error, "forbidden_action"))
+    return <PermissionDeniedState title="You can't view this entity">Ask an administrator for access.</PermissionDeniedState>
+  if (error) return <ErrorState error={error} onRetry={() => void (node.error ? node.refetch() : types.refetch())} />
+  if (!node.data || !types.data) return <PageSkeleton />
+
+  return (
+    <EntityView
+      key={node.data.id}
+      workspaceId={workspaceId}
+      node={node.data}
+      defs={sortDefs(types.data.find((t) => t.id === node.data.type.id)?.properties ?? [])}
+      canEdit={workspace.data?.role === "editor" || workspace.data?.role === "admin"}
+      reload={() => void node.refetch()}
+    />
+  )
+}
+
+function EntityView({
+  workspaceId,
+  node,
+  defs,
+  canEdit,
+  reload: refetch,
+}: {
+  workspaceId: string
+  node: Node
+  defs: PropertyDef[]
+  canEdit: boolean
+  reload: () => void
+}) {
+  const update = useUpdateNode(workspaceId)
+  const archive = useSetNodeArchived(workspaceId)
+  const [editing, setEditing] = useState(false)
+  /** Only fields the user changed; everything else keeps tracking the latest server value. */
+  const [edits, setEdits] = useState<Record<string, Draft>>({})
+  const [nameEdit, setNameEdit] = useState<string | null>(null)
+  const [submitted, setSubmitted] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const nameId = useId()
+  const nameErrorId = useId()
+  const reload = () => {
+    update.reset()
+    refetch()
+  }
+  const archived = node.lifecycle === "archived"
+  const missing = useMemo(() => missingRequired(defs, node.properties), [defs, node.properties])
+  const server = mapFieldErrors(update.error)
+
+  const draftFor = (def: PropertyDef): Draft => (def.key in edits ? edits[def.key] : draftFromServer(node.properties[def.key]))
+  const trimmedName = (nameEdit ?? node.display_name).trim()
+  const nameError =
+    server.displayName ??
+    (submitted && !trimmedName ? "A display name is required." : submitted && trimmedName.length > DISPLAY_NAME_MAX ? `Use at most ${DISPLAY_NAME_MAX} characters.` : undefined)
+
+  const stopEditing = () => {
+    setEditing(false)
+    setEdits({})
+    setNameEdit(null)
+    setSubmitted(false)
+    update.reset()
+  }
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    setSubmitted(true)
+    const changed = defs.filter((d) => d.key in edits && !sameDraft(edits[d.key], draftFromServer(node.properties[d.key])))
+    if (!trimmedName || trimmedName.length > DISPLAY_NAME_MAX) {
+      document.getElementById(nameId)?.focus()
+      return
+    }
+    if (changed.some((d) => validateDraft(d, edits[d.key]))) return
+    const body: NodeUpdate = {}
+    if (trimmedName !== node.display_name) body.display_name = trimmedName
+    if (changed.length) {
+      const properties: Record<string, PropertyInput | null> = {}
+      for (const d of changed) properties[d.key] = edits[d.key]
+      body.properties = properties
+    }
+    if (Object.keys(body).length === 0) return stopEditing()
+    update.mutate(
+      { node, body },
+      {
+        onSuccess: () => {
+          toast.success("Saved")
+          stopEditing()
+        },
+      },
+    )
+  }
+
+  const confirmArchive = () => {
+    const toArchive = !archived
+    archive.mutate(
+      { node, archive: toArchive },
+      {
+        onSuccess: () => toast.success(`${node.display_name} ${toArchive ? "archived" : "restored"}`),
+        onError: (e) => toast.error(errorMessage(e)),
+        onSettled: () => setConfirming(false),
+      },
+    )
+  }
+
+  const dirty = nameEdit !== null || Object.keys(edits).length > 0
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
+      <Link
+        to="/w/$workspaceId/entities"
+        params={{ workspaceId }}
+        className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft aria-hidden className="size-3.5" /> Entities
+      </Link>
+
+      <header className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="break-words text-xl font-semibold tracking-tight">{node.display_name}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">{node.type.label}</Badge>
+            {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
+            {archived ? <Badge variant="outline">Archived</Badge> : null}
+            <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
+          </div>
+        </div>
+        {canEdit && !editing ? (
+          <div className="flex shrink-0 gap-2">
+            {!archived ? (
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                <Pencil aria-hidden /> Edit
+              </Button>
+            ) : null}
+            <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
+              {archived ? <RotateCcw aria-hidden /> : <Archive aria-hidden />} {archived ? "Restore" : "Archive"}
+            </Button>
+          </div>
+        ) : null}
+      </header>
+
+      {archived ? (
+        <Alert>
+          <AlertDescription>
+            This entity is archived and read-only.{canEdit ? " Restore it to make changes." : ""}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {node.is_draft && missing.length > 0 && !editing ? (
+        <Alert>
+          <AlertDescription>Incomplete: still needs {missing.map((d) => d.label).join(", ")}.</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {editing ? (
+        <form onSubmit={save} noValidate className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={nameId}>Name</Label>
+            <Input
+              id={nameId}
+              value={nameEdit ?? node.display_name}
+              onChange={(e) => setNameEdit(e.target.value)}
+              aria-required
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? nameErrorId : undefined}
+            />
+            {nameError ? (
+              <p id={nameErrorId} className="text-xs text-destructive">
+                {nameError}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="divide-y rounded-lg border bg-card" aria-label="Properties">
+            {defs.map((def) => {
+              const draft = draftFor(def)
+              return (
+                <PropertyField
+                  key={def.id}
+                  def={def}
+                  draft={draft}
+                  stored={node.properties[def.key]}
+                  onChange={(d) => setEdits((prev) => ({ ...prev, [def.key]: d }))}
+                  error={(def.key in edits ? validateDraft(def, draft) : undefined) ?? server.properties[def.key]}
+                  showError={submitted}
+                />
+              )
+            })}
+          </div>
+
+          <MutationAlert error={update.error} onReload={reload} />
+          {isApiError(update.error, "version_conflict") ? (
+            <p className="text-xs text-muted-foreground">Your unsaved changes are kept. After reloading, review the latest values and save again.</p>
+          ) : null}
+          {server.other.length ? (
+            <p role="alert" className="text-sm text-destructive">
+              {server.other.join(" ")}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={stopEditing}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={update.isPending || (!dirty && !submitted)}>
+              {update.isPending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </form>
+      ) : defs.length === 0 ? (
+        <EmptyState title="No properties defined" icon={Pencil}>
+          This type has no properties yet. An administrator can add them under Node types.
+        </EmptyState>
+      ) : (
+        <div className="divide-y rounded-lg border bg-card" aria-label="Properties">
+          {defs.map((def) => (
+            <ReadRow key={def.id} def={def} value={node.properties[def.key]} />
+          ))}
+        </div>
+      )}
+
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {archived ? "Restore" : "Archive"} {node.display_name}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {archived
+                ? "It will appear in lists again and can be edited."
+                : "It is hidden from lists by default and becomes read-only. Nothing is deleted, and you can restore it later."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={archive.isPending}
+              onClick={(event) => {
+                event.preventDefault()
+                confirmArchive()
+              }}
+            >
+              {archive.isPending ? "Working…" : archived ? "Restore" : "Archive"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+function ReadRow({ def, value }: { def: PropertyDef; value: Node["properties"][string] | undefined }) {
+  const labelId = useId()
+  return (
+    <div role="group" aria-labelledby={labelId} className="grid gap-1 px-4 py-3 sm:grid-cols-[12rem_1fr] sm:gap-4">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span id={labelId} className="text-sm font-medium">
+          {def.label}
+        </span>
+        {def.required_for_complete ? <Badge variant="secondary">Required</Badge> : null}
+        {def.is_personal_data ? <Badge variant="outline">Personal data</Badge> : null}
+      </div>
+      <div className="min-w-0 text-sm">
+        <PropertyValueView def={def} value={value} />
+      </div>
+    </div>
+  )
+}

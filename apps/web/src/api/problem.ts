@@ -9,12 +9,36 @@ const KNOWN_TYPES: readonly ProblemType[] = [
   "unauthenticated",
 ]
 
+/** One located validation error from a 422 response (`loc` is e.g. ["properties", key] or ["display_name"]). */
+export interface FieldError {
+  loc: (string | number)[]
+  code: string
+  msg: string
+}
+
+function parseFieldErrors(errors: unknown): FieldError[] {
+  if (!Array.isArray(errors)) return []
+  const out: FieldError[] = []
+  for (const item of errors) {
+    if (typeof item !== "object" || item === null) continue
+    const { loc, code, msg } = item as Record<string, unknown>
+    if (!Array.isArray(loc)) continue
+    out.push({
+      loc: loc.filter((part): part is string | number => typeof part === "string" || typeof part === "number"),
+      code: typeof code === "string" ? code : "invalid",
+      msg: typeof msg === "string" ? msg : "",
+    })
+  }
+  return out
+}
+
 /** Error thrown by API helpers. Carries the Problem Details `type` and request ID only — never response bodies with record content. */
 export class ApiError extends Error {
   readonly status: number
   readonly type: ProblemType | "network_error" | "unknown"
   readonly detail: string | null
   readonly requestId: string | null
+  readonly fieldErrors: FieldError[]
 
   constructor(args: {
     status: number
@@ -22,6 +46,7 @@ export class ApiError extends Error {
     title: string
     detail?: string | null
     requestId?: string | null
+    fieldErrors?: FieldError[]
   }) {
     super(args.title)
     this.name = "ApiError"
@@ -29,6 +54,7 @@ export class ApiError extends Error {
     this.type = args.type
     this.detail = args.detail ?? null
     this.requestId = args.requestId ?? null
+    this.fieldErrors = args.fieldErrors ?? []
   }
 }
 
@@ -61,6 +87,7 @@ export function toApiError(error: unknown, response: Response): ApiError {
       title: error.title ?? "Request failed",
       detail: error.detail ?? null,
       requestId,
+      fieldErrors: parseFieldErrors(error.errors),
     })
   }
   return new ApiError({
