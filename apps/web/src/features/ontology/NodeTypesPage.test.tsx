@@ -18,7 +18,7 @@ const nodeType: NodeType = {
   label: "Organisation",
   description: null,
   icon: null,
-  color: "#3b82f6",
+  color: "#1343F0",
   archived_at: null,
   version: 3,
   properties: [

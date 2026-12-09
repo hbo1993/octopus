@@ -40,7 +40,7 @@ export function WorkspacesPage({ createOpen }: { createOpen: boolean }) {
     )
   else
     body = (
-      <ul className="divide-y overflow-hidden rounded-lg border bg-card">
+      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {workspaces.data.map((workspace) => (
           <li key={workspace.id}>
             <Link
@@ -59,16 +59,22 @@ export function WorkspacesPage({ createOpen }: { createOpen: boolean }) {
     )
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-10">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Workspaces</h1>
-          <p className="text-sm text-muted-foreground">Only workspaces you're a member of are listed.</p>
+    <div className="flex flex-col">
+      <section className="bg-black px-6 py-12 text-white">
+        <div className="mx-auto flex w-full max-w-3xl items-end justify-between gap-6">
+          <div className="flex flex-col gap-3">
+            <span aria-hidden className="brand-logo size-10 text-white" />
+            <p className="eyebrow text-white/70">Engagement intelligence</p>
+            <h1 className="text-4xl font-bold tracking-tight">Workspaces</h1>
+            <p className="text-sm text-white/70">Only workspaces you're a member of are listed.</p>
+          </div>
+          {workspaces.data && workspaces.data.length > 0 ? createButton : null}
         </div>
-        {workspaces.data && workspaces.data.length > 0 ? createButton : null}
+      </section>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-10">
+        {body}
+        {canCreate ? <CreateWorkspaceDialog open={createOpen} onOpenChange={setCreateOpen} /> : null}
       </div>
-      {body}
-      {canCreate ? <CreateWorkspaceDialog open={createOpen} onOpenChange={setCreateOpen} /> : null}
     </div>
   )
 }

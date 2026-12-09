@@ -68,7 +68,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   else
     body = (
       <>
-        <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="overflow-hidden rounded-xl border bg-card">
           <Table aria-label="Entities">
             <TableHeader>
               <TableRow>
@@ -118,7 +118,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-8">
       <header className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Entities</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Entities</h1>
           <p className="text-sm text-muted-foreground">The people, organisations and things tracked in this workspace.</p>
         </div>
         {canEdit ? (

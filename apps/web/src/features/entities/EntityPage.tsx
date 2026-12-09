@@ -179,7 +179,7 @@ function EntityView({
 
       <header className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="break-words text-xl font-semibold tracking-tight">{node.display_name}</h1>
+          <h1 className="break-words text-3xl font-bold tracking-tight">{node.display_name}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{node.type.label}</Badge>
             {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
@@ -236,7 +236,7 @@ function EntityView({
             ) : null}
           </div>
 
-          <div className="divide-y rounded-lg border bg-card" aria-label="Properties">
+          <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
             {defs.map((def) => {
               const draft = draftFor(def)
               return (
@@ -280,7 +280,7 @@ function EntityView({
           This type has no properties yet. An administrator can add them under Node types.
         </EmptyState>
       ) : (
-        <div className="divide-y rounded-lg border bg-card" aria-label="Properties">
+        <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
           {defs.map((def) => (
             <ReadRow key={def.id} def={def} value={node.properties[def.key]} />
           ))}

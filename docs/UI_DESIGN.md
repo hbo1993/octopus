@@ -612,3 +612,10 @@ Page-load metrics (bundle size, LCP, INP on Home and route transitions) are meas
 - **I-12 Undo token lifetime.** The history list assumes tokens outlive a page reload within the session. The server-side expiry, and whether tokens survive logout, need a backend decision.
 - **I-13 Stream closure signal.** A distinguishable terminal SSE event for access removal (§9 item 5) must be agreed with the backend, so the UI does not mistake it for a network drop.
 - **I-14 CSP for canvas export.** If PNG export is kept, `img-src` may need `blob:`/`data:`. Confirm, or drop export from MVP.
+
+## Unit8 visual identity (apps/web)
+
+- Tokens in `apps/web/src/index.css`: Unit8 blue `#1343F0` (fills, focus), black header in both themes, page `#F3F3F3`, white cards, muted text `#606266`. In dark mode filled buttons stay `#1343F0`, while link/accent text and the focus ring use the lighter `--ink-text` / `#8DA3FF` for WCAG AA.
+- Typography: body "Neue Montreal" 400, headings/buttons/eyebrows "Sharp Grotesk" 700 (Inter Variable fallback). Text buttons are pill-shaped, uppercase, 12px, bold, tracked.
+- Brand fonts are commercial and NOT bundled. `@font-face` rules use `local()` sources only. To enable exact typography, drop licensed woff2 files into `apps/web/public/fonts/` and add `url("/fonts/...woff2") format("woff2")` sources to the `@font-face` rules in `index.css`.
+- Logo: `public/brand/octopus-logo.png` rendered via the `.brand-logo` CSS mask (follows `currentColor`; white on the header). Favicons: `favicon-32.png`, `apple-touch-icon.png`.

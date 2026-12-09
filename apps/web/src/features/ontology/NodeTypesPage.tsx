@@ -135,7 +135,7 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
           const panelId = `props-${nt.id}`
           const count = nt.properties.length
           return (
-            <li key={nt.id} className="overflow-hidden rounded-lg border bg-card">
+            <li key={nt.id} className="overflow-hidden rounded-xl border bg-card">
               <div className="flex items-center gap-3 px-3 py-2.5">
                 <Button
                   variant="ghost"
@@ -213,7 +213,7 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
       <header className="flex items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-fg-faint">Admin</p>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-3xl font-bold tracking-tight">
             Node types
             {nodeTypes.data ? (
               <span className="tabular ml-2 text-sm font-normal text-muted-foreground">{nodeTypes.data.length}</span>

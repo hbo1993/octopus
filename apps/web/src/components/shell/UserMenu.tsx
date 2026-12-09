@@ -58,8 +58,8 @@ export function UserMenu({ me }: { me: Me }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label={`Account: ${me.display_name || me.email}`}>
-          <span className="grid size-7 place-items-center rounded-full bg-ink-soft text-[11px] font-semibold text-ink">
+        <Button variant="ghost" size="icon-sm" className="rounded-full text-header-fg hover:bg-white/15 hover:text-white aria-expanded:bg-white/15" aria-label={`Account: ${me.display_name || me.email}`}>
+          <span className="grid size-7 place-items-center rounded-full bg-white text-[11px] font-bold text-black">
             {initials(me)}
           </span>
         </Button>

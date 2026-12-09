@@ -45,13 +45,13 @@ export function WorkspaceSwitcher({ workspaces, currentWorkspaceId, canCreateWor
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 max-w-[22rem] gap-2 px-2 font-semibold"
+          className="h-8 max-w-[22rem] gap-2 px-3 font-semibold text-header-fg hover:bg-white/15 hover:text-white aria-expanded:bg-white/15 aria-expanded:text-white"
           aria-label={`Switch workspace (current: ${current?.name ?? "unknown"})`}
           aria-keyshortcuts="Meta+Shift+W Control+Shift+W"
         >
           <span className="truncate">{current?.name ?? "Workspace"}</span>
-          {current ? <DataFlagChip flag={current.data_flag} /> : null}
-          <ChevronsUpDown aria-hidden className="size-3.5 text-muted-foreground" />
+          {current ? <DataFlagChip flag={current.data_flag} className={current.data_flag === "real" ? "border-[#f0b24a] bg-[#f0b24a]/15 text-[#f0b24a]" : "border-white/30 bg-white/10 text-white"} /> : null}
+          <ChevronsUpDown aria-hidden className="size-3.5 text-white/70" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80">

@@ -39,7 +39,7 @@ function StatePanel({
       >
         <Icon className="size-4" />
       </span>
-      <h1 id="state-title" className="text-base font-semibold tracking-tight">
+      <h1 id="state-title" className="text-xl font-bold tracking-tight">
         {title}
       </h1>
       {children ? <div className="text-sm text-muted-foreground">{children}</div> : null}

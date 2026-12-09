@@ -15,9 +15,9 @@ export function SkipLink() {
 
 export function TopBar({ center, right }: { center?: ReactNode; right?: ReactNode }) {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-surface-1 px-3">
+    <header className="flex h-14 shrink-0 items-center gap-3 bg-header px-4 text-header-fg">
       <Brand />
-      <span aria-hidden className="h-5 w-px bg-border" />
+      <span aria-hidden className="h-5 w-px bg-white/25" />
       <div className="flex min-w-0 flex-1 items-center gap-2">{center}</div>
       <div className="flex items-center gap-1">{right}</div>
     </header>

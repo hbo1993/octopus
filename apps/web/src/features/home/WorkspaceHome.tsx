@@ -19,10 +19,10 @@ function Step({
   action: ReactNode
 }) {
   return (
-    <li className="flex gap-3 rounded-lg border bg-card p-4">
+    <li className="flex gap-3 rounded-xl border bg-card p-4">
       <span
         aria-hidden
-        className="tabular grid size-7 shrink-0 place-items-center rounded-full bg-ink-soft text-xs font-semibold text-ink"
+        className="tabular grid size-7 shrink-0 place-items-center rounded-full bg-ink-soft text-xs font-semibold text-ink-text"
       >
         {n}
       </span>
@@ -56,7 +56,7 @@ export function WorkspaceHome({ workspaceId }: { workspaceId: string }) {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8">
       <header className="flex flex-col gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-fg-faint">Home</p>
-        <h1 className="text-xl font-semibold tracking-tight">{workspace.name}</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{workspace.name}</h1>
         <p className="text-sm text-muted-foreground">
           This workspace is empty. Here's how to get it ready for your engagement.
         </p>
@@ -72,7 +72,7 @@ export function WorkspaceHome({ workspaceId }: { workspaceId: string }) {
               <Link
                 to="/w/$workspaceId/admin/members"
                 params={{ workspaceId }}
-                className="text-sm font-medium text-ink underline-offset-4 hover:underline"
+                className="text-sm font-medium text-ink-text underline-offset-4 hover:underline"
               >
                 Manage members →
               </Link>

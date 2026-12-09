@@ -83,7 +83,7 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
     )
   else
     body = (
-      <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -167,7 +167,7 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
       <header className="flex items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-fg-faint">Admin</p>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-3xl font-bold tracking-tight">
             Members
             {members.data ? (
               <span className="tabular ml-2 text-sm font-normal text-muted-foreground">{members.data.length}</span>

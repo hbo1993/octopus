@@ -5,35 +5,47 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 
+/*
+ * Brand fonts are commercial (Neue Montreal, Sharp Grotesk): not bundled. Only local()
+ * sources are declared so machines with the licensed fonts installed render them.
+ * To self-host, put woff2 files in apps/web/public/fonts/ and add url() sources (UI_DESIGN.md).
+ */
+@font-face { font-family: "Neue Montreal"; font-weight: 400; font-style: normal; font-display: swap; src: local("Neue Montreal"), local("NeueMontreal-Regular"); }
+@font-face { font-family: "Neue Montreal"; font-weight: 700; font-style: normal; font-display: swap; src: local("Neue Montreal Bold"), local("NeueMontreal-Bold"); }
+@font-face { font-family: "Sharp Grotesk"; font-weight: 700; font-style: normal; font-display: swap; src: local("Sharp Grotesk Bold"), local("SharpGrotesk-Bold"), local("Sharp Grotesk"); }
+
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Octopus tokens — "ink on paper": warm-grey surfaces, one ink-teal accent.
- * Chrome stays monochrome so ontology colours can carry meaning later.
+ * Octopus tokens — Unit8 visual identity: light grey paper (#F3F3F3), white cards,
+ * black chrome, one blue accent (#1343F0). Ontology colours stay free to carry meaning.
  * shadcn variables are mapped onto the Octopus token set below.
  */
 :root {
   /* Surface */
-  --bg: oklch(0.985 0.004 85);
-  --surface-1: oklch(1 0 0);
-  --surface-2: oklch(0.965 0.005 85);
-  --surface-3: oklch(0.93 0.007 85);
-  --border-subtle: oklch(0.905 0.008 85);
-  --border-strong: oklch(0.78 0.01 85);
+  --bg: #f3f3f3;
+  --surface-1: #ffffff;
+  --surface-2: #ececec;
+  --surface-3: #e2e2e2;
+  --border-subtle: rgba(0, 0, 0, 0.1);
+  --border-strong: #b5b5b5;
   /* Text */
-  --fg: oklch(0.22 0.012 250);
-  --fg-muted: oklch(0.45 0.012 250);
-  --fg-faint: oklch(0.6 0.01 250);
-  /* Accent (ink-teal) */
-  --ink: oklch(0.42 0.075 205);
-  --ink-fg: oklch(0.985 0.005 200);
-  --ink-soft: oklch(0.94 0.025 200);
-  --focus-ring: oklch(0.5 0.1 205);
-  /* Semantic */
-  --ok: oklch(0.5 0.12 150);
-  --warn: oklch(0.58 0.13 70);
-  --danger: oklch(0.53 0.19 27);
-  --info: oklch(0.5 0.1 240);
+  --fg: #0a0a0a;
+  --fg-muted: #606266;
+  --fg-faint: #6f7276;
+  /* Accent (Unit8 blue) */
+  --ink: #1343f0;
+  --ink-text: #1343f0;
+  --ink-fg: #ffffff;
+  --ink-soft: #e4eaff;
+  --focus-ring: #1343f0;
+  --header-bg: #000000;
+  --header-fg: #ffffff;
+  /* Semantic (AA on white and on #F3F3F3) */
+  --ok: #1a7f3c;
+  --warn: #9a5b00;
+  --danger: #c4261d;
+  --info: #1343f0;
 
   /* shadcn mapping */
   --background: var(--bg);
@@ -71,29 +83,35 @@
 }
 
 .dark {
-  /* Deep blue-grey, not pure black */
-  --bg: oklch(0.19 0.014 250);
-  --surface-1: oklch(0.225 0.015 250);
-  --surface-2: oklch(0.255 0.016 250);
-  --surface-3: oklch(0.3 0.017 250);
-  --border-subtle: oklch(0.32 0.016 250);
-  --border-strong: oklch(0.45 0.016 250);
-  --fg: oklch(0.94 0.006 85);
-  --fg-muted: oklch(0.75 0.01 250);
-  --fg-faint: oklch(0.62 0.01 250);
-  --ink: oklch(0.74 0.09 200);
-  --ink-fg: oklch(0.18 0.02 220);
-  --ink-soft: oklch(0.3 0.04 205);
-  --focus-ring: oklch(0.78 0.1 200);
-  --ok: oklch(0.75 0.13 150);
-  --warn: oklch(0.8 0.13 75);
-  --danger: oklch(0.72 0.16 25);
-  --info: oklch(0.75 0.1 240);
+  --bg: #0a0a0a;
+  --surface-1: #141414;
+  --surface-2: #1c1c1c;
+  --surface-3: #262626;
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.3);
+  --fg: #ffffff;
+  --fg-muted: #b3b6bb;
+  --fg-faint: #8f9298;
+  /* Filled buttons keep brand blue; text/links on dark use a lighter blue for AA. */
+  --ink: #1343f0;
+  --ink-text: #8da3ff;
+  --ink-fg: #ffffff;
+  --ink-soft: rgba(19, 67, 240, 0.28);
+  --focus-ring: #8da3ff;
+  --header-bg: #000000;
+  --header-fg: #ffffff;
+  --ok: #4cc276;
+  --warn: #f0b24a;
+  --danger: #ff7a70;
+  --info: #8da3ff;
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-heading: var(--font-sans);
+  --font-sans: "Neue Montreal", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Sharp Grotesk", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink-text: var(--ink-text);
+  --color-header: var(--header-bg);
+  --color-header-fg: var(--header-fg);
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
   --color-ink: var(--ink);
   --color-ink-fg: var(--ink-fg);
@@ -152,7 +170,26 @@
   html {
     @apply font-sans;
     font-size: 16px;
-    font-feature-settings: "cv11", "ss01";
+  }
+  h1, h2, h3 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+  .eyebrow {
+    font-family: var(--font-heading);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  /* Octopus logo as a mask so it takes currentColor (white on header, blue elsewhere). */
+  .brand-logo {
+    display: inline-block;
+    background-color: currentColor;
+    -webkit-mask: url(/brand/octopus-logo.png) center / contain no-repeat;
+    mask: url(/brand/octopus-logo.png) center / contain no-repeat;
   }
   body {
     @apply bg-background text-foreground antialiased;

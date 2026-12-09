@@ -36,7 +36,7 @@ function NavItem({
     <Link
       to={to}
       params={{ workspaceId }}
-      className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      className="flex h-8 items-center gap-2 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       activeProps={{ className: "bg-surface-3 !text-foreground font-semibold", "aria-current": "page" }}
     >
       <Icon aria-hidden className="size-4" />
@@ -126,7 +126,7 @@ export function AppShell({ workspaceId, children }: { workspaceId: string; child
       </div>
       {isAdmin ? (
         <div className="flex flex-col gap-0.5" role="group" aria-labelledby="nav-admin">
-          <span id="nav-admin" className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-fg-faint">
+          <span id="nav-admin" className="px-2 pb-1 eyebrow text-fg-faint">
             Admin
           </span>
           <NavItem to="/w/$workspaceId/admin/members" workspaceId={workspaceId} icon={Users}>

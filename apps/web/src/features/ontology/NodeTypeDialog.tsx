@@ -22,7 +22,7 @@ import { KEY_PATTERN, deriveKey } from "./datatypes"
 import { MutationAlert } from "./MutationAlert"
 
 const NODE_TYPE_COLORS = [
-  { value: "#3b82f6", name: "Blue" },
+  { value: "#1343F0", name: "Blue" },
   { value: "#10b981", name: "Green" },
   { value: "#f59e0b", name: "Amber" },
   { value: "#ef4444", name: "Red" },
