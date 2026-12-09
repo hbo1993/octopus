@@ -18,8 +18,7 @@ from httpx import AsyncClient
 from octopus.modules.commands.policy import POLICY
 from tests.conftest import create_test_session
 from tests.dge import load_dge_ontology
-from tests.helpers import OwnerDB
-from tests.test_relationships import Env
+from tests.helpers import Env, OwnerDB
 from tests.test_workspaces import create_ws
 
 ROLE_MATRIX = Path(__file__).parent / "fixtures" / "role_matrix.yaml"
@@ -145,9 +144,26 @@ def _policy_text() -> str:
     return "\n".join(parts)
 
 
+def _mentions_project(text: str) -> bool:
+    """The W03 matcher: any case-insensitive occurrence of "project" (also inside identifiers)."""
+    return "project" in text.lower()
+
+
+def test_project_matcher_positive_control() -> None:
+    """Proves the scan below can fail: synthetic strings it must catch, and one it must not."""
+    for caught in (
+        "graph.archive_project",
+        "workspace_id = octopus_project_scope()",
+        "CHECK (Project_ID IS NOT NULL)",
+        "PROJECT",
+    ):
+        assert _mentions_project(caught), caught
+    assert not _mentions_project("octopus_is_member(workspace_id, user_id)")
+
+
 async def test_no_permission_refers_to_a_project(owner_db: OwnerDB) -> None:
-    assert "project" not in _policy_text().lower()
-    assert "project" not in ROLE_MATRIX.read_text().lower()
+    assert not _mentions_project(_policy_text())
+    assert not _mentions_project(ROLE_MATRIX.read_text())
 
     policies = await owner_db.fetch(
         "SELECT schemaname, tablename, policyname, qual, with_check FROM pg_policies"
@@ -157,7 +173,7 @@ async def test_no_permission_refers_to_a_project(owner_db: OwnerDB) -> None:
         text = " ".join(
             str(row[k] or "") for k in ("tablename", "policyname", "qual", "with_check")
         )
-        assert "project" not in text.lower(), row["policyname"]
+        assert not _mentions_project(text), row["policyname"]
 
     columns = await owner_db.fetch(
         "SELECT table_name, column_name FROM information_schema.columns "
@@ -165,8 +181,25 @@ async def test_no_permission_refers_to_a_project(owner_db: OwnerDB) -> None:
     )
     assert columns
     offending = [
-        (c["table_name"], c["column_name"])
-        for c in columns
-        if "project" in c["column_name"].lower()
+        (c["table_name"], c["column_name"]) for c in columns if _mentions_project(c["column_name"])
     ]
+    assert offending == []
+
+    # Function names and bodies in the public schema (the RLS helpers and SECURITY DEFINER
+    # functions are where an access rule could hide).
+    functions = await owner_db.fetch(
+        "SELECT p.proname, p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+        "WHERE n.nspname = 'public'"
+    )
+    assert any(f["proname"] == "octopus_is_member" for f in functions)
+    offending = [f["proname"] for f in functions if _mentions_project(f["proname"] + f["prosrc"])]
+    assert offending == []
+
+    # Constraint names and definitions (CHECK, FK, UNIQUE) on public tables.
+    constraints = await owner_db.fetch(
+        "SELECT c.conname, pg_get_constraintdef(c.oid) AS def FROM pg_constraint c "
+        "JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public'"
+    )
+    assert constraints
+    offending = [c["conname"] for c in constraints if _mentions_project(c["conname"] + c["def"])]
     assert offending == []

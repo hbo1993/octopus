@@ -2,76 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Any
 
 import pytest
 from httpx import AsyncClient
 
-from tests.conftest import SignedInUser, create_test_session
-from tests.helpers import OwnerDB
+from tests.conftest import create_test_session
+from tests.helpers import Env, OwnerDB
 from tests.test_workspaces import create_ws
-
-
-class Env:
-    def __init__(
-        self,
-        client: AsyncClient,
-        admin: SignedInUser,
-        editor: SignedInUser,
-        viewer: SignedInUser,
-        ws: str,
-    ) -> None:
-        self.client, self.admin, self.editor, self.viewer, self.ws = (
-            client,
-            admin,
-            editor,
-            viewer,
-            ws,
-        )
-        self.root = f"/api/v1/workspaces/{ws}"
-
-    async def admin_post(self, path: str, json: Any = None) -> Any:
-        r = await self.client.post(f"{self.root}{path}", json=json, headers=self.admin.headers)
-        assert r.status_code == 201, r.text
-        return r.json()
-
-    async def node_type(self, label: str) -> dict[str, Any]:
-        return await self.admin_post("/node-types", {"label": label})
-
-    async def rel_type(self, label: str = "Reports To", **extra: Any) -> dict[str, Any]:
-        body = {"label": label, "forward_label": "reports to", "inverse_label": "manages", **extra}
-        return await self.admin_post("/relationship-types", body)
-
-    async def node(self, type_key: str, name: str) -> dict[str, Any]:
-        r = await self.client.post(
-            f"{self.root}/nodes",
-            json={"node_type_key": type_key, "display_name": name},
-            headers=self.editor.headers,
-        )
-        assert r.status_code == 201, r.text
-        return r.json()
-
-    async def create(self, type_key: str, src: str, tgt: str, who: str = "editor") -> Any:
-        user = getattr(self, who)
-        return await self.client.post(
-            f"{self.root}/relationships",
-            json={"relationship_type_key": type_key, "source_id": src, "target_id": tgt},
-            headers=user.headers,
-        )
-
-    async def act(self, rel: dict[str, Any], action: str, version: int | None = None) -> Any:
-        v = rel["version"] if version is None else version
-        return await self.client.post(
-            f"{self.root}/relationships/{rel['id']}/{action}",
-            headers={**self.editor.headers, "If-Match": f'"{v}"'},
-        )
-
-    async def node_rels(self, node_id: str, **params: Any) -> list[dict[str, Any]]:
-        r = await self.client.get(
-            f"{self.root}/nodes/{node_id}/relationships", params=params, headers=self.admin.cookies
-        )
-        assert r.status_code == 200, r.text
-        return r.json()
 
 
 @pytest.fixture

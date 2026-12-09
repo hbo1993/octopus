@@ -14,8 +14,7 @@ from sqlalchemy import text
 from octopus.modules.commands.policy import POLICY, Policy
 from octopus.modules.graph.commands import DeleteNode
 from tests.conftest import create_test_session
-from tests.helpers import OwnerDB
-from tests.test_relationships import Env
+from tests.helpers import Env, OwnerDB
 from tests.test_workspaces import create_ws
 
 

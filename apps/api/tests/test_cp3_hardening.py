@@ -36,8 +36,7 @@ from octopus.modules.ontology.commands import (
 from octopus.platform.db import app_engine, workspace_session
 from octopus.platform.errors import ForbiddenAction, ValidationFailed
 from tests.conftest import SignedInUser, create_test_session
-from tests.helpers import OwnerDB
-from tests.test_relationships import Env
+from tests.helpers import Env, OwnerDB
 from tests.test_workspaces import create_ws
 
 
