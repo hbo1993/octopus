@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Boxes, ClipboardList, House, Link2, MessageSquare, Network, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
+import { Boxes, ClipboardList, Link2, Network, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
@@ -19,7 +19,7 @@ import { TopBar, SkipLink } from "./TopBar"
 import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
-type WorkspaceNavPath = "/w/$workspaceId/home" | "/w/$workspaceId/entities" | "/w/$workspaceId/graph" | "/w/$workspaceId/ai" | "/w/$workspaceId/change-sets" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit"
+type WorkspaceNavPath = "/w/$workspaceId/entities" | "/w/$workspaceId/graph" | "/w/$workspaceId/change-sets" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit"
 
 function NavItem({
   to,
@@ -36,8 +36,7 @@ function NavItem({
     <Link
       to={to}
       params={{ workspaceId }}
-      search={to === "/w/$workspaceId/ai" ? {} : undefined}
-      className="flex h-8 items-center gap-2 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       activeProps={{ className: "bg-surface-3 !text-foreground font-semibold", "aria-current": "page" }}
     >
       <Icon aria-hidden className="size-4" />
@@ -52,12 +51,10 @@ function ShellFrame({ topCenter, children, nav }: { topCenter?: ReactNode; child
     <div className="flex h-svh flex-col">
       <SkipLink />
       <TopBar center={topCenter} right={me.data ? <UserMenu me={me.data} /> : <Skeleton className="size-7 rounded-full" />} />
-      <div className="flex min-h-0 flex-1">
-        {nav}
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 overflow-auto focus:outline-none">
-          {children}
-        </main>
-      </div>
+      {nav}
+      <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none">
+        {children}
+      </main>
     </div>
   )
 }
@@ -68,7 +65,7 @@ export function PlainShell({ children }: { children: ReactNode }) {
 }
 
 /**
- * Workspace shell: top bar with switcher + data flag, nav rail, route outlet.
+ * Workspace shell: top bar with switcher + data flag, management links, route outlet.
  * Admin nav is hidden for non-admins; the server remains the authority.
  */
 export function AppShell({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
@@ -116,29 +113,21 @@ export function AppShell({ workspaceId, children }: { workspaceId: string; child
     )
 
   const nav = (
-    <nav aria-label="Workspace" className="flex w-52 shrink-0 flex-col gap-4 border-r bg-sidebar p-2">
-      <div className="flex flex-col gap-0.5">
-        <NavItem to="/w/$workspaceId/home" workspaceId={workspaceId} icon={House}>
-          Home
+    <nav aria-label="Workspace" className="flex shrink-0 items-center gap-3 overflow-x-auto border-b bg-sidebar px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-0.5">
+        <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network}>
+          Graph
         </NavItem>
         <NavItem to="/w/$workspaceId/entities" workspaceId={workspaceId} icon={Boxes}>
           Entities
         </NavItem>
-        <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network}>
-          Graph
-        </NavItem>
-        {workspace.data?.data_flag === "synthetic" ? (
-          <NavItem to="/w/$workspaceId/ai" workspaceId={workspaceId} icon={MessageSquare}>
-            Octopus AI
-          </NavItem>
-        ) : null}
         <NavItem to="/w/$workspaceId/change-sets" workspaceId={workspaceId} icon={ClipboardList}>
           Change sets
         </NavItem>
       </div>
       {isAdmin ? (
-        <div className="flex flex-col gap-0.5" role="group" aria-labelledby="nav-admin">
-          <span id="nav-admin" className="px-2 pb-1 eyebrow text-fg-faint">
+        <div className="flex shrink-0 items-center gap-0.5 border-l pl-3" role="group" aria-labelledby="nav-admin">
+          <span id="nav-admin" className="px-2 eyebrow text-fg-faint">
             Admin
           </span>
           <NavItem to="/w/$workspaceId/admin/members" workspaceId={workspaceId} icon={Users}>

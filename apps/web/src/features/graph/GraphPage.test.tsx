@@ -8,7 +8,6 @@ import { setCsrfToken } from "@/api/client"
 import type { RelationshipType, Role } from "@/api/types"
 import type { GraphCanvasHandle, GraphCanvasProps } from "@/graph/types"
 import { seedFromString } from "@/graph/seed"
-import { formatDateValue } from "@/features/entities/dates"
 import { CLAIM } from "@/test/claims"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
@@ -89,34 +88,12 @@ const peers: RelationshipType = {
   version: 1,
 }
 
-const E9 = { id: "e9", type_key: "peer_of", source_id: PM, target_id: FDE, label: "works with", inverse_label: "works with", is_symmetric: true }
-
-function relationshipOut(target: { id: string; display_name: string }) {
-  return {
-    id: "e9",
-    type: { id: peers.id, key: "peer_of", label: "Peer of", is_symmetric: true },
-    source: { id: PM, display_name: "Demo PM", type_key: "person" },
-    target: { ...target, type_key: "person" },
-    label_from_source: "works with",
-    label_from_target: "works with",
-    lifecycle: "active",
-    version: 1,
-    claim: CLAIM,
-  }
-}
-
 interface ServerOptions {
   role?: Role
   hood?: Neighbourhood
   handler?: (r: Request) => Response | Promise<Response> | undefined
-  /** Whether neighbourhood responses include the new edge after the POST. */
-  returnsEdgeAfterPost?: boolean
-  /** Neighbourhood and edge-set responses after the POST wait for this. */
-  gate?: Promise<void>
   /** Further relationships that exist on the server (returned by GET /graph/edges). */
   extraEdges?: NeighbourhoodEdge[]
-  /** The relationship the server holds after the POST (default E9). */
-  postedEdge?: NeighbourhoodEdge
   /** Relationship ids the server no longer shows (ended or deleted); mutable during a test. */
   removed?: Set<string>
 }
@@ -125,36 +102,24 @@ function setup({
   role = "editor",
   hood = focusHood,
   handler,
-  returnsEdgeAfterPost = true,
-  gate,
   extraEdges = [],
-  postedEdge = E9,
   removed = new Set<string>(),
 }: ServerOptions = {}) {
   setCsrfToken("csrf-synthetic-token")
-  const server = { posted: false }
   /** Server-side graph: every relationship among active nodes, as GET /graph/edges sees it. */
-  const serverEdges = () => [...hood.edges, ...projectHood.edges, ...extraEdges, ...(server.posted && returnsEdgeAfterPost ? [postedEdge] : [])]
+  const serverEdges = () => [...hood.edges, ...projectHood.edges, ...extraEdges]
   const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
     const url = new URL(request.url)
     const path = url.pathname
-    if (path.endsWith("/relationships") && request.method === "POST") server.posted = true
     const custom = handler?.(request)
     if (custom) return custom
     if (path === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", data_flag: "synthetic", role })
     if (path.endsWith("/graph/neighbourhood")) {
       const focus = url.searchParams.get("focus")
-      if (server.posted && gate) await gate
       const raw = focus === PROJECT ? projectHood : hood
-      const data = { ...raw, edges: raw.edges.filter((e) => !removed.has(e.id)) }
-      if (!(server.posted && returnsEdgeAfterPost)) return jsonResponse(data)
-      // A neighbourhood carries the new relationship only when both endpoints are among its nodes.
-      const inHood = new Set(data.nodes.map((n) => n.id))
-      const withPosted = inHood.has(postedEdge.source_id) && inHood.has(postedEdge.target_id)
-      return jsonResponse(withPosted ? { ...data, edges: [...data.edges, postedEdge] } : data)
+      return jsonResponse({ ...raw, edges: raw.edges.filter((e) => !removed.has(e.id)) })
     }
     if (path.endsWith("/graph/edges")) {
-      if (server.posted && gate) await gate
       const ids = new Set((url.searchParams.get("ids") ?? "").split(","))
       const seen = new Set<string>()
       const edges = serverEdges().filter((e) => !removed.has(e.id) && ids.has(e.source_id) && ids.has(e.target_id) && !seen.has(e.id) && seen.add(e.id))
@@ -162,10 +127,6 @@ function setup({
     }
     if (path.endsWith("/relationship-types")) return jsonResponse([peers])
     if (path.endsWith("/node-types")) return jsonResponse([PERSON_T, PROJECT_T])
-    if (path.endsWith("/relationships") && request.method === "POST") {
-      server.posted = true
-      return jsonResponse(relationshipOut({ id: FDE, display_name: "Demo FDE A" }), 201)
-    }
     if (path.endsWith("/nodes") && request.method === "GET") return jsonResponse({ items: [], next_cursor: null })
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
   })
@@ -191,10 +152,10 @@ afterEach(() => {
 })
 
 describe("GraphPage", () => {
-  it("opens focus picker without focus", async () => {
+  it("searches from an empty graph without loading the whole workspace", async () => {
     const fetchMock = setup()
     const { router } = await mount()
-    expect(screen.getByRole("heading", { name: /start from an entity/i })).toBeInTheDocument()
+    expect(screen.getByRole("searchbox", { name: "Search entities" })).toBeInTheDocument()
     expect(screen.queryByRole("application")).not.toBeInTheDocument()
     // Never loads the whole graph without a focus.
     expect(fetchMock.mock.calls.some(([r]) => r.url.includes("/graph/"))).toBe(false)
@@ -209,8 +170,8 @@ describe("GraphPage", () => {
       }
       return jsonResponse([])
     })
-    await userEvent.type(screen.getByLabelText("Start from…"), "Demo")
-    await userEvent.click(await screen.findByRole("button", { name: /demo pm/i }))
+    await userEvent.type(screen.getByLabelText("Search entities"), "Demo")
+    await userEvent.click(await within(await screen.findByRole("list", { name: "Search results" })).findByRole("button", { name: /demo pm/i }))
     await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
   })
 
@@ -311,115 +272,6 @@ describe("GraphPage", () => {
     expect(screen.getByText(/Showing 3 of 812/)).toBeInTheDocument()
   })
 
-  it("viewer has no connect affordance", async () => {
-    setup({ role: "viewer" })
-    await mount(PM)
-    const widget = await canvasWidget()
-    // Wait for the viewer role itself (not the pending state) before asserting.
-    const connect = await screen.findByRole("button", { name: /connect/i })
-    expect(connect).toHaveAttribute("aria-disabled", "true")
-    expect(connect).toHaveAccessibleDescription("Viewers can't add relationships")
-    expect(screen.queryByRole("button", { name: /drag to connect/i })).not.toBeInTheDocument()
-    expect(canvas.props!.interaction.connect).toBe(false)
-    expect(canvas.props!.interaction.connectMode).toBe(false)
-    await userEvent.click(connect)
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    fireEvent.keyDown(widget, { key: "c" })
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(screen.getByTestId("graph-live")).toHaveTextContent("Viewers can't add relationships")
-  })
-
-  it("connect request opens the choice picker and posts", async () => {
-    const fetchMock = setup()
-    await mount(PM)
-    await canvasWidget()
-    await waitFor(() => expect(canvas.props!.interaction.connect).toBe(true))
-    act(() => canvas.props!.on.connectRequest(PM, FDE))
-    const dialog = await screen.findByRole("dialog")
-    expect(within(dialog).getByText(/connecting to/i)).toHaveTextContent("Demo FDE A")
-    await userEvent.click(await within(dialog).findByRole("radio", { name: /demo pm works with demo fde a/i }))
-    await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-
-    const post = fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "POST")!
-    expect(JSON.parse(await post.clone().text())).toEqual({ relationship_type_key: "peer_of", source_id: PM, target_id: FDE })
-    // The edge is added in place, layout untouched.
-    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e9"))
-    expect(canvas.props!.elements.edges.find((e) => e.id === "e9")!.symmetric).toBe(true)
-    expect(canvas.props!.layout.runToken).toBe(1)
-  })
-
-  it("drops an optimistic edge the server no longer returns after a refetch", async () => {
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => (release = resolve))
-    setup({ returnsEdgeAfterPost: false, gate })
-    await mount(PM)
-    await canvasWidget()
-    await waitFor(() => expect(canvas.props!.interaction.connect).toBe(true))
-    act(() => canvas.props!.on.connectRequest(PM, FDE))
-    const dialog = await screen.findByRole("dialog")
-    await userEvent.click(await within(dialog).findByRole("radio", { name: /works with/i }))
-    await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
-    // Shown in place while the refetch is in flight…
-    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e9"))
-    // …and gone once the refreshed server data doesn't contain it.
-    release()
-    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).not.toContain("e9"))
-  })
-
-  it("connecting to an entity outside the view adds it next to its connected node", async () => {
-    const outsiderHood: Neighbourhood = {
-      focus_id: OUTSIDER,
-      nodes: [node(OUTSIDER, "Demo Outsider", PERSON_T, 0), node(PM, "Demo PM"), node(STRANGER, "Demo Stranger")],
-      edges: [
-        { ...E9, target_id: OUTSIDER },
-        { id: "e10", type_key: "peer_of", source_id: OUTSIDER, target_id: STRANGER, label: "works with", inverse_label: "works with", is_symmetric: true },
-      ],
-      truncated: false,
-      total_nodes: 3,
-    }
-    const fetchMock = setup({
-      postedEdge: { ...E9, target_id: OUTSIDER },
-      extraEdges: [outsiderHood.edges[1]],
-      handler: (r) => {
-        const url = new URL(r.url)
-        if (url.pathname.endsWith("/graph/neighbourhood") && url.searchParams.get("focus") === OUTSIDER) return jsonResponse(outsiderHood)
-        if (url.pathname.endsWith("/nodes") && r.method === "GET") {
-          return jsonResponse({
-            items: [{ id: OUTSIDER, display_name: "Demo Outsider", type: PERSON_T, is_draft: false, lifecycle: "active", version: 1, updated_at: "2026-01-01T00:00:00Z" }],
-            next_cursor: null,
-          })
-        }
-        if (url.pathname.endsWith("/relationships") && r.method === "POST") return jsonResponse(relationshipOut({ id: OUTSIDER, display_name: "Demo Outsider" }), 201)
-        return undefined
-      },
-    })
-    await mount(PM)
-    const widget = await canvasWidget()
-    await waitFor(() => expect(canvas.props!.interaction.connect).toBe(true))
-    fireEvent.keyDown(widget, { key: "c" })
-    const dialog = await screen.findByRole("dialog")
-    await userEvent.type(within(dialog).getByLabelText("Connect to"), "Outsider")
-    await userEvent.click(await within(dialog).findByRole("button", { name: /demo outsider/i }))
-    await userEvent.click(await within(dialog).findByRole("radio", { name: /demo pm works with demo outsider/i }))
-    await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
-
-    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(OUTSIDER))
-    expect(canvas.props!.elements.edges.find((e) => e.id === "e9")).toMatchObject({ source: PM, target: OUTSIDER })
-    // Placed incrementally (no new layout run); its own other neighbours are not pulled in.
-    expect(canvas.props!.layout).toMatchObject({ strategy: "incremental", runToken: 1 })
-    expect(canvas.props!.elements.nodes.find((n) => n.id === OUTSIDER)!.color).toBe(PERSON_T.color)
-
-    // After the server data arrives the entity stays (server-backed), still without its neighbours.
-    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => new URL(r.url).searchParams.get("focus") === OUTSIDER)).toBe(true))
-    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent(/Added Demo Outsider to the view/))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    const ids = canvas.props!.elements.nodes.map((n) => n.id)
-    expect(ids).toContain(OUTSIDER)
-    expect(ids).not.toContain(STRANGER)
-    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e9")
-  })
-
   it("caps the merged view with the standard notice", async () => {
     const many = Array.from({ length: 299 }, (_, i) => node(`n-${String(i).padStart(3, "0")}`, `Demo node ${i}`))
     setup({
@@ -442,15 +294,11 @@ describe("GraphPage", () => {
     )
     expect(canvas.props!.positions[PM]).toEqual({ x: 12, y: 34, pinned: true })
 
-    // Trigger a write too, then check no request carries positions anywhere (URL or body).
-    act(() => canvas.props!.on.connectRequest(PM, FDE))
-    const dialog = await screen.findByRole("dialog")
-    await userEvent.click(await within(dialog).findByRole("radio", { name: /works with/i }))
-    await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    fireEvent.keyDown(await canvasWidget(), { key: "c" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     for (const [request] of fetchMock.mock.calls) {
-      const body = request.method === "GET" ? "" : await request.clone().text()
-      expect(`${request.url} ${body}`).not.toMatch(/"x"|pinned|positions/)
+      expect(request.method).toBe("GET")
+      expect(request.url).not.toMatch(/"x"|pinned|positions/)
     }
     expect(window.localStorage.getItem(`octopus.graph.positions:${WS}:${PM}`)).toBeNull()
   })
@@ -476,38 +324,6 @@ describe("GraphPage", () => {
     expect(canvas.props!.elements.edges.map((e) => e.id).sort()).toEqual(["e1", "e11", "e2", "e3"])
     const edgeRequest = fetchMock.mock.calls.map(([r]) => new URL(r.url)).filter((u) => u.pathname.endsWith("/graph/edges")).at(-1)!
     expect(edgeRequest.searchParams.get("ids")!.split(",")).toEqual([FDE, PM, PROJECT, NEW_PERSON].sort())
-  })
-
-  it("a relationship created between nodes from different neighbourhoods survives the refetch", async () => {
-    const created: NeighbourhoodEdge = { id: "e12", type_key: "peer_of", source_id: FDE, target_id: NEW_PERSON, label: "works with", inverse_label: "works with", is_symmetric: true }
-    setup({
-      postedEdge: created,
-      handler: (r) =>
-        new URL(r.url).pathname.endsWith("/relationships") && r.method === "POST"
-          ? jsonResponse(
-              {
-                ...relationshipOut({ id: NEW_PERSON, display_name: "Demo Analyst" }),
-                id: "e12",
-                source: { id: FDE, display_name: "Demo FDE A", type_key: "person" },
-              },
-              201,
-            )
-          : undefined,
-    })
-    await mount(PM)
-    await canvasWidget()
-    await waitFor(() => expect(canvas.props!.interaction.connect).toBe(true))
-    act(() => canvas.props!.on.expandRequest(PROJECT))
-    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(NEW_PERSON))
-    act(() => canvas.props!.on.connectRequest(FDE, NEW_PERSON))
-    const dialog = await screen.findByRole("dialog")
-    await userEvent.click(await within(dialog).findByRole("radio", { name: /demo fde a works with demo analyst/i }))
-    await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
-    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e12"))
-    // Neither neighbourhood response contains e12; once everything has refetched it must stay.
-    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent(/Relationship recorded/))
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e12")
   })
 
   it.each([
@@ -833,7 +649,6 @@ describe("GraphPage path view", () => {
     const fetchMock = setupPaths(threePaths, { role: "viewer" })
     const { router } = await mountRouted()
     const widget = await canvasWidget()
-    await screen.findByRole("button", { name: /connect/i }) // viewer role loaded
     const pathButton = screen.getByRole("button", { name: "Path" })
     expect(pathButton).toHaveAttribute("aria-keyshortcuts", "P")
     expect(pathButton).not.toHaveAttribute("aria-disabled")
@@ -844,7 +659,7 @@ describe("GraphPage path view", () => {
     expect(fetchMock.mock.calls.some(([r]) => r.method !== "GET")).toBe(false)
   })
 
-  it("ending a relationship on the shown path refetches the path and keeps positions", async () => {
+  it("refreshing a relationship that ended elsewhere updates the path and keeps positions", async () => {
     const removed = new Set<string>()
     const afterEnd: GraphPaths = { ...threePaths, paths: [threePaths.paths[1]], nodes: threePaths.nodes.filter((n) => n.id !== SPONSOR), edges: [E20, E21] }
     const fetchMock = setup({
@@ -853,15 +668,10 @@ describe("GraphPage path view", () => {
       handler: (r) => {
         const path = new URL(r.url).pathname
         if (path.endsWith("/graph/paths")) return jsonResponse(removed.has("e1") ? afterEnd : threePaths)
-        if (path.endsWith("/relationships/e1") && r.method === "GET") return jsonResponse(relationshipE1())
-        if (path.endsWith("/relationships/e1/end") && r.method === "POST") {
-          removed.add("e1")
-          return jsonResponse(relationshipE1({ ended: true, version: 4 }))
-        }
         return undefined
       },
     })
-    await mountRouted(PM, `${FDE},${PROJECT}`)
+    const { queryClient } = await mountRouted(PM, `${FDE},${PROJECT}`)
     await canvasWidget()
     await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(SPONSOR))
     act(() =>
@@ -877,12 +687,8 @@ describe("GraphPage path view", () => {
     const pathCalls = pathRequests(fetchMock).length
     expect(canvas.props!.overlays!.paths!.flat()).toContain("e1")
 
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
-    const dialog = await screen.findByRole("dialog", { name: "End relationship" })
-    endYesterday(dialog)
-    await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
+    removed.add("e1")
+    await act(async () => queryClient.invalidateQueries({ queryKey: ["w", WS, "graph"] }))
 
     await waitFor(() => expect(pathRequests(fetchMock).length).toBeGreaterThan(pathCalls))
     // The ended edge leaves the graph and loses its highlight; the remaining path stays highlighted.
@@ -924,74 +730,20 @@ function relationshipE1(overrides: Record<string, unknown> = {}) {
   }
 }
 
-const leadsType: RelationshipType = {
-  ...peers,
-  id: "77777777-7777-4777-8777-777777777773",
-  key: "leads",
-  label: "Leads",
-  forward_label: "leads",
-  inverse_label: "is led by",
-  is_symmetric: false,
-  source_types: [PERSON_T],
-  target_types: [PROJECT_T],
-}
-
-/** Server for relationship-inspector tests: GET e1, and End/Delete remove it from every graph read. */
-const TODAY = new Date().toISOString().slice(0, 10)
-const YESTERDAY = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
-
-/** In the open End dialog: a past end date, so the relationship has ended and leaves the graph. */
-function endYesterday(dialog: HTMLElement) {
-  fireEvent.change(within(dialog).getByLabelText("End date"), { target: { value: YESTERDAY } })
-}
-
-/**
- * GET e1; End and Delete remove it from every graph read. A same-day End (valid_to today or later) keeps it on the
- * graph, like the server's "ended = known end before today". PATCH applies the patch to later GETs.
- */
-function setupRelationship(options: ServerOptions & { relationship?: Record<string, unknown>; writeStatus?: number } = {}) {
-  const removed = new Set<string>()
-  let current: Record<string, unknown> = { ...options.relationship }
-  const fetchMock = setup({
+function setupRelationship(options: ServerOptions & { relationship?: Record<string, unknown> } = {}) {
+  return setup({
     ...options,
-    removed,
-    handler: (r) => {
-      const custom = options.handler?.(r)
+    handler: (request) => {
+      const custom = options.handler?.(request)
       if (custom) return custom
-      const path = new URL(r.url).pathname
-      if (path.endsWith("/relationships/e1") && r.method === "GET") {
-        return removed.has("e1") ? jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404) : jsonResponse(relationshipE1(current))
-      }
-      const write = (path.endsWith("/relationships/e1/end") || path.endsWith("/relationships/e1/delete")) && r.method === "POST"
-      if (write || (path.endsWith("/relationships/e1") && r.method === "PATCH")) {
-        if (options.writeStatus === 403) return jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403, detail: "Your role does not allow this action." }, 403)
-        if (options.writeStatus === 409) return jsonResponse({ type: "version_conflict", title: "Conflict", status: 409 }, 409)
-        return r
-          .clone()
-          .text()
-          .then((text) => {
-            const body = text ? (JSON.parse(text) as Record<string, unknown>) : {}
-            if (r.method === "PATCH") {
-              current = { ...current, ...("context_node_id" in body && body.context_node_id === null ? { context: null } : {}), version: 4 }
-            } else if (path.endsWith("/end")) {
-              const validTo = body.valid_to as { date: string; precision: string }
-              current = { ...current, validity: { from: { date: "2026-03-01", precision: "month" }, to: validTo }, version: 4 }
-              if (validTo.date < TODAY) removed.add("e1")
-            } else {
-              removed.add("e1")
-            }
-            return jsonResponse(relationshipE1(current))
-          })
-      }
+      const path = new URL(request.url).pathname
+      if (path.endsWith("/relationships/e1")) return jsonResponse(relationshipE1(options.relationship))
       return undefined
     },
   })
-  return fetchMock
 }
 
 const positionsOf = () => ({ ...canvas.props!.positions })
-const graphReads = (fetchMock: ReturnType<typeof setup>) =>
-  fetchMock.mock.calls.filter(([r]) => /\/graph\/(neighbourhood|edges)$/.test(new URL(r.url).pathname)).length
 
 describe("GraphPage inspector, legend and keyboard", () => {
   it("clicking an edge opens the relationship inspector", async () => {
@@ -1022,76 +774,17 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(within(panel).queryByText("Possible duplicate")).not.toBeInTheDocument()
   })
 
-  it("editor ends a relationship from the inspector", async () => {
-    const fetchMock = setupRelationship()
+  it("an editor inspects relationships on the graph and manages them on the entity page", async () => {
+    setupRelationship({ role: "editor" })
     await mount(PM)
     await canvasWidget()
-    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 0, y: 0 }, [PROJECT]: { x: 200, y: 0, pinned: true }, [FDE]: { x: -200, y: 0 } }))
-    const before = positionsOf()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
-    const dialog = await screen.findByRole("dialog", { name: "End relationship" })
-    const readsBefore = graphReads(fetchMock)
-    endYesterday(dialog)
-    await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
-
-    const end = await waitFor(() => fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "POST")!)
-    expect(new URL(end.url).pathname).toBe(`/api/v1/workspaces/${WS}/relationships/e1/end`)
-    expect(end.headers.get("If-Match")).toBe('"3"')
-
-    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).not.toContain("e1"))
-    expect(graphReads(fetchMock)).toBeGreaterThan(readsBefore)
-    expect(screen.queryByRole("complementary", { name: "Demo PM leads Education Ontology" })).not.toBeInTheDocument()
-    expect(screen.getByTestId("graph-live")).toHaveTextContent("Relationship ended. The graph shows current relationships only.")
-    // Layout is not a fact: no node moved and no layout ran.
-    expect(canvas.props!.positions).toEqual(before)
-    expect(canvas.props!.layout.runToken).toBe(1)
-    expect(canvas.props!.elements.nodes.map((n) => n.id).sort()).toEqual([PM, PROJECT, FDE].sort())
-  })
-
-  it("delete from the inspector needs confirmation", async () => {
-    const fetchMock = setupRelationship()
-    await mount(PM)
-    await canvasWidget()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    await userEvent.click(await within(panel).findByRole("button", { name: "Delete" }))
-    const dialog = await screen.findByRole("alertdialog", { name: "Delete relationship (entered in error)" })
-    // Nothing is sent before the confirmation.
-    expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(false)
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
-    const del = await waitFor(() => fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "POST")!)
-    expect(new URL(del.url).pathname).toBe(`/api/v1/workspaces/${WS}/relationships/e1/delete`)
-    expect(JSON.parse(await del.clone().text())).toEqual({ confirm: true })
-    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).not.toContain("e1"))
-    expect(screen.getByTestId("graph-live")).toHaveTextContent("Relationship deleted.")
-  })
-
-  it("a forced end the server refuses shows the 403", async () => {
-    setupRelationship({ writeStatus: 403 })
-    await mount(PM)
-    await canvasWidget()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
-    const dialog = await screen.findByRole("dialog", { name: "End relationship" })
-    await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/your role doesn't allow this action/i)
-    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e1")
-  })
-
-  it("viewer sees a read-only relationship inspector", async () => {
-    setupRelationship({ role: "viewer" })
-    await mount(PM)
-    await canvasWidget()
-    await screen.findByRole("button", { name: /connect/i }) // viewer role loaded
     act(() => canvas.props!.on.select(["e1"]))
     const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
     expect(await within(panel).findByText("Mar 2026 → open")).toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /edit/i })).not.toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /end relationship/i })).not.toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument()
+    expect(within(panel).getByRole("link", { name: "Open on entity page" })).toHaveAttribute("href", `/w/${WS}/entities/${PM}#relationship-e1`)
   })
 
   it("a relationship that no longer exists says so", async () => {
@@ -1295,35 +988,6 @@ describe("GraphPage inspector, legend and keyboard", () => {
     await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent("Demo PM leads Education Ontology"))
   })
 
-  it("drag-to-connect and C send the same create request", async () => {
-    const fetchMock = setup({ handler: (r) => (new URL(r.url).pathname.endsWith("/relationship-types") ? jsonResponse([peers, leadsType]) : undefined) })
-    await mount(PM)
-    const widget = await canvasWidget()
-    await waitFor(() => expect(canvas.props!.interaction.connect).toBe(true))
-    const connectOnce = async () => {
-      const dialog = await screen.findByRole("dialog")
-      await userEvent.click(await within(dialog).findByRole("radio", { name: /demo pm leads education ontology/i }))
-      await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    }
-    // Drag: the canvas reports a completed drag as connectRequest(source, target).
-    act(() => canvas.props!.on.connectRequest(PM, PROJECT))
-    await connectOnce()
-    // Keyboard: the same two entities selected, then C.
-    act(() => canvas.props!.on.select([PM, PROJECT]))
-    widget.focus()
-    fireEvent.keyDown(widget, { key: "c" })
-    await connectOnce()
-
-    const posts = fetchMock.mock.calls.map(([r]) => r).filter((r) => r.method === "POST")
-    expect(posts).toHaveLength(2)
-    const bodies = await Promise.all(posts.map((r) => r.clone().text()))
-    expect(posts[0].url).toBe(posts[1].url)
-    expect(new URL(posts[0].url).pathname).toBe(`/api/v1/workspaces/${WS}/relationships`)
-    expect(bodies[0]).toBe(bodies[1])
-    expect(JSON.parse(bodies[0])).toEqual({ relationship_type_key: "leads", source_id: PM, target_id: PROJECT })
-  })
-
   it("legend lists relationship types in view and the association entry", async () => {
     const collab: NeighbourhoodEdge = { id: "e40", type_key: "collaborates_with", source_id: PM, target_id: FDE, label: "collaborates with", inverse_label: "collaborates with", is_symmetric: true }
     setup({ hood: { ...focusHood, edges: [...focusHood.edges, collab] } })
@@ -1363,80 +1027,6 @@ describe("GraphPage inspector, legend and keyboard", () => {
 })
 
 describe("GraphPage inspector fix round 1", () => {
-  it("a same-day end keeps the relationship on the graph and says when it ends", async () => {
-    const fetchMock = setupRelationship()
-    await mount(PM)
-    await canvasWidget()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
-    const dialog = await screen.findByRole("dialog", { name: "End relationship" })
-    // The default end date is today (UTC).
-    expect(within(dialog).getByLabelText("End date")).toHaveValue(TODAY)
-    await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.url.endsWith("/relationships/e1/end"))).toBe(true))
-
-    await waitFor(() =>
-      expect(screen.getByTestId("graph-live")).toHaveTextContent(
-        `Relationship ends on ${formatDateValue(TODAY, "day")}. It stays on the graph until that day has passed.`,
-      ),
-    )
-    expect(screen.getByTestId("graph-live")).not.toHaveTextContent(/current relationships only/)
-    // The panel stays open, refreshed with the end; End is no longer offered; focus stays in the panel.
-    expect(screen.getByRole("complementary", { name: "Demo PM leads Education Ontology" })).toBeInTheDocument()
-    await waitFor(() => expect(within(panel).getByText(`Mar 2026 → ${formatDateValue(TODAY, "day")}`)).toBeInTheDocument())
-    expect(within(panel).queryByRole("button", { name: "End relationship" })).not.toBeInTheDocument()
-    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true))
-    // The server still shows it today, so the edge stays.
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e1")
-  })
-
-  it("editor edits a relationship from the inspector", async () => {
-    const fetchMock = setupRelationship()
-    await mount(PM)
-    await canvasWidget()
-    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 0, y: 0 }, [PROJECT]: { x: 200, y: 0 } }))
-    const before = positionsOf()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    expect(await within(panel).findByText("in Education Ontology")).toBeInTheDocument()
-    await userEvent.click(within(panel).getByRole("button", { name: "Edit" }))
-    const dialog = await screen.findByRole("dialog", { name: "Edit relationship" })
-    const picker = within(dialog).getByRole("group", { name: "Context (optional)" })
-    await userEvent.click(within(picker).getByRole("button", { name: /clear context/i }))
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }))
-
-    const patch = await waitFor(() => fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "PATCH")!)
-    expect(new URL(patch.url).pathname).toBe(`/api/v1/workspaces/${WS}/relationships/e1`)
-    expect(patch.headers.get("If-Match")).toBe('"3"')
-    expect(JSON.parse(await patch.clone().text())).toEqual({ context_node_id: null })
-    // The panel refreshes in place; no layout change.
-    await waitFor(() => expect(within(panel).queryByText("in Education Ontology")).not.toBeInTheDocument())
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(canvas.props!.positions).toEqual(before)
-    expect(canvas.props!.layout.runToken).toBe(1)
-  })
-
-  it("a stale version on End offers Reload latest and refreshes the panel", async () => {
-    const fetchMock = setupRelationship({ writeStatus: 409 })
-    await mount(PM)
-    await canvasWidget()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
-    const dialog = await screen.findByRole("dialog", { name: "End relationship" })
-    await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This changed while you were working. Reload to see the latest version.")
-    const gets = () => fetchMock.mock.calls.filter(([r]) => r.method === "GET" && r.url.endsWith("/relationships/e1")).length
-    const getsBefore = gets()
-    await userEvent.click(within(dialog).getByRole("button", { name: "Reload latest" }))
-    await waitFor(() => expect(gets()).toBeGreaterThan(getsBefore))
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(screen.getByRole("complementary", { name: "Demo PM leads Education Ontology" })).toBeInTheDocument()
-    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e1")
-  })
-
   it("Esc inside a panel closes it and returns focus to the canvas", async () => {
     setupRelationship()
     await mount(PM)
@@ -1457,19 +1047,6 @@ describe("GraphPage inspector fix round 1", () => {
     await userEvent.keyboard("{Escape}")
     expect(screen.queryByRole("complementary", { name: "Demo PM" })).not.toBeInTheDocument()
     await waitFor(() => expect(widget).toHaveFocus())
-  })
-
-  it("Esc in a dialog closes only the dialog, not the panel", async () => {
-    setupRelationship()
-    await mount(PM)
-    await canvasWidget()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
-    await screen.findByRole("dialog", { name: "End relationship" })
-    await userEvent.keyboard("{Escape}")
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    expect(screen.getByRole("complementary", { name: "Demo PM leads Education Ontology" })).toBeInTheDocument()
   })
 
   it("moving between nodes keeps an open relationship panel and never steals focus from the canvas", async () => {

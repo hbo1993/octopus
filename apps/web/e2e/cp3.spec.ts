@@ -2,11 +2,12 @@ import { expect, test, type Browser, type Page } from "@playwright/test"
 
 // Synthetic users and names only. The mock IdP accepts any username; email becomes <username>@synthetic.test.
 async function signIn(page: Page, username: string) {
+  const appOrigin = new URL(process.env.OCTOPUS_WEB_URL ?? "http://localhost:5173").origin
   await page.goto("/")
-  await page.waitForURL(/localhost:8080\/default\/authorize/)
+  await page.waitForURL((url) => url.pathname === "/default/authorize")
   await page.locator('input[name="username"]').fill(username)
   await page.locator('input[type="submit"]').click()
-  await page.waitForURL(/localhost:5173/)
+  await page.waitForURL((url) => url.origin === appOrigin && !url.pathname.startsWith("/auth/"))
 }
 
 async function newUser(browser: Browser, username: string) {
@@ -202,20 +203,19 @@ test("expanding shows links between nodes that came from different neighbourhood
   await alice.context.close()
 })
 
-test("editor connects via keyboard C in the graph", async ({ browser }) => {
+test("editor creates a relationship from the entity page using the keyboard", async ({ browser }) => {
   const { stamp, alice, workspaceId } = await setup(browser, "kbd")
   const page = alice.page
   const [ada, dee] = [`Ada ${stamp}`, `Dee ${stamp}`]
   const adaId = await createPerson(page, workspaceId, ada)
   await createPerson(page, workspaceId, dee)
 
-  await page.goto(`/w/${workspaceId}/graph?focus=${adaId}`)
-  const canvas = page.getByRole("application")
-  await expect(canvas).toBeVisible()
-  await canvas.focus()
-  await page.keyboard.press("c")
+  await page.goto(`/w/${workspaceId}/entities/${adaId}`)
+  await page.getByRole("button", { name: "Connect", exact: true }).press("Enter")
   await pickTargetAndConnect(page, ada, dee, `${ada} leads ${dee}`)
 
+  await page.goto(`/w/${workspaceId}/graph?focus=${adaId}`)
+  await expect(page.getByRole("application")).toBeVisible()
   await page.keyboard.press("Alt+L")
   const list = page.getByRole("list", { name: "Entities in view" })
   await expect(list.getByRole("button", { name: `${ada} leads ${dee}`, exact: true })).toBeVisible()
@@ -241,8 +241,7 @@ test("viewer sees the graph but no connect affordance", async ({ browser }) => {
   const canvas = page.getByRole("application")
   await expect(canvas).toBeVisible()
   const connect = page.getByRole("button", { name: "Connect…" })
-  await expect(connect).toHaveAttribute("aria-disabled", "true")
-  await expect(connect).toHaveAccessibleDescription("Viewers can't add relationships")
+  await expect(connect).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Drag to connect" })).toHaveCount(0)
 
   await page.keyboard.press("Alt+L")

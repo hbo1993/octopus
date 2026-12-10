@@ -1,15 +1,16 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Browser, type Page } from "@playwright/test"
 
-// M1.5 graph canvas: explore, expand, keyboard model, path view, connect by mouse and by keyboard, the relationship
+// M1.5 graph canvas: explore, expand, keyboard model, path view, entity-page editing, the relationship
 // inspector, viewer restrictions, isolation and axe. Synthetic users and names only (Appendix A labels).
 // The mock IdP accepts any username; email becomes <username>@synthetic.test.
 async function signIn(page: Page, username: string) {
+  const appOrigin = new URL(process.env.OCTOPUS_WEB_URL ?? "http://localhost:5173").origin
   await page.goto("/")
-  await page.waitForURL(/localhost:8080\/default\/authorize/)
+  await page.waitForURL((url) => url.pathname === "/default/authorize")
   await page.locator('input[name="username"]').fill(username)
   await page.locator('input[type="submit"]').click()
-  await page.waitForURL(/localhost:5173/)
+  await page.waitForURL((url) => url.origin === appOrigin && !url.pathname.startsWith("/auth/"))
 }
 
 async function newUser(browser: Browser, username: string) {
@@ -127,7 +128,7 @@ async function relationshipId(page: Page, workspaceId: string, nodeId: string, l
 
 type Point = { x: number; y: number }
 type Snapshot = { nodeIds: string[]; edgeIds: string[]; selection: string[]; activeId: string | null; highlighted: string[]; dimmed: boolean; zoom: number; connectTarget: string | null }
-type CanvasHook = { snapshot(): Snapshot; screenPositionOf(id: string): Point | null; nodePositions(): Record<string, Point> }
+type CanvasHook = { snapshot(): Snapshot }
 
 // The dev-only canvas hook (UI_DESIGN §4.2): Playwright runs against the dev server, never the app build.
 // The canvas registers it on mount, so each read waits for it first. (Evaluated in the page: no closures.)
@@ -137,10 +138,6 @@ async function withHook<T>(page: Page, read: (arg: string) => T, arg = ""): Prom
   return page.evaluate(read, arg)
 }
 const snapshot = (page: Page) => withHook(page, () => (window as unknown as HookWindow).__octopusCanvas!.snapshot())
-const nodePositions = (page: Page) => withHook(page, () => (window as unknown as HookWindow).__octopusCanvas!.nodePositions())
-const screenPositionOf = (page: Page, id: string) =>
-  withHook(page, (nodeId) => (window as unknown as HookWindow).__octopusCanvas!.screenPositionOf(nodeId), id)
-
 function expectSamePositions(before: Record<string, Point>, after: Record<string, Point>, ids: string[]) {
   for (const id of ids) {
     expect(after[id], id).toBeDefined()
@@ -199,7 +196,7 @@ async function expectNoSeriousAxeViolations(page: Page) {
   expect(serious.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => `${n.target.join(" ")} ${n.html.slice(0, 300)} ${n.failureSummary ?? ""}`) }))).toEqual([])
 }
 
-test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard, inspector, viewer, isolation and axe", async ({ browser }) => {
+test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector, viewer, isolation and axe", async ({ browser }) => {
   test.setTimeout(300_000)
   const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`
   const admin = await newUser(browser, `admin15-${stamp}`)
@@ -335,16 +332,12 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     await canvas.focus()
     await page.keyboard.press("f")
     await expect(page).toHaveURL(new RegExp(`focus=${eduId}`))
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Education Ontology")
+    await expect(page.getByRole("heading", { name: "Education Ontology", exact: true })).toBeVisible()
   })
 
-  await test.step("connect by keyboard", async () => {
-    await page.goto(`/w/${workspaceId}/graph?focus=${directorId}`)
-    await expect(canvas).toBeVisible()
-    await page.keyboard.press("Alt+L")
-    await list.getByRole("button", { name: "Demo Director", exact: true }).first().click()
-    await canvas.focus()
-    await page.keyboard.press("c")
+  await test.step("connect by keyboard on the entity page", async () => {
+    await page.goto(`/w/${workspaceId}/entities/${directorId}`)
+    await page.getByRole("button", { name: "Connect", exact: true }).press("Enter")
     const dialog = page.getByRole("dialog", { name: "Connect Demo Director" })
     await expect(dialog.getByLabel("Connect to")).toBeFocused()
     await page.keyboard.type("Demo FDE A")
@@ -358,7 +351,6 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     await tabUntil(page, (f) => f.tag === "button" && f.name === "Connect")
     await page.keyboard.press("Enter")
     await expect(dialog).toBeHidden()
-    await expect(list.getByRole("button", { name: "Demo Director collaborates with Demo FDE A", exact: true })).toBeVisible()
   })
 
   const pathsRegion = page.getByRole("region", { name: "Paths" })
@@ -429,71 +421,19 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     expect(snap.dimmed).toBe(true)
   })
 
-  await test.step("connect by mouse (drag to connect)", async () => {
+  await test.step("a relationship created on the entity page appears on the graph", async () => {
     await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}`)
     await expect(canvas).toBeVisible()
-    await expect.poll(async () => (await snapshot(page)).nodeIds).toEqual(expect.arrayContaining([fdeId, pmId, directorId, assignmentId]))
-    await page.getByRole("button", { name: "Fit", exact: true }).click()
-    await expect.poll(async () => Object.keys(await nodePositions(page)).length).toBeGreaterThanOrEqual(4)
-    const before = await nodePositions(page)
-
-    const dragMode = page.getByRole("button", { name: "Drag to connect", exact: true })
-    await dragMode.click()
-    await expect(dragMode).toHaveAttribute("aria-pressed", "true")
-    // Wait for the fit animation (200 ms) to settle before reading viewport coordinates.
-    // Two successive readings 300 ms apart (longer than the animation) must agree. expect.poll makes its
-    // first call at once, so that call only records a reading.
-    let previous: Point | null = null
-    await expect
-      .poll(
-        async () => {
-          const now = (await screenPositionOf(page, pmId))!
-          const settled = previous !== null && Math.abs(now.x - previous.x) < 0.5 && Math.abs(now.y - previous.y) < 0.5
-          previous = now
-          return settled
-        },
-        { intervals: [300], timeout: 10_000 },
-      )
-      .toBe(true)
-    const from = previous!
-    const to = (await screenPositionOf(page, directorId))!
-    const box = (await canvas.boundingBox())!
-    for (const p of [from, to]) {
-      expect(p.x).toBeGreaterThan(box.x)
-      expect(p.x).toBeLessThan(box.x + box.width)
-      expect(p.y).toBeGreaterThan(box.y)
-      expect(p.y).toBeLessThan(box.y + box.height)
-    }
-    await page.mouse.move(from.x, from.y)
-    await page.mouse.down()
-    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 })
-    await page.mouse.move(to.x, to.y, { steps: 12 })
-    // Release only once edgehandles has accepted the director as the target (`eh-target`, reported as the
-    // snapshot's connectTarget), instead of sleeping for a guessed hover delay.
-    await page.mouse.move(to.x + 1, to.y + 1)
-    await expect.poll(async () => (await snapshot(page)).connectTarget).toBe(directorId)
-    await page.mouse.up()
-
-    const dialog = page.getByRole("dialog", { name: "Connect Demo PM" })
-    await expect(dialog.getByText("Connecting to Demo Director", { exact: true })).toBeVisible()
-    // Only sentences the ontology allows between two people: Reports to (both ways) and Collaborates with; never Leads.
-    await expect(dialog.getByRole("radio")).toHaveCount(3)
-    await expect(dialog.getByRole("radio", { name: "Demo PM reports to Demo Director", exact: true })).toBeVisible()
-    await expect(dialog.getByRole("radio", { name: "Demo PM manages Demo Director", exact: true })).toBeVisible()
-    await expect(dialog.getByRole("radio", { name: "Demo PM collaborates with Demo Director", exact: true })).toBeVisible()
-    await expect(dialog.getByRole("radio", { name: /leads|led by/ })).toHaveCount(0)
-    await dialog.getByRole("radio", { name: "Demo PM reports to Demo Director", exact: true }).check()
-    await dialog.getByRole("button", { name: "Connect", exact: true }).click()
-    await expect(dialog).toBeHidden()
-    await dragMode.click()
-
+    await expect(page.getByRole("button", { name: "Drag to connect", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Connect…", exact: true })).toHaveCount(0)
+    await connect(page, workspaceId, pmId, "Demo PM", "Demo Director", "Demo PM reports to Demo Director")
+    await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}`)
+    await expect(canvas).toBeVisible()
     await page.keyboard.press("Alt+L")
     await expect(list.getByRole("button", { name: "Demo PM reports to Demo Director", exact: true })).toBeVisible()
-    expectSamePositions(before, await nodePositions(page), [fdeId, pmId, directorId, assignmentId])
   })
 
-  await test.step("relationship inspector: end a relationship", async () => {
-    const before = await nodePositions(page)
+  await test.step("relationship inspector links to entity management", async () => {
     const edgesBefore = (await snapshot(page)).edgeIds
     await list.getByRole("button", { name: "Relationship details: Demo PM reports to Demo Director", exact: true }).click()
     const panel = page.getByRole("complementary", { name: "Demo PM reports to Demo Director", exact: true })
@@ -502,7 +442,9 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     const endedEdge = (await snapshot(page)).selection[0]
     expect(edgesBefore).toContain(endedEdge)
 
-    await panel.getByRole("button", { name: "End relationship", exact: true }).click()
+    await expect(panel.getByRole("button", { name: "End relationship", exact: true })).toHaveCount(0)
+    await panel.getByRole("link", { name: "Open on entity page" }).click()
+    await page.getByRole("button", { name: "End relationship with Demo Director", exact: true }).click()
     const endDialog = page.getByRole("dialog", { name: "End relationship" })
     await endDialog.getByLabel("End precision").selectOption("day")
     // Yesterday (UTC, the server's day): a past end leaves the current graph at once.
@@ -510,11 +452,11 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     await endDialog.getByLabel("End date").fill(yesterday.toISOString().slice(0, 10))
     await endDialog.getByRole("button", { name: "End relationship" }).click()
     await expect(endDialog).toBeHidden()
-    await expect(panel).toHaveCount(0)
-    await expect(live).toHaveText("Relationship ended. The graph shows current relationships only.")
+    await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}`)
+    await expect(canvas).toBeVisible()
+    await page.keyboard.press("Alt+L")
     await expect(list.getByRole("button", { name: "Demo PM reports to Demo Director", exact: true })).toHaveCount(0)
     await expect.poll(async () => (await snapshot(page)).edgeIds).not.toContain(endedEdge)
-    expectSamePositions(before, await nodePositions(page), [fdeId, pmId, directorId, assignmentId])
   })
 
   await test.step("axe: graph page with list, inspector and path panel, light and dark", async () => {
@@ -538,7 +480,7 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     await expect(v.getByRole("region", { name: "Paths" }).getByText(mainSentence, { exact: true })).toBeVisible()
     await expect.poll(async () => (await snapshot(v)).highlighted).toEqual(expect.arrayContaining([reportsId, leadsId]))
     const connectButton = v.getByRole("button", { name: "Connect…", exact: true })
-    await expect(connectButton).toHaveAttribute("aria-disabled", "true")
+    await expect(connectButton).toHaveCount(0)
     await expect(v.getByRole("button", { name: "Drag to connect", exact: true })).toHaveCount(0)
     await v.keyboard.press("Alt+L")
     const vList = v.getByRole("list", { name: "Entities in view" })

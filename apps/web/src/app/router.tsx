@@ -18,7 +18,6 @@ import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
-import { WorkspaceHome } from "@/features/home/WorkspaceHome"
 import { parseGraphSearch } from "@/features/graph/viewState"
 import { isUuid, lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
 import { WorkspacesPage } from "@/features/workspaces/WorkspacesPage"
@@ -53,7 +52,7 @@ const indexRoute = createRoute({
     const workspaces = await context.queryClient.ensureQueryData(workspacesQueryOptions)
     const last = lastWorkspace.get()
     if (last && workspaces.some((w) => w.id === last)) {
-      throw redirect({ to: "/w/$workspaceId/home", params: { workspaceId: last }, replace: true })
+      throw redirect({ to: "/w/$workspaceId/graph", params: { workspaceId: last }, replace: true })
     }
     throw redirect({ to: "/workspaces", replace: true })
   },
@@ -91,16 +90,15 @@ const workspaceIndexRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/",
   beforeLoad: ({ params }) => {
-    throw redirect({ to: "/w/$workspaceId/home", params, replace: true })
+    throw redirect({ to: "/w/$workspaceId/graph", params, replace: true })
   },
 })
 
 const homeRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "home",
-  component: function HomeRouteComponent() {
-    const { workspaceId } = homeRoute.useParams()
-    return <WorkspaceHome workspaceId={workspaceId} />
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/w/$workspaceId/graph", params, replace: true })
   },
 })
 
@@ -135,7 +133,9 @@ const aiRoute = createRoute({
   path: "ai",
   validateSearch: (search: Record<string, unknown>): { focus?: string } =>
     typeof search.focus === "string" && isUuid(search.focus) ? { focus: search.focus } : {},
-  component: lazyRouteComponent(() => import("@/features/ai/AiPage"), "AiRouteComponent"),
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: "/w/$workspaceId/graph", params, search: { focus: search.focus, assistant: true }, replace: true })
+  },
 })
 
 const changeSetsRoute = createRoute({

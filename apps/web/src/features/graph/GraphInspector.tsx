@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { Crosshair, ExternalLink, Expand, Plus, X } from "lucide-react"
+import { Crosshair, ExternalLink, Expand, X } from "lucide-react"
 import { useEffect, useId, useRef } from "react"
 
 import type { Member, PropertyDef, PropertyValue } from "@/api/types"
@@ -30,12 +30,10 @@ export function GraphInspector({
   nodeId,
   focusToken,
   isFocus,
-  canEdit,
   onClose,
   onSelect,
   onExpand,
   onFocus,
-  onConnect,
 }: {
   workspaceId: string
   view: GraphView
@@ -43,12 +41,10 @@ export function GraphInspector({
   /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
   focusToken: number
   isFocus: boolean
-  canEdit: boolean
   onClose: () => void
   onSelect: (id: string) => void
   onExpand: (id: string) => void
   onFocus: (id: string) => void
-  onConnect: (id: string) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -67,7 +63,7 @@ export function GraphInspector({
   const data = record.data
 
   return (
-    <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4">
+    <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-full flex-col gap-4 overflow-y-auto border-b bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="eyebrow text-fg-faint">Inspector</span>
@@ -104,7 +100,7 @@ export function GraphInspector({
           claim={data.claim}
           ownerVersion={data.version}
           label={data.display_name}
-          canEdit={canEdit}
+          canEdit={false}
         >
           <ClaimEvidence
             workspaceId={workspaceId}
@@ -112,7 +108,7 @@ export function GraphInspector({
             claimRef={{ kind: "node", id: data.id }}
             claim={data.claim}
             label={data.display_name}
-            canAttach={canEdit && data.lifecycle === "active"}
+            canAttach={false}
           />
         </ClaimDetail>
       ) : null}
@@ -129,11 +125,6 @@ export function GraphInspector({
         {!isFocus ? (
           <Button size="sm" variant="outline" onClick={() => onFocus(nodeId)}>
             <Crosshair aria-hidden /> Focus
-          </Button>
-        ) : null}
-        {canEdit ? (
-          <Button size="sm" variant="outline" onClick={() => onConnect(nodeId)}>
-            <Plus aria-hidden /> Connect
           </Button>
         ) : null}
       </div>

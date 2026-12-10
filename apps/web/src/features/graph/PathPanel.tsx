@@ -57,7 +57,7 @@ export function PathPanel({
       role="region"
       aria-label="Paths"
       onKeyDown={(e) => closeOnEscape(e, onClear)}
-      className="flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-4 text-sm"
+      className="flex w-full flex-col gap-3 overflow-y-auto border-b bg-card p-4 text-sm"
     >
       <div className="flex items-start justify-between gap-2">
         <h2 className="font-semibold">

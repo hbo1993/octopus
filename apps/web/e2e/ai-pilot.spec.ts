@@ -14,9 +14,12 @@ test("advises from the graph and sends requests and notes through Change Set rev
   await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
   await page.getByLabel(/name/i).fill(`Synthetic AI pilot ${stamp}`)
   await page.getByRole("button", { name: /^create/i }).last().click()
+  const seeding = page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/demo-seed"),
+  )
   await page.getByRole("button", { name: "Load DGE demo" }).click()
+  expect((await seeding).ok()).toBe(true)
   await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
-  await page.getByRole("link", { name: "Octopus AI", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Octopus AI" })).toBeVisible()
   const workspaceId = new URL(page.url()).pathname.split("/")[2]
 
@@ -26,7 +29,7 @@ test("advises from the graph and sends requests and notes through Change Set rev
     expect((await response.json()).items).toHaveLength(0)
   }
 
-  await page.getByRole("button", { name: "What should we do next for Education Ontology?" }).click()
+  await page.getByRole("textbox", { name: "Your question" }).fill("What should we do next for Education Ontology?")
   await page.getByRole("button", { name: "Ask the graph" }).click()
   const answer = page.getByRole("region", { name: "Graph answer" })
   await expect(answer.getByRole("heading", { name: "Graph advice" })).toBeVisible()
@@ -46,7 +49,7 @@ test("advises from the graph and sends requests and notes through Change Set rev
   await review.getByRole("link", { name: /^Open entity/ }).click()
   await expect(page.getByRole("heading", { name: "Delivery Lead", exact: true })).toBeVisible()
 
-  await page.getByRole("link", { name: "Octopus AI", exact: true }).click()
+  await page.getByRole("link", { name: "Graph", exact: true }).click()
   await page.getByRole("button", { name: "Capture notes", exact: true }).click()
   await page.getByRole("textbox", { name: "Meeting notes" }).fill(
     "Reviewed the current handoff.\nDecision: Create a Person named Intake Lead",

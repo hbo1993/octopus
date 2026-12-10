@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
-import { ArrowUpRight, Network, Send } from "lucide-react"
-import { useState, type FormEvent } from "react"
+import { Link } from "@tanstack/react-router"
+import { ArrowUpRight, Network, PanelRightClose, Send } from "lucide-react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage, isApiError } from "@/api/problem"
@@ -13,8 +13,8 @@ import { CLAIM_TYPE_LABEL, VERIFICATION_LABEL } from "@/features/claims/labels"
 import { useNodesById } from "@/features/entities/api"
 import { pathParam } from "@/features/graph/viewState"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
+import { cn } from "@/lib/utils"
 
-const route = getRouteApi("/w/$workspaceId/ai")
 type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
 type Advice = NonNullable<Answer["advice"]>
@@ -162,19 +162,22 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
   )
 }
 
-function AnswerCard({ workspaceId, answer, question, configuredProvider }: {
-  workspaceId: string; answer: Answer; question: string; configuredProvider: keyof typeof providerLabel
+function AnswerCard({ workspaceId, answer, question, scopeName, configuredProvider }: {
+  workspaceId: string; answer: Answer; question: string; scopeName?: string; configuredProvider: keyof typeof providerLabel
 }) {
   const headings = { unknown: "Unknown", decline: "Outside this preview", answer: "Graph answer", advice: "Graph advice" }
 
   return (
-    <section aria-label="Graph answer" className="grid gap-4 rounded-xl border bg-card p-5" aria-live="polite">
+    <section aria-label="Graph answer" className="grid gap-3 rounded-lg border bg-background p-3" aria-live="polite">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-semibold">{headings[answer.kind]}</h2>
         {answer.distribution === "internal_only" ? <Badge variant="outline">Internal only</Badge> : null}
         {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
       </div>
-      <p className="break-words text-sm text-muted-foreground">{question}</p>
+      <div className="grid gap-1">
+        <p className="break-words text-sm text-muted-foreground">{question}</p>
+        {scopeName ? <p className="break-words text-xs text-muted-foreground">Asked about {scopeName}</p> : null}
+      </div>
       <p className="break-words text-sm">{answer.summary}</p>
       {answer.advice ? <AdviceDetails workspaceId={workspaceId} advice={answer.advice} /> : null}
       {answer.findings.length > 0 ? (
@@ -200,9 +203,16 @@ function AnswerCard({ workspaceId, answer, question, configuredProvider }: {
   )
 }
 
-function AskPanel({ workspaceId, focus }: { workspaceId: string; focus?: string }) {
+export function AiPanel({ workspaceId, selection, open, onClose }: {
+  workspaceId: string
+  selection?: string
+  open: boolean
+  onClose: () => void
+}) {
   const workspace = useWorkspace(workspaceId)
   const queryClient = useQueryClient()
+  const [clearedFor, setClearedFor] = useState<string>()
+  const focus = clearedFor === selection ? undefined : selection
   const ids = focus ? [focus] : []
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
   const [selectedMode, setMode] = useState<Mode>("answer")
@@ -216,9 +226,11 @@ function AskPanel({ workspaceId, focus }: { workspaceId: string; focus?: string 
     enabled: synthetic,
   })
   const ask = useMutation({
-    mutationFn: ({ question, classification }: { question: string; classification: boolean }) => unwrap(api.POST("/api/v1/workspaces/{workspace_id}/ai/ask", {
+    mutationFn: ({ question, classification, focusId }: {
+      question: string; classification: boolean; focusId?: string; scopeName?: string
+    }) => unwrap(api.POST("/api/v1/workspaces/{workspace_id}/ai/ask", {
       params: scope,
-      body: { question, focus_node_id: focus, internal_only: classification },
+      body: { question, focus_node_id: focusId, internal_only: classification },
     })),
     gcTime: 0,
   })
@@ -234,6 +246,11 @@ function AskPanel({ workspaceId, focus }: { workspaceId: string; focus?: string 
     },
     gcTime: 0,
   })
+
+  const messages = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (ask.data || draft.data) messages.current?.scrollTo?.({ top: 0 })
+  }, [ask.data, draft.data])
 
   const focusName = focusNode.data?.[0]?.display_name
   const canDraft = workspace.data?.role === "admin" || workspace.data?.role === "editor"
@@ -265,7 +282,7 @@ function AskPanel({ workspaceId, focus }: { workspaceId: string; focus?: string 
     event.preventDefault()
     if (!canSubmit) return
     if (mode === "answer") {
-      ask.mutate({ question: value, classification: internalOnly })
+      ask.mutate({ question: value, classification: internalOnly, focusId: focus, scopeName: focusName })
       return
     }
     draft.mutate({
@@ -279,67 +296,108 @@ function AskPanel({ workspaceId, focus }: { workspaceId: string; focus?: string 
   }
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-5 px-5 py-7 sm:px-8">
-      <header className="grid gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold">Octopus AI</h1>
-          {provider && provider !== "disabled" && mode === "answer" ? <Badge variant="outline">{providerLabel[provider]}</Badge> : null}
+    <aside id="octopus-ai" aria-labelledby="octopus-ai-title" hidden={!open}
+      className={cn("absolute inset-y-0 right-0 z-20 min-h-0 w-full max-w-96 shrink-0 flex-col border-l bg-card shadow-lg lg:static lg:w-[22rem] lg:shadow-none",
+        open ? "flex" : "hidden")}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          event.stopPropagation()
+          onClose()
+        }
+      }}>
+      <header className="grid shrink-0 gap-2 border-b px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <h2 id="octopus-ai-title" tabIndex={-1} className="mr-auto text-base font-semibold">Octopus AI</h2>
+          {provider && provider !== "disabled" ? <Badge variant="outline">{providerLabel[provider]}</Badge> : null}
+          <Button size="icon-sm" variant="ghost" aria-label="Close Octopus AI" onClick={onClose}>
+            <PanelRightClose aria-hidden />
+          </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm" aria-label="Question scope">
-          <Badge variant="secondary">{workspace.data?.name ?? "Workspace"}</Badge>
-          {focus && mode === "answer" ? <Badge variant="secondary">{focusName ?? "Selected entity"}</Badge> : null}
-          {focus && mode === "answer" ? <Link to="/w/$workspaceId/ai" params={{ workspaceId }} search={{}} className="text-xs underline">Clear selection</Link> : null}
-        </div>
+        {mode === "answer" ? (
+          <div className="flex min-w-0 items-center gap-2 text-xs" aria-label="Question scope">
+            <Badge variant="secondary" className="min-w-0 max-w-full">
+              <span className="truncate">{focus ? focusName ?? "Selected entity" : "Whole workspace"}</span>
+            </Badge>
+            {selection ? (
+              <button type="button" className="shrink-0 rounded underline underline-offset-2" disabled={pending}
+                onClick={() => setClearedFor(focus ? selection : undefined)}>
+                {focus ? "Clear selection" : "Use graph selection"}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </header>
 
-      {workspace.data?.data_flag === "real" ? (
-        <p role="status" className="rounded-lg border p-4 text-sm">This preview is available in synthetic workspaces.</p>
-      ) : null}
-      {synthetic && status.isPending ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading Octopus AI…</p>
-      ) : null}
-      {synthetic && status.isError ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <p role="alert" className="text-sm text-destructive">{requestError(status.error)}</p>
-          <Button type="button" size="sm" variant="outline" onClick={() => void status.refetch()}>Retry</Button>
-        </div>
-      ) : null}
-      {synthetic && provider === "disabled" ? (
-        <p role="status" className="rounded-lg border p-4 text-sm">Octopus AI is disabled for this deployment.</p>
-      ) : null}
-      {available && canDraft ? (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="AI mode">
-          {(["answer", "propose", "capture"] as const).map((option) => (
-            <Button key={option} type="button" variant={mode === option ? "default" : "outline"} size="sm"
-              aria-pressed={mode === option} disabled={pending} onClick={() => changeMode(option)}>
-              {modes[option].label}
+      <div ref={messages} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        {synthetic && status.isPending ? (
+          <p role="status" className="text-sm text-muted-foreground">Loading Octopus AI…</p>
+        ) : null}
+        {synthetic && status.isError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm text-destructive">{requestError(status.error)}</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void status.refetch()}>Retry</Button>
+          </div>
+        ) : null}
+        {synthetic && provider === "disabled" ? (
+          <p role="status" className="text-sm text-muted-foreground">Octopus AI is disabled for this deployment.</p>
+        ) : null}
+        {available && ask.data ? <AnswerCard workspaceId={workspaceId} answer={ask.data}
+          question={ask.variables.question} scopeName={ask.variables.scopeName} configuredProvider={provider} /> : null}
+        {available && canDraft && draft.data ? (
+          <section aria-label="Draft result" className="grid gap-3 rounded-lg border bg-background p-3" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold">Change Set ready for review</h3>
+              {draft.data.distribution === "internal_only" ? <Badge variant="outline">Internal only</Badge> : null}
+            </div>
+            <p className="text-sm">Review the draft and approve the changes you want to apply to the graph.</p>
+            {draft.data.ignored_lines > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {draft.data.ignored_lines} {draft.data.ignored_lines === 1 ? "line was" : "lines were"} skipped. Check the original notes for anything else you want to capture.
+              </p>
+            ) : null}
+            <Button asChild size="sm" className="justify-self-start">
+              <Link to="/w/$workspaceId/change-sets" params={{ workspaceId }}
+                search={{ proposal: draft.data.change_set_id }}>Review Change Set</Link>
             </Button>
-          ))}
-        </div>
-      ) : null}
-      {available && (mode === "answer" || canDraft) ? (
-        <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-card p-5">
-          <p className="text-sm text-muted-foreground">{settings.instruction}</p>
-          <label className="grid gap-2 text-sm font-medium">
-            {settings.field}
-            <Textarea value={input} onChange={(event) => setInput(event.target.value)}
-              rows={mode === "capture" ? 7 : 3} maxLength={mode === "capture" ? 8000 : 1000}
-              required disabled={pending} className="resize-y font-normal" />
-          </label>
-          {ask.data === undefined && draft.data === undefined ? (
+          </section>
+        ) : null}
+        {available && !ask.data && !draft.data ? (
+          <div className="grid gap-3">
+            <p className="text-sm text-muted-foreground">{settings.instruction}</p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((example) => (
                 <Button key={example} type="button" variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal text-left"
                   disabled={pending} onClick={() => setInput(example)}>{example}</Button>
               ))}
             </div>
+          </div>
+        ) : null}
+      </div>
+
+      {available ? (
+        <form onSubmit={submit} className="grid shrink-0 gap-2 border-t bg-card p-3">
+          {canDraft ? (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="AI mode">
+              {(["answer", "propose", "capture"] as const).map((option) => (
+                <Button key={option} type="button" variant={mode === option ? "default" : "outline"} size="sm"
+                  aria-pressed={mode === option} disabled={pending} onClick={() => changeMode(option)}>
+                  {modes[option].label}
+                </Button>
+              ))}
+            </div>
           ) : null}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-sm">
+          <label className="grid gap-1.5 text-sm font-medium">
+            {settings.field}
+            <Textarea value={input} onChange={(event) => setInput(event.target.value)}
+              rows={mode === "capture" ? 5 : 2} maxLength={mode === "capture" ? 8000 : 1000}
+              required disabled={pending} className="max-h-[30svh] resize-y overflow-y-auto font-normal" />
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-xs">
               <input type="checkbox" checked={internalOnly} onChange={(event) => setInternalOnly(event.target.checked)} disabled={pending} />
               {mode === "answer" ? "Mark question Internal only" : "Mark draft Internal only"}
             </label>
-            <Button type="submit" disabled={!canSubmit}>
+            <Button type="submit" size="sm" disabled={!canSubmit}>
               <Send aria-hidden /> {settings.submit}
             </Button>
           </div>
@@ -348,32 +406,6 @@ function AskPanel({ workspaceId, focus }: { workspaceId: string; focus?: string 
           {error ? <p role="alert" className="text-sm text-destructive">{requestError(error)}</p> : null}
         </form>
       ) : null}
-      {available && ask.data ? <AnswerCard workspaceId={workspaceId} answer={ask.data}
-        question={ask.variables.question} configuredProvider={provider} /> : null}
-      {available && canDraft && draft.data ? (
-        <section aria-label="Draft result" className="grid gap-3 rounded-xl border bg-card p-5" aria-live="polite">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold">Change Set ready for review</h2>
-            {draft.data.distribution === "internal_only" ? <Badge variant="outline">Internal only</Badge> : null}
-          </div>
-          <p className="text-sm">Review the draft and approve the changes you want to apply to the graph.</p>
-          {draft.data.ignored_lines > 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {draft.data.ignored_lines} {draft.data.ignored_lines === 1 ? "line was" : "lines were"} skipped. Check the original notes for anything else you want to capture.
-            </p>
-          ) : null}
-          <Button asChild size="sm" className="justify-self-start">
-            <Link to="/w/$workspaceId/change-sets" params={{ workspaceId }}
-              search={{ proposal: draft.data.change_set_id }}>Review Change Set</Link>
-          </Button>
-        </section>
-      ) : null}
-    </div>
+    </aside>
   )
-}
-
-export function AiRouteComponent() {
-  const { workspaceId } = route.useParams()
-  const { focus } = route.useSearch()
-  return <AskPanel key={`${workspaceId}:${focus ?? ""}`} workspaceId={workspaceId} focus={focus} />
 }

@@ -7,6 +7,8 @@
 
 ---
 
+The pilot opens on the full graph. Search focuses a named entity or alias without leaving the canvas. Octopus AI is a collapsible right panel with in-place links to graph citations. The graph inspectors show record details and link to entity pages for editing. The screen sketches below also cover later features.
+
 ## 1. Experience principles and visual direction
 
 ### 1.1 Principles

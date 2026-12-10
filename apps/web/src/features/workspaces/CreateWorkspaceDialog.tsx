@@ -46,7 +46,7 @@ export function CreateWorkspaceDialog({ open, onOpenChange }: { open: boolean; o
         onSuccess: (workspace) => {
           onOpenChange(false)
           reset()
-          void navigate({ to: "/w/$workspaceId/home", params: { workspaceId: workspace.id } })
+          void navigate({ to: "/w/$workspaceId/graph", params: { workspaceId: workspace.id } })
         },
       },
     )

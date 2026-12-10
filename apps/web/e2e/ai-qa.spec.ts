@@ -13,8 +13,13 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
   await page.getByLabel(/name/i).fill(`Synthetic Q&A ${Date.now()}`)
   await page.getByRole("button", { name: /^create/i }).last().click()
+  const seeding = page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/demo-seed"),
+  )
   await page.getByRole("button", { name: "Load DGE demo" }).click()
-  await page.getByRole("link", { name: "Ask Octopus AI", exact: true }).click()
+  expect((await seeding).ok()).toBe(true)
+  await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
+  await expect(page.getByRole("complementary", { name: "Octopus AI" })).toBeVisible()
   await expect(page.getByLabel("Question scope")).toContainText("Education Ontology")
   await expect(page.getByText("Local fake provider")).toBeVisible()
 
@@ -34,7 +39,12 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
     return typeof id === "string" && canvas?.snapshot().highlighted.includes(id)
   }, citationId)
 
-  await page.getByRole("link", { name: "Octopus AI", exact: true }).click()
+  await expect(answer.getByText("Who leads this project?", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Close Octopus AI" }).click()
+  await expect(answer).toBeHidden()
+  await page.getByRole("button", { name: "Octopus AI", exact: true }).click()
+  await expect(answer.getByText("Who leads this project?", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Clear selection" }).click()
   await page.getByRole("textbox", { name: "Your question" }).fill("Who approves Education Ontology?")
   await page.getByRole("button", { name: "Ask the graph" }).click()
   await expect(answer.getByRole("heading", { name: "Unknown" })).toBeVisible()

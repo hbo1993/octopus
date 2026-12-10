@@ -15,6 +15,7 @@ export interface GraphSearch {
   path?: string
   asOf?: string
   citation?: string
+  assistant?: true
 }
 
 /** Route `validateSearch`: keeps well-formed values only (a malformed or hand-edited URL never errors). */
@@ -25,6 +26,7 @@ export function parseGraphSearch(search: Record<string, unknown>): GraphSearch {
     ...(search.depth === 2 || search.depth === "2" ? { depth: 2 as const } : {}),
     ...(path ? { path: pathParam(...path) } : {}),
     ...(path && typeof search.asOf === "string" && z.iso.date().safeParse(search.asOf).success ? { asOf: search.asOf } : {}),
+    ...(search.assistant === true || search.assistant === "true" ? { assistant: true as const } : {}),
     ...(typeof search.citation === "string" && isUuid(search.citation) ? { citation: search.citation } : {}),
   }
 }
