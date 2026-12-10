@@ -15,13 +15,15 @@ Rules shared by every caller (HTTP now, AI tools later):
   checks currency: a superseded or archived value is ``claim_not_current``; a value of an
   archived node, or an archived node, ``node_archived``; an archived relationship
   ``relationship_archived``. Missing and foreign IDs are ``NotFound``, identically.
-* ``graph.update_claim`` changes ``claim_type`` / ``verification`` in place. ``verification:
-  disputed`` needs a ``note`` (``note_required``). A real change writes one ``claim_history``
-  row (``dimension_change``, ``prior`` = the changed fields' old values, the note) and bumps the
-  claim row's and the owner's versions. A no-op writes nothing (no audit, no history). Audit
-  ``field_keys`` are keys only (``claim_type``, ``verification``, ``note``), never values or the
-  note text.
-* ``ClaimOut.evidence_count`` comes from ``graph.evidence.evidence_counts``.
+* ``graph.update_claim`` changes ``claim_type`` / ``verification`` / ``distribution`` in place.
+  ``verification: disputed`` needs a ``note`` (``note_required``). ``distribution`` is upgrade
+  only: a downgrade is 403 ``DOWNGRADE_DETAIL`` for every role and origin, before any write. A
+  real change writes one ``claim_history`` row (``dimension_change``, ``prior`` = the changed
+  fields' old values, the note) and bumps the claim row's and the owner's versions. A no-op
+  writes nothing (no audit, no history). Audit ``field_keys`` are keys only (``claim_type``,
+  ``verification``, ``distribution``, ``note``), never values or the note text.
+* ``ClaimOut.evidence_count`` comes from ``graph.evidence.evidence_counts``;
+  ``effective_distribution`` / ``effective_reasons`` from ``graph.classification``.
 * ``graph.reconfirm_claim`` sets ``last_confirmed_at = now()`` and bumps versions; audited as
   ``last_confirmed_at``; no history row (the audit event is the record).
 """
@@ -38,12 +40,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
+from octopus.modules.graph.classification import check_no_downgrade, effective_distribution
 from octopus.modules.graph.schemas import (
     ClaimChangeOut,
     ClaimKind,
     ClaimOut,
     ClaimRef,
     ClaimType,
+    Distribution,
     HistoryChange,
     Note,
     Origin,
@@ -267,16 +271,21 @@ async def record_history(
     )
 
 
+_COMPUTED = frozenset({"evidence_count", "effective_distribution", "effective_reasons"})
+
+
 async def claim_outs(
     session: AsyncSession, ws: UUID, refs: Sequence[ClaimRef]
 ) -> dict[ClaimRef, ClaimOut]:
-    """``ClaimOut`` for every found ref (one query per kind present, plus one evidence count).
+    """``ClaimOut`` for every found ref (one query per kind present, one evidence count and one
+    ``effective_distribution`` call).
     The only builder of ``ClaimOut``; a missing or foreign ref is absent from the result."""
     # graph.evidence imports this module (ClaimRef, load_current_claim), so import it here.
     from octopus.modules.graph.evidence import evidence_counts
 
     out: dict[ClaimRef, ClaimOut] = {}
     counts = await evidence_counts(session, ws, refs)
+    effective = await effective_distribution(session, ws, refs)
     by_kind: dict[ClaimKind, list[UUID]] = {}
     for ref in refs:
         by_kind.setdefault(ref.kind, []).append(ref.id)
@@ -301,9 +310,14 @@ async def claim_outs(
         )
         for r in rows:
             ref = ClaimRef(kind=kind, id=r["id"])
+            eff = effective[ref]
             out[ref] = ClaimOut.model_validate(
-                {k: r[k] for k in ClaimOut.model_fields if k != "evidence_count"}
-                | {"evidence_count": counts.get(ref, 0)}
+                {k: r[k] for k in ClaimOut.model_fields if k not in _COMPUTED}
+                | {
+                    "evidence_count": counts.get(ref, 0),
+                    "effective_distribution": eff.distribution,
+                    "effective_reasons": list(eff.reasons),
+                }
             )
     return out
 
@@ -319,13 +333,16 @@ async def _change_out(
 
 
 class UpdateClaim(Command):
-    """Change claim type and/or verification of an existing claim, in place."""
+    """Change claim type, verification and/or record distribution of an existing claim, in
+    place. ``distribution`` is upgrade only: ``internal_only`` -> ``standard`` is 403 for every
+    role and origin (the manual-only governance downgrade, M1.12)."""
 
     name: ClassVar[str] = "graph.update_claim"
     target: ClaimRef
     expected_version: int
     claim_type: ClaimType | None = None
     verification: Verification | None = None
+    distribution: Distribution | None = None
     note: Note | None = None
 
 
@@ -343,20 +360,20 @@ def _ws(ctx: WorkspaceContext) -> UUID:
     return ctx.workspace_id
 
 
-_DIMENSIONS = ("claim_type", "verification")
+_DIMENSIONS = ("claim_type", "distribution", "verification")
 
 
 async def handle_update_claim(
     session: AsyncSession, ctx: WorkspaceContext, cmd: UpdateClaim
 ) -> CommandResult:
     ws = _ws(ctx)
-    if cmd.claim_type is None and cmd.verification is None:
+    if cmd.claim_type is None and cmd.verification is None and cmd.distribution is None:
         raise ValidationFailed(
             errors=[
                 {
                     "loc": ["body"],
                     "code": "required",
-                    "msg": "Give a claim type or a verification.",
+                    "msg": "Give a claim type, a verification or a distribution.",
                 }
             ]
         )
@@ -369,7 +386,12 @@ async def handle_update_claim(
             errors=[{"loc": ["body", "note"], "code": "note_required", "msg": NOTE_REQUIRED_MSG}],
         )
     claim = await lock_claim(session, ws, cmd.target, cmd.expected_version)
-    wanted = {"claim_type": cmd.claim_type, "verification": cmd.verification}
+    check_no_downgrade(claim.row["distribution"], cmd.distribution)
+    wanted = {
+        "claim_type": cmd.claim_type,
+        "verification": cmd.verification,
+        "distribution": cmd.distribution,
+    }
     changed = sorted(k for k in _DIMENSIONS if wanted[k] is not None and wanted[k] != claim.row[k])
     if not changed:
         return CommandResult(
@@ -381,12 +403,14 @@ async def handle_update_claim(
         text(
             f"UPDATE {claim.table} SET "  # noqa: S608 - fixed table name
             "claim_type = COALESCE(CAST(:ct AS claim_type), claim_type), "
-            "verification = COALESCE(CAST(:ver AS claim_verification), verification) "
+            "verification = COALESCE(CAST(:ver AS claim_verification), verification), "
+            "distribution = COALESCE(CAST(:dist AS distribution), distribution) "
             "WHERE workspace_id = :ws AND id = :id"
         ),
         {
             "ct": cmd.claim_type if "claim_type" in changed else None,
             "ver": cmd.verification if "verification" in changed else None,
+            "dist": cmd.distribution if "distribution" in changed else None,
             "ws": ws,
             "id": cmd.target.id,
         },

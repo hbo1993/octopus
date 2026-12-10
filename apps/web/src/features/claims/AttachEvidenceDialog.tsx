@@ -21,7 +21,8 @@ export const EVIDENCE_REFERENCE_MAX = 2000
 
 /**
  * Attach one evidence item to a claim (E01). At least one of Title, Text and Reference is needed. "Internal only" is
- * prefilled from the target's classification; the distribution is sent only when the user changes the box, so an
+ * prefilled from the target's effective classification (the server's `claim.effective_distribution`, the same default
+ * the server applies); the distribution is sent only when the user changes the box, so an
  * untouched form takes the server's default (which may be more restrictive than what this client knows).
  */
 export function AttachEvidenceDialog({

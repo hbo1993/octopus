@@ -58,3 +58,20 @@ export const SOURCE_TYPES = Object.keys(SOURCE_TYPE_LABEL) as SourceType[]
 /** Spec §9: shown on every evidence form. */
 export const EVIDENCE_GUIDANCE =
   "Write as if the person will read it. Don't record gossip, health, family, political, religious or union details, private life or personality judgments."
+
+/** Why a claim is effectively Internal only (server `effective_reasons`); `record` needs no suffix. */
+export const EFFECTIVE_REASON_LABEL: Record<Claim["effective_reasons"][number], string | null> = {
+  record: null,
+  type_default: "from the type default",
+  evidence: "from evidence",
+  owner: "from the entity",
+  endpoint: "from a connected entity",
+  context: "from its context",
+  participant: "from a participant",
+}
+
+/** "Internal only", with "(from evidence, from a participant)" when sources other than the record contribute. */
+export function internalOnlyText(reasons: readonly Claim["effective_reasons"][number][] = []): string {
+  const from = reasons.map((r) => EFFECTIVE_REASON_LABEL[r]).filter((label): label is string => label !== null)
+  return from.length > 0 ? `Internal only (${from.join(", ")})` : "Internal only"
+}

@@ -12,8 +12,19 @@ export const CLAIM: Claim = {
   recorded_at: "2026-01-01T00:00:00Z",
   last_confirmed_at: null,
   evidence_count: 0,
+  effective_distribution: "standard",
+  effective_reasons: [],
 }
 
+/**
+ * A claim with overrides. Like the server, an Internal Only record is effectively Internal Only (reason `record`)
+ * unless the override states the effective classification itself.
+ */
 export function claim(overrides: Partial<Claim> = {}): Claim {
-  return { ...CLAIM, ...overrides }
+  const recordInternal = overrides.distribution === "internal_only" && overrides.effective_distribution === undefined
+  return {
+    ...CLAIM,
+    ...(recordInternal ? { effective_distribution: "internal_only", effective_reasons: ["record"] } : {}),
+    ...overrides,
+  }
 }

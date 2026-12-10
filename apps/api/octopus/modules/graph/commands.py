@@ -24,10 +24,14 @@ validator, authorization from the command bus. Rules:
   ``possible_duplicate``, with their IDs in ``conflicting_ids``.
 * New rows are stamped with the definitions' distribution defaults (ADR-0002): a node with its
   type's default, a value with the most restrictive of its property's and its node type's
-  default, a relationship with its type's default. A superseding value never becomes less
-  restrictive than the row it replaces (downgrades are a separate, explicit action).
-* Record distribution (plan M1.3 decision 5): ``CreateNode.distribution`` defaults to the type's
-  default and may not be below it (``distribution_below_default``). ``UpdateNode.distribution``
+  default, a relationship with its type's default; every new row is also floored by
+  ``ctx.derived_from`` (``graph.classification.floor_distribution``, plan M1.6 decision 8). A
+  superseding value is never less restrictive than the row it replaces joined with that row's
+  evidence (downgrades are a separate, explicit action).
+* Record distribution (plan M1.3 decision 5, M1.6 decision 7): ``CreateNode.distribution`` and
+  ``CreateRelationship.distribution`` default to the type's default and may not be below it
+  (``distribution_below_default``) nor below ``derived_from`` (``distribution_below_source``).
+  ``UpdateNode.distribution``
   may upgrade ``standard`` -> ``internal_only`` (audited as ``distribution``); the reverse is 403
   for every role and origin, before any write: it belongs to the manual-only administrator
   command ``governance.downgrade_distribution`` (DATA_MODEL section 12, deferred).
@@ -61,7 +65,7 @@ import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 from uuid import UUID, uuid4
 
 from pydantic import Field
@@ -70,6 +74,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.claims import check_claim_type
+from octopus.modules.graph.classification import (
+    check_no_downgrade,
+    floor_distribution,
+    max_distribution,
+)
 from octopus.modules.graph.evidence import node_evidence
 from octopus.modules.graph.queries import (
     context_uses,
@@ -121,7 +130,6 @@ from octopus.modules.ontology.compiler import (
 )
 from octopus.platform.errors import (
     ConfirmationRequired,
-    ForbiddenAction,
     NotFound,
     ValidationFailed,
     VersionConflict,
@@ -185,7 +193,6 @@ class DeleteNode(Command):
     confirm_fingerprint: Fingerprint | None = None  # lowercase SHA-256 hex (ASCII by construction)
 
 
-_RANK: dict[str, int] = {"standard": 0, "internal_only": 1}
 _DEFAULT_CLAIM = ClaimIn()
 
 
@@ -202,12 +209,6 @@ def _claim_keys(claim: ClaimIn) -> list[str]:
     return [
         k for k in ("claim_type", "verification") if getattr(claim, k) != getattr(_DEFAULT_CLAIM, k)
     ]
-
-
-DOWNGRADE_DETAIL = (
-    "Downgrading Internal Only is an administrator governance action "
-    "(governance.downgrade_distribution), not an entity edit"
-)
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -305,7 +306,7 @@ _INSERT_VALUE = text(
     f"claim_type, {VALIDITY_COLUMNS_SQL}) "
     "VALUES (:ws, :id, :def, :node, :node_type, :state, CAST(:value AS jsonb), "
     "CAST(:lifecycle AS claim_lifecycle), :version, "
-    "GREATEST(CAST(:dist AS distribution), CAST(:floor AS distribution)), :uid, :uid, :uid, "
+    "CAST(:dist AS distribution), :uid, :uid, :uid, "
     f"CAST(:claim_type AS claim_type), {VALIDITY_PARAMS_SQL})"
 )
 
@@ -325,6 +326,19 @@ async def _insert_value(
     claim_type: str = "fact",
 ) -> UUID:
     new_id = uuid4()
+    # Every new value row: its definitions' default and the command's source (decision 8),
+    # never below ``floor`` (the predecessor's record and evidence when superseding).
+    distribution = max_distribution(
+        (
+            floor_distribution(
+                None,
+                type_default=cast(Distribution, definition.distribution),
+                derived_from=ctx.derived_from,
+                loc=["properties"],
+            ),
+            floor,
+        )
+    )
     await session.execute(
         _INSERT_VALUE,
         {
@@ -337,8 +351,7 @@ async def _insert_value(
             "value": json.dumps(parsed["value"]) if parsed["state"] == "value" else None,
             "lifecycle": lifecycle,
             "version": version,
-            "dist": definition.distribution,
-            "floor": floor,
+            "dist": distribution,
             "uid": ctx.user_id,
             "claim_type": claim_type,
             **(validity or to_columns(None)).as_params(),
@@ -428,20 +441,15 @@ async def handle_create_node(
     _check_save_mode(compiled, cmd.mode, parsed)
     roles = await _resolve_participants(session, ws, nt["id"], cmd.participants)
     display_name, name_floor = await _display_name(session, ws, cmd, roles)
-    distribution: str = cmd.distribution or nt["distribution"]
-    if _RANK[distribution] < _RANK[nt["distribution"]]:
-        raise ValidationFailed(
-            errors=[
-                {
-                    "loc": ["distribution"],
-                    "code": "distribution_below_default",
-                    "msg": "This type defaults to Internal Only.",
-                }
-            ]
-        )
+    distribution = floor_distribution(
+        cmd.distribution,
+        type_default=nt["distribution"],
+        derived_from=ctx.derived_from,
+        loc=["distribution"],
+    )
     # No laundering (spec 4.3): a name derived from an Internal Only participant keeps that
     # classification. Raising it is never a downgrade, so an explicit "standard" is raised too.
-    distribution = max(distribution, name_floor, key=_RANK.__getitem__)
+    distribution = max_distribution((distribution, name_floor))
     _check_alias_keys(*await _name_keys(session, display_name, cmd.aliases))
     defs = await _defs(session, ws, nt["id"])
     _check_property_validity(cmd.property_validity, defs, dict(parsed), {})
@@ -683,6 +691,10 @@ async def _active_values(
                 text(
                     "SELECT pv.id, pv.property_def_id, pv.value_state, pv.value, pv.version, "
                     "pv.distribution::text AS distribution, pv.claim_type::text AS claim_type, "
+                    "(SELECT max(e.distribution)::text FROM evidence_link l JOIN evidence e "
+                    "ON e.workspace_id = l.workspace_id AND e.id = l.evidence_id "
+                    "WHERE l.workspace_id = pv.workspace_id AND l.property_value_id = pv.id) "
+                    "AS evidence_distribution, "
                     "pv.valid_from, pv.valid_from_precision, pv.valid_from_status, "
                     "pv.valid_to, pv.valid_to_precision, pv.valid_to_status, "
                     "pd.key FROM property_value pv JOIN property_def pd "
@@ -750,7 +762,9 @@ async def _apply(
         wanted,
         lifecycle="archived",
         version=current["version"] + 1,
-        floor=current["distribution"],
+        # Decision 8: at least the predecessor's record joined with its evidence, so
+        # re-entering the same value can never shed Internal Only evidence (Review Focus 1).
+        floor=max_distribution((current["distribution"], current["evidence_distribution"])),
         validity=new_cols,
         # Plan M1.6 decision 2: the successor keeps the claim type; verification resets to
         # unverified (new content has not been checked) and last_confirmed_at stays null.
@@ -785,9 +799,8 @@ async def handle_update_node(
     node = await _locked_node(session, ws, cmd.node_id, cmd.expected_version)
     if node["lifecycle"] == "archived":
         raise ValidationFailed("Node is archived", code="node_archived")
+    check_no_downgrade(node["distribution"], cmd.distribution)
     distribution: str = cmd.distribution or node["distribution"]
-    if _RANK[distribution] < _RANK[node["distribution"]]:
-        raise ForbiddenAction(DOWNGRADE_DETAIL)
     reclassified = distribution != node["distribution"]
     compiled: CompiledType = await get_compiled(session, ws, node["node_type_id"])
     active = await _active_values(session, ws, cmd.node_id)
@@ -1163,6 +1176,7 @@ class CreateRelationship(Command):
     validity: Validity | None = None  # None = unknown start, open end
     context_node_id: UUID | None = None
     claim: ClaimIn | None = None  # None = fact / unverified
+    distribution: Distribution | None = None  # None = the type's default
 
 
 class EndRelationship(Command):
@@ -1216,19 +1230,26 @@ async def _insert_relationship(
     rt: RelTypeRules,
     c: Candidate,
     claim: ClaimIn = _DEFAULT_CLAIM,
+    distribution: Distribution | None = None,
 ) -> UUID:
-    """Insert a checked candidate, stamped with its type's distribution default (ADR-0002)."""
+    """Insert a checked candidate. ``distribution=None`` = its type's default (ADR-0002); every
+    row is floored by the command's source (``floor_distribution``)."""
     ws = _ws(ctx)
     rel_id = uuid4()
+    stamped = floor_distribution(
+        distribution,
+        type_default=rt.distribution_default,
+        derived_from=ctx.derived_from,
+        loc=["distribution"],
+    )
     await session.execute(
         text(
             "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
             "target_id, context_node_id, distribution, created_by, updated_by, asserted_by, "
             f"claim_type, verification, {VALIDITY_COLUMNS_SQL}) "
-            "SELECT :ws, :id, :rt, :s, :t, :ctx, rt.distribution_default, :uid, :uid, :uid, "
+            "VALUES (:ws, :id, :rt, :s, :t, :ctx, CAST(:dist AS distribution), :uid, :uid, :uid, "
             "CAST(:claim_type AS claim_type), CAST(:verification AS claim_verification), "
-            f"{VALIDITY_PARAMS_SQL} FROM relationship_type rt "
-            "WHERE rt.workspace_id = :ws AND rt.id = :rt"
+            f"{VALIDITY_PARAMS_SQL})"
         ),
         {
             "ws": ws,
@@ -1237,6 +1258,7 @@ async def _insert_relationship(
             "s": c.source_id,
             "t": c.target_id,
             "ctx": c.context_node_id,
+            "dist": stamped,
             "uid": ctx.user_id,
             "claim_type": claim.claim_type,
             "verification": claim.verification,
@@ -1259,11 +1281,12 @@ async def handle_create_relationship(
     candidate = Candidate(source, target, cmd.context_node_id, to_columns(cmd.validity))
     await lock_relationship_anchors(session, ws, [(rt, candidate)])
     await check_relationship_rules(session, ws, rt, candidate)
-    rel_id = await _insert_relationship(session, ctx, rt, candidate, claim)
+    rel_id = await _insert_relationship(session, ctx, rt, candidate, claim, cmd.distribution)
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),
         target_ids=[rel_id],
         field_keys=(["validity"] if cmd.validity is not None else [])
+        + (["distribution"] if cmd.distribution not in (None, rt.distribution_default) else [])
         + (["context_node_id"] if cmd.context_node_id is not None else [])
         + _claim_keys(claim),
     )

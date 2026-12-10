@@ -53,6 +53,12 @@ class WorkspaceContext(BaseModel):
     # AI runtime will build "ai" ones), never from request input. Manual-only actions such as an
     # Internal Only downgrade check it in the handler (ADR-0006).
     origin: Literal["manual", "ai"] = "manual"
+    # The most restrictive distribution of the material this command's content was derived from
+    # (anti-laundering, spec 4.3). Server-set only: the Change Set engine (its source
+    # distribution, M1.8) and the AI runtime (the turn's distribution ledger, M2). HTTP routes
+    # never set it and requests cannot. Every new row is floored by it (graph.classification
+    # ``floor_distribution``). Same values as ``graph.schemas.Distribution``.
+    derived_from: Literal["standard", "internal_only"] = "standard"
 
 
 class Command(BaseModel):

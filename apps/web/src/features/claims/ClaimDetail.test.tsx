@@ -111,6 +111,42 @@ describe("ClaimDetail", () => {
     expect(within(region).queryAllByRole("button")).toEqual([])
   })
 
+  it("effective classification sentence", async () => {
+    serve()
+    await renderDetail({ claim: makeClaim({ distribution: "standard", effective_distribution: "internal_only", effective_reasons: ["evidence"] }) })
+    const region = screen.getByRole("region", { name: "Claim details for Title" })
+    const dt = within(region).getByText("Distribution", { selector: "dt" })
+    expect(`${dt.textContent}: ${dt.nextElementSibling?.textContent}`).toBe("Distribution: Standard · Effective: Internal only (from evidence)")
+  })
+
+  it("shows only the record value when the effective classification is the same", async () => {
+    serve()
+    await renderDetail({ claim: makeClaim({ distribution: "internal_only" }) })
+    const region = screen.getByRole("region", { name: "Claim details for Title" })
+    expect(within(region).getByText("Distribution", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^Internal only$/)
+  })
+
+  it("Mark Internal only sends the upgrade", async () => {
+    const fetchMock = serve()
+    await renderDetail()
+    await userEvent.click(screen.getByRole("button", { name: "Mark Internal only" }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(await sent(fetchMock)).toEqual({
+      method: "PATCH",
+      path: `/api/v1/workspaces/${WS}/claims/property_value/${VALUE_ID}`,
+      ifMatch: '"4"',
+      body: { distribution: "internal_only" },
+    })
+  })
+
+  it("an Internal Only record offers no way back to Standard", async () => {
+    serve()
+    await renderDetail({ claim: makeClaim({ distribution: "internal_only" }) })
+    const region = screen.getByRole("region", { name: "Claim details for Title" })
+    expect(within(region).queryByRole("button", { name: "Mark Internal only" })).not.toBeInTheDocument()
+    expect(within(region).getByText("Only an administrator can change this back to Standard.")).toBeInTheDocument()
+  })
+
   it.each([
     [409, { type: "version_conflict", title: "Version conflict", status: 409 }, "This changed since you opened it. Reload to see the latest."],
     [

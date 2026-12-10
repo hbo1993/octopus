@@ -1108,6 +1108,29 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(screen.getByRole("application")).toHaveFocus()
   })
 
+  it("relationship inspector shows the Internal only tag", async () => {
+    setupRelationship({ relationship: { claim: { ...CLAIM, effective_distribution: "internal_only", effective_reasons: ["endpoint"] } } })
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.select(["e1"]))
+    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    const label = await within(panel).findByText("Internal only (from a connected entity)")
+    const tag = label.closest<HTMLElement>("[data-slot='internal-only-tag']")!
+    expect(tag).toHaveTextContent(/^⊘\s*Internal only \(from a connected entity\)$/)
+    expect(tag).toHaveAccessibleDescription("Visible to all workspace members. Excluded from exports, client handovers and templates.")
+    expect(within(panel).getAllByText(/Internal only/)).toHaveLength(1)
+  })
+
+  it("relationship inspector shows no Internal only tag for a standard relationship", async () => {
+    setupRelationship()
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.select(["e1"]))
+    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    expect(await within(panel).findByText("Mar 2026 → open")).toBeInTheDocument()
+    expect(within(panel).queryByText(/Internal only/)).not.toBeInTheDocument()
+  })
+
   it("node inspector shows properties, Internal only and Incomplete", async () => {
     const AS1 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
     const ASSIGNMENT_T = { id: "66666666-6666-4666-8666-666666666663", key: "assignment", label: "Assignment", color: null }
@@ -1170,7 +1193,7 @@ describe("GraphPage inspector, legend and keyboard", () => {
             lifecycle: "active",
             distribution: "internal_only",
             version: 2,
-            claim: { ...CLAIM, distribution: "internal_only" },
+            claim: { ...CLAIM, distribution: "internal_only", effective_distribution: "internal_only", effective_reasons: ["record"] },
             properties: {
               role: { id: "v1", state: "value", value: "Synthetic lead role", version: 1, conformance: "ok", claim: CLAIM },
               notes: { id: "v2", state: "empty", version: 1, conformance: "ok", claim: CLAIM },

@@ -3,6 +3,7 @@ import { ExternalLink, Pencil, Square, Trash2, X } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
+import { InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
@@ -136,7 +137,8 @@ export function RelationshipInspector({
             <Badge variant="secondary">{rel.type.label}</Badge>
             {rel.type.is_symmetric ? <Badge variant="outline">Symmetric</Badge> : null}
             {rel.possible_duplicate_ids.length > 0 ? <Badge variant="outline">Possible duplicate</Badge> : null}
-            <ClaimMarks claim={rel.claim} density="compact" />
+            {rel.claim.effective_distribution === "internal_only" ? <InternalOnlyTag reasons={rel.claim.effective_reasons} /> : null}
+            <ClaimMarks claim={rel.claim} density="compact" distribution={false} />
             <ClaimDetailToggle label={title} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
           </div>
           {claimDetail.open ? (

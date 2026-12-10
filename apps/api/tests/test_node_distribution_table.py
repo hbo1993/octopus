@@ -155,6 +155,11 @@ async def test_distribution_on_summaries(env: Env) -> None:
         ("Demo B", "standard"),
     ]
     assert all("properties" not in i for i in r.json()["items"])
+    # M1.6 Task 3: summaries carry the effective classification with its reasons.
+    assert [
+        (i["claim"]["effective_distribution"], i["claim"]["effective_reasons"])
+        for i in r.json()["items"]
+    ] == [("internal_only", ["record"]), ("standard", [])]
 
 
 async def _person(env: Env) -> dict[str, Any]:

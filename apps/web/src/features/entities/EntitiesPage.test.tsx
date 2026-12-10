@@ -60,8 +60,9 @@ function summary(i: number, overrides: Partial<NodeSummary> = {}): NodeSummary {
     distribution: "standard",
     version: 1,
     updated_at: "2026-01-02T00:00:00Z",
-    claim: CLAIM,
     ...overrides,
+    // Like the server: an Internal Only record is effectively Internal Only.
+    claim: overrides.claim ?? claim({ distribution: overrides.distribution ?? "standard" }),
   }
 }
 

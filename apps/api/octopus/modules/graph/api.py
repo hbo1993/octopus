@@ -232,6 +232,7 @@ async def create_relationship(body: CreateRelationshipIn, ctx: Member) -> Relati
         validity=body.validity,
         context_node_id=body.context_node_id,
         claim=body.claim,
+        distribution=body.distribution,
     )
     out: RelationshipOut = (await dispatch(ctx, cmd, handle_create_relationship)).value
     return out
@@ -309,16 +310,17 @@ async def restore_relationship(
 async def update_claim(
     kind: ClaimKind, claim_id: UUID, body: UpdateClaimIn, request: Request, ctx: Member
 ) -> ClaimChangeOut:
-    """Change the claim type and/or verification of a node, relationship or property value in
-    place. `If-Match` is the owner's version (the node for node and property-value claims, the
-    relationship for relationship claims). A superseded or archived value is 422
-    `claim_not_current`; an archived node `node_archived`; an archived relationship
-    `relationship_archived`."""
+    """Change the claim type, verification and/or record distribution (upgrade only) of a node,
+    relationship or property value in place. `If-Match` is the owner's version (the node for
+    node and property-value claims, the relationship for relationship claims). A superseded or
+    archived value is 422 `claim_not_current`; an archived node `node_archived`; an archived
+    relationship `relationship_archived`. A distribution downgrade is 403 for every role."""
     cmd = UpdateClaim(
         target=ClaimRef(kind=kind, id=claim_id),
         expected_version=parse_if_match(request),
         claim_type=body.claim_type,
         verification=body.verification,
+        distribution=body.distribution,
         note=body.note,
     )
     out: ClaimChangeOut = (await dispatch(ctx, cmd, handle_update_claim)).value

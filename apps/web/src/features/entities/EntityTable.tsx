@@ -108,7 +108,7 @@ function EntityRows({
                       Save as draft, Incomplete when saved active but a required value is unknown. */}
                   {n.is_draft ? <Badge variant="outline">{n.saved_as_draft ? "Draft" : "Incomplete"}</Badge> : null}
                   {n.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
-                  {n.distribution === "internal_only" ? <InternalOnlyTag /> : null}
+                  {n.claim.effective_distribution === "internal_only" ? <InternalOnlyTag reasons={n.claim.effective_reasons} /> : null}
                   <ClaimMarks claim={n.claim} density="compact" distribution={false} />
                 </span>
               </TableCell>

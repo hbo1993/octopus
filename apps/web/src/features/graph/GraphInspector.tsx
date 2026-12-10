@@ -79,7 +79,7 @@ export function GraphInspector({
             <Badge variant="secondary">{node.type.label}</Badge>
             {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
             {isFocus ? <Badge variant="outline">Focus</Badge> : null}
-            {data?.distribution === "internal_only" ? <InternalOnlyTag /> : null}
+            {data?.claim.effective_distribution === "internal_only" ? <InternalOnlyTag reasons={data.claim.effective_reasons} /> : null}
             {data ? (
               <>
                 <ClaimMarks claim={data.claim} density="compact" distribution={false} />

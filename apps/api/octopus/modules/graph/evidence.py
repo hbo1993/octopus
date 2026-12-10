@@ -13,10 +13,11 @@ D10). Rules shared by every caller (HTTP now, AI tools later):
   node delete (``FOR UPDATE`` on the node) therefore either sees the new link in its
   fingerprint or runs after the attach. Attaching never bumps the target's version, so it never
   conflicts with an edit.
-* Distribution: omitted = the target's current classification (its record, its type default
-  and, for values and relationships, the owning or endpoint/context nodes' records). Task 3
-  swaps in ``effective_distribution`` / ``floor_distribution``. An explicit ``standard`` is
-  accepted: evidence only ever raises its target.
+* Distribution: omitted = the target's effective classification (``effective_distribution``:
+  record, type default, existing evidence, owner, endpoints, context and association
+  participants), floored by ``ctx.derived_from``. An explicit ``standard`` is accepted
+  (evidence only ever raises its target) unless ``derived_from`` is Internal Only
+  (``distribution_below_source``).
 * Audit: ``target_ids = [claim, evidence, link]``, ``field_keys = ["evidence"]``. Evidence text
   and references are untrusted data and never reach the audit log.
 * Reads (every member): a node's list holds its own links and those on its property values of
@@ -38,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.claims import load_current_claim
+from octopus.modules.graph.classification import effective_distribution, floor_distribution
 from octopus.modules.graph.schemas import (
     IMPACT_EVIDENCE_LIMIT,
     ClaimRef,
@@ -149,42 +151,23 @@ async def lock_owner_nodes(session: AsyncSession, ws: UUID, ref: ClaimRef) -> No
             raise NotFound()
 
 
-# The target's current classification (Task 3 replaces this with effective_distribution).
-# GREATEST ignores NULL (no context node); the enum orders standard < internal_only.
-_DEFAULT_SQL: dict[str, str] = {
-    "node": (
-        "SELECT GREATEST(n.distribution, nt.distribution_default)::text FROM node n "
-        "JOIN node_type nt ON nt.workspace_id = n.workspace_id AND nt.id = n.node_type_id "
-        "WHERE n.workspace_id = :ws AND n.id = :id"
-    ),
-    "property_value": (
-        "SELECT GREATEST(pv.distribution, pd.distribution_default, n.distribution, "
-        "nt.distribution_default)::text FROM property_value pv "
-        "JOIN property_def pd ON pd.workspace_id = pv.workspace_id AND pd.id = pv.property_def_id "
-        "JOIN node n ON n.workspace_id = pv.workspace_id AND n.id = pv.node_id "
-        "JOIN node_type nt ON nt.workspace_id = n.workspace_id AND nt.id = n.node_type_id "
-        "WHERE pv.workspace_id = :ws AND pv.id = :id"
-    ),
-    "relationship": (
-        "SELECT GREATEST(r.distribution, rt.distribution_default, s.distribution, "
-        "t.distribution, c.distribution)::text FROM relationship r "
-        "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
-        "AND rt.id = r.relationship_type_id "
-        "JOIN node s ON s.workspace_id = r.workspace_id AND s.id = r.source_id "
-        "JOIN node t ON t.workspace_id = r.workspace_id AND t.id = r.target_id "
-        "LEFT JOIN node c ON c.workspace_id = r.workspace_id AND c.id = r.context_node_id "
-        "WHERE r.workspace_id = :ws AND r.id = :id"
-    ),
-}
-
-
-async def _default_distribution(session: AsyncSession, ws: UUID, ref: ClaimRef) -> str:
-    value = (
-        await session.execute(text(_DEFAULT_SQL[ref.kind]), {"ws": ws, "id": ref.id})
-    ).scalar_one_or_none()
-    if value is None:
+async def _default_distribution(
+    session: AsyncSession, ctx: WorkspaceContext, ws: UUID, cmd: AttachEvidence
+) -> Distribution:
+    """Omitted = the target's effective classification, floored by the command's source; an
+    explicit ``standard`` is accepted unless the content was derived from Internal Only material
+    (``distribution_below_source``)."""
+    loc: list[str | int] = ["distribution"]
+    if cmd.distribution is not None:
+        return floor_distribution(
+            cmd.distribution, type_default="standard", derived_from=ctx.derived_from, loc=loc
+        )
+    effective = (await effective_distribution(session, ws, [cmd.target])).get(cmd.target)
+    if effective is None:
         raise NotFound()
-    return str(value)
+    return floor_distribution(
+        None, type_default=effective.distribution, derived_from=ctx.derived_from, loc=loc
+    )
 
 
 # --- Reads ---------------------------------------------------------------------------------
@@ -355,7 +338,7 @@ async def handle_attach_evidence(
         )
     await lock_owner_nodes(session, ws, cmd.target)
     await load_current_claim(session, ws, cmd.target)
-    distribution = cmd.distribution or await _default_distribution(session, ws, cmd.target)
+    distribution = await _default_distribution(session, ctx, ws, cmd)
     evidence_id: UUID = (
         await session.execute(
             text(

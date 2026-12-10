@@ -440,7 +440,7 @@
   - `InternalOnlyTag({reasons?: EffectiveReason[]})` renders "Internal only (from evidence)", joining several reasons with ", ". Reason copy: `evidence` "from evidence", `type_default` "from the type default", `owner` "from the entity", `endpoint` "from a connected entity", `context` "from its context", `participant` "from a participant". The suffix is omitted when `record` is the only reason.
   - `ClaimMarks` and the headers use `effective_distribution`.
 
-- [ ] **Step 1: Write the failing API tests** in `test_classification.py`:
+- [x] **Step 1: Write the failing API tests** in `test_classification.py`:
   - `test_effective_classification_cases`, parametrized and calling `effective_distribution` directly inside a member session:
     | Case | Setup | Ref | Expected |
     |---|---|---|---|
@@ -467,22 +467,22 @@
     - an explicit `distribution: "standard"` gives 422 `distribution_below_source` at `["distribution"]`.
   - `test_no_downgrade_path_for_ai`: every command that can change an existing record's distribution refuses `internal_only → standard` with 403 for `origin="ai"` and for an admin. These are `UpdateNode` and `UpdateClaim` on all three kinds. No `POLICY` key contains `downgrade`. Create commands are covered by `test_derived_from_floor`.
   - Extend `test_node_distribution_table.py`: list summaries carry `claim.effective_distribution`.
-- [ ] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_classification.py tests/test_node_distribution_table.py tests/test_claims.py tests/test_evidence.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_classification.py tests/test_node_distribution_table.py tests/test_claims.py tests/test_evidence.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - `classification.py` per decision 6, using `GREATEST` over the `distribution` enum (its declared order makes `internal_only` the maximum) and collecting reasons in Python from the per-source columns.
   - `claim_outs` calls it once per request.
   - `floor_distribution` replaces the ad-hoc checks in `handle_create_node` (keeping the `distribution_below_default` code and loc), `_insert_value`, `_insert_relationship` and `handle_attach_evidence`.
   - `_apply`'s supersede floor becomes the predecessor's record joined with its evidence maximum.
   - `handle_update_claim` handles `distribution` with the existing `_RANK` and `DOWNGRADE_DETAIL`.
-- [ ] **Step 4: Write the failing vitest cases:**
+- [x] **Step 4: Write the failing vitest cases:**
   - `ClaimDetail.test.tsx`:
     - `effective classification sentence`: record `standard`, effective `internal_only`, reasons `["evidence"]` render "Distribution: Standard · Effective: Internal only (from evidence)";
     - "Mark Internal only" sends `{distribution: "internal_only"}`;
     - once the record is internal, the action is replaced by "Only an administrator can change this back to Standard."
   - `GraphPage.test.tsx` `relationship inspector shows the Internal only tag`: an effective `internal_only` relationship with reason `endpoint` shows "⊘ Internal only (from a connected entity)" with the standard tooltip "Visible to all workspace members. Excluded from exports, client handovers and templates."; a standard one shows no tag.
-- [ ] **Step 5: Implement the UI:** `InternalOnlyTag` reasons, `ClaimMarks` and the headers switched to effective, the `ClaimDetail` distribution row and action, and the `RelationshipInspector` tag beside the type tags.
-- [ ] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 7: Commit** `feat(graph): effective classification, record distribution and anti-laundering`.
+- [x] **Step 5: Implement the UI:** `InternalOnlyTag` reasons, `ClaimMarks` and the headers switched to effective, the `ClaimDetail` distribution row and action, and the `RelationshipInspector` tag beside the type tags.
+- [x] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 7: Commit** `feat(graph): effective classification, record distribution and anti-laundering`.
 
 ### Task 4: Supersede history for nodes, relationships and values (G12)
 

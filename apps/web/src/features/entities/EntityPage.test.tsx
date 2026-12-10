@@ -74,7 +74,6 @@ function node(overrides: Partial<Node> = {}): Node {
     lifecycle: "active",
     distribution: "standard",
     version: 4,
-    claim: CLAIM,
     properties: {
       beta: { id: "a1", state: "empty", version: 1, conformance: "ok", claim: CLAIM },
       gamma: { id: "a2", state: "none", version: 1, conformance: "ok", claim: CLAIM },
@@ -89,6 +88,8 @@ function node(overrides: Partial<Node> = {}): Node {
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
     ...overrides,
+    // Like the server: an Internal Only record is effectively Internal Only.
+    claim: overrides.claim ?? claim({ distribution: overrides.distribution ?? "standard" }),
   }
 }
 

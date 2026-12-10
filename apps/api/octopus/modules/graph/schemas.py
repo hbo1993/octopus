@@ -34,6 +34,10 @@ ALIASES_DOC = (
 )
 Lifecycle = Literal["active", "archived"]
 Distribution = Literal["standard", "internal_only"]
+# Why a claim is effectively Internal Only (plan M1.6 decision 6); see graph.classification.
+EffectiveReason = Literal[
+    "record", "type_default", "evidence", "owner", "endpoint", "context", "participant"
+]
 # Claim dimensions (spec 5.3, ADR-0003). Re-exported by ``graph.claims``, which owns the claim
 # commands; defined here so the HTTP schemas can use them without an import cycle.
 ClaimKind = Literal["node", "relationship", "property_value"]
@@ -238,16 +242,38 @@ class ClaimOut(BaseModel):
     evidence_count: int = Field(
         description="Evidence items linked to this claim; 0 = no evidence recorded."
     )
+    effective_distribution: Distribution = Field(
+        description=(
+            "Effective classification (spec 4.3): the most restrictive of the record, its type "
+            "default, its evidence and its container (owning node; endpoints and context; "
+            "association participants). Egress and AI outputs use this value."
+        )
+    )
+    effective_reasons: list[EffectiveReason] = Field(
+        description=(
+            "Every Internal Only source, in a fixed order: `record`, `type_default`, "
+            "`evidence`, `owner`, `endpoint`, `context`, `participant`. Empty when Standard."
+        )
+    )
 
 
 class UpdateClaimIn(_In):
-    """Change a claim's type and/or verification in place. At least one of the two is required;
-    a value equal to the current one is a no-op (no audit event, no history)."""
+    """Change a claim's type, verification and/or record distribution in place. At least one is
+    required; a value equal to the current one is a no-op (no audit event, no history)."""
 
     claim_type: ClaimType | None = Field(default=None, description=CLAIM_TYPE_DOC)
     verification: Verification | None = Field(
         default=None,
         description="`disputed` needs a `note` (the reason); otherwise 422 `note_required`.",
+    )
+    distribution: Distribution | None = Field(
+        default=None,
+        description=(
+            "Record distribution, upgrade only: `standard` -> `internal_only` is audited as "
+            "`distribution`. `internal_only` -> `standard` is 403 `forbidden_action` for every "
+            "role and origin: it is the administrator governance command "
+            "`governance.downgrade_distribution` (not yet available)."
+        ),
     )
     note: Note | None = Field(
         default=None,
@@ -259,8 +285,8 @@ class UpdateClaimIn(_In):
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateClaimIn:
-        if self.claim_type is None and self.verification is None:
-            raise ValueError("claim_type or verification is required")
+        if self.claim_type is None and self.verification is None and self.distribution is None:
+            raise ValueError("claim_type, verification or distribution is required")
         return self
 
 
@@ -303,9 +329,9 @@ class AttachEvidenceIn(_In):
     distribution: Distribution | None = Field(
         default=None,
         description=(
-            "Omitted = the target's current classification (Internal Only when the target, its "
-            "type default or its owner is). `standard` may be chosen explicitly: evidence only "
-            "ever raises its target's classification."
+            "Omitted = the target's effective classification (`claim.effective_distribution`: "
+            "its record, type default, evidence and container). `standard` may be chosen "
+            "explicitly: evidence only ever raises its target's classification."
         ),
     )
 
@@ -507,6 +533,14 @@ class CreateRelationshipIn(_In):
     )
     context_node_id: UUID | None = Field(default=None, description=CONTEXT_DOC)
     claim: ClaimIn | None = Field(default=None, description=CLAIM_IN_DOC)
+    distribution: Distribution | None = Field(
+        default=None,
+        description=(
+            "Record distribution (ADR-0002). Omitted = the relationship type's default; a value "
+            "below it is `distribution_below_default`. Raise it later through "
+            "`PATCH /claims/relationship/{id}`; lowering it is never possible here."
+        ),
+    )
 
 
 class UpdateRelationshipIn(_In):

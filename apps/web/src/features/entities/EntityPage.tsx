@@ -245,7 +245,7 @@ function EntityView({
             </Badge>
             {status ? <Badge variant="outline">{status.label}</Badge> : null}
             {archived ? <Badge variant="outline">Archived</Badge> : null}
-            {node.distribution === "internal_only" ? <InternalOnlyTag /> : null}
+            {node.claim.effective_distribution === "internal_only" ? <InternalOnlyTag reasons={node.claim.effective_reasons} /> : null}
             <ClaimMarks claim={node.claim} density="compact" distribution={false} />
             <ClaimDetailToggle label={node.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>

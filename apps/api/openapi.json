@@ -256,7 +256,7 @@
                 "type": "null"
               }
             ],
-            "description": "Omitted = the target's current classification (Internal Only when the target, its type default or its owner is). `standard` may be chosen explicitly: evidence only ever raises its target's classification.",
+            "description": "Omitted = the target's effective classification (`claim.effective_distribution`: its record, type default, evidence and container). `standard` may be chosen explicitly: evidence only ever raises its target's classification.",
             "title": "Distribution"
           },
           "observed_on": {
@@ -508,6 +508,32 @@
             "title": "Distribution",
             "type": "string"
           },
+          "effective_distribution": {
+            "description": "Effective classification (spec 4.3): the most restrictive of the record, its type default, its evidence and its container (owning node; endpoints and context; association participants). Egress and AI outputs use this value.",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Effective Distribution",
+            "type": "string"
+          },
+          "effective_reasons": {
+            "description": "Every Internal Only source, in a fixed order: `record`, `type_default`, `evidence`, `owner`, `endpoint`, `context`, `participant`. Empty when Standard.",
+            "items": {
+              "enum": [
+                "record",
+                "type_default",
+                "evidence",
+                "owner",
+                "endpoint",
+                "context",
+                "participant"
+              ],
+              "type": "string"
+            },
+            "title": "Effective Reasons",
+            "type": "array"
+          },
           "evidence_count": {
             "description": "Evidence items linked to this claim; 0 = no evidence recorded.",
             "title": "Evidence Count",
@@ -570,7 +596,9 @@
           "asserted_by_name",
           "recorded_at",
           "last_confirmed_at",
-          "evidence_count"
+          "evidence_count",
+          "effective_distribution",
+          "effective_reasons"
         ],
         "title": "ClaimOut",
         "type": "object"
@@ -887,6 +915,22 @@
             ],
             "description": "The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).",
             "title": "Context Node Id"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Record distribution (ADR-0002). Omitted = the relationship type's default; a value below it is `distribution_below_default`. Raise it later through `PATCH /claims/relationship/{id}`; lowering it is never possible here.",
+            "title": "Distribution"
           },
           "relationship_type_key": {
             "maxLength": 63,
@@ -3260,7 +3304,7 @@
       },
       "UpdateClaimIn": {
         "additionalProperties": false,
-        "description": "Change a claim's type and/or verification in place. At least one of the two is required;\na value equal to the current one is a no-op (no audit event, no history).",
+        "description": "Change a claim's type, verification and/or record distribution in place. At least one is\nrequired; a value equal to the current one is a no-op (no audit event, no history).",
         "properties": {
           "claim_type": {
             "anyOf": [
@@ -3280,6 +3324,22 @@
             ],
             "description": "Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are recorded through the governed assessment feature, never as a claim type.",
             "title": "Claim Type"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Record distribution, upgrade only: `standard` -> `internal_only` is audited as `distribution`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).",
+            "title": "Distribution"
           },
           "note": {
             "anyOf": [
@@ -4423,7 +4483,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/claims/{kind}/{claim_id}": {
       "patch": {
-        "description": "Change the claim type and/or verification of a node, relationship or property value in\nplace. `If-Match` is the owner's version (the node for node and property-value claims, the\nrelationship for relationship claims). A superseded or archived value is 422\n`claim_not_current`; an archived node `node_archived`; an archived relationship\n`relationship_archived`.",
+        "description": "Change the claim type, verification and/or record distribution (upgrade only) of a node,\nrelationship or property value in place. `If-Match` is the owner's version (the node for\nnode and property-value claims, the relationship for relationship claims). A superseded or\narchived value is 422 `claim_not_current`; an archived node `node_archived`; an archived\nrelationship `relationship_archived`. A distribution downgrade is 403 for every role.",
         "operationId": "update_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__patch",
         "parameters": [
           {

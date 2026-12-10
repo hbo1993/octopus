@@ -105,11 +105,11 @@ export interface paths {
         head?: never;
         /**
          * Update Claim
-         * @description Change the claim type and/or verification of a node, relationship or property value in
-         *     place. `If-Match` is the owner's version (the node for node and property-value claims, the
-         *     relationship for relationship claims). A superseded or archived value is 422
-         *     `claim_not_current`; an archived node `node_archived`; an archived relationship
-         *     `relationship_archived`.
+         * @description Change the claim type, verification and/or record distribution (upgrade only) of a node,
+         *     relationship or property value in place. `If-Match` is the owner's version (the node for
+         *     node and property-value claims, the relationship for relationship claims). A superseded or
+         *     archived value is 422 `claim_not_current`; an archived node `node_archived`; an archived
+         *     relationship `relationship_archived`. A distribution downgrade is 403 for every role.
          */
         patch: operations["update_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__patch"];
         trace?: never;
@@ -916,7 +916,7 @@ export interface components {
             body?: string | null;
             /**
              * Distribution
-             * @description Omitted = the target's current classification (Internal Only when the target, its type default or its owner is). `standard` may be chosen explicitly: evidence only ever raises its target's classification.
+             * @description Omitted = the target's effective classification (`claim.effective_distribution`: its record, type default, evidence and container). `standard` may be chosen explicitly: evidence only ever raises its target's classification.
              */
             distribution?: ("standard" | "internal_only") | null;
             /**
@@ -1042,6 +1042,17 @@ export interface components {
              * @enum {string}
              */
             distribution: "standard" | "internal_only";
+            /**
+             * Effective Distribution
+             * @description Effective classification (spec 4.3): the most restrictive of the record, its type default, its evidence and its container (owning node; endpoints and context; association participants). Egress and AI outputs use this value.
+             * @enum {string}
+             */
+            effective_distribution: "standard" | "internal_only";
+            /**
+             * Effective Reasons
+             * @description Every Internal Only source, in a fixed order: `record`, `type_default`, `evidence`, `owner`, `endpoint`, `context`, `participant`. Empty when Standard.
+             */
+            effective_reasons: ("record" | "type_default" | "evidence" | "owner" | "endpoint" | "context" | "participant")[];
             /**
              * Evidence Count
              * @description Evidence items linked to this claim; 0 = no evidence recorded.
@@ -1201,6 +1212,11 @@ export interface components {
              * @description The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).
              */
             context_node_id?: string | null;
+            /**
+             * Distribution
+             * @description Record distribution (ADR-0002). Omitted = the relationship type's default; a value below it is `distribution_below_default`. Raise it later through `PATCH /claims/relationship/{id}`; lowering it is never possible here.
+             */
+            distribution?: ("standard" | "internal_only") | null;
             /** Relationship Type Key */
             relationship_type_key: string;
             /**
@@ -2210,8 +2226,8 @@ export interface components {
         };
         /**
          * UpdateClaimIn
-         * @description Change a claim's type and/or verification in place. At least one of the two is required;
-         *     a value equal to the current one is a no-op (no audit event, no history).
+         * @description Change a claim's type, verification and/or record distribution in place. At least one is
+         *     required; a value equal to the current one is a no-op (no audit event, no history).
          */
         UpdateClaimIn: {
             /**
@@ -2219,6 +2235,11 @@ export interface components {
              * @description Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are recorded through the governed assessment feature, never as a claim type.
              */
             claim_type?: ("fact" | "observation" | "assessment" | "assumption" | "proposal") | null;
+            /**
+             * Distribution
+             * @description Record distribution, upgrade only: `standard` -> `internal_only` is audited as `distribution`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
+             */
+            distribution?: ("standard" | "internal_only") | null;
             /**
              * Note
              * @description Reason for the change (at most 1000 characters, multi-line). Stored only in the claim history; the audit event records the key `note`, never the text.

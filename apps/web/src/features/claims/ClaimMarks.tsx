@@ -37,11 +37,12 @@ function claimMarks(claim: Claim): Mark[] {
 
 /**
  * Compact claim marks (UI_DESIGN §1.3): glyph + short label for notable values only; the accessible name is the full
- * "<Dimension>: <Value>" label. `distribution={false}` where the row already shows its own Internal only tag.
+ * "<Dimension>: <Value>" label. The Internal only tag follows the effective classification, with its reasons.
+ * `distribution={false}` where the row already shows its own Internal only tag.
  */
 export function ClaimMarks({ claim, distribution = true }: { claim: Claim; density: "compact"; distribution?: boolean }) {
   const marks = claimMarks(claim)
-  const internal = distribution && claim.distribution === "internal_only"
+  const internal = distribution && claim.effective_distribution === "internal_only"
   if (marks.length === 0 && !internal) return null
   return (
     <span className="inline-flex flex-wrap items-center gap-1" data-slot="claim-marks">
@@ -50,7 +51,7 @@ export function ClaimMarks({ claim, distribution = true }: { claim: Claim; densi
           {m.text}
         </Badge>
       ))}
-      {internal ? <InternalOnlyTag /> : null}
+      {internal ? <InternalOnlyTag reasons={claim.effective_reasons} /> : null}
     </span>
   )
 }

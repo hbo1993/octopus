@@ -11,7 +11,17 @@ import { formatDate, formatDateTime } from "@/lib/format"
 import { claimErrorCopy, useInvalidateClaimOwners, useReconfirmClaim, useUpdateClaim } from "./api"
 import { ClaimTypeDialog } from "./ClaimTypeDialog"
 import { DisputeDialog } from "./DisputeDialog"
-import { CLAIM_TYPE_LABEL, DISTRIBUTION_LABEL, LIFECYCLE_LABEL, ORIGIN_LABEL, VERIFICATION_LABEL } from "./labels"
+import { CLAIM_TYPE_LABEL, DISTRIBUTION_LABEL, internalOnlyText, LIFECYCLE_LABEL, ORIGIN_LABEL, VERIFICATION_LABEL } from "./labels"
+
+/** UI_DESIGN §3c: the record value, plus the effective classification where it differs. */
+function distributionText(claim: Claim): string {
+  const record = DISTRIBUTION_LABEL[claim.distribution]
+  if (claim.effective_distribution === claim.distribution) return record
+  const effective = claim.effective_distribution === "internal_only" ? internalOnlyText(claim.effective_reasons) : DISTRIBUTION_LABEL.standard
+  return `${record} · Effective: ${effective}`
+}
+
+const DOWNGRADE_NOTE = "Only an administrator can change this back to Standard."
 
 /**
  * The `[i]` toggle of a claim row (UI_DESIGN §3c). The row renders `ClaimDetail` (with `id`) under itself while
@@ -49,7 +59,8 @@ type Dialog = "dispute" | "type" | null
 
 /**
  * Full claim detail (UI_DESIGN §1.3 "Full"): the five dimensions as labelled fields, provenance, and, for editors, the
- * actions Verify, Dispute…, Change claim type… and Reconfirm. Manual changes apply on click (no extra confirmation);
+ * actions Verify, Dispute…, Change claim type…, Mark Internal only and Reconfirm. Manual changes apply on click (no
+ * extra confirmation); the distribution is upgrade only (a downgrade is the administrator governance action, M1.12);
  * the server audits them. `ownerVersion` is the If-Match: the node's version for node and property-value claims, the
  * relationship's for relationship claims. Later slices add evidence and history through `children`.
  */
@@ -116,7 +127,7 @@ export function ClaimDetail({
         <Field label="Origin">{ORIGIN_LABEL[claim.origin]}</Field>
         <Field label="Verification">{VERIFICATION_LABEL[claim.verification]}</Field>
         <Field label="Lifecycle">{LIFECYCLE_LABEL[claim.lifecycle]}</Field>
-        <Field label="Distribution">{DISTRIBUTION_LABEL[claim.distribution]}</Field>
+        <Field label="Distribution">{distributionText(claim)}</Field>
       </dl>
       <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         <p>
@@ -179,11 +190,23 @@ export function ClaimDetail({
           >
             Change claim type…
           </Button>
+          {claim.distribution === "standard" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => change({ distribution: "internal_only" }, "Marked Internal only")}
+            >
+              Mark Internal only
+            </Button>
+          ) : null}
           <Button type="button" size="sm" variant="outline" disabled={pending} onClick={doReconfirm}>
             Reconfirm
           </Button>
         </div>
       ) : null}
+      {editable && claim.distribution === "internal_only" ? <p className="text-xs text-muted-foreground">{DOWNGRADE_NOTE}</p> : null}
       {editable && dialog === "dispute" ? (
         <DisputeDialog
           label={label}

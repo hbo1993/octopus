@@ -45,6 +45,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from octopus.modules.graph.schemas import Distribution
 from octopus.modules.graph.validity import ValidityCols, range_bounds
 from octopus.platform.errors import NotFound, ValidationFailed
 
@@ -68,6 +69,7 @@ class RelTypeRules:
     cardinality_scope: CardinalityScope
     duplicate_policy: DuplicatePolicy
     archived: bool
+    distribution_default: Distribution
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,8 @@ async def load_rules(
                 text(
                     "SELECT id, key, forward_label, is_symmetric, source_types, target_types, "
                     "context_types, allow_self_loop, max_per_source, max_per_target, "
-                    "cardinality_scope, duplicate_policy, archived_at IS NOT NULL AS archived "
+                    "cardinality_scope, duplicate_policy, archived_at IS NOT NULL AS archived, "
+                    "distribution_default::text AS distribution_default "
                     "FROM relationship_type WHERE workspace_id = :ws "
                     "AND (key = CAST(:k AS text) OR id = CAST(:id AS uuid)) FOR SHARE"
                 ),
@@ -122,6 +125,7 @@ async def load_rules(
         cardinality_scope=row["cardinality_scope"],
         duplicate_policy=row["duplicate_policy"],
         archived=row["archived"],
+        distribution_default=row["distribution_default"],
     )
 
 
