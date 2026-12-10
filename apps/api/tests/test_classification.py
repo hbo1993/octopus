@@ -654,3 +654,39 @@ async def test_evidence_default_follows_effective(env: Env) -> None:
     assert (await s.attach("relationship", rel["id"]))["distribution"] == "internal_only"
     plain = await s.rel(s.pm["id"], s.fde["id"])
     assert (await s.attach("relationship", plain["id"]))["distribution"] == "standard"
+
+
+@pytest.mark.parametrize("source", ["record", "evidence"])
+async def test_clear_then_reenter_keeps_classification(
+    env: Env, owner_db: OwnerDB, source: str
+) -> None:
+    """Fix round 1: clearing an Internal Only value and re-entering it never launders it."""
+    s = await Scene(env).build()
+    old = s.pm["properties"]["title"]
+    version = s.pm["version"]
+    if source == "record":
+        r = await _patch_claim(
+            env, "property_value", old["id"], version, {"distribution": "internal_only"}
+        )
+        assert r.status_code == 200, r.text
+        version = r.json()["owner_version"]
+    else:
+        await s.attach("property_value", old["id"], distribution="internal_only")
+
+    async def patch(body: dict[str, Any], v: int) -> dict[str, Any]:
+        r = await env.client.patch(
+            f"{env.root}/nodes/{s.pm['id']}",
+            json=body,
+            headers={**env.editor.headers, "If-Match": f'"{v}"'},
+        )
+        assert r.status_code == 200, r.text
+        out: dict[str, Any] = r.json()
+        return out
+
+    cleared = await patch({"properties": {"title": None}}, version)
+    assert "title" not in cleared["properties"]
+    again = await patch({"properties": {"title": _text("Programme lead")}}, cleared["version"])
+    new = again["properties"]["title"]
+    assert new["id"] != old["id"]
+    assert new["claim"]["distribution"] == "internal_only"
+    assert await _stored(owner_db, env, "property_value", new["id"]) == "internal_only"

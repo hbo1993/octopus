@@ -166,6 +166,8 @@
      - below the type default stays `distribution_below_default`.
      - DATA_MODEL §12's "user-supplied lower value raises a confirmation" is deferred to M1.8, the first place a user reviews derived content.
    - **A superseding value** gets at least its predecessor's effective record classification, max(record, `ev(predecessor)`). Re-entering the same value can therefore never shed Internal Only evidence.
+   - **A value re-entered after a clear** is floored the same way by the most recent archived or superseded row of that property on that node (record joined with its evidence).
+   - **Accepted risk (carried to M1.12):** a generic hard delete and re-create of a node or relationship cannot be floored this way (nothing links the new record to the deleted one).
 9. **Supersede history (G12).**
    - **Property values** keep CP2 row supersede (`superseded_by_id`), as D5 says.
    - **Nodes and relationships keep their stable IDs:** a content edit is made in place and writes a `claim_history` snapshot. This deviates from D5 for these two kinds. A new relationship row per edit would re-point evidence, participants, URLs, canvas selection and path state, against CLAUDE.md's stable IDs.

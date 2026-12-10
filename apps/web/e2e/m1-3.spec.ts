@@ -327,6 +327,7 @@ test("M1.3: duplicate warning, Internal Only, archive cascade, delete preview, t
   await v.goto(`/w/${workspaceId}/entities/${pmId}`)
   await expect(v.getByRole("heading", { name: "Demo PM", exact: true })).toBeVisible()
   // The page header's own tag (Demo PM's relationship rows carry "Internal only (from a connected entity)" too).
+  await expect(v.locator('header [data-slot="internal-only-tag"]')).toBeVisible()
   await expect(v.locator('header [data-slot="internal-only-tag"]')).toHaveText("⊘Internal only")
   await expect(v.getByRole("button", { name: "Archive", exact: true })).toHaveCount(0)
   await expect(v.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0)

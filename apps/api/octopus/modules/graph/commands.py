@@ -711,6 +711,30 @@ async def _active_values(
     return {r["key"]: dict(r) for r in rows}
 
 
+_RETIRED_FLOOR = text(
+    "SELECT pv.distribution::text AS record, "
+    "(SELECT max(e.distribution)::text FROM evidence_link l JOIN evidence e "
+    "ON e.workspace_id = l.workspace_id AND e.id = l.evidence_id "
+    "WHERE l.workspace_id = pv.workspace_id AND l.property_value_id = pv.id) AS evidence "
+    "FROM property_value pv WHERE pv.workspace_id = :ws AND pv.node_id = :n "
+    "AND pv.property_def_id = :d AND pv.lifecycle <> 'active' "
+    "ORDER BY pv.updated_at DESC, pv.created_at DESC, pv.id DESC LIMIT 1"
+)
+
+
+async def _retired_floor(
+    session: AsyncSession, ws: UUID, node_id: UUID, property_def_id: UUID
+) -> Distribution:
+    """The most recent archived or superseded row's record joined with its evidence;
+    ``standard`` when the property never had a value."""
+    row = (
+        (await session.execute(_RETIRED_FLOOR, {"ws": ws, "n": node_id, "d": property_def_id}))
+        .mappings()
+        .one_or_none()
+    )
+    return "standard" if row is None else max_distribution((row["record"], row["evidence"]))
+
+
 async def _apply(
     session: AsyncSession,
     ctx: WorkspaceContext,
@@ -746,8 +770,17 @@ async def _apply(
     ):
         return False
     if current is None:
+        # Re-entering after a clear: floored by the latest retired row (record + evidence), so
+        # clear-then-re-enter cannot launder Internal Only (fix round 1, decision 8).
         await _insert_value(
-            session, ctx, node_id, node_type_id, definition, wanted, validity=new_cols
+            session,
+            ctx,
+            node_id,
+            node_type_id,
+            definition,
+            wanted,
+            validity=new_cols,
+            floor=await _retired_floor(session, _ws(ctx), node_id, definition.id),
         )
         return True
     # Supersede. The active-row unique index and the superseded<->superseded_by_id CHECK/FK
