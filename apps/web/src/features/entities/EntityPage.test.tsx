@@ -7,7 +7,8 @@ import type { Node, NodeType, Workspace } from "@/api/types"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
 import { EntityPage } from "./EntityPage"
-import { CLAIM } from "@/test/claims"
+import { CLAIM, claim } from "@/test/claims"
+import { EVIDENCE_GUIDANCE } from "@/features/claims/labels"
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock("sonner", () => ({ toast: toastMock }))
@@ -107,6 +108,7 @@ function setup(role: Workspace["role"], handler?: (request: Request) => Response
     const custom = handler?.(request)
     if (custom) return custom
     const path = new URL(request.url).pathname
+    if (path.endsWith("/evidence") && request.method === "GET") return jsonResponse({ items: [], truncated: false })
     if (path.endsWith("/node-types")) return jsonResponse([nodeType])
     if (path.endsWith("/relationships")) return jsonResponse([])
     if (path.endsWith("/members")) return jsonResponse(MEMBERS)
@@ -157,6 +159,87 @@ describe("EntityPage", () => {
     // The entity's own claim has its own [i] in the header.
     await userEvent.click(screen.getByRole("button", { name: "Claim details for Synthetic Org" }))
     expect(screen.getByRole("region", { name: "Claim details for Synthetic Org" })).toHaveTextContent("Last confirmed: Never")
+  })
+
+  it("attach evidence from a property's claim detail", async () => {
+    const user = userEvent.setup()
+    let attached = false
+    const item = {
+      id: "e1111111-1111-4111-8111-111111111111",
+      link_id: "l1111111-1111-4111-8111-111111111111",
+      target: { kind: "property_value", id: "a3", property_key: "delta", lifecycle: "active" },
+      source_type: "meeting_record",
+      title: "Steering committee 3",
+      body: null,
+      reference: null,
+      observed_on: "2026-11-20",
+      distribution: "internal_only",
+      author: { id: "11111111-1111-4111-8111-111111111111", display_name: "Synthetic Editor" },
+      created_at: "2026-12-01T09:00:00Z",
+      version: 1,
+    }
+    const internal = claim({ distribution: "internal_only" })
+    const current = () =>
+      node({
+        properties: {
+          ...node().properties,
+          delta: { id: "a3", state: "value", value: "12.5", version: 1, conformance: "ok", claim: { ...internal, evidence_count: attached ? 1 : 0 } },
+        },
+      })
+    const fetchMock = setup("editor", (request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith(`/nodes/${NODE_ID}/evidence`)) return jsonResponse({ items: attached ? [item] : [], truncated: false })
+      if (path.endsWith(`/nodes/${NODE_ID}`) && request.method === "GET") return jsonResponse(current())
+      if (path.endsWith("/evidence") && request.method === "POST") {
+        attached = true
+        return jsonResponse(item, 201)
+      }
+    })
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("heading", { name: "Synthetic Org" })
+    expect(await screen.findByRole("heading", { name: "Evidence (0)" })).toBeInTheDocument()
+    await user.click(within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Claim details for Delta" }))
+    const region = screen.getByRole("region", { name: "Claim details for Delta" })
+    expect(await within(region).findByText("Evidence (0)")).toBeInTheDocument()
+    await user.click(within(region).getByRole("button", { name: "Attach evidence…" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "Attach evidence to Delta" })
+    expect(within(dialog).getByText(EVIDENCE_GUIDANCE)).toBeInTheDocument()
+    const source = within(dialog).getByRole("combobox", { name: "Source" })
+    const title = within(dialog).getByRole("textbox", { name: "Title" })
+    const text = within(dialog).getByRole("textbox", { name: "Text" })
+    expect(text.tagName).toBe("TEXTAREA")
+    const reference = within(dialog).getByRole("textbox", { name: "Reference" })
+    const observed = within(dialog).getByLabelText("Observed on")
+    expect(within(dialog).getByRole("checkbox", { name: "Internal only" })).toBeChecked()
+    const save = within(dialog).getByRole("button", { name: "Save" })
+    expect(save).toBeDisabled()
+    await user.type(reference, "  ")
+    await user.type(text, " ")
+    expect(save).toBeDisabled()
+    await user.clear(reference)
+    await user.clear(text)
+    await user.selectOptions(source, "Meeting record")
+    await user.type(title, "Steering committee 3")
+    await user.type(observed, "2026-11-20")
+    expect(save).toBeEnabled()
+    await user.click(save)
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+    expect(new URL(post.url).pathname).toBe(`/api/v1/workspaces/${WS}/evidence`)
+    expect(await post.clone().json()).toEqual({
+      target: { kind: "property_value", id: "a3" },
+      source_type: "meeting_record",
+      title: "Steering committee 3",
+      observed_on: "2026-11-20",
+    })
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Attach evidence to Delta" })).not.toBeInTheDocument())
+    expect(await within(region).findByText("Evidence (1)")).toBeInTheDocument()
+    expect(within(region).getByText("Steering committee 3")).toBeInTheDocument()
+    const section = screen.getByRole("region", { name: "Evidence (1)" })
+    expect(within(section).getByText("Steering committee 3")).toBeInTheDocument()
+    expect(within(section).getByText("on Delta")).toBeInTheDocument()
   })
 
   it("viewers see claim details without actions", async () => {
@@ -537,6 +620,7 @@ describe("EntityPage", () => {
         active_relationship_count: 2,
         context_relationship_count: 0,
         evidence_count: 0,
+        evidence: [],
         fingerprint: FP1,
         relationships: [
           rel("r1", "works with", "Synthetic Alpha"),
@@ -639,6 +723,28 @@ describe("EntityPage", () => {
       await user.click(within(dialog).getByRole("button", { name: /try again/i }))
       expect(await within(dialog).findByText("No relationships.")).toBeInTheDocument()
       expect(within(dialog).getByRole("button", { name: "Delete entity" })).toBeInTheDocument()
+    })
+
+    it("delete dialog lists evidence", async () => {
+      const summary = (id: string, title: string | null, source_type = "note") => ({
+        id,
+        source_type,
+        title,
+        target: { kind: "node", id: NODE_ID, property_key: null, lifecycle: "active" },
+      })
+      setup("editor", (request) =>
+        new URL(request.url).pathname.endsWith(impactPath)
+          ? jsonResponse(impact({ evidence_count: 2, evidence: [summary("e1", "Synthetic minutes"), summary("e2", null, "link")] }))
+          : undefined,
+      )
+      const user = userEvent.setup()
+      await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+      await user.click(await screen.findByRole("button", { name: /^delete$/i }))
+      const dialog = await screen.findByRole("alertdialog")
+      expect(await within(dialog).findByText("Evidence: 2 items, deleted with it")).toBeInTheDocument()
+      const list = within(dialog).getByRole("list", { name: "Evidence to delete" })
+      expect(within(list).getByText("Synthetic minutes")).toBeInTheDocument()
+      expect(within(list).getByText("Link (untitled)")).toBeInTheDocument()
     })
 
     it("delete entity explains context use", async () => {

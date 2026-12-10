@@ -170,6 +170,8 @@ TENANT_TABLES = (
     "distribution_default_downgrade",
     "association_participant_def",
     "claim_history",
+    "evidence",
+    "evidence_link",
 )
 
 _INSERT_DOWNGRADE = (
@@ -227,18 +229,33 @@ _INSERT_HISTORY = (
 )
 
 
-async def _seed_claim_history(conn: AsyncConnection, ws: uuid.UUID, user: uuid.UUID) -> uuid.UUID:
-    """A node with one claim_history row; returns the node ID."""
-    p = {"ws": ws, "u": user, "nt": uuid.uuid4(), "n": uuid.uuid4()}
+_INSERT_EVIDENCE = (
+    "INSERT INTO evidence (workspace_id, id, source_type, title, created_by) "
+    "VALUES (:ws, :e, 'note', 'Synthetic note', :u)"
+)
+_INSERT_EVIDENCE_LINK = (
+    "INSERT INTO evidence_link (workspace_id, evidence_id, node_id, created_by) "
+    "VALUES (:ws, :e, :n, :u)"
+)
+
+
+async def _seed_claim_history(
+    conn: AsyncConnection, ws: uuid.UUID, user: uuid.UUID
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """A node with one claim_history row and one linked evidence item; returns the node and
+    evidence IDs."""
+    p = {"ws": ws, "u": user, "nt": uuid.uuid4(), "n": uuid.uuid4(), "e": uuid.uuid4()}
     for sql in (
         "INSERT INTO node_type (workspace_id, id, key, label, created_by, updated_by) "
         "VALUES (:ws, :nt, 'person', 'Person', :u, :u)",
         "INSERT INTO node (workspace_id, id, node_type_id, display_name, asserted_by, "
         "created_by, updated_by) VALUES (:ws, :n, :nt, 'Ada Synthetic', :u, :u, :u)",
         _INSERT_HISTORY,
+        _INSERT_EVIDENCE,
+        _INSERT_EVIDENCE_LINK,
     ):
         await conn.execute(text(sql), p)
-    return p["n"]
+    return p["n"], p["e"]
 
 
 async def test_rls_requires_membership_not_just_workspace_context(owner_db: OwnerDB) -> None:
@@ -262,7 +279,7 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
         )
         await conn.execute(text(_INSERT_DOWNGRADE), {"ws": ws_a, "d": uuid.uuid4(), "u": alice})
         await _seed_participant_def(conn, ws_a, alice)
-        history_node = await _seed_claim_history(conn, ws_a, alice)
+        history_node, evidence_id = await _seed_claim_history(conn, ws_a, alice)
     # Sanity: the real member sees rows in every table under the same context.
     for table in TENANT_TABLES:
         assert await _raw_app_tx_count(table, ws_a, alice) > 0, table
@@ -292,6 +309,8 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
         ),
         (_INSERT_DOWNGRADE, {"ws": ws_a, "d": uuid.uuid4(), "u": mallory}),
         (_INSERT_HISTORY, {"ws": ws_a, "n": history_node, "u": mallory}),
+        (_INSERT_EVIDENCE, {"ws": ws_a, "e": uuid.uuid4(), "u": mallory}),
+        (_INSERT_EVIDENCE_LINK, {"ws": ws_a, "e": evidence_id, "n": history_node, "u": mallory}),
     ]
     for sql, params in blocked_inserts:
         with pytest.raises(DBAPIError, match="row-level security"):

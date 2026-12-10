@@ -1,8 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage, isApiError } from "@/api/problem"
-import type { ClaimRef, ClaimUpdate } from "@/api/types"
+import type { ClaimRef, ClaimUpdate, EvidenceAttach, EvidenceOwner } from "@/api/types"
 import { entityKeys } from "@/features/entities/api"
 import { graphKeys } from "@/features/graph/keys"
 import { ifMatch } from "@/features/ontology/api"
@@ -65,12 +65,59 @@ export function useReconfirmClaim(workspaceId: string) {
   })
 }
 
+/**
+ * Under the entity keys, so every node change (a superseded value moves its evidence to "on a previous value") and
+ * every claim change refetches the lists too.
+ */
+export const evidenceKeys = {
+  all: (workspaceId: string) => [...entityKeys.all(workspaceId), "evidence"] as const,
+  owner: (workspaceId: string, owner: EvidenceOwner) => [...evidenceKeys.all(workspaceId), owner.kind, owner.id] as const,
+}
+
+/** The evidence of a node (with its property values', every lifecycle) or of a relationship; readable by every member. */
+export function useEvidence(workspaceId: string, owner: EvidenceOwner, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    enabled,
+    queryKey: evidenceKeys.owner(workspaceId, owner),
+    queryFn: () =>
+      owner.kind === "node"
+        ? unwrap(
+            api.GET("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/evidence", {
+              params: { path: { workspace_id: workspaceId, node_id: owner.id } },
+            }),
+          )
+        : unwrap(
+            api.GET("/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/evidence", {
+              params: { path: { workspace_id: workspaceId, relationship_id: owner.id } },
+            }),
+          ),
+  })
+}
+
+/**
+ * `graph.attach_evidence`: one new evidence item on a claim. It does not change the owner's version, but every view
+ * showing a claim's evidence count or an evidence list (and the delete preview) refetches.
+ */
+export function useAttachEvidence(workspaceId: string) {
+  const queryClient = useQueryClient()
+  const invalidateOwners = useInvalidateClaimOwners(workspaceId)
+  return useMutation({
+    mutationFn: (body: EvidenceAttach) => unwrap(api.POST("/api/v1/workspaces/{workspace_id}/evidence", { params: { path: { workspace_id: workspaceId } }, body })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: evidenceKeys.all(workspaceId) })
+      invalidateOwners()
+    },
+  })
+}
+
 const CLAIM_CODE_COPY: Record<string, string> = {
   claim_not_current: "This value was replaced. Reload to see the current value.",
   node_archived: "This entity is archived. Restore it to change its claims.",
   relationship_archived: "This relationship is archived. Restore it to change its claim.",
   assessment_not_allowed: "Assessments are recorded separately and can't be set as a claim type.",
   note_required: "Give a reason for disputing this claim.",
+  evidence_empty: "Give a title, a text or a reference.",
+  invalid_url: "A link must start with http:// or https://.",
 }
 
 /** Copy for a failed claim change; null when there is nothing to show (no error, or a redirect to sign in). */

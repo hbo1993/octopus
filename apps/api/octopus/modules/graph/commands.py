@@ -70,6 +70,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.claims import check_claim_type
+from octopus.modules.graph.evidence import node_evidence
 from octopus.modules.graph.queries import (
     context_uses,
     fetch_node,
@@ -1115,7 +1116,8 @@ async def handle_delete_node(
     the context of another relationship is refused (422 ``node_used_as_context`` with up to 10
     ``conflicting_ids``: nothing changes silently), then the impact fingerprint is recomputed;
     only an exact match with the confirmed preview deletes, through ``octopus_delete_node`` (the
-    app role has no DELETE grant). Audit: the node and relationship IDs, no field keys.
+    app role has no DELETE grant), which also deletes the linked evidence left without a link.
+    Audit: the node and relationship IDs, no field keys.
     """
     ws = _ws(ctx)
     node = await _locked_node(session, ws, cmd.node_id, cmd.expected_version)
@@ -1130,8 +1132,11 @@ async def handle_delete_node(
             code="node_used_as_context",
             conflicting_ids=[str(i) for i in used],
         )
+    # Attaching evidence takes FOR KEY SHARE on the owning nodes, which this node's FOR UPDATE
+    # lock excludes: the links read here are exactly the ones the delete removes.
+    link_ids, _ = await node_evidence(session, ws, cmd.node_id)
     current = impact_fingerprint(
-        cmd.node_id, node["version"], [(r["id"], r["version"]) for r in rels]
+        cmd.node_id, node["version"], [(r["id"], r["version"]) for r in rels], link_ids
     )
     if not hmac.compare_digest(current, cmd.confirm_fingerprint):
         raise ConfirmationRequired("The entity changed since the preview", code="preview_stale")

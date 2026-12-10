@@ -21,11 +21,15 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
 import { INTERNAL_ONLY_EXPLANATION, InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { TypeIcon } from "@/components/TypeIcon"
 import { formatDateTime } from "@/lib/format"
 import { useMembers } from "@/features/admin/api"
+import { useEvidence } from "@/features/claims/api"
 import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
+import { EvidenceList } from "@/features/claims/EvidenceList"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useDisclosure } from "@/features/claims/useDisclosure"
 import { useNodeTypes } from "@/features/ontology/api"
@@ -289,7 +293,16 @@ function EntityView({
           ownerVersion={node.version}
           label={node.display_name}
           canEdit={canEdit}
-        />
+        >
+          <ClaimEvidence
+            workspaceId={workspaceId}
+            owner={{ kind: "node", id: node.id }}
+            claimRef={{ kind: "node", id: node.id }}
+            claim={node.claim}
+            label={node.display_name}
+            canAttach={canEdit && !archived}
+          />
+        </ClaimDetail>
       ) : null}
 
       {archived ? (
@@ -432,8 +445,10 @@ function EntityView({
               value={node.properties[def.key]}
               members={membersQuery.data}
               workspaceId={workspaceId}
+              nodeId={node.id}
               nodeVersion={node.version}
               canEdit={canEdit}
+              archived={archived}
             />
           ))}
         </div>
@@ -442,6 +457,8 @@ function EntityView({
       {roles.length > 0 || node.participants.length > 0 ? <ParticipantsBlock workspaceId={workspaceId} node={node} roles={roles} /> : null}
 
       <RelationshipsSection workspaceId={workspaceId} node={node} canEdit={canEdit} />
+
+      <EvidenceSection workspaceId={workspaceId} node={node} defs={defs} />
 
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
@@ -526,15 +543,19 @@ function ReadRow({
   value,
   members,
   workspaceId,
+  nodeId,
   nodeVersion,
   canEdit,
+  archived,
 }: {
   def: PropertyDef
   value: Node["properties"][string] | undefined
   members?: readonly Member[]
   workspaceId: string
+  nodeId: string
   nodeVersion: number
   canEdit: boolean
+  archived: boolean
 }) {
   const labelId = useId()
   const detail = useDisclosure()
@@ -569,10 +590,63 @@ function ReadRow({
             ownerVersion={nodeVersion}
             label={def.label}
             canEdit={canEdit}
-          />
+          >
+            <ClaimEvidence
+              workspaceId={workspaceId}
+              owner={{ kind: "node", id: nodeId }}
+              claimRef={{ kind: "property_value", id: value.id }}
+              claim={value.claim}
+              label={def.label}
+              canAttach={canEdit && !archived}
+            />
+          </ClaimDetail>
         </div>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * Evidence on the entity and on its property values of every lifecycle (E01), newest first, each with what it
+ * supports. Evidence on a replaced value stays listed, marked "on a previous value". Attaching happens from a claim's
+ * detail (`[i]`), so each item names one claim.
+ */
+function EvidenceSection({ workspaceId, node, defs }: { workspaceId: string; node: Node; defs: PropertyDef[] }) {
+  const headingId = useId()
+  const evidence = useEvidence(workspaceId, { kind: "node", id: node.id })
+  const labels = new Map(defs.map((d) => [d.key, d.label]))
+  const count = evidence.data ? `${evidence.data.items.length}${evidence.data.truncated ? "+" : ""}` : null
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h2 id={headingId} className="text-lg font-semibold">
+        {count === null ? "Evidence" : `Evidence (${count})`}
+      </h2>
+      {evidence.isPending ? (
+        <div role="status" aria-label="Loading evidence" className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+      ) : evidence.error ? (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            {`Couldn't load evidence. ${errorMessage(evidence.error)}`}
+            <Button size="sm" variant="outline" onClick={() => void evidence.refetch()}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <>
+          <EvidenceList
+            items={evidence.data.items}
+            targetLabel={(item) =>
+              item.target.kind === "node" ? node.display_name : (labels.get(item.target.property_key ?? "") ?? item.target.property_key ?? "a property")
+            }
+          />
+          {evidence.data.truncated ? <p className="text-xs text-muted-foreground">Showing the newest 200 items.</p> : null}
+        </>
+      )}
+    </section>
   )
 }
 

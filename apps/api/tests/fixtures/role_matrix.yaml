@@ -16,6 +16,9 @@
 # graph.update_claim and graph.reconfirm_claim (editor, confirmation) are transcribed from §4.2
 # "Change verification or claim type of an existing claim" (AI: preview) in M1.6; reconfirm
 # asserts the claim still holds, so it is never inferred. PO must review.
+# graph.attach_evidence (editor, direct_eligible) is transcribed from §4.2 "Create/edit ...
+# evidence" (an add/fill action) in M1.6; M2 taint rules stage it whenever the turn read free
+# text. PO must review.
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -194,6 +197,12 @@ commands:
   graph.reconfirm_claim:
     requires: workspace_role
     ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.attach_evidence:
+    requires: workspace_role
+    ai: direct_eligible
     viewer: deny
     editor: allow
     admin: allow

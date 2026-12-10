@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -48,6 +48,37 @@ Note = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX),
     NoControlMultiline,
 ]
+SourceType = Literal["note", "document_ref", "meeting_record", "link"]
+EVIDENCE_TITLE_MAX = 300
+EVIDENCE_BODY_MAX = 20_000
+EVIDENCE_REFERENCE_MAX = 2000
+EvidenceTitle = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=EVIDENCE_TITLE_MAX),
+    NoControl,
+]
+EvidenceBody = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=EVIDENCE_BODY_MAX),
+    NoControlMultiline,
+]
+EvidenceReference = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=EVIDENCE_REFERENCE_MAX),
+    NoControl,
+]
+
+
+class ClaimRef(BaseModel):
+    """Addresses one claim of any kind. Frozen, so it can key a dict. Re-exported by
+    ``graph.claims``; defined here so HTTP inputs can carry it without an import cycle."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: ClaimKind
+    id: UUID
+
+
 CLAIM_TYPE_DOC = (
     "Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are "
     "recorded through the governed assessment feature, never as a claim type."
@@ -204,6 +235,9 @@ class ClaimOut(BaseModel):
     last_confirmed_at: datetime | None = Field(
         description="When a member last reconfirmed the claim; null = never (not a date)."
     )
+    evidence_count: int = Field(
+        description="Evidence items linked to this claim; 0 = no evidence recorded."
+    )
 
 
 class UpdateClaimIn(_In):
@@ -228,6 +262,95 @@ class UpdateClaimIn(_In):
         if self.claim_type is None and self.verification is None:
             raise ValueError("claim_type or verification is required")
         return self
+
+
+EVIDENCE_TEXT_DOC = (
+    "Untrusted text: clients render it as plain text, never as HTML. Never copied to the audit log."
+)
+
+
+class AttachEvidenceIn(_In):
+    """Attach one new evidence item to a node, relationship or property value. At least one of
+    `title`, `body` and `reference` is required (422 `evidence_empty`)."""
+
+    target: ClaimRef = Field(
+        description=(
+            "The claim it supports. It must be current: a superseded or archived value is "
+            "`claim_not_current`, an archived node (or a value of one) `node_archived`, an "
+            "archived relationship `relationship_archived`. Missing and foreign IDs are 404."
+        )
+    )
+    source_type: SourceType
+    title: EvidenceTitle | None = Field(
+        default=None, description="Single line, at most 300 characters. " + EVIDENCE_TEXT_DOC
+    )
+    body: EvidenceBody | None = Field(
+        default=None,
+        description="Multi-line, at most 20 000 characters. " + EVIDENCE_TEXT_DOC,
+    )
+    reference: EvidenceReference | None = Field(
+        default=None,
+        description=(
+            "Single line, at most 2000 characters: a document reference or a URL. For "
+            "`source_type: link` it is required and must be an `http://` or `https://` URL "
+            "(422 `invalid_url`). Clients show it as a link only when it starts with `http://` "
+            "or `https://`. " + EVIDENCE_TEXT_DOC
+        ),
+    )
+    observed_on: date | None = Field(
+        default=None, description="When the evidence was observed; omitted = unknown."
+    )
+    distribution: Distribution | None = Field(
+        default=None,
+        description=(
+            "Omitted = the target's current classification (Internal Only when the target, its "
+            "type default or its owner is). `standard` may be chosen explicitly: evidence only "
+            "ever raises its target's classification."
+        ),
+    )
+
+
+class EvidenceTarget(BaseModel):
+    kind: ClaimKind
+    id: UUID
+    property_key: str | None = Field(
+        description="The property's key when the target is a property value; null otherwise."
+    )
+    lifecycle: ClaimLifecycle = Field(
+        description="The target claim's lifecycle; `superseded` = evidence on a previous value."
+    )
+
+
+class UserRef(BaseModel):
+    id: UUID
+    display_name: str
+
+
+class EvidenceOut(BaseModel):
+    id: UUID
+    link_id: UUID
+    target: EvidenceTarget
+    source_type: SourceType
+    title: str | None
+    body: str | None
+    reference: str | None
+    observed_on: date | None = Field(description="null = unknown, never a date.")
+    distribution: Distribution
+    author: UserRef = Field(description="The member who recorded it.")
+    created_at: datetime
+    version: int
+
+
+class EvidenceList(BaseModel):
+    items: list[EvidenceOut] = Field(description="Newest first, at most 200.")
+    truncated: bool = Field(description="True when more than 200 items exist.")
+
+
+class EvidenceSummary(BaseModel):
+    id: UUID
+    source_type: SourceType
+    title: str | None
+    target: EvidenceTarget
 
 
 class ClaimChangeOut(BaseModel):
@@ -605,6 +728,7 @@ class GraphPaths(BaseModel):
 # --- Archive / delete (G01) ----------------------------------------------------------------
 
 IMPACT_RELATIONSHIP_LIMIT = 100
+IMPACT_EVIDENCE_LIMIT = 100
 
 Fingerprint = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
@@ -630,12 +754,21 @@ class NodeImpact(BaseModel):
             "`graph.delete_node` is 422 `node_used_as_context`. Not part of the fingerprint."
         )
     )
-    evidence_count: int = Field(description="Linked evidence; always 0 until evidence exists.")
+    evidence_count: int = Field(
+        description=(
+            "Evidence links on the node, its property values (every lifecycle) and its incident "
+            "relationships. They are deleted with it, and so is every evidence item left "
+            "without a link."
+        )
+    )
+    evidence: list[EvidenceSummary] = Field(
+        description=f"Those evidence links, newest first, at most {IMPACT_EVIDENCE_LIMIT}."
+    )
     fingerprint: str = Field(
         description=(
-            "SHA-256 hex over the node ID, its version and every incident relationship's "
-            "(ID, version). `graph.delete_node` must echo it; any change in between is "
-            "`preview_stale`."
+            "SHA-256 hex over the node ID, its version, every incident relationship's "
+            "(ID, version) and every evidence link ID counted in `evidence_count`. "
+            "`graph.delete_node` must echo it; any change in between is `preview_stale`."
         )
     )
 

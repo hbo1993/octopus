@@ -1,4 +1,4 @@
-import type { Claim } from "@/api/types"
+import type { Claim, SourceType } from "@/api/types"
 
 /** Display labels for the claim dimensions (spec §5.3). The UI uses these exact terms. */
 export const CLAIM_TYPE_LABEL: Record<Claim["claim_type"], string> = {
@@ -45,3 +45,16 @@ export const CHOOSABLE_CLAIM_TYPES = [
 ] as const satisfies readonly { value: Exclude<Claim["claim_type"], "assessment">; description: string }[]
 
 export const ASSESSMENT_NOTE = "Assessments are recorded separately and are not available here."
+
+export const SOURCE_TYPE_LABEL: Record<SourceType, string> = {
+  note: "Note",
+  document_ref: "Document reference",
+  meeting_record: "Meeting record",
+  link: "Link",
+}
+
+export const SOURCE_TYPES = Object.keys(SOURCE_TYPE_LABEL) as SourceType[]
+
+/** Spec §9: shown on every evidence form. */
+export const EVIDENCE_GUIDANCE =
+  "Write as if the person will read it. Don't record gossip, health, family, political, religious or union details, private life or personality judgments."

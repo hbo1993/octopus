@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { formatDateValue } from "@/features/entities/dates"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
@@ -329,7 +330,16 @@ export function RelationshipsSection({
                           ownerVersion={r.version}
                           label={`${r.label} ${r.other.display_name}`}
                           canEdit={editable}
-                        />
+                        >
+                          <ClaimEvidence
+                            workspaceId={workspaceId}
+                            owner={{ kind: "relationship", id: r.id }}
+                            claimRef={{ kind: "relationship", id: r.id }}
+                            claim={r.claim}
+                            label={`${r.label} ${r.other.display_name}`}
+                            canAttach={editable}
+                          />
+                        </ClaimDetail>
                       </div>
                     ) : null}
                   </li>

@@ -97,6 +97,11 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.reconfirm_claim": Policy(
         required_role="editor", ai_exposure="confirmation", lock="share"
     ),
+    # Spec 4.2 "Create/edit ... evidence": an add/fill action (plan M1.6 decision 5). M2 taint
+    # rules stage it whenever the turn read untrusted free text. PO must review.
+    "graph.attach_evidence": Policy(
+        required_role="editor", ai_exposure="direct_eligible", lock="share"
+    ),
 }
 
 

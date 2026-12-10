@@ -21,6 +21,7 @@ Rules shared by every caller (HTTP now, AI tools later):
   claim row's and the owner's versions. A no-op writes nothing (no audit, no history). Audit
   ``field_keys`` are keys only (``claim_type``, ``verification``, ``note``), never values or the
   note text.
+* ``ClaimOut.evidence_count`` comes from ``graph.evidence.evidence_counts``.
 * ``graph.reconfirm_claim`` sets ``last_confirmed_at = now()`` and bumps versions; audited as
   ``last_confirmed_at``; no history row (the audit event is the record).
 """
@@ -33,7 +34,6 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,6 +42,7 @@ from octopus.modules.graph.schemas import (
     ClaimChangeOut,
     ClaimKind,
     ClaimOut,
+    ClaimRef,
     ClaimType,
     HistoryChange,
     Note,
@@ -75,15 +76,6 @@ ASSESSMENT_MSG = (
     "Assessments are recorded through the governed assessment feature, not as a claim type."
 )
 NOTE_REQUIRED_MSG = "Give a reason."
-
-
-class ClaimRef(BaseModel):
-    """Addresses one claim of any kind. Frozen, so it can key a dict."""
-
-    model_config = ConfigDict(frozen=True)
-
-    kind: ClaimKind
-    id: UUID
 
 
 def check_claim_type(value: str, loc: list[str | int]) -> None:
@@ -278,9 +270,13 @@ async def record_history(
 async def claim_outs(
     session: AsyncSession, ws: UUID, refs: Sequence[ClaimRef]
 ) -> dict[ClaimRef, ClaimOut]:
-    """``ClaimOut`` for every found ref (one query per kind present). The only builder of
-    ``ClaimOut``; a missing or foreign ref is absent from the result."""
+    """``ClaimOut`` for every found ref (one query per kind present, plus one evidence count).
+    The only builder of ``ClaimOut``; a missing or foreign ref is absent from the result."""
+    # graph.evidence imports this module (ClaimRef, load_current_claim), so import it here.
+    from octopus.modules.graph.evidence import evidence_counts
+
     out: dict[ClaimRef, ClaimOut] = {}
+    counts = await evidence_counts(session, ws, refs)
     by_kind: dict[ClaimKind, list[UUID]] = {}
     for ref in refs:
         by_kind.setdefault(ref.kind, []).append(ref.id)
@@ -304,8 +300,10 @@ async def claim_outs(
             .all()
         )
         for r in rows:
-            out[ClaimRef(kind=kind, id=r["id"])] = ClaimOut.model_validate(
-                {k: r[k] for k in ClaimOut.model_fields}
+            ref = ClaimRef(kind=kind, id=r["id"])
+            out[ref] = ClaimOut.model_validate(
+                {k: r[k] for k in ClaimOut.model_fields if k != "evidence_count"}
+                | {"evidence_count": counts.get(ref, 0)}
             )
     return out
 

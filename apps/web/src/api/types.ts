@@ -47,6 +47,17 @@ export interface ClaimRef {
   kind: ClaimKind
   id: string
 }
+export type Evidence = Schemas["EvidenceOut"]
+export type EvidenceList = Schemas["EvidenceList"]
+export type EvidenceAttach = Schemas["AttachEvidenceIn"]
+export type EvidenceSummary = Schemas["EvidenceSummary"]
+export type EvidenceTarget = Schemas["EvidenceTarget"]
+export type SourceType = Evidence["source_type"]
+/** The owner whose evidence list is read: a node (with its property values') or a relationship. */
+export interface EvidenceOwner {
+  kind: "node" | "relationship"
+  id: string
+}
 export type DuplicateCandidate = Schemas["DuplicateCandidate"]
 /** Canonical property write: a value, an explicit Empty, or an explicit None ("not applicable"). Unknown is the absence of a value. */
 export type PropertyInput = Schemas["ValueInput"] | Schemas["EmptyInput"] | Schemas["NoneInput"]

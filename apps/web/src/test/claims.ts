@@ -11,6 +11,7 @@ export const CLAIM: Claim = {
   asserted_by_name: "Synthetic Editor",
   recorded_at: "2026-01-01T00:00:00Z",
   last_confirmed_at: null,
+  evidence_count: 0,
 }
 
 export function claim(overrides: Partial<Claim> = {}): Claim {

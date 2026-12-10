@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
 import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useDisclosure } from "@/features/claims/useDisclosure"
 import { useNode } from "@/features/entities/api"
@@ -104,7 +105,16 @@ export function GraphInspector({
           ownerVersion={data.version}
           label={data.display_name}
           canEdit={canEdit}
-        />
+        >
+          <ClaimEvidence
+            workspaceId={workspaceId}
+            owner={{ kind: "node", id: data.id }}
+            claimRef={{ kind: "node", id: data.id }}
+            claim={data.claim}
+            label={data.display_name}
+            canAttach={canEdit && data.lifecycle === "active"}
+          />
+        </ClaimDetail>
       ) : null}
 
       <div className="flex flex-wrap gap-2">

@@ -19,8 +19,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { SOURCE_TYPE_LABEL } from "@/features/claims/labels"
 
 import { entityKeys, useDeleteNode, useNodeImpact } from "./api"
+
+function evidenceItems(n: number) {
+  return `${n} item${n === 1 ? "" : "s"}`
+}
 
 function relationships(n: number) {
   return `${n} relationship${n === 1 ? "" : "s"}`
@@ -96,8 +101,8 @@ export function DeleteEntityDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {node.display_name} permanently?</AlertDialogTitle>
           <AlertDialogDescription>
-            Deleting is for correcting mistakes. The entity, its property values and every relationship below are removed and
-            can't be restored. To keep the history, archive it instead.
+            Deleting is for correcting mistakes. The entity, its property values, every relationship below and their evidence
+            are removed and can't be restored. To keep the history, archive it instead.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -139,9 +144,23 @@ export function DeleteEntityDialog({
               </ul>
             )}
             {hidden > 0 ? <p className="text-muted-foreground">and {relationships(hidden)} more not shown.</p> : null}
-            <p className="text-muted-foreground">
-              {data.evidence_count === 0 ? "Evidence: none recorded" : `Evidence: ${data.evidence_count} linked`}
-            </p>
+            {data.evidence_count === 0 ? (
+              <p className="text-muted-foreground">Evidence: none recorded</p>
+            ) : (
+              <>
+                <h3 className="font-medium">{`Evidence: ${evidenceItems(data.evidence_count)}, deleted with it`}</h3>
+                <ul aria-label="Evidence to delete" className="max-h-40 overflow-y-auto rounded-md border">
+                  {data.evidence.map((e) => (
+                    <li key={`${e.id}-${e.target.id}`} className="border-b px-3 py-1.5 break-words last:border-b-0">
+                      {e.title ?? `${SOURCE_TYPE_LABEL[e.source_type]} (untitled)`}
+                    </li>
+                  ))}
+                </ul>
+                {data.evidence_count > data.evidence.length ? (
+                  <p className="text-muted-foreground">and {evidenceItems(data.evidence_count - data.evidence.length)} more not shown.</p>
+                ) : null}
+              </>
+            )}
             {usedAsContext > 0 ? (
               <Alert role="status">
                 <AlertDescription>

@@ -1,6 +1,7 @@
 import type { Member, PropertyDef, PropertyValue } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { formatMoney } from "@/lib/currencies"
+import { isSafeUrl } from "@/lib/url"
 
 import { formatDateValue } from "./dates"
 import { STATE_LABEL } from "./draft"
@@ -11,15 +12,6 @@ function boundText(bound: Bound | undefined, side: "start" | "end"): string {
   if (bound?.status === "open") return "Open-ended"
   if (bound?.status === "unknown" || !bound?.date) return `Unknown ${side}`
   return formatDateValue(bound.date, bound.precision ?? "day")
-}
-
-function isSafeUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return url.protocol === "http:" || url.protocol === "https:"
-  } catch {
-    return false
-  }
 }
 
 function OptionBadge({ def, optionKey }: { def: PropertyDef; optionKey: string }) {

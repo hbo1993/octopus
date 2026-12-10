@@ -1,4 +1,4 @@
-"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011, 0015, 0016, 0018).
+"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011, 0015, 0016, 0018, 0019).
 
 DDL lives in Alembic."""
 
@@ -108,6 +108,39 @@ claim_history = Table(
     Column("prior", JSONB, nullable=False),
     Column("note", Text),
     Column("target_version", Integer, nullable=False),
+    Column("created_by", UUID(as_uuid=True), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+# Evidence (0019). Append-only for the app role (SELECT and INSERT only); edit, detach and delete
+# are the governed path (M1.12). The delete functions remove evidence left without a link.
+evidence = Table(
+    "evidence",
+    metadata,
+    Column("workspace_id", UUID(as_uuid=True), primary_key=True),
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("source_type", Text, nullable=False),
+    Column("title", Text),
+    Column("body", Text),
+    Column("reference", Text),
+    Column("observed_on", Date),  # null = unknown
+    Column("distribution", Text, nullable=False),
+    Column("origin", Text, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("created_by", UUID(as_uuid=True), nullable=False),  # the author
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+# Exactly one arc is set (D10); each cascades with its claim, evidence_id with its item.
+evidence_link = Table(
+    "evidence_link",
+    metadata,
+    Column("workspace_id", UUID(as_uuid=True), primary_key=True),
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("evidence_id", UUID(as_uuid=True), nullable=False),
+    Column("node_id", UUID(as_uuid=True)),
+    Column("relationship_id", UUID(as_uuid=True)),
+    Column("property_value_id", UUID(as_uuid=True)),
     Column("created_by", UUID(as_uuid=True), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
 )

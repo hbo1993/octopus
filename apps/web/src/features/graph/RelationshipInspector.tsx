@@ -6,6 +6,7 @@ import { errorMessage, isApiError } from "@/api/problem"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useDisclosure } from "@/features/claims/useDisclosure"
 import { useNodeTypes } from "@/features/ontology/api"
@@ -147,7 +148,16 @@ export function RelationshipInspector({
               ownerVersion={rel.version}
               label={title}
               canEdit={canEdit}
-            />
+            >
+              <ClaimEvidence
+                workspaceId={workspaceId}
+                owner={{ kind: "relationship", id: rel.id }}
+                claimRef={{ kind: "relationship", id: rel.id }}
+                claim={rel.claim}
+                label={title}
+                canAttach={canEdit && rel.lifecycle === "active"}
+              />
+            </ClaimDetail>
           ) : null}
           <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-muted-foreground">From</dt>

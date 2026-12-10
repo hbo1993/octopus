@@ -225,6 +225,103 @@
         "title": "AddPropertyDefIn",
         "type": "object"
       },
+      "AttachEvidenceIn": {
+        "additionalProperties": false,
+        "description": "Attach one new evidence item to a node, relationship or property value. At least one of\n`title`, `body` and `reference` is required (422 `evidence_empty`).",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Multi-line, at most 20 000 characters. Untrusted text: clients render it as plain text, never as HTML. Never copied to the audit log.",
+            "title": "Body"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted = the target's current classification (Internal Only when the target, its type default or its owner is). `standard` may be chosen explicitly: evidence only ever raises its target's classification.",
+            "title": "Distribution"
+          },
+          "observed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the evidence was observed; omitted = unknown.",
+            "title": "Observed On"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Single line, at most 2000 characters: a document reference or a URL. For `source_type: link` it is required and must be an `http://` or `https://` URL (422 `invalid_url`). Clients show it as a link only when it starts with `http://` or `https://`. Untrusted text: clients render it as plain text, never as HTML. Never copied to the audit log.",
+            "title": "Reference"
+          },
+          "source_type": {
+            "enum": [
+              "note",
+              "document_ref",
+              "meeting_record",
+              "link"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ClaimRef",
+            "description": "The claim it supports. It must be current: a superseded or archived value is `claim_not_current`, an archived node (or a value of one) `node_archived`, an archived relationship `relationship_archived`. Missing and foreign IDs are 404."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Single line, at most 300 characters. Untrusted text: clients render it as plain text, never as HTML. Never copied to the audit log.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "target",
+          "source_type"
+        ],
+        "title": "AttachEvidenceIn",
+        "type": "object"
+      },
       "AuditItem": {
         "properties": {
           "actor_id": {
@@ -411,6 +508,11 @@
             "title": "Distribution",
             "type": "string"
           },
+          "evidence_count": {
+            "description": "Evidence items linked to this claim; 0 = no evidence recorded.",
+            "title": "Evidence Count",
+            "type": "integer"
+          },
           "last_confirmed_at": {
             "anyOf": [
               {
@@ -467,9 +569,36 @@
           "asserted_by",
           "asserted_by_name",
           "recorded_at",
-          "last_confirmed_at"
+          "last_confirmed_at",
+          "evidence_count"
         ],
         "title": "ClaimOut",
+        "type": "object"
+      },
+      "ClaimRef": {
+        "additionalProperties": false,
+        "description": "Addresses one claim of any kind. Frozen, so it can key a dict. Re-exported by\n``graph.claims``; defined here so HTTP inputs can carry it without an import cycle.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship",
+              "property_value"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "ClaimRef",
         "type": "object"
       },
       "CollapseRef": {
@@ -1235,6 +1364,228 @@
         "title": "EndpointTypeOut",
         "type": "object"
       },
+      "EvidenceList": {
+        "properties": {
+          "items": {
+            "description": "Newest first, at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "description": "True when more than 200 items exist.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "EvidenceList",
+        "type": "object"
+      },
+      "EvidenceOut": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "The member who recorded it."
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "distribution": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "link_id": {
+            "format": "uuid",
+            "title": "Link Id",
+            "type": "string"
+          },
+          "observed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = unknown, never a date.",
+            "title": "Observed On"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "source_type": {
+            "enum": [
+              "note",
+              "document_ref",
+              "meeting_record",
+              "link"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/EvidenceTarget"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "link_id",
+          "target",
+          "source_type",
+          "title",
+          "body",
+          "reference",
+          "observed_on",
+          "distribution",
+          "author",
+          "created_at",
+          "version"
+        ],
+        "title": "EvidenceOut",
+        "type": "object"
+      },
+      "EvidenceSummary": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "note",
+              "document_ref",
+              "meeting_record",
+              "link"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/EvidenceTarget"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "source_type",
+          "title",
+          "target"
+        ],
+        "title": "EvidenceSummary",
+        "type": "object"
+      },
+      "EvidenceTarget": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship",
+              "property_value"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lifecycle": {
+            "description": "The target claim's lifecycle; `superseded` = evidence on a previous value.",
+            "enum": [
+              "active",
+              "archived",
+              "superseded"
+            ],
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "property_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The property's key when the target is a property value; null otherwise.",
+            "title": "Property Key"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "property_key",
+          "lifecycle"
+        ],
+        "title": "EvidenceTarget",
+        "type": "object"
+      },
       "GraphEdges": {
         "description": "Active, not ended relationships whose both endpoints are among the requested (active)\nnode IDs.",
         "properties": {
@@ -1570,13 +1921,21 @@
             "title": "Context Relationship Count",
             "type": "integer"
           },
+          "evidence": {
+            "description": "Those evidence links, newest first, at most 100.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSummary"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "evidence_count": {
-            "description": "Linked evidence; always 0 until evidence exists.",
+            "description": "Evidence links on the node, its property values (every lifecycle) and its incident relationships. They are deleted with it, and so is every evidence item left without a link.",
             "title": "Evidence Count",
             "type": "integer"
           },
           "fingerprint": {
-            "description": "SHA-256 hex over the node ID, its version and every incident relationship's (ID, version). `graph.delete_node` must echo it; any change in between is `preview_stale`.",
+            "description": "SHA-256 hex over the node ID, its version, every incident relationship's (ID, version) and every evidence link ID counted in `evidence_count`. `graph.delete_node` must echo it; any change in between is `preview_stale`.",
             "title": "Fingerprint",
             "type": "string"
           },
@@ -1611,6 +1970,7 @@
           "relationships",
           "context_relationship_count",
           "evidence_count",
+          "evidence",
           "fingerprint"
         ],
         "title": "NodeImpact",
@@ -3632,6 +3992,25 @@
         "title": "UpdateRelationshipTypeIn",
         "type": "object"
       },
+      "UserRef": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "UserRef",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -4183,6 +4562,60 @@
           }
         },
         "summary": "Reconfirm Claim",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/evidence": {
+      "post": {
+        "description": "Attach one new evidence item to a node, relationship or property value (one evidence\nrow and one link, atomically). Does not change the target's version.",
+        "operationId": "attach_evidence_api_v1_workspaces__workspace_id__evidence_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachEvidenceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attach Evidence",
         "tags": [
           "graph"
         ]
@@ -5792,6 +6225,60 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/evidence": {
+      "get": {
+        "description": "The node's evidence and its property values' (every lifecycle: `target.lifecycle`\n`superseded` marks evidence on a previous value), newest first, at most 200.",
+        "operationId": "list_node_evidence_api_v1_workspaces__workspace_id__nodes__node_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Node Evidence",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/impact": {
       "get": {
         "description": "Delete/archive preview: incident relationships, counts and the confirmation fingerprint.",
@@ -6613,6 +7100,60 @@
           }
         },
         "summary": "End Relationship",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/evidence": {
+      "get": {
+        "description": "The relationship's evidence, newest first, at most 200.",
+        "operationId": "list_relationship_evidence_api_v1_workspaces__workspace_id__relationships__relationship_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Relationship Evidence",
         "tags": [
           "graph"
         ]

@@ -41,7 +41,9 @@ from octopus.modules.graph.commands import (
     handle_update_node,
     handle_update_relationship,
 )
+from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence, list_evidence
 from octopus.modules.graph.schemas import (
+    AttachEvidenceIn,
     ClaimChangeOut,
     ClaimKind,
     ClaimType,
@@ -54,6 +56,8 @@ from octopus.modules.graph.schemas import (
     Distribution,
     DuplicateCandidates,
     EndRelationshipIn,
+    EvidenceList,
+    EvidenceOut,
     GraphEdges,
     GraphPaths,
     Neighbourhood,
@@ -332,6 +336,36 @@ async def reconfirm_claim(
     )
     out: ClaimChangeOut = (await dispatch(ctx, cmd, handle_reconfirm_claim)).value
     return out
+
+
+@router.post("/evidence", status_code=201, dependencies=[CsrfProtected])
+async def attach_evidence(body: AttachEvidenceIn, ctx: Member) -> EvidenceOut:
+    """Attach one new evidence item to a node, relationship or property value (one evidence
+    row and one link, atomically). Does not change the target's version."""
+    cmd = AttachEvidence(
+        target=body.target,
+        source_type=body.source_type,
+        title=body.title,
+        body=body.body,
+        reference=body.reference,
+        observed_on=body.observed_on,
+        distribution=body.distribution,
+    )
+    out: EvidenceOut = (await dispatch(ctx, cmd, handle_attach_evidence)).value
+    return out
+
+
+@router.get("/nodes/{node_id}/evidence")
+async def list_node_evidence(node_id: UUID, ctx: Member) -> EvidenceList:
+    """The node's evidence and its property values' (every lifecycle: `target.lifecycle`
+    `superseded` marks evidence on a previous value), newest first, at most 200."""
+    return await list_evidence(ctx, ClaimRef(kind="node", id=node_id))
+
+
+@router.get("/relationships/{relationship_id}/evidence")
+async def list_relationship_evidence(relationship_id: UUID, ctx: Member) -> EvidenceList:
+    """The relationship's evidence, newest first, at most 200."""
+    return await list_evidence(ctx, ClaimRef(kind="relationship", id=relationship_id))
 
 
 @router.get("/nodes/{node_id}/relationships")

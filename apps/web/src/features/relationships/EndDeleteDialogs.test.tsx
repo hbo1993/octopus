@@ -91,4 +91,26 @@ describe("End and Delete dialogs: one announcement channel", () => {
       expect(success).toHaveBeenCalledWith("Relationship deleted")
     }
   })
+
+  it("Delete states the evidence deleted with the relationship", async () => {
+    serve()
+    const { unmount } = await renderWithProviders(
+      <DeleteRelationshipDialog
+        workspaceId={WS}
+        relationship={{ ...row, claim: { ...CLAIM, evidence_count: 1 } }}
+        subject={{ id: PM, display_name: "Demo PM" }}
+        onClose={vi.fn()}
+      />,
+      { queryClient: createTestQueryClient() },
+    )
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete relationship (entered in error)" })
+    expect(within(dialog).getByText("Its 1 evidence item is deleted too.")).toBeInTheDocument()
+    unmount()
+    await renderWithProviders(
+      <DeleteRelationshipDialog workspaceId={WS} relationship={row} subject={{ id: PM, display_name: "Demo PM" }} onClose={vi.fn()} />,
+      { queryClient: createTestQueryClient() },
+    )
+    const again = await screen.findByRole("alertdialog", { name: "Delete relationship (entered in error)" })
+    expect(within(again).queryByText(/evidence/)).not.toBeInTheDocument()
+  })
 })

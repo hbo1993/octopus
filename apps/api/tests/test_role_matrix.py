@@ -272,6 +272,16 @@ async def test_graph_role_matrix_api_cells(
         r = await client.post(
             f"{root}/claims/node/{node['id']}/reconfirm", headers={**actor.headers, **if_match}
         )
+    elif command == "graph.attach_evidence":
+        r = await client.post(
+            f"{root}/evidence",
+            json={
+                "target": {"kind": "node", "id": node["id"]},
+                "source_type": "note",
+                "title": "Synthetic note",
+            },
+            headers=actor.headers,
+        )
     elif command == "graph.create_node":
         r = await client.post(
             f"{root}/nodes",

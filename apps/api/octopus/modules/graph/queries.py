@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.claims import ClaimRef, claim_outs
+from octopus.modules.graph.evidence import node_evidence
 from octopus.modules.graph.schemas import (
     IMPACT_RELATIONSHIP_LIMIT,
     MAX_ALIASES,
@@ -747,12 +748,23 @@ async def incident_relationships(
 # --- Archive / delete impact (G01) ----------------------------------------------------------
 
 
-def impact_fingerprint(node_id: UUID, node_version: int, rels: list[tuple[UUID, int]]) -> str:
-    """SHA-256 hex over the node, its version and the sorted (relationship id, version) pairs.
+def impact_fingerprint(
+    node_id: UUID,
+    node_version: int,
+    rels: list[tuple[UUID, int]],
+    evidence_link_ids: list[UUID],
+) -> str:
+    """SHA-256 hex over the node, its version, the sorted (relationship id, version) pairs and
+    the sorted evidence link IDs.
 
     The delete command recomputes it under the node's row lock; any difference means the user
-    confirmed a different set of rows than the one that would be deleted (``preview_stale``)."""
-    lines = [f"{node_id}:{node_version}", *(f"{r}:{v}" for r, v in sorted(rels, key=_pair_key))]
+    confirmed a different set of rows than the one that would be deleted (``preview_stale``),
+    including evidence attached after the preview (Review Focus 2)."""
+    lines = [
+        f"{node_id}:{node_version}",
+        *(f"{r}:{v}" for r, v in sorted(rels, key=_pair_key)),
+        *sorted(str(i) for i in evidence_link_ids),
+    ]
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
@@ -792,6 +804,7 @@ async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: 
             {"ws": workspace_id, "n": node_id},
         )
     ).scalar_one()
+    link_ids, evidence = await node_evidence(session, workspace_id, node_id)
     return NodeImpact(
         node_id=node_id,
         version=version,
@@ -799,8 +812,11 @@ async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: 
         active_relationship_count=sum(1 for r in rels if r.lifecycle == "active"),
         relationships=rels[:IMPACT_RELATIONSHIP_LIMIT],
         context_relationship_count=context_count,
-        evidence_count=0,  # evidence arrives with M1.6
-        fingerprint=impact_fingerprint(node_id, version, [(r.id, r.version) for r in rels]),
+        evidence_count=len(link_ids),
+        evidence=evidence,
+        fingerprint=impact_fingerprint(
+            node_id, version, [(r.id, r.version) for r in rels], link_ids
+        ),
     )
 
 

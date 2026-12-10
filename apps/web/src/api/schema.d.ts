@@ -135,6 +135,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach Evidence
+         * @description Attach one new evidence item to a node, relationship or property value (one evidence
+         *     row and one link, atomically). Does not change the target's version.
+         */
+        post: operations["attach_evidence_api_v1_workspaces__workspace_id__evidence_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/graph/edges": {
         parameters: {
             query?: never;
@@ -461,6 +482,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Node Evidence
+         * @description The node's evidence and its property values' (every lifecycle: `target.lifecycle`
+         *     `superseded` marks evidence on a previous value), newest first, at most 200.
+         */
+        get: operations["list_node_evidence_api_v1_workspaces__workspace_id__nodes__node_id__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/impact": {
         parameters: {
             query?: never;
@@ -683,6 +725,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Relationship Evidence
+         * @description The relationship's evidence, newest first, at most 200.
+         */
+        get: operations["list_relationship_evidence_api_v1_workspaces__workspace_id__relationships__relationship_id__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/restore": {
         parameters: {
             query?: never;
@@ -841,6 +903,45 @@ export interface components {
              */
             required_for_complete: boolean;
         };
+        /**
+         * AttachEvidenceIn
+         * @description Attach one new evidence item to a node, relationship or property value. At least one of
+         *     `title`, `body` and `reference` is required (422 `evidence_empty`).
+         */
+        AttachEvidenceIn: {
+            /**
+             * Body
+             * @description Multi-line, at most 20 000 characters. Untrusted text: clients render it as plain text, never as HTML. Never copied to the audit log.
+             */
+            body?: string | null;
+            /**
+             * Distribution
+             * @description Omitted = the target's current classification (Internal Only when the target, its type default or its owner is). `standard` may be chosen explicitly: evidence only ever raises its target's classification.
+             */
+            distribution?: ("standard" | "internal_only") | null;
+            /**
+             * Observed On
+             * @description When the evidence was observed; omitted = unknown.
+             */
+            observed_on?: string | null;
+            /**
+             * Reference
+             * @description Single line, at most 2000 characters: a document reference or a URL. For `source_type: link` it is required and must be an `http://` or `https://` URL (422 `invalid_url`). Clients show it as a link only when it starts with `http://` or `https://`. Untrusted text: clients render it as plain text, never as HTML. Never copied to the audit log.
+             */
+            reference?: string | null;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "note" | "document_ref" | "meeting_record" | "link";
+            /** @description The claim it supports. It must be current: a superseded or archived value is `claim_not_current`, an archived node (or a value of one) `node_archived`, an archived relationship `relationship_archived`. Missing and foreign IDs are 404. */
+            target: components["schemas"]["ClaimRef"];
+            /**
+             * Title
+             * @description Single line, at most 300 characters. Untrusted text: clients render it as plain text, never as HTML. Never copied to the audit log.
+             */
+            title?: string | null;
+        };
         /** AuditItem */
         AuditItem: {
             /**
@@ -942,6 +1043,11 @@ export interface components {
              */
             distribution: "standard" | "internal_only";
             /**
+             * Evidence Count
+             * @description Evidence items linked to this claim; 0 = no evidence recorded.
+             */
+            evidence_count: number;
+            /**
              * Last Confirmed At
              * @description When a member last reconfirmed the claim; null = never (not a date).
              */
@@ -966,6 +1072,23 @@ export interface components {
              * @enum {string}
              */
             verification: "unverified" | "verified" | "disputed";
+        };
+        /**
+         * ClaimRef
+         * @description Addresses one claim of any kind. Frozen, so it can key a dict. Re-exported by
+         *     ``graph.claims``; defined here so HTTP inputs can carry it without an import cycle.
+         */
+        ClaimRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship" | "property_value";
         };
         /**
          * CollapseRef
@@ -1276,6 +1399,103 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** EvidenceList */
+        EvidenceList: {
+            /**
+             * Items
+             * @description Newest first, at most 200.
+             */
+            items: components["schemas"]["EvidenceOut"][];
+            /**
+             * Truncated
+             * @description True when more than 200 items exist.
+             */
+            truncated: boolean;
+        };
+        /** EvidenceOut */
+        EvidenceOut: {
+            /** @description The member who recorded it. */
+            author: components["schemas"]["UserRef"];
+            /** Body */
+            body: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Observed On
+             * @description null = unknown, never a date.
+             */
+            observed_on: string | null;
+            /** Reference */
+            reference: string | null;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "note" | "document_ref" | "meeting_record" | "link";
+            target: components["schemas"]["EvidenceTarget"];
+            /** Title */
+            title: string | null;
+            /** Version */
+            version: number;
+        };
+        /** EvidenceSummary */
+        EvidenceSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "note" | "document_ref" | "meeting_record" | "link";
+            target: components["schemas"]["EvidenceTarget"];
+            /** Title */
+            title: string | null;
+        };
+        /** EvidenceTarget */
+        EvidenceTarget: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship" | "property_value";
+            /**
+             * Lifecycle
+             * @description The target claim's lifecycle; `superseded` = evidence on a previous value.
+             * @enum {string}
+             */
+            lifecycle: "active" | "archived" | "superseded";
+            /**
+             * Property Key
+             * @description The property's key when the target is a property value; null otherwise.
+             */
+            property_key: string | null;
+        };
         /**
          * GraphEdges
          * @description Active, not ended relationships whose both endpoints are among the requested (active)
@@ -1448,13 +1668,18 @@ export interface components {
              */
             context_relationship_count: number;
             /**
+             * Evidence
+             * @description Those evidence links, newest first, at most 100.
+             */
+            evidence: components["schemas"]["EvidenceSummary"][];
+            /**
              * Evidence Count
-             * @description Linked evidence; always 0 until evidence exists.
+             * @description Evidence links on the node, its property values (every lifecycle) and its incident relationships. They are deleted with it, and so is every evidence item left without a link.
              */
             evidence_count: number;
             /**
              * Fingerprint
-             * @description SHA-256 hex over the node ID, its version and every incident relationship's (ID, version). `graph.delete_node` must echo it; any change in between is `preview_stale`.
+             * @description SHA-256 hex over the node ID, its version, every incident relationship's (ID, version) and every evidence link ID counted in `evidence_count`. `graph.delete_node` must echo it; any change in between is `preview_stale`.
              */
             fingerprint: string;
             /**
@@ -2189,6 +2414,16 @@ export interface components {
              */
             target_any: boolean;
         };
+        /** UserRef */
+        UserRef: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -2490,6 +2725,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attach_evidence_api_v1_workspaces__workspace_id__evidence_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachEvidenceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceOut"];
                 };
             };
             /** @description Validation Error */
@@ -3309,6 +3579,38 @@ export interface operations {
             };
         };
     };
+    list_node_evidence_api_v1_workspaces__workspace_id__nodes__node_id__evidence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_node_impact_api_v1_workspaces__workspace_id__nodes__node_id__impact_get: {
         parameters: {
             query?: never;
@@ -3771,6 +4073,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationshipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_relationship_evidence_api_v1_workspaces__workspace_id__relationships__relationship_id__evidence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceList"];
                 };
             };
             /** @description Validation Error */

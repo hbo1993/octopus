@@ -36,6 +36,7 @@ export function DeleteRelationshipDialog({
   onReload?: () => void
 }) {
   const remove = useDeleteRelationship(workspaceId)
+  const evidence = relationship.claim.evidence_count
   const confirm = () =>
     remove.mutate(
       { relationship, nodeIds: [subject.id, relationship.other.id] },
@@ -63,6 +64,9 @@ export function DeleteRelationshipDialog({
           {subject.display_name} {relationship.label} <strong className="font-semibold">{relationship.other.display_name}</strong>
           {relationship.context ? ` in ${relationship.context.display_name}` : ""}
         </p>
+        {evidence > 0 ? (
+          <p className="text-sm">{evidence === 1 ? "Its 1 evidence item is deleted too." : `Its ${evidence} evidence items are deleted too.`}</p>
+        ) : null}
         <p className="text-sm text-muted-foreground">If it was true but has stopped, end it instead so it stays in history.</p>
         <MutationAlert
           error={remove.error}
