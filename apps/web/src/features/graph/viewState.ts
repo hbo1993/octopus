@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 import { isUuid } from "@/features/workspaces/api"
 
 /**
@@ -11,6 +13,8 @@ export interface GraphSearch {
   depth?: 1 | 2
   /** `<idA>,<idB>` (UI_DESIGN §2.1): two different entity ids. */
   path?: string
+  asOf?: string
+  citation?: string
 }
 
 /** Route `validateSearch`: keeps well-formed values only (a malformed or hand-edited URL never errors). */
@@ -20,6 +24,8 @@ export function parseGraphSearch(search: Record<string, unknown>): GraphSearch {
     ...(typeof search.focus === "string" && isUuid(search.focus) ? { focus: search.focus } : {}),
     ...(search.depth === 2 || search.depth === "2" ? { depth: 2 as const } : {}),
     ...(path ? { path: pathParam(...path) } : {}),
+    ...(path && typeof search.asOf === "string" && z.iso.date().safeParse(search.asOf).success ? { asOf: search.asOf } : {}),
+    ...(typeof search.citation === "string" && isUuid(search.citation) ? { citation: search.citation } : {}),
   }
 }
 

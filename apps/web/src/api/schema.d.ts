@@ -73,6 +73,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask */
+        post: operations["ask_api_v1_workspaces__workspace_id__ai_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/ai/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture */
+        post: operations["capture_api_v1_workspaces__workspace_id__ai_capture_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/ai/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose */
+        post: operations["propose_api_v1_workspaces__workspace_id__ai_propose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/ai/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ai Status */
+        get: operations["ai_status_api_v1_workspaces__workspace_id__ai_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/audit": {
         parameters: {
             query?: never;
@@ -84,6 +152,76 @@ export interface paths {
         get: operations["list_audit_api_v1_workspaces__workspace_id__audit_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/change-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Change Sets */
+        get: operations["list_change_sets_api_v1_workspaces__workspace_id__change_sets_get"];
+        put?: never;
+        /** Stage Change Set */
+        post: operations["stage_change_set_api_v1_workspaces__workspace_id__change_sets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Change Set */
+        get: operations["get_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Change Set */
+        patch: operations["edit_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Change Set */
+        post: operations["apply_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Change Set */
+        post: operations["undo_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -129,6 +267,26 @@ export interface paths {
          *     `PATCH`.
          */
         post: operations["reconfirm_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__reconfirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/demo-seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seed Demo
+         * @description Load the bundled DGE engagement into an empty synthetic workspace.
+         */
+        post: operations["seed_demo_api_v1_workspaces__workspace_id__demo_seed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -871,6 +1029,22 @@ export interface components {
              */
             role: "viewer" | "editor" | "admin";
         };
+        /** AddNode */
+        AddNode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create_node";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            node: components["schemas"]["NodeDraft"];
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+        };
         /**
          * AddParticipantDefIn
          * @description A participant role of an association type, bound to one relationship type whose source is
@@ -944,6 +1118,169 @@ export interface components {
              * @default false
              */
             required_for_complete: boolean;
+        };
+        /** AddRelationship */
+        AddRelationship: {
+            /**
+             * Acknowledge Duplicates
+             * @default false
+             */
+            acknowledge_duplicates: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create_relationship";
+            claim?: components["schemas"]["ClaimIn"] | null;
+            context?: components["schemas"]["NodeRef"] | null;
+            /** Distribution */
+            distribution?: ("standard" | "internal_only") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            rationale?: components["schemas"]["Rationale"] | null;
+            /** Relationship Type Key */
+            relationship_type_key: string;
+            source: components["schemas"]["NodeRef"];
+            source_span?: components["schemas"]["SourceSpan"] | null;
+            target: components["schemas"]["NodeRef"];
+            validity?: components["schemas"]["Validity"] | null;
+        };
+        /** Advice */
+        Advice: {
+            /** Actions */
+            actions: components["schemas"]["AdviceAction"][];
+            /** Alternatives */
+            alternatives: components["schemas"]["AdviceAlternative"][];
+            /** Assumptions */
+            assumptions: string[];
+            /** Unknowns */
+            unknowns: components["schemas"]["AdviceUnknown"][];
+            /** Would Change If */
+            would_change_if: string[];
+        };
+        /** AdviceAction */
+        AdviceAction: {
+            /** Action */
+            action: string;
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+            /** Preconditions */
+            preconditions: string[];
+            /** Rationale */
+            rationale: string;
+        };
+        /** AdviceAlternative */
+        AdviceAlternative: {
+            /** Option */
+            option: string;
+            /** Tradeoff */
+            tradeoff: string;
+        };
+        /** AdviceUnknown */
+        AdviceUnknown: {
+            /** Question */
+            question: string;
+            /** Resolution */
+            resolution: string;
+        };
+        /** AiStatus */
+        AiStatus: {
+            provider: components["schemas"]["ProviderMode"];
+        };
+        /** AnswerScope */
+        AnswerScope: {
+            /** Focus Name */
+            focus_name: string | null;
+            /** Focus Node Id */
+            focus_node_id: string | null;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /** Workspace Name */
+            workspace_name: string;
+        };
+        /** Application */
+        Application: {
+            /** Applied */
+            applied: string[];
+            /** Blocked */
+            blocked: string[];
+            /** Compensation */
+            compensation: components["schemas"]["Compensation"][];
+            /** Effects */
+            effects: components["schemas"]["Effect"][];
+            fingerprint: components["schemas"]["Fingerprint"];
+            /** Requested */
+            requested: string[];
+        };
+        /** ApplyIn */
+        ApplyIn: {
+            /** Approve */
+            approve: string[];
+            fingerprint: components["schemas"]["Fingerprint"];
+        };
+        /** ArchiveEffect */
+        ArchiveEffect: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "archive";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            version: components["schemas"]["Version"];
+        };
+        /** AskIn */
+        AskIn: {
+            /** Focus Node Id */
+            focus_node_id?: string | null;
+            /**
+             * Internal Only
+             * @default false
+             */
+            internal_only: boolean;
+            /** Question */
+            question: string;
+        };
+        /** AskOut */
+        AskOut: {
+            advice: components["schemas"]["Advice"] | null;
+            connection: components["schemas"]["ConnectionView"] | null;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /** Findings */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "answer" | "unknown" | "decline" | "advice";
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "fake" | "anthropic";
+            scope: components["schemas"]["AnswerScope"];
+            /** Summary */
+            summary: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /**
          * AttachEvidenceIn
@@ -1020,6 +1357,7 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetValidity"];
         /** ChangeRoleIn */
         ChangeRoleIn: {
             /**
@@ -1027,6 +1365,79 @@ export interface components {
              * @enum {string}
              */
             role: "viewer" | "editor" | "admin";
+        };
+        /** ChangeSetOut */
+        ChangeSetOut: {
+            application: components["schemas"]["Application"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            fingerprint: components["schemas"]["Fingerprint"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Items */
+            items: components["schemas"]["ChangeItem"][];
+            labels: components["schemas"]["ReferenceLabels"];
+            /**
+             * Proposed By
+             * Format: uuid
+             */
+            proposed_by: string;
+            /** Reverts Id */
+            reverts_id: string | null;
+            /** Reviewed By */
+            reviewed_by: string | null;
+            /** Source */
+            source: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "applied" | "rejected" | "undone";
+            title: components["schemas"]["Title"];
+            undo_fingerprint: components["schemas"]["Fingerprint"] | null;
+            /** Undone By Id */
+            undone_by_id: string | null;
+        };
+        /** Citation */
+        Citation: {
+            /**
+             * Claim Type
+             * @enum {string}
+             */
+            claim_type: "fact" | "observation" | "assessment" | "assumption" | "proposal";
+            /**
+             * Focus Node Id
+             * Format: uuid
+             */
+            focus_node_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            /** Label */
+            label: string;
+            /**
+             * Verification
+             * @enum {string}
+             */
+            verification: "unverified" | "verified" | "disputed";
         };
         /** ClaimChangeOut */
         ClaimChangeOut: {
@@ -1181,6 +1592,25 @@ export interface components {
              * Format: uuid
              */
             target_id: string;
+        };
+        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreValidity"];
+        /** ConnectionView */
+        ConnectionView: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * From Id
+             * Format: uuid
+             */
+            from_id: string;
+            /**
+             * To Id
+             * Format: uuid
+             */
+            to_id: string;
         };
         /** CreateNodeIn */
         CreateNodeIn: {
@@ -1408,6 +1838,29 @@ export interface components {
              */
             id: string;
         };
+        /** DemoSeedOut */
+        DemoSeedOut: {
+            /**
+             * Focus Node Id
+             * Format: uuid
+             */
+            focus_node_id: string;
+        };
+        /** DraftIn */
+        DraftIn: {
+            /**
+             * Internal Only
+             * @default false
+             */
+            internal_only: boolean;
+            /** Request */
+            request: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+        };
         /**
          * DuplicateCandidate
          * @description An active entity of the same type whose name or alias has the same name key.
@@ -1439,6 +1892,25 @@ export interface components {
         DuplicateCandidates: {
             /** Items */
             items: components["schemas"]["DuplicateCandidate"][];
+        };
+        /** EditIn */
+        EditIn: {
+            fingerprint: components["schemas"]["Fingerprint"];
+            items: components["schemas"]["Items"];
+        };
+        /** Effect */
+        Effect: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            version: components["schemas"]["Version"];
         };
         /** EmptyInput */
         EmptyInput: {
@@ -1574,6 +2046,28 @@ export interface components {
              */
             property_key: string | null;
         };
+        /** ExistingNode */
+        ExistingNode: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "node";
+            version: components["schemas"]["Version"];
+        };
+        /** Finding */
+        Finding: {
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+            /** Statement */
+            statement: string;
+        };
+        Fingerprint: string;
         /**
          * GraphEdges
          * @description Active, not ended relationships whose both endpoints are among the requested (active)
@@ -1681,6 +2175,7 @@ export interface components {
              */
             property_key: string | null;
         };
+        Items: components["schemas"]["ChangeItem"][];
         /** MeOut */
         MeOut: {
             /** Can Create Workspaces */
@@ -1779,6 +2274,60 @@ export interface components {
             /** Is Draft */
             is_draft: boolean;
             type: components["schemas"]["StyledTypeRef"];
+        };
+        /** NodeDraft */
+        NodeDraft: {
+            /**
+             * Acknowledge Duplicates
+             * @description Create even though active entities of the same type share a name key with the name or an alias. Without it such a create is 409 `confirmation_required`, code `possible_duplicate`, with the candidates in `conflicting_ids`.
+             * @default false
+             */
+            acknowledge_duplicates: boolean;
+            /**
+             * Aliases
+             * @description Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.
+             */
+            aliases?: string[];
+            /** @description Claim dimensions; omitted = `fact` / `unverified`. */
+            claim?: components["schemas"]["ClaimIn"] | null;
+            /**
+             * Display Name
+             * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). A name derived from an Internal Only participant makes the association Internal Only. Afterwards it is an ordinary, editable name.
+             */
+            display_name?: string | null;
+            /**
+             * Distribution
+             * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
+             */
+            distribution?: ("standard" | "internal_only") | null;
+            /**
+             * Mode
+             * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
+             * @default active
+             * @enum {string}
+             */
+            mode: "active" | "draft";
+            /** Node Type Key */
+            node_type_key: string;
+            /**
+             * Participants
+             * @description Association types only (otherwise `not_an_association`): the participants created with the node, in the same transaction, as one relationship per participant (the association is the source) through the relationship rules (endpoints, cardinality, duplicates). An unknown role is `unknown_participant_role` at `["participants", i, "role_key"]`; a rule violation is reported at `["participants", i, "node_id"]`. At most 20.
+             */
+            participants?: components["schemas"]["ParticipantIn"][];
+            /**
+             * Properties
+             * @description Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.
+             */
+            properties?: {
+                [key: string]: components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"];
+            };
+            /**
+             * Property Validity
+             * @description Validity of temporal property values, keyed by property key (at most 100). A key that is not a temporal property of the type is `not_temporal` (`unknown_property` when it is no property at all); a validity without a value being written and without an active value is `validity_without_value`. On update an omitted validity is kept; a changed validity alone supersedes the value. Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{"status": "unknown"}`; `to` is a dated bound, `{"status": "open"}` (still holds) or `{"status": "unknown"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`.
+             */
+            property_validity?: {
+                [key: string]: components["schemas"]["Validity"];
+            };
         };
         /**
          * NodeImpact
@@ -1898,6 +2447,7 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        NodeRef: components["schemas"]["ExistingNode"] | components["schemas"]["TemporaryNode"];
         /** NodeRelationshipOut */
         NodeRelationshipOut: {
             /**
@@ -2182,6 +2732,38 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ProposalReceipt */
+        ProposalReceipt: {
+            /**
+             * Change Set Id
+             * Format: uuid
+             */
+            change_set_id: string;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /**
+             * Ignored Lines
+             * @default 0
+             */
+            ignored_lines: number;
+        };
+        /** @enum {string} */
+        ProviderMode: "fake" | "anthropic" | "disabled";
+        Rationale: string;
+        /** ReferenceLabels */
+        ReferenceLabels: {
+            /** Nodes */
+            nodes: {
+                [key: string]: string;
+            };
+            /** Relationships */
+            relationships: {
+                [key: string]: string;
+            };
+        };
         /** RelationshipOut */
         RelationshipOut: {
             claim: components["schemas"]["ClaimOut"];
@@ -2302,6 +2884,113 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** RenameNode */
+        RenameNode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "rename_node";
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            node: components["schemas"]["ExistingNode"];
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+        };
+        /** RestoreName */
+        RestoreName: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore_name";
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            /** Saved As Draft */
+            saved_as_draft: boolean;
+            version: components["schemas"]["Version"];
+        };
+        /** RestoreValidity */
+        RestoreValidity: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore_validity";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            validity: components["schemas"]["Validity"];
+            version: components["schemas"]["Version"];
+        };
+        /** SetValidity */
+        SetValidity: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "set_relationship_validity";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            rationale?: components["schemas"]["Rationale"] | null;
+            /**
+             * Relationship Id
+             * Format: uuid
+             */
+            relationship_id: string;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+            validity: components["schemas"]["Validity"];
+            version: components["schemas"]["Version"];
+        };
+        /**
+         * SourceSpan
+         * @description Offsets in the original note, counted in Unicode code points.
+         */
+        SourceSpan: {
+            /** End */
+            end: number;
+            original_item_fingerprint?: components["schemas"]["Fingerprint"] | null;
+            /** Quote */
+            quote: string;
+            /** Start */
+            start: number;
+        };
+        /** StageIn */
+        StageIn: {
+            /**
+             * Distribution
+             * @default standard
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            items: components["schemas"]["Items"];
+            title: components["schemas"]["Title"];
+        };
         /** StyledTypeRef */
         StyledTypeRef: {
             /** Color */
@@ -2316,6 +3005,46 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** Summary */
+        Summary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reverts Id */
+            reverts_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "applied" | "rejected" | "undone";
+            title: components["schemas"]["Title"];
+        };
+        /** TemporaryNode */
+        TemporaryNode: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "temporary";
+        };
+        Title: string;
         /** TypeRef */
         TypeRef: {
             /**
@@ -2327,6 +3056,10 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+        };
+        /** UndoIn */
+        UndoIn: {
+            fingerprint: components["schemas"]["Fingerprint"];
         };
         /** UnknownBound */
         UnknownBound: {
@@ -2590,6 +3323,7 @@ export interface components {
             /** Value */
             value: unknown;
         };
+        Version: number;
         /** WorkspaceOut */
         WorkspaceOut: {
             /**
@@ -2767,6 +3501,142 @@ export interface operations {
             };
         };
     };
+    ask_api_v1_workspaces__workspace_id__ai_ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_api_v1_workspaces__workspace_id__ai_capture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_api_v1_workspaces__workspace_id__ai_propose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_status_api_v1_workspaces__workspace_id__ai_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_audit_api_v1_workspaces__workspace_id__audit_get: {
         parameters: {
             query?: {
@@ -2788,6 +3658,212 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_change_sets_api_v1_workspaces__workspace_id__change_sets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stage_change_set_api_v1_workspaces__workspace_id__change_sets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_set_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_set_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_set_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_set_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetOut"];
                 };
             };
             /** @description Validation Error */
@@ -2858,6 +3934,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    seed_demo_api_v1_workspaces__workspace_id__demo_seed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoSeedOut"];
                 };
             };
             /** @description Validation Error */
@@ -2983,6 +4090,7 @@ export interface operations {
                 max_length?: number;
                 limit?: number;
                 types?: string | null;
+                as_of?: string | null;
             };
             header?: never;
             path: {
@@ -3462,6 +4570,7 @@ export interface operations {
         parameters: {
             query?: {
                 type?: string | null;
+                /** @description Match entity names or aliases. */
                 q?: string | null;
                 include_archived?: boolean;
                 limit?: number;

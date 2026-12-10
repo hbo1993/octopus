@@ -70,6 +70,27 @@ def _errors(r: Any) -> list[tuple[list[Any], str]]:
     return [(e["loc"], e["code"]) for e in r.json().get("errors", [])]
 
 
+async def test_entity_search_matches_aliases_once_and_keeps_workspace_scope(env: Env) -> None:
+    person = await env.node_type("Person")
+    created = await _create(env, person["key"], "Delivery Lead", aliases=["Demo PM", "Lead PM"])
+    assert created.status_code == 201, created.text
+    other_workspace = await create_ws(env.client, env.viewer, "Other workspace")
+    cases = [("pm", [created.json()["id"]]), ("delivery", [created.json()["id"]]), ("%", [])]
+    for query, expected in cases:
+        hits = await env.client.get(
+            f"{env.root}/nodes", params={"q": query}, headers=env.viewer.cookies
+        )
+        assert hits.status_code == 200, hits.text
+        assert [node["id"] for node in hits.json()["items"]] == expected
+    foreign = await env.client.get(
+        f"/api/v1/workspaces/{other_workspace}/nodes",
+        params={"q": "Demo PM"},
+        headers=env.viewer.cookies,
+    )
+    assert foreign.status_code == 200, foreign.text
+    assert foreign.json()["items"] == []
+
+
 async def test_create_and_replace_aliases(env: Env, owner_db: OwnerDB) -> None:
     person = await env.node_type("Person")
     r = await _create(env, person["key"], "Demo Person", aliases=["PM Demo", "D. PM"])

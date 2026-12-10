@@ -35,6 +35,51 @@
         "title": "AddMemberIn",
         "type": "object"
       },
+      "AddNode": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "create_node",
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeDraft"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "node"
+        ],
+        "title": "AddNode",
+        "type": "object"
+      },
       "AddParticipantDefIn": {
         "additionalProperties": false,
         "description": "A participant role of an association type, bound to one relationship type whose source is\nthe association. The type must be an association (``not_an_association``); the relationship\ntype must be active, not symmetric (``participant_type_symmetric``) and its source must be\nany type or include this type (``participant_source_mismatch``). Role key, display slot and\nrelationship type are unique per type; at most 20 roles per type (``too_many_participants``).\nThe role key and the relationship type are immutable.",
@@ -225,6 +270,513 @@
         "title": "AddPropertyDefIn",
         "type": "object"
       },
+      "AddRelationship": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_duplicates": {
+            "default": false,
+            "title": "Acknowledge Duplicates",
+            "type": "boolean"
+          },
+          "action": {
+            "const": "create_relationship",
+            "title": "Action",
+            "type": "string"
+          },
+          "claim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distribution"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "relationship_type_key": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+            "title": "Relationship Type Key",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NodeRef"
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/NodeRef"
+          },
+          "validity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Validity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "relationship_type_key",
+          "source",
+          "target"
+        ],
+        "title": "AddRelationship",
+        "type": "object"
+      },
+      "Advice": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceAlternative"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "unknowns": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceUnknown"
+            },
+            "title": "Unknowns",
+            "type": "array"
+          },
+          "would_change_if": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Would Change If",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actions",
+          "assumptions",
+          "unknowns",
+          "alternatives",
+          "would_change_if"
+        ],
+        "title": "Advice",
+        "type": "object"
+      },
+      "AdviceAction": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "preconditions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Preconditions",
+            "type": "array"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "rationale",
+          "preconditions",
+          "citations"
+        ],
+        "title": "AdviceAction",
+        "type": "object"
+      },
+      "AdviceAlternative": {
+        "properties": {
+          "option": {
+            "title": "Option",
+            "type": "string"
+          },
+          "tradeoff": {
+            "title": "Tradeoff",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option",
+          "tradeoff"
+        ],
+        "title": "AdviceAlternative",
+        "type": "object"
+      },
+      "AdviceUnknown": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "resolution"
+        ],
+        "title": "AdviceUnknown",
+        "type": "object"
+      },
+      "AiStatus": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/ProviderMode"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "AiStatus",
+        "type": "object"
+      },
+      "AnswerScope": {
+        "properties": {
+          "focus_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Name"
+          },
+          "focus_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Node Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "workspace_name",
+          "focus_node_id",
+          "focus_name"
+        ],
+        "title": "AnswerScope",
+        "type": "object"
+      },
+      "Application": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Applied",
+            "type": "array"
+          },
+          "blocked": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "compensation": {
+            "items": {
+              "$ref": "#/components/schemas/Compensation"
+            },
+            "title": "Compensation",
+            "type": "array"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          },
+          "requested": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Requested",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "requested",
+          "applied",
+          "blocked",
+          "effects",
+          "compensation"
+        ],
+        "title": "Application",
+        "type": "object"
+      },
+      "ApplyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Approve",
+            "type": "array"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "approve"
+        ],
+        "title": "ApplyIn",
+        "type": "object"
+      },
+      "ArchiveEffect": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "archive",
+            "default": "archive",
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version"
+        ],
+        "title": "ArchiveEffect",
+        "type": "object"
+      },
+      "AskIn": {
+        "additionalProperties": false,
+        "properties": {
+          "focus_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Node Id"
+          },
+          "internal_only": {
+            "default": false,
+            "title": "Internal Only",
+            "type": "boolean"
+          },
+          "question": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskIn",
+        "type": "object"
+      },
+      "AskOut": {
+        "properties": {
+          "advice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Advice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distribution": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "answer",
+              "unknown",
+              "decline",
+              "advice"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "fake",
+              "anthropic"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AnswerScope"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scope",
+          "kind",
+          "summary",
+          "findings",
+          "distribution",
+          "truncated",
+          "connection",
+          "advice",
+          "provider"
+        ],
+        "title": "AskOut",
+        "type": "object"
+      },
       "AttachEvidenceIn": {
         "additionalProperties": false,
         "description": "Attach one new evidence item to a node, relationship or property value. At least one of\n`title`, `body` and `reference` is required (422 `evidence_empty`).",
@@ -407,6 +959,31 @@
         "title": "AuditPage",
         "type": "object"
       },
+      "ChangeItem": {
+        "discriminator": {
+          "mapping": {
+            "create_node": "#/components/schemas/AddNode",
+            "create_relationship": "#/components/schemas/AddRelationship",
+            "rename_node": "#/components/schemas/RenameNode",
+            "set_relationship_validity": "#/components/schemas/SetValidity"
+          },
+          "propertyName": "action"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AddNode"
+          },
+          {
+            "$ref": "#/components/schemas/AddRelationship"
+          },
+          {
+            "$ref": "#/components/schemas/RenameNode"
+          },
+          {
+            "$ref": "#/components/schemas/SetValidity"
+          }
+        ]
+      },
       "ChangeRoleIn": {
         "additionalProperties": false,
         "properties": {
@@ -424,6 +1001,194 @@
           "role"
         ],
         "title": "ChangeRoleIn",
+        "type": "object"
+      },
+      "ChangeSetOut": {
+        "properties": {
+          "application": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Application"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "distribution": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ReferenceLabels"
+          },
+          "proposed_by": {
+            "format": "uuid",
+            "title": "Proposed By",
+            "type": "string"
+          },
+          "reverts_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverts Id"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "applied",
+              "rejected",
+              "undone"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          },
+          "undo_fingerprint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Fingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undone_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone By Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "distribution",
+          "created_at",
+          "reverts_id",
+          "proposed_by",
+          "reviewed_by",
+          "source",
+          "items",
+          "labels",
+          "fingerprint",
+          "application",
+          "undone_by_id",
+          "undo_fingerprint"
+        ],
+        "title": "ChangeSetOut",
+        "type": "object"
+      },
+      "Citation": {
+        "properties": {
+          "claim_type": {
+            "enum": [
+              "fact",
+              "observation",
+              "assessment",
+              "assumption",
+              "proposal"
+            ],
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "focus_node_id": {
+            "format": "uuid",
+            "title": "Focus Node Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "verification": {
+            "enum": [
+              "unverified",
+              "verified",
+              "disputed"
+            ],
+            "title": "Verification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "focus_node_id",
+          "claim_type",
+          "verification"
+        ],
+        "title": "Citation",
         "type": "object"
       },
       "ClaimChangeOut": {
@@ -692,6 +1457,53 @@
           "edge_ids"
         ],
         "title": "CollapseRef",
+        "type": "object"
+      },
+      "Compensation": {
+        "discriminator": {
+          "mapping": {
+            "archive": "#/components/schemas/ArchiveEffect",
+            "restore_name": "#/components/schemas/RestoreName",
+            "restore_validity": "#/components/schemas/RestoreValidity"
+          },
+          "propertyName": "action"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ArchiveEffect"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreName"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreValidity"
+          }
+        ]
+      },
+      "ConnectionView": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "from_id": {
+            "format": "uuid",
+            "title": "From Id",
+            "type": "string"
+          },
+          "to_id": {
+            "format": "uuid",
+            "title": "To Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_id",
+          "to_id",
+          "as_of"
+        ],
+        "title": "ConnectionView",
         "type": "object"
       },
       "CreateNodeIn": {
@@ -1310,6 +2122,47 @@
         "title": "DeletedRelationshipOut",
         "type": "object"
       },
+      "DemoSeedOut": {
+        "properties": {
+          "focus_node_id": {
+            "format": "uuid",
+            "title": "Focus Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "focus_node_id"
+        ],
+        "title": "DemoSeedOut",
+        "type": "object"
+      },
+      "DraftIn": {
+        "additionalProperties": false,
+        "properties": {
+          "internal_only": {
+            "default": false,
+            "title": "Internal Only",
+            "type": "boolean"
+          },
+          "request": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Request",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "request_id"
+        ],
+        "title": "DraftIn",
+        "type": "object"
+      },
       "DuplicateCandidate": {
         "description": "An active entity of the same type whose name or alias has the same name key.",
         "properties": {
@@ -1364,6 +2217,51 @@
           "items"
         ],
         "title": "DuplicateCandidates",
+        "type": "object"
+      },
+      "EditIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          },
+          "items": {
+            "$ref": "#/components/schemas/Items"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "items"
+        ],
+        "title": "EditIn",
+        "type": "object"
+      },
+      "Effect": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version"
+        ],
+        "title": "Effect",
         "type": "object"
       },
       "EmptyInput": {
@@ -1665,6 +2563,56 @@
         "title": "EvidenceTarget",
         "type": "object"
       },
+      "ExistingNode": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "node",
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version"
+        ],
+        "title": "ExistingNode",
+        "type": "object"
+      },
+      "Finding": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement",
+          "citations"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "Fingerprint": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
       "GraphEdges": {
         "description": "Active, not ended relationships whose both endpoints are among the requested (active)\nnode IDs.",
         "properties": {
@@ -1891,6 +2839,14 @@
         "title": "HistoryTarget",
         "type": "object"
       },
+      "Items": {
+        "items": {
+          "$ref": "#/components/schemas/ChangeItem"
+        },
+        "maxItems": 20,
+        "minItems": 1,
+        "type": "array"
+      },
       "MeOut": {
         "properties": {
           "can_create_workspaces": {
@@ -2098,6 +3054,133 @@
           "expandable"
         ],
         "title": "NeighbourhoodNode",
+        "type": "object"
+      },
+      "NodeDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_duplicates": {
+            "default": false,
+            "description": "Create even though active entities of the same type share a name key with the name or an alias. Without it such a create is 409 `confirmation_required`, code `possible_duplicate`, with the candidates in `conflicting_ids`.",
+            "title": "Acknowledge Duplicates",
+            "type": "boolean"
+          },
+          "aliases": {
+            "description": "Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.",
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Aliases",
+            "type": "array"
+          },
+          "claim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Claim dimensions; omitted = `fact` / `unverified`."
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required, except for association types: omitted there, it is derived once as \"<end 1 participant> \u2013 <end 2 participant>\" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). A name derived from an Internal Only participant makes the association Internal Only. Afterwards it is an ordinary, editable name.",
+            "title": "Display Name"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "internal_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).",
+            "title": "Distribution"
+          },
+          "mode": {
+            "default": "active",
+            "description": "Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.",
+            "enum": [
+              "active",
+              "draft"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "node_type_key": {
+            "maxLength": 63,
+            "title": "Node Type Key",
+            "type": "string"
+          },
+          "participants": {
+            "description": "Association types only (otherwise `not_an_association`): the participants created with the node, in the same transaction, as one relationship per participant (the association is the source) through the relationship rules (endpoints, cardinality, duplicates). An unknown role is `unknown_participant_role` at `[\"participants\", i, \"role_key\"]`; a rule violation is reported at `[\"participants\", i, \"node_id\"]`. At most 20.",
+            "items": {
+              "$ref": "#/components/schemas/ParticipantIn"
+            },
+            "maxItems": 20,
+            "title": "Participants",
+            "type": "array"
+          },
+          "properties": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "empty": "#/components/schemas/EmptyInput",
+                  "none": "#/components/schemas/NoneInput",
+                  "value": "#/components/schemas/ValueInput"
+                },
+                "propertyName": "state"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ValueInput"
+                },
+                {
+                  "$ref": "#/components/schemas/EmptyInput"
+                },
+                {
+                  "$ref": "#/components/schemas/NoneInput"
+                }
+              ]
+            },
+            "description": "Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.",
+            "title": "Properties",
+            "type": "object"
+          },
+          "property_validity": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Validity"
+            },
+            "description": "Validity of temporal property values, keyed by property key (at most 100). A key that is not a temporal property of the type is `not_temporal` (`unknown_property` when it is no property at all); a validity without a value being written and without an active value is `validity_without_value`. On update an omitted validity is kept; a changed validity alone supersedes the value. Business validity (ADR-0003): `from` is a dated bound `{date, precision}` or `{\"status\": \"unknown\"}`; `to` is a dated bound, `{\"status\": \"open\"}` (still holds) or `{\"status\": \"unknown\"}`. Unknown is never open-ended and never a date. A non-day precision needs the period's first day (`invalid_date`); `from` after `to` is `range_order`.",
+            "maxProperties": 100,
+            "title": "Property Validity",
+            "type": "object"
+          }
+        },
+        "required": [
+          "node_type_key"
+        ],
+        "title": "NodeDraft",
         "type": "object"
       },
       "NodeImpact": {
@@ -2309,6 +3392,23 @@
         ],
         "title": "NodePage",
         "type": "object"
+      },
+      "NodeRef": {
+        "discriminator": {
+          "mapping": {
+            "node": "#/components/schemas/ExistingNode",
+            "temporary": "#/components/schemas/TemporaryNode"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ExistingNode"
+          },
+          {
+            "$ref": "#/components/schemas/TemporaryNode"
+          }
+        ]
       },
       "NodeRelationshipOut": {
         "properties": {
@@ -3050,6 +4150,78 @@
         "title": "PropertyValueOut",
         "type": "object"
       },
+      "ProposalReceipt": {
+        "properties": {
+          "change_set_id": {
+            "format": "uuid",
+            "title": "Change Set Id",
+            "type": "string"
+          },
+          "distribution": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "ignored_lines": {
+            "default": 0,
+            "title": "Ignored Lines",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "change_set_id",
+          "distribution"
+        ],
+        "title": "ProposalReceipt",
+        "type": "object"
+      },
+      "ProviderMode": {
+        "enum": [
+          "fake",
+          "anthropic",
+          "disabled"
+        ],
+        "type": "string"
+      },
+      "Rationale": {
+        "maxLength": 1000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "ReferenceLabels": {
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Nodes",
+            "type": "object"
+          },
+          "relationships": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Relationships",
+            "type": "object"
+          }
+        },
+        "required": [
+          "nodes",
+          "relationships"
+        ],
+        "title": "ReferenceLabels",
+        "type": "object"
+      },
       "RelationshipOut": {
         "properties": {
           "claim": {
@@ -3376,6 +4548,262 @@
         "title": "RelationshipTypeRef",
         "type": "object"
       },
+      "RenameNode": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "rename_node",
+            "title": "Action",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/ExistingNode"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "node",
+          "display_name"
+        ],
+        "title": "RenameNode",
+        "type": "object"
+      },
+      "RestoreName": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "restore_name",
+            "default": "restore_name",
+            "title": "Action",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "saved_as_draft": {
+            "title": "Saved As Draft",
+            "type": "boolean"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "display_name",
+          "saved_as_draft"
+        ],
+        "title": "RestoreName",
+        "type": "object"
+      },
+      "RestoreValidity": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "restore_validity",
+            "default": "restore_validity",
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "validity": {
+            "$ref": "#/components/schemas/Validity"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "validity"
+        ],
+        "title": "RestoreValidity",
+        "type": "object"
+      },
+      "SetValidity": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "set_relationship_validity",
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "relationship_id": {
+            "format": "uuid",
+            "title": "Relationship Id",
+            "type": "string"
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "validity": {
+            "$ref": "#/components/schemas/Validity"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "relationship_id",
+          "version",
+          "validity"
+        ],
+        "title": "SetValidity",
+        "type": "object"
+      },
+      "SourceSpan": {
+        "additionalProperties": false,
+        "description": "Offsets in the original note, counted in Unicode code points.",
+        "properties": {
+          "end": {
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "original_item_fingerprint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Fingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quote": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "quote"
+        ],
+        "title": "SourceSpan",
+        "type": "object"
+      },
+      "StageIn": {
+        "additionalProperties": false,
+        "properties": {
+          "distribution": {
+            "default": "standard",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "items": {
+            "$ref": "#/components/schemas/Items"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "items"
+        ],
+        "title": "StageIn",
+        "type": "object"
+      },
       "StyledTypeRef": {
         "properties": {
           "color": {
@@ -3411,6 +4839,89 @@
         "title": "StyledTypeRef",
         "type": "object"
       },
+      "Summary": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "distribution": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reverts_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverts Id"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "applied",
+              "rejected",
+              "undone"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "distribution",
+          "created_at",
+          "reverts_id"
+        ],
+        "title": "Summary",
+        "type": "object"
+      },
+      "TemporaryNode": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "temporary",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "TemporaryNode",
+        "type": "object"
+      },
+      "Title": {
+        "maxLength": 160,
+        "minLength": 1,
+        "type": "string"
+      },
       "TypeRef": {
         "properties": {
           "id": {
@@ -3433,6 +4944,19 @@
           "label"
         ],
         "title": "TypeRef",
+        "type": "object"
+      },
+      "UndoIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          }
+        },
+        "required": [
+          "fingerprint"
+        ],
+        "title": "UndoIn",
         "type": "object"
       },
       "UnknownBound": {
@@ -4315,6 +5839,10 @@
         "title": "ValueInput",
         "type": "object"
       },
+      "Version": {
+        "minimum": 1.0,
+        "type": "integer"
+      },
       "WorkspaceOut": {
         "properties": {
           "data_flag": {
@@ -4557,6 +6085,208 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/ai/ask": {
+      "post": {
+        "operationId": "ask_api_v1_workspaces__workspace_id__ai_ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/capture": {
+      "post": {
+        "operationId": "capture_api_v1_workspaces__workspace_id__ai_capture_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capture",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/propose": {
+      "post": {
+        "operationId": "propose_api_v1_workspaces__workspace_id__ai_propose_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/status": {
+      "get": {
+        "operationId": "ai_status_api_v1_workspaces__workspace_id__ai_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ai Status",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/audit": {
       "get": {
         "operationId": "list_audit_api_v1_workspaces__workspace_id__audit_get",
@@ -4626,6 +6356,344 @@
         "summary": "List Audit",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/change-sets": {
+      "get": {
+        "operationId": "list_change_sets_api_v1_workspaces__workspace_id__change_sets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Summary"
+                  },
+                  "title": "Response List Change Sets Api V1 Workspaces  Workspace Id  Change Sets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Change Sets",
+        "tags": [
+          "change-sets"
+        ]
+      },
+      "post": {
+        "operationId": "stage_change_set_api_v1_workspaces__workspace_id__change_sets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stage Change Set",
+        "tags": [
+          "change-sets"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}": {
+      "get": {
+        "operationId": "get_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Change Set",
+        "tags": [
+          "change-sets"
+        ]
+      },
+      "patch": {
+        "operationId": "edit_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Change Set",
+        "tags": [
+          "change-sets"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}/apply": {
+      "post": {
+        "operationId": "apply_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Change Set",
+        "tags": [
+          "change-sets"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}/undo": {
+      "post": {
+        "operationId": "undo_change_set_api_v1_workspaces__workspace_id__change_sets__change_set_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Change Set",
+        "tags": [
+          "change-sets"
         ]
       }
     },
@@ -4772,6 +6840,50 @@
         "summary": "Reconfirm Claim",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/demo-seed": {
+      "post": {
+        "description": "Load the bundled DGE engagement into an empty synthetic workspace.",
+        "operationId": "seed_demo_api_v1_workspaces__workspace_id__demo_seed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoSeedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Seed Demo",
+        "tags": [
+          "workspaces"
         ]
       }
     },
@@ -5052,6 +7164,23 @@
                 }
               ],
               "title": "Types"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
             }
           }
         ],
@@ -5869,6 +7998,7 @@
             }
           },
           {
+            "description": "Match entity names or aliases.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -5882,6 +8012,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Match entity names or aliases.",
               "title": "Q"
             }
           },

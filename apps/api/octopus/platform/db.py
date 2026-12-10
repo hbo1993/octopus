@@ -56,7 +56,7 @@ async def dispose() -> None:
 
 @asynccontextmanager
 async def workspace_session(
-    workspace_id: UUID | None, user_id: UUID
+    workspace_id: UUID | None, user_id: UUID, *, stable_snapshot: bool = False
 ) -> AsyncGenerator[AsyncSession]:
     """One transaction with the RLS context set. Commits on success, rolls back on error.
 
@@ -65,6 +65,8 @@ async def workspace_session(
     (own memberships only) used for listing and workspace creation.
     """
     async with AsyncSession(app_engine(), expire_on_commit=False) as session, session.begin():
+        if stable_snapshot:
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
         params = {
             "workspace_id": str(workspace_id) if workspace_id else "",
             "user_id": str(user_id),

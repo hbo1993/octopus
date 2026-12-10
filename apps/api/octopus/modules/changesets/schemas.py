@@ -1,0 +1,189 @@
+"""Typed proposals. Temporary node references use the ID of a create-node item."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from octopus.modules.graph.schemas import (
+    ClaimIn,
+    CreateNodeIn,
+    DisplayName,
+    Distribution,
+    ParticipantIn,
+    Participants,
+    RelationshipTypeKeyStr,
+    Validity,
+)
+from octopus.platform.text import NoControl
+
+type Version = Annotated[int, Field(ge=1)]
+type Fingerprint = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+type Title = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160), NoControl
+]
+type Rationale = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000), NoControl
+]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class ExistingNode(Input):
+    kind: Literal["node"]
+    id: UUID
+    version: Version
+
+
+class TemporaryNode(Input):
+    kind: Literal["temporary"]
+    id: UUID
+
+
+type NodeRef = Annotated[ExistingNode | TemporaryNode, Field(discriminator="kind")]
+
+
+class SourceSpan(Input):
+    """Offsets in the original note, counted in Unicode code points."""
+
+    start: Annotated[int, Field(ge=0)]
+    end: Annotated[int, Field(gt=0)]
+    quote: Annotated[str, StringConstraints(min_length=1, max_length=1000), NoControl]
+    original_item_fingerprint: Fingerprint | None = None
+
+    @model_validator(mode="after")
+    def matches_length(self) -> "SourceSpan":
+        if self.end - self.start != len(self.quote):
+            raise ValueError("Source span length does not match the quote.")
+        return self
+
+
+class Item(Input):
+    id: UUID
+    rationale: Rationale | None = None
+    source_span: SourceSpan | None = None
+
+
+class NodeDraft(CreateNodeIn):
+    # Separate relationship items give each edge an independent review decision and undo.
+    participants: Participants = Field(default_factory=lambda: list[ParticipantIn](), max_length=0)
+
+
+class AddNode(Item):
+    action: Literal["create_node"]
+    node: NodeDraft
+
+
+class AddRelationship(Item):
+    action: Literal["create_relationship"]
+    relationship_type_key: RelationshipTypeKeyStr
+    source: NodeRef
+    target: NodeRef
+    context: NodeRef | None = None
+    validity: Validity | None = None
+    claim: ClaimIn | None = None
+    distribution: Distribution | None = None
+    acknowledge_duplicates: bool = False
+
+
+class RenameNode(Item):
+    action: Literal["rename_node"]
+    node: ExistingNode
+    display_name: DisplayName
+
+
+class SetValidity(Item):
+    action: Literal["set_relationship_validity"]
+    relationship_id: UUID
+    version: Version
+    validity: Validity
+
+
+type ChangeItem = Annotated[
+    AddNode | AddRelationship | RenameNode | SetValidity, Field(discriminator="action")
+]
+type Items = Annotated[list[ChangeItem], Field(min_length=1, max_length=20)]
+
+
+class StageIn(Input):
+    title: Title
+    items: Items
+    distribution: Distribution = "standard"
+
+
+class EditIn(Input):
+    fingerprint: Fingerprint
+    items: Items
+
+
+class ApplyIn(Input):
+    fingerprint: Fingerprint
+    approve: Annotated[list[UUID], Field(max_length=20)]
+
+
+class UndoIn(Input):
+    fingerprint: Fingerprint
+
+
+class Effect(Input):
+    kind: Literal["node", "relationship"]
+    id: UUID
+    version: Version
+
+
+class ArchiveEffect(Effect):
+    action: Literal["archive"] = "archive"
+
+
+class RestoreName(Effect):
+    action: Literal["restore_name"] = "restore_name"
+    display_name: DisplayName
+    saved_as_draft: bool
+
+
+class RestoreValidity(Effect):
+    action: Literal["restore_validity"] = "restore_validity"
+    validity: Validity
+
+
+type Compensation = Annotated[
+    ArchiveEffect | RestoreName | RestoreValidity, Field(discriminator="action")
+]
+
+
+class Application(Input):
+    fingerprint: Fingerprint
+    requested: list[UUID]
+    applied: list[UUID]
+    blocked: list[UUID]
+    effects: list[Effect]
+    compensation: list[Compensation]
+
+
+class ReferenceLabels(Input):
+    nodes: dict[UUID, str]
+    relationships: dict[UUID, str]
+
+
+class Summary(BaseModel):
+    id: UUID
+    title: Title
+    status: Literal["draft", "applied", "rejected", "undone"]
+    distribution: Distribution
+    created_at: datetime
+    reverts_id: UUID | None
+
+
+class ChangeSetOut(Summary):
+    proposed_by: UUID
+    reviewed_by: UUID | None
+    source: str
+    items: list[ChangeItem]
+    labels: ReferenceLabels
+    fingerprint: Fingerprint
+    application: Application | None
+    undone_by_id: UUID | None
+    undo_fingerprint: Fingerprint | None

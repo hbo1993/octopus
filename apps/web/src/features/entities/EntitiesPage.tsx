@@ -147,7 +147,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
               id="entity-search"
               type="search"
               className="pl-8"
-              placeholder="Search by name"
+              placeholder="Search by name or alias"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

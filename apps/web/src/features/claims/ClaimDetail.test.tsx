@@ -102,6 +102,13 @@ describe("ClaimDetail", () => {
     })
   })
 
+  it("offers Verify and hides Reconfirm for a disputed claim", async () => {
+    serve()
+    await renderDetail({ claim: makeClaim({ verification: "disputed" }) })
+    expect(screen.getByRole("button", { name: "Verify" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: "Reconfirm" })).not.toBeInTheDocument()
+  })
+
   it("shows every field to a viewer with no actions", async () => {
     serve()
     await renderDetail({ canEdit: false, claim: makeClaim({ last_confirmed_at: "2026-04-01T09:00:00Z" }) })

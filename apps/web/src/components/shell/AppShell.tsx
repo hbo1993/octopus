@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Boxes, House, Link2, Network, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
+import { Boxes, ClipboardList, House, Link2, MessageSquare, Network, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
@@ -19,7 +19,7 @@ import { TopBar, SkipLink } from "./TopBar"
 import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
-type WorkspaceNavPath = "/w/$workspaceId/home" | "/w/$workspaceId/entities" | "/w/$workspaceId/graph" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit"
+type WorkspaceNavPath = "/w/$workspaceId/home" | "/w/$workspaceId/entities" | "/w/$workspaceId/graph" | "/w/$workspaceId/ai" | "/w/$workspaceId/change-sets" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit"
 
 function NavItem({
   to,
@@ -36,6 +36,7 @@ function NavItem({
     <Link
       to={to}
       params={{ workspaceId }}
+      search={to === "/w/$workspaceId/ai" ? {} : undefined}
       className="flex h-8 items-center gap-2 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       activeProps={{ className: "bg-surface-3 !text-foreground font-semibold", "aria-current": "page" }}
     >
@@ -125,6 +126,14 @@ export function AppShell({ workspaceId, children }: { workspaceId: string; child
         </NavItem>
         <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network}>
           Graph
+        </NavItem>
+        {workspace.data?.data_flag === "synthetic" ? (
+          <NavItem to="/w/$workspaceId/ai" workspaceId={workspaceId} icon={MessageSquare}>
+            Octopus AI
+          </NavItem>
+        ) : null}
+        <NavItem to="/w/$workspaceId/change-sets" workspaceId={workspaceId} icon={ClipboardList}>
+          Change sets
         </NavItem>
       </div>
       {isAdmin ? (

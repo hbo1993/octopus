@@ -61,14 +61,14 @@ export function useGraphEdges(workspaceId: string, ids: string[]) {
 }
 
 /** Shortest connections between two entities (GET /graph/paths); idle without a path. */
-export function usePaths(workspaceId: string, path: [string, string] | undefined) {
+export function usePaths(workspaceId: string, path: [string, string] | undefined, asOf?: string) {
   const [from, to] = path ?? ["", ""]
   return useQuery({
-    queryKey: graphKeys.paths(workspaceId, from, to),
+    queryKey: graphKeys.paths(workspaceId, from, to, asOf),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/workspaces/{workspace_id}/graph/paths", {
-          params: { path: { workspace_id: workspaceId }, query: { from_id: from, to_id: to, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT } },
+          params: { path: { workspace_id: workspaceId }, query: { from_id: from, to_id: to, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT, as_of: asOf } },
         }),
       ),
     enabled: path !== undefined,

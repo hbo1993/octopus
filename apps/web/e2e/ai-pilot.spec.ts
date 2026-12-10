@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test"
+
+test("advises from the graph and sends requests and notes through Change Set review", async ({ page, baseURL }) => {
+  test.setTimeout(90_000)
+  if (!baseURL) throw new Error("An Octopus web base URL is required")
+  const stamp = Date.now()
+
+  await page.goto("/")
+  await page.waitForURL((url) => url.pathname === "/default/authorize")
+  await page.locator('input[name="username"]').fill(`pilot-ai-${stamp}`)
+  await page.locator('input[type="submit"]').click()
+  await page.waitForURL((url) => url.origin === new URL(baseURL).origin && !url.pathname.startsWith("/auth/"))
+
+  await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
+  await page.getByLabel(/name/i).fill(`Synthetic AI pilot ${stamp}`)
+  await page.getByRole("button", { name: /^create/i }).last().click()
+  await page.getByRole("button", { name: "Load DGE demo" }).click()
+  await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
+  await page.getByRole("link", { name: "Octopus AI", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Octopus AI" })).toBeVisible()
+  const workspaceId = new URL(page.url()).pathname.split("/")[2]
+
+  async function expectEntityMissing(name: string) {
+    const response = await page.request.get(`/api/v1/workspaces/${workspaceId}/nodes`, { params: { q: name } })
+    expect(response.ok()).toBeTruthy()
+    expect((await response.json()).items).toHaveLength(0)
+  }
+
+  await page.getByRole("button", { name: "What should we do next for Education Ontology?" }).click()
+  await page.getByRole("button", { name: "Ask the graph" }).click()
+  const answer = page.getByRole("region", { name: "Graph answer" })
+  await expect(answer.getByRole("heading", { name: "Graph advice" })).toBeVisible()
+  await expect(answer.getByRole("heading", { name: "Recommended next steps" })).toBeVisible()
+  await expect(answer.getByRole("link").first()).toHaveAttribute("href", /\/graph/)
+
+  await page.getByRole("button", { name: "Propose a change", exact: true }).click()
+  await page.getByRole("button", { name: "Create a Person named Delivery Lead", exact: true }).click()
+  await page.getByRole("button", { name: "Draft a proposal" }).click()
+  const result = page.getByRole("region", { name: "Draft result" })
+  await result.getByRole("link", { name: "Review Change Set" }).click()
+  const review = page.getByRole("region", { name: "Proposal review" })
+  await expect(review.getByText("Delivery Lead", { exact: true })).toBeVisible()
+  await expectEntityMissing("Delivery Lead")
+  await review.getByRole("checkbox", { name: "Approve item 1" }).check()
+  await review.getByRole("button", { name: "Apply 1 approved" }).click()
+  await review.getByRole("link", { name: /^Open entity/ }).click()
+  await expect(page.getByRole("heading", { name: "Delivery Lead", exact: true })).toBeVisible()
+
+  await page.getByRole("link", { name: "Octopus AI", exact: true }).click()
+  await page.getByRole("button", { name: "Capture notes", exact: true }).click()
+  await page.getByRole("textbox", { name: "Meeting notes" }).fill(
+    "Reviewed the current handoff.\nDecision: Create a Person named Intake Lead",
+  )
+  await page.getByRole("checkbox", { name: "Mark draft Internal only" }).check()
+  await page.getByRole("button", { name: "Draft from notes" }).click()
+  await expect(result.getByText("Internal only")).toBeVisible()
+  await expect(result.getByText(/1 line was skipped/)).toBeVisible()
+  await result.getByRole("link", { name: "Review Change Set" }).click()
+  await expect(review.getByText("Intake Lead", { exact: true })).toBeVisible()
+  await expect(review.getByText("Decision: Create a Person named Intake Lead", { exact: true })).toBeVisible()
+  await expectEntityMissing("Intake Lead")
+})

@@ -1,0 +1,26 @@
+{
+  "focus": "education",
+  "entities": [
+    {"key": "education", "node_type_key": "project", "display_name": "Education Ontology",
+      "properties": {"budget_available_until": {"state": "value", "value": {"date": "2027-06-30", "precision": "day"}}}},
+    {"key": "operations", "node_type_key": "project", "display_name": "Service Operations"},
+    {"key": "pm", "node_type_key": "person", "display_name": "Demo PM", "aliases": ["Programme Lead"]},
+    {"key": "fde", "node_type_key": "person", "display_name": "Demo FDE A", "aliases": ["Delivery Engineer"]},
+    {"key": "fde_b", "node_type_key": "person", "display_name": "Demo FDE B"},
+    {"key": "org", "node_type_key": "organization", "display_name": "Demo Delivery Office"},
+    {"key": "assistant", "node_type_key": "ai_use_case", "display_name": "Service Knowledge Assistant"},
+    {"key": "assignment", "node_type_key": "assignment",
+      "properties": {"role": {"state": "value", "value": "fde"}},
+      "participants": [{"role_key": "assignee", "node": "fde"}, {"role_key": "project", "node": "education"}]}
+  ],
+  "relationships": [
+    {"relationship_type_key": "leads", "source": "pm", "target": "education"},
+    {"relationship_type_key": "leads", "source": "pm", "target": "assistant"},
+    {"relationship_type_key": "reports_to", "source": "fde", "target": "pm", "context": "education",
+      "validity": {"from": {"date": "2026-03-01", "precision": "month"}, "to": {"status": "open"}}},
+    {"relationship_type_key": "contributes_to", "source": "fde", "target": "operations"},
+    {"relationship_type_key": "contributes_to", "source": "fde_b", "target": "operations"},
+    {"relationship_type_key": "employed_by", "source": "pm", "target": "org"},
+    {"relationship_type_key": "collaborates_with", "source": "fde", "target": "fde_b"}
+  ]
+}

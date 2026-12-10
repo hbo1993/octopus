@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, Plus, Route, Spline } from "lucide-react"
+import { Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, MessageSquare, Plus, Route, Spline } from "lucide-react"
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -50,8 +50,8 @@ const graphRouteApi = getRouteApi("/w/$workspaceId/graph")
 /** Route entry (lazy chunk): reads typed params/search and renders the page. */
 export function GraphRouteComponent() {
   const { workspaceId } = graphRouteApi.useParams()
-  const { focus, depth, path } = graphRouteApi.useSearch()
-  return <GraphPage workspaceId={workspaceId} focus={focus} depth={depth ?? 1} path={parsePath(path)} />
+  const { focus, depth, path, asOf, citation } = graphRouteApi.useSearch()
+  return <GraphPage workspaceId={workspaceId} focus={focus} depth={depth ?? 1} path={parsePath(path)} asOf={asOf} citation={citation} />
 }
 
 /** Every view change navigates with the route's search object (viewState.ts), like a later AI action would. */
@@ -73,12 +73,16 @@ export function GraphPage({
   focus,
   depth,
   path,
+  asOf,
+  citation,
 }: {
   workspaceId: string
   focus?: string
   depth: GraphDepth
   /** `[from, to]` from the URL `path` (parsed by viewState.ts). */
   path?: [string, string]
+  asOf?: string
+  citation?: string
 }) {
   const go = useGraphNavigate(workspaceId)
   // Layout and recents belong to one workspace: drop other workspaces' session entries on entry/switch.
@@ -88,7 +92,8 @@ export function GraphPage({
   }, [workspaceId])
 
   if (!focus) return <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id })} />
-  return <GraphWorkspace key={`${focus}:${depth}`} workspaceId={workspaceId} focus={focus} depth={depth} path={path} />
+  return <GraphWorkspace key={`${focus}:${depth}:${citation ?? ""}`} workspaceId={workspaceId}
+    focus={focus} depth={depth} path={path} asOf={asOf} citation={citation} />
 }
 
 function toEndpoint(n: NeighbourhoodNode): ConnectEndpoint {
@@ -138,7 +143,9 @@ function endsLaterCopy(validTo: { date: string; precision: string }) {
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string] }) {
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation }: {
+  workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
+}) {
   const go = useGraphNavigate(workspaceId)
   const queryClient = useQueryClient()
   const workspace = useWorkspace(workspaceId)
@@ -147,8 +154,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const relTypes = useRelationshipTypes(workspaceId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const base = useNeighbourhood(workspaceId, focus, depth)
-  const pathKey = path ? pathParam(...path) : ""
-  const paths = usePaths(workspaceId, path)
+  const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
+  const paths = usePaths(workspaceId, path, asOf)
 
   const [expanded, setExpanded] = useState<string[]>([])
   const expansions = useExpansions(workspaceId, expanded)
@@ -201,7 +208,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const endNames = useMemo(() => new Map((endSummaries.data ?? []).map((n) => [n.id, n.display_name])), [endSummaries.data])
   const iconByTypeId = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
-  const [collapseAssociations, setCollapseAssociations] = useState(true)
+  const [collapseAssociations, setCollapseAssociations] = useState(!citation)
   const elements = useMemo(
     () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus }),
     [view, iconByTypeId, collapseAssociations, focus],
@@ -222,7 +229,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const [selection, setSelection] = useState<string[]>([focus])
   const [activeNodeId, setActiveNodeId] = useState(focus)
   const [activeEdgeId, setActiveEdgeId] = useState<string | null>(null)
-  const [inspecting, setInspecting] = useState<Inspecting>(null)
+  const [inspecting, setInspecting] = useState<Inspecting>(() =>
+    citation ? { kind: "relationship", id: citation, focusToken: 0 } : null,
+  )
   const [listOpen, setListOpen] = useState(false)
   const [connectMode, setConnectMode] = useState(false)
   const [connecting, setConnecting] = useState<{ from: ConnectEndpoint; to?: ConnectEndpoint } | null>(null)
@@ -492,12 +501,16 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
 
   // Keyed by the path string: the parsed tuple is a new array on every render.
   const overlays = useMemo(() => {
-    if (!pathKey) return undefined
+    if (!pathKey) {
+      const edge = citation && inspecting?.kind === "relationship" && inspecting.id === citation
+        ? view.edges.get(citation) : undefined
+      return edge ? { paths: [[edge.source_id, edge.id, edge.target_id]] } : undefined
+    }
     const found = paths.data?.paths ?? []
     if (found.length === 0) return { paths: [] }
     const shown = only !== null && found[only] ? [found[only]] : found
     return { paths: shown.map(pathElementIds), dimOthers: true }
-  }, [pathKey, paths.data, only])
+  }, [pathKey, paths.data, only, citation, inspecting, view.edges])
 
   if (base.isPending) return <PageSkeleton />
   if (base.isError) return <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
@@ -559,6 +572,13 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           <span className="eyebrow text-fg-faint">Graph</span>
           <span className="truncate">{focusName}</span>
         </h1>
+        {workspace.data?.data_flag === "synthetic" ? (
+          <Button size="sm" variant="outline" className={toolbarButton} asChild>
+            <Link to="/w/$workspaceId/ai" params={{ workspaceId }} search={{ focus: target }}>
+              <MessageSquare aria-hidden /> Ask Octopus AI
+            </Link>
+          </Button>
+        ) : null}
         <div role="group" aria-label="Depth" className="flex rounded-full border p-0.5">
           {([1, 2] as const).map((d) => (
             <button

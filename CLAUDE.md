@@ -29,6 +29,7 @@ Octopus is a configurable, graph-first engagement intelligence workspace for con
 ## Lean, AI-first MVP mode (PO decision 2026-12-10, overrides heavier process below)
 - The Knowledge Graph is the foundation; Octopus AI is the differentiator; pilot-user feedback is the priority. Build → release → observe → learn → improve.
 - Build a sufficiently functional graph foundation, then bring the AI layer to life. M2 may start before non-critical M1 items are done, once its real dependencies and essential security controls exist.
+- Validate the first synthetic engagement journey from graph exploration through cited AI answers, reviewed graph edits, and a strategic recommendation. Prioritize meeting-note capture next. Use authorized pilot feedback to decide which deferred features to build.
 - Per slice: one implementation pass, one focused test pass, one correction pass. Extra iterations only for critical defects, security, data integrity or blocking functionality.
 - Accept minor bugs, visual imperfections and reasonable technical debt. Record every deferred item, bug, UX issue and debt in `docs/BACKLOG.md` with its rationale; never drop requirements silently.
 - Use specialist agents and independent reviews selectively: security-sensitive changes (isolation, authz, Internal Only, Change Set execution, AI execution boundaries) keep an independent review; others get at most one light review.

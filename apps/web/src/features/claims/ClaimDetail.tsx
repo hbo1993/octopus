@@ -201,9 +201,11 @@ export function ClaimDetail({
               Mark Internal only
             </Button>
           ) : null}
-          <Button type="button" size="sm" variant="outline" disabled={pending} onClick={doReconfirm}>
-            Reconfirm
-          </Button>
+          {claim.verification !== "disputed" ? (
+            <Button type="button" size="sm" variant="outline" disabled={pending} onClick={doReconfirm}>
+              Reconfirm
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {editable && claim.distribution === "internal_only" ? <p className="text-xs text-muted-foreground">{DOWNGRADE_NOTE}</p> : null}

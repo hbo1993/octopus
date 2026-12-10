@@ -58,7 +58,7 @@
 | Graph visualization | **Cytoscape.js** (canvas renderer, `fcose`/`cola` layouts) behind a `GraphCanvas` adapter — **confirmed by an M1 spike** | React Flow (xyflow); Sigma.js + graphology | 0010 |
 | API contract | REST/JSON, **OpenAPI generated from FastAPI** → typed TS client (`openapi-typescript` + `openapi-fetch`) | GraphQL; tRPC | 0007 |
 | AI orchestration | **Native tool calling with an in-house loop (~few hundred lines)** behind an `LLMProvider` port | LangGraph, LangChain, Managed Agents | 0011 |
-| LLM provider | **Anthropic Claude** via an approved channel (see §8); default **Claude Sonnet 5.5**, **Claude Haiku 5.5** for cheap classification steps | Other vendors via the same port | 0011 |
+| LLM provider | **Anthropic Claude**. The synthetic pilot targets the Anthropic API, starting with a local fake. A Sonnet-class model is the proposed Q&A default. Model IDs are external configuration. | Other vendors via the same port | 0011 |
 | Retrieval | **Typed graph tools + Postgres full-text/trigram search**; no embeddings in MVP | Vector DB / pgvector RAG | 0011 |
 | AuthN | **OIDC SSO** with the organization IdP; server-side sessions (httpOnly, SameSite cookies) | Auth0/Clerk SaaS; local passwords | 0012 |
 | AuthZ | In-app policy module (membership + command × role matrix) + Postgres RLS | OPA / Cedar / OpenFGA | 0012 |
@@ -240,7 +240,7 @@ See `AI_DESIGN.md` and ADR-0011. Summary: our loop is short, but the *policy* ar
 - Detail: `UI_DESIGN.md`.
 
 ## 8. LLM provider and data residency
-- **Deferred (product-owner decision 2026-12-08):** production cloud, hosting region, AI channel and model versions are **not** chosen. EU/Swiss hosting must not be assumed appropriate: data residency for the client (e.g. a UAE government entity) will be agreed with Unit8 and the client before real data.
+- **Synthetic pilot (product-owner decision 2026-12-10)** uses the Anthropic API as its target channel and starts with a local fake. Production cloud, hosting region, AI channel and model versions remain open. Agree data residency with Unit8 and the client before real data.
 - **Now:** local Docker Compose; synthetic data only; a **deterministic fake LLM provider** for all automated tests; real model IDs, provider and region are **external configuration**, never code constants. Synthetic AI evaluations may use an approved provider when needed.
 - The `LLMProvider` port keeps channel adapters replaceable (first-party API or cloud channels). Known constraint for later: first-party inference geography options are limited (`global`/`us`), so residency requirements may dictate a cloud channel.
 - **Initial model-routing intent (configurable):** a Sonnet-class model as default, a Haiku-class model for narrow classification, an Opus-class model only where evaluations justify it.

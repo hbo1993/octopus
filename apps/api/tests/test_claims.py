@@ -458,6 +458,35 @@ async def test_reconfirm(env: Env, owner_db: OwnerDB) -> None:
     assert r.status_code == 409 and r.json()["type"] == "version_conflict"
 
 
+async def test_reconfirm_refuses_disputed_claims(env: Env, owner_db: OwnerDB) -> None:
+    s = await Scene(env).build()
+    value, pm = await s.value()
+    cases = [
+        ("node", s.fde["id"], s.fde["version"]),
+        ("relationship", s.rel["id"], s.rel["version"]),
+        ("property_value", value["id"], pm["version"]),
+    ]
+    for kind, claim_id, version in cases:
+        disputed = await _patch_claim(
+            env, kind, claim_id, version, {"verification": "disputed", "note": DISPUTE_NOTE}
+        )
+        assert disputed.status_code == 200, (kind, disputed.text)
+        owner_version = disputed.json()["owner_version"]
+        refused = await _reconfirm(env, kind, claim_id, owner_version)
+        assert refused.status_code == 422 and refused.json()["code"] == "claim_disputed", (
+            kind,
+            refused.text,
+        )
+        # A refused attempt leaves the owner version and confirmation timestamp untouched.
+        verified = await _patch_claim(
+            env, kind, claim_id, owner_version, {"verification": "verified"}
+        )
+        assert verified.status_code == 200, (kind, verified.text)
+        assert verified.json()["claim"]["last_confirmed_at"] is None
+
+    assert await _audit(owner_db, env, "graph.reconfirm_claim") == []
+
+
 async def test_superseding_value_keeps_claim_type_resets_verification(env: Env) -> None:
     s = await Scene(env).build()
     value, pm = await s.value()

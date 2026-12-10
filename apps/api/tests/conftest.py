@@ -28,6 +28,9 @@ def settings() -> Settings:
     s = base.model_copy(
         update={
             "environment": "test",
+            "llm": "fake",
+            "anthropic_api_key": None,
+            "anthropic_model": None,
             "database_url_app": base.test_database_url_app,
             "database_url_migrator": base.test_database_url_migrator,
             "workspace_creators": ["*"],

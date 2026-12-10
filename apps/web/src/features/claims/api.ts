@@ -137,6 +137,7 @@ export function useAttachEvidence(workspaceId: string) {
 
 const CLAIM_CODE_COPY: Record<string, string> = {
   claim_not_current: "This value was replaced. Reload to see the current value.",
+  claim_disputed: "Resolve the dispute before reconfirming this claim.",
   node_archived: "This entity is archived. Restore it to change its claims.",
   relationship_archived: "This relationship is archived. Restore it to change its claim.",
   assessment_not_allowed: "Assessments are recorded separately and can't be set as a claim type.",

@@ -29,7 +29,12 @@ class Policy:
 
 
 POLICY: Final[dict[str, Policy]] = {
+    "change_set.stage": Policy(required_role="editor", ai_exposure="manual_only", lock="share"),
+    "change_set.edit": Policy(required_role="editor", ai_exposure="manual_only", lock="share"),
+    "change_set.apply": Policy(required_role="editor", ai_exposure="manual_only", lock="update"),
+    "change_set.undo": Policy(required_role="editor", ai_exposure="manual_only", lock="update"),
     "workspace.create": Policy(required_role="org_creator", ai_exposure="manual_only"),
+    "workspace.seed_demo": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "membership.add": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "membership.change_role": Policy(
         required_role="admin", ai_exposure="manual_only", lock="update"

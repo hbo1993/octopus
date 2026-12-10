@@ -275,8 +275,12 @@ def _property_out(v: Any, claims: dict[ClaimRef, ClaimOut]) -> PropertyValueOut:
     )
 
 
-async def get_node(ctx: WorkspaceContext, node_id: UUID) -> NodeOut:
-    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+async def get_node(
+    ctx: WorkspaceContext, node_id: UUID, *, stable_snapshot: bool = False
+) -> NodeOut:
+    async with workspace_session(
+        ctx.workspace_id, ctx.user_id, stable_snapshot=stable_snapshot
+    ) as s:
         assert ctx.workspace_id is not None
         return await fetch_node(s, ctx.workspace_id, node_id)
 
@@ -290,6 +294,8 @@ async def list_nodes(
     limit: int,
     cursor: str | None,
     with_properties: bool = False,
+    match_exact: bool = False,
+    stable_snapshot: bool = False,
     claim_type: ClaimType | None = None,
     verification: Verification | None = None,
     origin: Origin | None = None,
@@ -313,7 +319,9 @@ async def list_nodes(
     if q is not None and len(q) > MAX_QUERY_LENGTH:
         raise ValidationFailed("Search text is too long")
     pattern = f"%{escape_like(q)}%" if q else None
-    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+    async with workspace_session(
+        ctx.workspace_id, ctx.user_id, stable_snapshot=stable_snapshot
+    ) as s:
         assert ctx.workspace_id is not None
         rows = (
             (
@@ -333,7 +341,14 @@ async def list_nodes(
                         "AND (CAST(:dist AS distribution) IS NULL "
                         "OR n.distribution = CAST(:dist AS distribution)) "
                         "AND (CAST(:pat AS text) IS NULL "
-                        "OR n.display_name ILIKE CAST(:pat AS text) ESCAPE '\\') "
+                        "OR CASE WHEN :exact THEN octopus_name_key(n.display_name) = "
+                        "octopus_name_key(CAST(:q AS text)) "
+                        "ELSE n.display_name ILIKE CAST(:pat AS text) ESCAPE '\\' END "
+                        "OR EXISTS (SELECT 1 FROM node_alias a "
+                        "WHERE a.workspace_id = n.workspace_id AND a.node_id = n.id "
+                        "AND CASE WHEN :exact THEN octopus_name_key(a.alias) = "
+                        "octopus_name_key(CAST(:q AS text)) "
+                        "ELSE a.alias ILIKE CAST(:pat AS text) ESCAPE '\\' END)) "
                         "AND (CAST(:cn AS text) IS NULL "
                         "OR (lower(n.display_name), n.id) > "
                         "(CAST(:cn AS text), CAST(:ci AS uuid))) "
@@ -348,6 +363,8 @@ async def list_nodes(
                         "org": origin,
                         "dist": distribution,
                         "pat": pattern,
+                        "q": q,
+                        "exact": match_exact,
                         "cn": after[0] if after else None,
                         "ci": after[1] if after else None,
                         "lim": limit + 1,
@@ -667,6 +684,8 @@ async def incident_relationships(
     *,
     include_archived: bool,
     as_of: date | None = None,
+    current_limit: int | None = None,
+    label_from_other: str | None = None,
 ) -> list[NodeRelationshipOut]:
     """The node's relationships from its point of view, sorted by label, other name, id.
 
@@ -698,9 +717,23 @@ async def incident_relationships(
                     "WHERE r.workspace_id = :ws AND (r.source_id = :n OR r.target_id = :n) "
                     "AND (:inc OR (r.lifecycle = 'active' AND me.lifecycle = 'active' "
                     "AND o.lifecycle = 'active')) "
-                    "AND (CAST(:d AS date) IS NULL OR r.validity @> CAST(:d AS date))"
+                    "AND (CAST(:d AS date) IS NULL OR r.validity @> CAST(:d AS date)) "
+                    f"AND (NOT :current OR NOT ({ENDED_SQL})) "
+                    "AND (CAST(:label AS text) IS NULL OR lower("
+                    "CASE WHEN rt.is_symmetric OR r.source_id <> :n "
+                    "THEN rt.forward_label ELSE rt.inverse_label END) "
+                    "= lower(CAST(:label AS text))) "
+                    "ORDER BY r.id LIMIT :lim"
                 ),
-                {"ws": ws, "n": node_id, "inc": include_archived, "d": as_of},
+                {
+                    "ws": ws,
+                    "n": node_id,
+                    "inc": include_archived,
+                    "d": as_of,
+                    "current": current_limit is not None,
+                    "label": label_from_other,
+                    "lim": current_limit,
+                },
             )
         )
         .mappings()
@@ -1183,12 +1216,14 @@ _ADJ_OF = (
     "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.target_id "
     "AND x.lifecycle = 'active' "
     f"WHERE r.workspace_id = :ws AND {_SHOWN} "
+    "AND (CAST(:as_of AS date) IS NULL OR r.validity @> CAST(:as_of AS date)) "
     "AND r.source_id = ANY(CAST(:ids AS uuid[])) "
     "UNION ALL "
     "SELECT r.target_id, r.source_id, r.relationship_type_id, r.id FROM relationship r "
     "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.source_id "
     "AND x.lifecycle = 'active' "
     f"WHERE r.workspace_id = :ws AND {_SHOWN} "
+    "AND (CAST(:as_of AS date) IS NULL OR r.validity @> CAST(:as_of AS date)) "
     "AND r.target_id = ANY(CAST(:ids AS uuid[]))"
 )
 
@@ -1197,7 +1232,14 @@ _Path = tuple[list[UUID], list[UUID]]  # (node IDs, relationship IDs)
 
 
 async def _collect_adjacency(
-    s: AsyncSession, ws: UUID, a: UUID, b: UUID, max_length: int, types: list[UUID] | None
+    s: AsyncSession,
+    ws: UUID,
+    a: UUID,
+    b: UUID,
+    max_length: int,
+    types: list[UUID] | None,
+    *,
+    as_of: date | None = None,
 ) -> tuple[_Edges, bool]:
     """Bidirectional breadth-first search: one indexed query per level, from the smaller
     frontier (ties: the shallower side), until the two depths sum to ``max_length``.
@@ -1242,7 +1284,13 @@ async def _collect_adjacency(
                     f"SELECT e.n, e.o, e.rel FROM ({_ADJ_OF}) e WHERE {_TYPE_FILTER} "  # noqa: S608
                     "ORDER BY e.n, e.o, e.rel LIMIT :bound"
                 ),
-                {"ws": ws, "ids": kept, "types": types, "bound": TOTAL_NODES_BOUND + 1},
+                {
+                    "ws": ws,
+                    "ids": kept,
+                    "types": types,
+                    "bound": TOTAL_NODES_BOUND + 1,
+                    "as_of": as_of,
+                },
             )
         ).all()
         if len(rows) > TOTAL_NODES_BOUND:
@@ -1317,6 +1365,7 @@ async def find_paths(
     max_length: int = MAX_PATH_LENGTH,
     limit: int = DEFAULT_PATHS,
     type_keys: list[str] | None = None,
+    as_of: date | None = None,
 ) -> GraphPaths:
     """How are two entities connected? Up to ``limit`` shortest simple paths of at most
     ``max_length`` current relationships (active, not ended, between active nodes), followed in
@@ -1352,7 +1401,9 @@ async def find_paths(
             await _endpoint_lifecycle(s, ws, from_id)
             await _endpoint_lifecycle(s, ws, to_id)
             types = await _resolve_type_keys(s, ws, type_keys)
-            edges, cut_short = await _collect_adjacency(s, ws, from_id, to_id, max_length, types)
+            edges, cut_short = await _collect_adjacency(
+                s, ws, from_id, to_id, max_length, types, as_of=as_of
+            )
             found, over = _enumerate_paths(edges, from_id, to_id, max_length, limit)
             depth: dict[UUID, int] = {}
             for nodes_on, _ in found:

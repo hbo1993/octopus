@@ -13,13 +13,14 @@ import { AppShell, PlainShell } from "@/components/shell/AppShell"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { AuditPage } from "@/features/admin/AuditPage"
 import { MembersPage } from "@/features/admin/MembersPage"
+import { ChangeSetsPage } from "@/features/changesets/ChangeSetsPage"
 import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
 import { WorkspaceHome } from "@/features/home/WorkspaceHome"
 import { parseGraphSearch } from "@/features/graph/viewState"
-import { lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
+import { isUuid, lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
 import { WorkspacesPage } from "@/features/workspaces/WorkspacesPage"
 
 interface RouterContext {
@@ -129,6 +130,28 @@ const graphRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/graph/GraphPage"), "GraphRouteComponent"),
 })
 
+const aiRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "ai",
+  validateSearch: (search: Record<string, unknown>): { focus?: string } =>
+    typeof search.focus === "string" && isUuid(search.focus) ? { focus: search.focus } : {},
+  component: lazyRouteComponent(() => import("@/features/ai/AiPage"), "AiRouteComponent"),
+})
+
+const changeSetsRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "change-sets",
+  validateSearch: (search: Record<string, unknown>): { proposal?: string } =>
+    typeof search.proposal === "string" && isUuid(search.proposal) ? { proposal: search.proposal } : {},
+  component: function ChangeSetsRouteComponent() {
+    const { workspaceId } = changeSetsRoute.useParams()
+    const { proposal } = changeSetsRoute.useSearch()
+    const navigate = changeSetsRoute.useNavigate()
+    return <ChangeSetsPage key={workspaceId} workspaceId={workspaceId} proposalId={proposal}
+      select={(id) => { void navigate({ search: { proposal: id } }) }} />
+  },
+})
+
 const adminRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "admin",
@@ -203,6 +226,8 @@ export const routeTree = rootRoute.addChildren([
     entitiesRoute,
     entityRoute,
     graphRoute,
+    aiRoute,
+    changeSetsRoute,
     adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, relationshipTypesRoute, auditRoute]),
   ]),
 ])

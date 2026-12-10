@@ -305,11 +305,11 @@ def _check_property_validity(
 _INSERT_VALUE = text(
     "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "  # noqa: S608
     "value_state, value, lifecycle, version, distribution, created_by, updated_by, asserted_by, "
-    f"claim_type, {VALIDITY_COLUMNS_SQL}) "
+    f"claim_type, origin, {VALIDITY_COLUMNS_SQL}) "
     "VALUES (:ws, :id, :def, :node, :node_type, :state, CAST(:value AS jsonb), "
     "CAST(:lifecycle AS claim_lifecycle), :version, "
     "CAST(:dist AS distribution), :uid, :uid, :uid, "
-    f"CAST(:claim_type AS claim_type), {VALIDITY_PARAMS_SQL})"
+    f"CAST(:claim_type AS claim_type), CAST(:origin AS claim_origin), {VALIDITY_PARAMS_SQL})"
 )
 
 
@@ -356,6 +356,7 @@ async def _insert_value(
             "dist": distribution,
             "uid": ctx.user_id,
             "claim_type": claim_type,
+            "origin": ctx.claim_origin,
             **(validity or to_columns(None)).as_params(),
         },
     )
@@ -471,10 +472,10 @@ async def handle_create_node(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, distribution, created_by, updated_by, asserted_by, claim_type, "
-            "verification) "
+            "verification, origin) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, CAST(:dist AS distribution), "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
-            "CAST(:verification AS claim_verification))"
+            "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin))"
         ),
         {
             "ws": ws,
@@ -487,6 +488,7 @@ async def handle_create_node(
             "uid": ctx.user_id,
             "claim_type": claim.claim_type,
             "verification": claim.verification,
+            "origin": ctx.claim_origin,
         },
     )
     for key, value in sorted(parsed.items()):
@@ -1315,9 +1317,10 @@ async def _insert_relationship(
         text(
             "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
             "target_id, context_node_id, distribution, created_by, updated_by, asserted_by, "
-            f"claim_type, verification, {VALIDITY_COLUMNS_SQL}) "
+            f"claim_type, verification, origin, {VALIDITY_COLUMNS_SQL}) "
             "VALUES (:ws, :id, :rt, :s, :t, :ctx, CAST(:dist AS distribution), :uid, :uid, :uid, "
             "CAST(:claim_type AS claim_type), CAST(:verification AS claim_verification), "
+            "CAST(:origin AS claim_origin), "
             f"{VALIDITY_PARAMS_SQL})"
         ),
         {
@@ -1331,6 +1334,7 @@ async def _insert_relationship(
             "uid": ctx.user_id,
             "claim_type": claim.claim_type,
             "verification": claim.verification,
+            "origin": ctx.claim_origin,
             **c.validity.as_params(),
         },
     )

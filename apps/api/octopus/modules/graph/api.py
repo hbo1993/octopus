@@ -93,7 +93,9 @@ router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["graph"])
 async def list_nodes(
     ctx: Member,
     type: Annotated[str | None, Query(max_length=63), NoControl] = None,
-    q: Annotated[str | None, Query(max_length=200), NoControl] = None,
+    q: Annotated[
+        str | None, Query(max_length=200, description="Match entity names or aliases."), NoControl
+    ] = None,
     include_archived: Annotated[bool, Query()] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=600), NoControl] = None,
@@ -436,12 +438,13 @@ async def get_graph_paths(
     max_length: Annotated[int, Query(ge=1, le=4)] = 4,
     limit: Annotated[int, Query(ge=1, le=5)] = 3,
     types: Annotated[str | None, Query(max_length=3200), NoControl] = None,
+    as_of: date | None = None,
 ) -> GraphPaths:
     """Up to ``limit`` shortest connections between two entities (plan M1.5 decision 6). An
     empty result with ``truncated`` means "not found within the search limits"."""
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
     return await queries.find_paths(
-        ctx, from_id, to_id, max_length=max_length, limit=limit, type_keys=keys
+        ctx, from_id, to_id, max_length=max_length, limit=limit, type_keys=keys, as_of=as_of
     )
 
 
