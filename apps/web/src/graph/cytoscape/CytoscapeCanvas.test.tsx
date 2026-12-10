@@ -374,6 +374,15 @@ describe("CytoscapeCanvas", () => {
     expect(snap.dimmed).toBe(true)
     expect(snap.zoom).toBe(1.5)
 
+    expect(snap.connectTarget).toBeNull()
+
+    // After edgehandles' hover delay the target is marked (eh-target, and eh-preview on the node itself):
+    // it stays a rendered node, and the snapshot reports it as the connect target.
+    live.records.get("n3")!.classes = new Set(["eh-presumptive-target", "eh-target", "eh-preview", "eh-preview-active"])
+    const previewing = handle.current!.snapshot!()
+    expect(previewing.nodeIds.sort()).toEqual(["n1", "n2", "n3"])
+    expect(previewing.connectTarget).toBe("n3")
+
     live.records.delete("ghost")
     live.records.delete("preview")
   })

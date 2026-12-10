@@ -12,6 +12,7 @@ import { ConnectDialog, type ConnectEndpoint } from "@/features/relationships/Co
 import { relationshipChoices } from "@/features/relationships/relationshipChoices"
 import type { Relationship } from "@/features/relationships/api"
 import { periodEnd, todayIso } from "@/features/relationships/validity"
+import { useNodesById } from "@/features/entities/api"
 import { formatDateValue } from "@/features/entities/dates"
 import { TypeChip } from "@/features/relationships/TypeChip"
 import { useWorkspace } from "@/features/workspaces/api"
@@ -193,6 +194,11 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     // eslint-disable-next-line react-hooks/exhaustive-deps -- oldestUpdate drives which optimistic entries are live
     [parts, optimistic, edgeSet.data, edgeSet.isPlaceholderData, oldestUpdate],
   )
+  // Path ends neither in view nor on a found path (nothing found, or an error): read their summaries so
+  // the path panel and the live region still name them.
+  const unnamedEnds = path && !base.isPending && !paths.isPending ? path.filter((id) => !view.nodes.has(id) && !paths.data?.nodes.some((n) => n.id === id)) : []
+  const endSummaries = useNodesById(workspaceId, unnamedEnds, { enabled: unnamedEnds.length > 0 })
+  const endNames = useMemo(() => new Map((endSummaries.data ?? []).map((n) => [n.id, n.display_name])), [endSummaries.data])
   const iconByTypeId = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
   const [collapseAssociations, setCollapseAssociations] = useState(true)
@@ -369,6 +375,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     go({ focus, depth })
   }
 
+  /** Clear path or Esc inside the path panel: the panel closes, so focus returns to the canvas (as for the inspectors). */
+  const closePath = () => {
+    clearPath()
+    setCanvasRefocus((n) => n + 1)
+  }
+
   // Two selected entities: search between them (first selected = from). Otherwise ask for the other end.
   const openPath = () => {
     if (selectedNodes.length >= 2) showPath(selectedNodes[0], selectedNodes[1])
@@ -513,7 +525,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   }
   if (!message && liveSource === "collapse" && collapsedName) live = `Collapsed ${collapsedName}. ${view.nodes.size} entities in view.`
   if (!message && liveSource === "path" && path) {
-    const name = (id: string) => paths.data?.nodes.find((n) => n.id === id)?.display_name ?? nodeName(id)
+    const name = (id: string) => paths.data?.nodes.find((n) => n.id === id)?.display_name ?? view.nodes.get(id)?.display_name ?? endNames.get(id) ?? "this entity"
     live = paths.isPending
       ? `Finding connections between ${name(path[0])} and ${name(path[1])}…`
       : paths.isError
@@ -742,9 +754,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           <PathPanel
             paths={{ from: path[0], to: path[1], data: paths.data }}
             view={view}
+            endNames={endNames}
             only={only}
             onOnly={(index) => setOnlyPath({ key: pathKey, index })}
-            onClear={clearPath}
+            onClear={closePath}
             error={paths.isError ? paths.error : null}
           />
         ) : null}

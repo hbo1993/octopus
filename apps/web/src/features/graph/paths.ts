@@ -37,15 +37,17 @@ export const NOT_FOUND_COPY = "One of these entities doesn't exist, or it isn't 
  * "not connected" (plan M1.5 Review Focus 1).
  */
 export function emptyPathsCopy(data: Pick<GraphPaths, "max_length" | "truncated">): string {
-  return data.truncated
-    ? "No connection found within the search limits. Some well-connected entities were not searched through, so a connection may still exist."
-    : `No connection found within ${data.max_length} steps.`
+  return data.truncated ? "No connection found within the search limits. The search hit its limits, so a connection may still exist." : `No connection found within ${data.max_length} steps.`
 }
+
+/** The caveat for a cut-short result that still found paths: others within the length may be unlisted. */
+export const TRUNCATED_PATHS_COPY = "The search hit its limits, so other connections may exist."
 
 /** Live-region text for a loaded result, e.g. "3 paths between A and B. The shortest has 2 steps." */
 export function pathsAnnouncement(data: GraphPaths, fromName: string, toName: string): string {
   if (data.paths.length === 0) return emptyPathsCopy(data)
   const count = data.paths.length
   const steps = data.paths[0].relationship_ids.length
-  return `${count} ${count === 1 ? "path" : "paths"} between ${fromName} and ${toName}. The shortest has ${steps} ${steps === 1 ? "step" : "steps"}.`
+  const text = `${count} ${count === 1 ? "path" : "paths"} between ${fromName} and ${toName}. The shortest has ${steps} ${steps === 1 ? "step" : "steps"}.`
+  return data.truncated ? `${text} ${TRUNCATED_PATHS_COPY}` : text
 }

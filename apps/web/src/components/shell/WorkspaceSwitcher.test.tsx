@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
 import type { WorkspaceSummary } from "@/api/types"
+import { accessibleNameOfButton, visibleText } from "@/test/a11y"
 import { renderWithProviders } from "@/test/utils"
 
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
@@ -49,5 +50,17 @@ describe("WorkspaceSwitcher", () => {
     await user.click(await screen.findByRole("menuitemradio", { name: /synthetic beta/i }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/w/${BETA}/home`))
+  })
+
+  it("has an accessible name that contains its visible text (WCAG 2.5.3 label in name)", async () => {
+    await renderWithProviders(
+      <WorkspaceSwitcher workspaces={workspaces} currentWorkspaceId={ALPHA} canCreateWorkspaces={false} />,
+      { initialPath: `/w/${ALPHA}/home` },
+    )
+    await screen.findByRole("button", { name: /switch workspace/i })
+    const { element, name } = accessibleNameOfButton(/switch workspace/i)
+    const visible = visibleText(element)
+    expect(visible).toMatch(/^Synthetic Alpha/)
+    expect(name.replace(/\s+/g, " ")).toContain(visible)
   })
 })

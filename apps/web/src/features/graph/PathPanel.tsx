@@ -5,7 +5,8 @@ import { errorMessage } from "@/api/problem"
 import { Button } from "@/components/ui/button"
 
 import { classifyGraphError, type GraphPaths } from "./api"
-import { emptyPathsCopy, NOT_FOUND_COPY, pathSentence } from "./paths"
+import { closeOnEscape } from "./panelKeys"
+import { emptyPathsCopy, NOT_FOUND_COPY, pathSentence, TRUNCATED_PATHS_COPY } from "./paths"
 import type { GraphView } from "./view"
 
 function errorCopy(error: unknown): { title: string; text: string } {
@@ -21,10 +22,15 @@ function errorCopy(error: unknown): { title: string; text: string } {
   }
 }
 
-/** The path view's side list (UI_DESIGN §3b path view): each path as a sentence read along the path. */
+/**
+ * The path view's side list (UI_DESIGN §3b path view): each path as a sentence read along the path.
+ * Status text is plain: the page's live region announces it once. Esc inside the panel clears the path
+ * (the page returns focus to the canvas), like the inspectors.
+ */
 export function PathPanel({
   paths,
   view,
+  endNames,
   only,
   onOnly,
   onClear,
@@ -33,6 +39,8 @@ export function PathPanel({
   /** The requested ends and the result once loaded. */
   paths: { from: string; to: string; data?: GraphPaths }
   view: GraphView
+  /** Names for ends that are neither in view nor on a path (read separately by the page). */
+  endNames?: ReadonlyMap<string, string>
   only: number | null
   onOnly: (index: number | null) => void
   onClear: () => void
@@ -41,11 +49,16 @@ export function PathPanel({
   const data = paths.data
   const nodes = useMemo(() => new Map([...view.nodes, ...(data?.nodes ?? []).map((n) => [n.id, n] as const)]), [view.nodes, data])
   const edges = useMemo(() => new Map([...view.edges, ...(data?.edges ?? []).map((e) => [e.id, e] as const)]), [view.edges, data])
-  const name = (id: string) => nodes.get(id)?.display_name ?? "this entity"
+  const name = (id: string) => nodes.get(id)?.display_name ?? endNames?.get(id) ?? "this entity"
   const failure = error ? errorCopy(error) : null
 
   return (
-    <section role="region" aria-label="Paths" className="flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-4 text-sm">
+    <section
+      role="region"
+      aria-label="Paths"
+      onKeyDown={(e) => closeOnEscape(e, onClear)}
+      className="flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-4 text-sm"
+    >
       <div className="flex items-start justify-between gap-2">
         <h2 className="font-semibold">
           Paths from {name(paths.from)} to {name(paths.to)}
@@ -55,16 +68,16 @@ export function PathPanel({
         </Button>
       </div>
       {failure ? (
-        <div role="alert" className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <p className="font-medium">{failure.title}</p>
           <p className="text-muted-foreground">{failure.text}</p>
         </div>
       ) : !data ? (
-        <p role="status" className="text-muted-foreground">
+        <p className="text-muted-foreground">
           Finding connections…
         </p>
       ) : data.paths.length === 0 ? (
-        <p role="status" className="text-muted-foreground">
+        <p className="text-muted-foreground">
           {emptyPathsCopy(data)}
         </p>
       ) : (
@@ -84,7 +97,7 @@ export function PathPanel({
               </li>
             ))}
           </ol>
-          {data.truncated ? <p className="text-xs text-muted-foreground">Some well-connected entities were not searched through, so other connections may exist.</p> : null}
+          {data.truncated ? <p className="text-xs text-muted-foreground">{TRUNCATED_PATHS_COPY}</p> : null}
         </>
       )}
     </section>

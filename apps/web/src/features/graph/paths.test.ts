@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import type { GraphPath, NeighbourhoodEdge } from "./api"
-import { pathElementIds, pathSentence } from "./paths"
+import type { GraphPath, GraphPaths, NeighbourhoodEdge } from "./api"
+import { emptyPathsCopy, pathElementIds, pathSentence, pathsAnnouncement } from "./paths"
 
 const nodes = new Map([
   ["fde", { display_name: "Demo FDE A" }],
@@ -36,5 +36,33 @@ describe("paths", () => {
 
   it("pathElementIds interleaves nodes and edges", () => {
     expect(pathElementIds({ node_ids: ["fde", "pm", "edu"], relationship_ids: ["e2", "e1"] })).toEqual(["fde", "e2", "pm", "e1", "edu"])
+  })
+
+  const result = (truncated: boolean, paths: GraphPath[]): GraphPaths => ({
+    from_id: "fde",
+    to_id: "edu",
+    max_length: 4,
+    paths,
+    nodes: [],
+    edges: [],
+    truncated,
+  })
+  const one: GraphPath = { node_ids: ["fde", "pm", "edu"], relationship_ids: ["e2", "e1"] }
+
+  it("pathsAnnouncement adds the may-exist caveat only when the search was cut short", () => {
+    expect(pathsAnnouncement(result(false, [one]), "Demo FDE A", "Education Ontology")).toBe(
+      "1 path between Demo FDE A and Education Ontology. The shortest has 2 steps.",
+    )
+    expect(pathsAnnouncement(result(true, [one]), "Demo FDE A", "Education Ontology")).toBe(
+      "1 path between Demo FDE A and Education Ontology. The shortest has 2 steps. The search hit its limits, so other connections may exist.",
+    )
+  })
+
+  it("truncated copy is generic: it names the search limits, not well-connected entities", () => {
+    const copy = emptyPathsCopy(result(true, []))
+    expect(copy).toBe("No connection found within the search limits. The search hit its limits, so a connection may still exist.")
+    expect(copy).not.toMatch(/well-connected/i)
+    expect(copy).not.toMatch(/not connected/i)
+    expect(emptyPathsCopy(result(false, []))).toBe("No connection found within 4 steps.")
   })
 })

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { CSRF_HEADER, setCsrfToken } from "@/api/client"
 import type { Me } from "@/api/types"
+import { accessibleNameOfButton, visibleText } from "@/test/a11y"
 import { renderWithProviders } from "@/test/utils"
 
 import { UserMenu } from "./UserMenu"
@@ -79,5 +80,18 @@ describe("UserMenu sign out", () => {
     expect(window.sessionStorage.getItem("octopus.graph.recent:ws-1")).toBeNull()
     expect(window.sessionStorage.getItem("unrelated")).toBe("kept")
     window.sessionStorage.clear()
+  })
+})
+
+describe("UserMenu accessible name", () => {
+  it("contains the visible initials (WCAG 2.5.3 label in name)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })))
+    await renderWithProviders(<UserMenu me={me} />)
+    await screen.findByRole("button", { name: /account: alice/i })
+    const { element, name } = accessibleNameOfButton(/account: alice/i)
+    const visible = visibleText(element)
+    expect(visible).toBe("A")
+    expect(name.toLowerCase()).toContain(visible.toLowerCase())
+    expect(name).toBe("Account: Alice, initials A")
   })
 })

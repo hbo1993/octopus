@@ -1152,28 +1152,42 @@ async def _collect_adjacency(
     s: AsyncSession, ws: UUID, a: UUID, b: UUID, max_length: int, types: list[UUID] | None
 ) -> tuple[_Edges, bool]:
     """Bidirectional breadth-first search: one indexed query per level, from the smaller
-    frontier (ties: the shallower side), until the two depths sum to ``max_length`` or the side
-    to expand has nothing left (a frontier holding only hubs stops the search: the two searches
-    may meet at a hub, but neither walks through one). Returns every relationship of an
-    expanded node, which covers every path of length <= ``max_length`` unless the search was
-    cut short (second value): a hub (degree > HUB_LIMIT, endpoints excepted) was reached but
+    frontier (ties: the shallower side), until the two depths sum to ``max_length``.
+
+    A hub (degree > HUB_LIMIT, endpoints excepted) is reached but never expanded: the two
+    searches may meet at a hub, but neither walks through one. A side whose frontier holds
+    only hubs is exhausted; the other side keeps expanding while the depths still sum to at
+    most ``max_length``, so A-H-Y-B is found by meeting at H. A side with an empty frontier
+    has explored its whole component, so the search ends.
+
+    Returns every relationship of an expanded node, which covers every path of length
+    <= ``max_length`` unless the search was cut short (second value): a hub was reached but
     not expanded, or a level hit TOTAL_NODES_BOUND."""
     edges: _Edges = {}
     truncated = False
     seen: tuple[set[UUID], set[UUID]] = ({a}, {b})
     frontier: list[list[UUID]] = [[a], [b]]
     depth = [0, 0]
+    exhausted = [False, False]
     degree: dict[UUID, int] = {}
     while depth[0] + depth[1] < max_length:
-        # The smaller frontier; on a tie the shallower side, so the searches meet in the middle.
-        side = 0 if (len(frontier[0]), depth[0]) <= (len(frontier[1]), depth[1]) else 1
+        if exhausted[0] and exhausted[1]:
+            break
+        if exhausted[0] or exhausted[1]:
+            side = 1 if exhausted[0] else 0
+        else:
+            # The smaller frontier; on a tie the shallower side, so the searches meet midway.
+            side = 0 if (len(frontier[0]), depth[0]) <= (len(frontier[1]), depth[1]) else 1
+        if not frontier[side]:
+            break  # this side's whole component is collected: nothing more can join a and b
         unknown = [n for n in frontier[side] if n not in (a, b) and n not in degree]
         if unknown:
             degree.update({n: d[0] for n, d in (await _degrees(s, ws, unknown, types)).items()})
         kept = [n for n in frontier[side] if n in (a, b) or degree.get(n, 0) <= HUB_LIMIT]
         truncated = truncated or len(kept) < len(frontier[side])
         if not kept:
-            break
+            exhausted[side] = True  # only hubs left; the other side may still meet one
+            continue
         rows = (
             await s.execute(
                 text(
@@ -1206,7 +1220,8 @@ def _enumerate_paths(
 ) -> tuple[list[_Path], bool]:
     """Simple paths from ``a`` to ``b`` over ``edges`` (undirected), shortest first, then by the
     node ID sequence, then the relationship ID sequence. Stops after ``limit`` paths or
-    PATH_CANDIDATE_BOUND partial paths (second value: the bound was hit)."""
+    PATH_CANDIDATE_BOUND partial paths (second value: the bound was hit); a length cut short by
+    the bound is dropped, so every listed length is complete."""
     adj: dict[UUID, list[tuple[UUID, UUID]]] = {}
     for rel, (n, o) in edges.items():
         adj.setdefault(n, []).append((o, rel))
@@ -1238,8 +1253,10 @@ def _enumerate_paths(
                     continue
                 candidates += 1
                 stack.append(([*nodes, o], [*rels, rel]))
+        if candidates > PATH_CANDIDATE_BOUND:
+            break  # this length did not finish: list only the lengths that did
         found.extend(sorted(batch, key=_path_key))
-        if len(found) >= limit or candidates > PATH_CANDIDATE_BOUND:
+        if len(found) >= limit:
             break
     return found[:limit], candidates > PATH_CANDIDATE_BOUND
 

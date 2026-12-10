@@ -34,12 +34,19 @@ function roundPos(p: Point) {
   return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }
 }
 
-const isGhost = (ele: { hasClass(c: string): boolean }) =>
-  ele.hasClass("eh-ghost-node") || ele.hasClass("eh-ghost-edge") || ele.hasClass("eh-ghost") || ele.hasClass("eh-preview")
+/**
+ * edgehandles' accept delay without snapping. With `snap: true` (below) the library previews a snapped target at
+ * once; either way the snapshot's `connectTarget` reports when releasing would connect.
+ */
+const HOVER_DELAY = 120
+
+// edgehandles also puts `eh-preview` on the real target node while previewing; only preview edges are drawn-only.
+const isGhost = (ele: { hasClass(c: string): boolean; isNode(): boolean }) =>
+  ele.hasClass("eh-ghost-node") || ele.hasClass("eh-ghost-edge") || ele.hasClass("eh-ghost") || (!ele.isNode() && ele.hasClass("eh-preview"))
 
 /** Rendered state from the live core (edgehandles ghosts excluded). */
 function snapshotOf(cy: Core | null): CanvasSnapshot {
-  const snap: CanvasSnapshot = { nodeIds: [], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: cy?.zoom() ?? 1 }
+  const snap: CanvasSnapshot = { nodeIds: [], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: cy?.zoom() ?? 1, connectTarget: null }
   cy?.elements().forEach((ele) => {
     if (isGhost(ele)) return
     const id = ele.id()
@@ -48,6 +55,7 @@ function snapshotOf(cy: Core | null): CanvasSnapshot {
     if (ele.hasClass("is-active")) snap.activeId = id
     if (ele.hasClass("ov-highlight") || ele.hasClass("ov-path")) snap.highlighted.push(id)
     if (ele.hasClass("ov-dim")) snap.dimmed = true
+    if (ele.isNode() && ele.hasClass("eh-target")) snap.connectTarget = id
   })
   return snap
 }
@@ -189,7 +197,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       ehRef.current = cy.edgehandles({
         canConnect: (source, target) => latest.current.interaction.canConnect?.(source.id(), target.id()) ?? true,
         edgeParams: () => ({}),
-        hoverDelay: 120,
+        hoverDelay: HOVER_DELAY,
         snap: true,
         snapThreshold: 30,
       })

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import type { CanvasSnapshot, GraphCanvasHandle, GraphCanvasProps } from "./types"
 
-const SNAPSHOT: CanvasSnapshot = { nodeIds: ["n1"], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: 1 }
+const SNAPSHOT: CanvasSnapshot = { nodeIds: ["n1"], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: 1, connectTarget: null }
 
 // jsdom cannot render Cytoscape: a stand-in implementation with a fixed handle and a focusable child.
 vi.mock("./cytoscape/CytoscapeCanvas", () => ({

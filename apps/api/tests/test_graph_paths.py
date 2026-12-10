@@ -182,16 +182,61 @@ async def test_hub_not_expanded_sets_truncated(env: Env) -> None:
     await env.bulk(rt["id"], hub, 199, "Demo Leaf ")  # 201 relationships in total
     body = await env.ok(a, b)
     assert node_paths(body) == [[a, hub, b]]  # meeting at the hub
+    assert body["truncated"] is True  # the hub was reached but not expanded
     assert_consistent(body)
 
-    a2, hub2, y, b2 = [await env.node(f"Demo {n}") for n in ("A2", "Hub2", "Y", "B2")]
-    await env.link(rt["key"], a2, hub2)
-    await env.link(rt["key"], hub2, y)
-    await env.link(rt["key"], y, b2)
-    await env.bulk(rt["id"], hub2, 199, "Demo Leaf2 ")
-    body = await env.ok(a2, b2)
-    # Unknown is not zero: the only path runs through a hub that was not searched.
+
+async def test_hub_side_exhausted_other_side_continues(env: Env) -> None:
+    """A frontier holding only hubs exhausts that side; the other side keeps searching, so the
+    two can still meet at the hub (A-H-Y-B). Walking through the hub is still not allowed."""
+    rt = await env.rel_type("Knows")
+    a, hub, y, b = [await env.node(f"Demo {n}") for n in ("A", "Hub", "Y", "B")]
+    await env.link(rt["key"], a, hub)
+    await env.link(rt["key"], hub, y)
+    await env.link(rt["key"], y, b)
+    await env.bulk(rt["id"], hub, 199, "Demo Leaf ")
+    for x, z in ((a, b), (b, a)):
+        body = await env.ok(x, z)
+        assert node_paths(body) == [[x, hub, y, z] if x == a else [x, y, hub, z]]
+        assert body["truncated"] is True
+        assert_consistent(body)
+
+
+async def test_path_through_two_hubs_is_cut_short(env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, h1, h2, b = [await env.node(f"Demo {n}") for n in ("A", "H1", "H2", "B")]
+    await env.link(rt["key"], a, h1)
+    await env.link(rt["key"], h1, h2)
+    await env.link(rt["key"], h2, b)
+    await env.bulk(rt["id"], h1, 199, "Demo Leaf1 ")
+    await env.bulk(rt["id"], h2, 199, "Demo Leaf2 ")
+    body = await env.ok(a, b)
+    # Unknown is not zero: the only path walks from one hub to another, which neither side does.
     assert body["paths"] == [] and body["truncated"] is True
+
+
+async def test_hub_endpoints_are_expanded(env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, x, b = [await env.node(f"Demo {n}") for n in ("A", "X", "B")]
+    await env.link(rt["key"], a, x)
+    await env.link(rt["key"], x, b)
+    await env.bulk(rt["id"], a, 200, "Demo LeafA ")
+    await env.bulk(rt["id"], b, 200, "Demo LeafB ")
+    body = await env.ok(a, b)
+    assert node_paths(body) == [[a, x, b]]
+    assert body["truncated"] is False
+
+
+async def test_equal_length_ties_ordered_by_node_ids(env: Env) -> None:
+    rt = await env.rel_type("Knows")
+    a, b = await env.node("Demo A"), await env.node("Demo B")
+    mids = [await env.node(f"Demo M{i}") for i in range(4)]
+    for m in mids:
+        await env.link(rt["key"], a, m)
+        await env.link(rt["key"], m, b)
+    expected = [[a, m, b] for m in sorted(mids)]
+    assert node_paths(await env.ok(a, b, limit=5)) == expected
+    assert node_paths(await env.ok(a, b, limit=2)) == expected[:2]
 
 
 async def test_type_filter(env: Env) -> None:
@@ -349,3 +394,26 @@ async def test_search_bounds_set_truncated(env: Env, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(queries, "TOTAL_NODES_BOUND", 1)
     body = await env.ok(a, b)
     assert body["truncated"] is True
+
+
+async def test_candidate_bound_returns_only_finished_lengths(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hitting PATH_CANDIDATE_BOUND mid-length drops that length's partial batch: a listed
+    length is always complete, so no shorter-but-unlisted path hides behind a longer one."""
+    from octopus.modules.graph import queries
+
+    rt = await env.rel_type("Knows")
+    a, b, x, y = [await env.node(f"Demo {n}") for n in ("A", "B", "X", "Y")]
+    await env.link(rt["key"], a, b)
+    for mid in (x, y):
+        await env.link(rt["key"], a, mid)
+        await env.link(rt["key"], mid, b)
+    body = await env.ok(a, b)
+    assert len(body["paths"]) == 3 and body["truncated"] is False
+    # Length 1 uses 1 candidate; length 2 pushes A-X, A-Y, then one A-?-B (one path found),
+    # then the second A-?-B crosses the bound of 4 before it is popped.
+    monkeypatch.setattr(queries, "PATH_CANDIDATE_BOUND", 4)
+    body = await env.ok(a, b)
+    assert node_paths(body) == [[a, b]] and body["truncated"] is True
+    assert_consistent(body)

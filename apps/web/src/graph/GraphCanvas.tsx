@@ -24,7 +24,7 @@ const ReactFlowCanvas =
     ? lazy(() => import("./reactflow/ReactFlowCanvas").then((m) => ({ default: m.ReactFlowCanvas })))
     : null
 
-const EMPTY_SNAPSHOT: CanvasSnapshot = { nodeIds: [], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: 1 }
+const EMPTY_SNAPSHOT: CanvasSnapshot = { nodeIds: [], edgeIds: [], selection: [], activeId: null, highlighted: [], dimmed: false, zoom: 1, connectTarget: null }
 
 /**
  * Library-agnostic graph canvas (UI_DESIGN §4.2). Owns the focusable widget and keyboard model

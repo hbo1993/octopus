@@ -700,7 +700,7 @@ describe("GraphPage path view", () => {
 
   it.each([
     [false, "No connection found within 4 steps."],
-    [true, "No connection found within the search limits. Some well-connected entities were not searched through, so a connection may still exist."],
+    [true, "No connection found within the search limits. The search hit its limits, so a connection may still exist."],
   ])("PathPanel distinguishes not found from cut short (truncated %s)", async (truncated, copy) => {
     setupPaths({ ...threePaths, paths: [], nodes: [], edges: [], truncated })
     await mountRouted(PM, `${FDE},${PROJECT}`)
@@ -709,6 +709,62 @@ describe("GraphPage path view", () => {
     expect(panel).not.toHaveTextContent(/not connected/i)
     expect(canvas.props!.overlays).toEqual({ paths: [] })
     await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent(copy))
+    // The page live region is the single announcement channel: the panel repeats no live role.
+    expect(within(panel).queryByRole("status")).not.toBeInTheDocument()
+    expect(within(panel).queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("a cut-short result with paths carries the may-exist caveat in the panel and the live region", async () => {
+    setupPaths({ ...threePaths, truncated: true })
+    await mountRouted(PM, `${FDE},${PROJECT}`)
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    expect(await within(panel).findByText("The search hit its limits, so other connections may exist.")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByTestId("graph-live")).toHaveTextContent(
+        "3 paths between Demo FDE A and Education Ontology. The shortest has 2 steps. The search hit its limits, so other connections may exist.",
+      ),
+    )
+  })
+
+  it("the path panel names ends outside the view even when nothing is found", async () => {
+    const summary = (id: string, name: string) => ({
+      id,
+      display_name: name,
+      type: PERSON_T,
+      is_draft: false,
+      lifecycle: "active",
+      version: 1,
+      properties: [],
+      updated_at: "2026-01-01T00:00:00Z",
+    })
+    setupPaths(
+      { ...threePaths, from_id: OUTSIDER, to_id: SPONSOR, paths: [], nodes: [], edges: [], truncated: false },
+      {
+        handler: (r) => {
+          const path = new URL(r.url).pathname
+          if (path.endsWith(`/nodes/${OUTSIDER}`)) return jsonResponse(summary(OUTSIDER, "Demo Outsider"))
+          if (path.endsWith(`/nodes/${SPONSOR}`)) return jsonResponse(summary(SPONSOR, "Demo Sponsor"))
+          return undefined
+        },
+      },
+    )
+    await mountRouted(PM, `${OUTSIDER},${SPONSOR}`)
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    expect(await within(panel).findByRole("heading", { name: "Paths from Demo Outsider to Demo Sponsor" })).toBeInTheDocument()
+    expect(await within(panel).findByText("No connection found within 4 steps.")).toBeInTheDocument()
+  })
+
+  it("Esc inside the path panel clears the path and returns focus to the canvas", async () => {
+    setupPaths()
+    const { router } = await mountRouted(PM, `${FDE},${PROJECT}`)
+    const widget = await canvasWidget()
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    const items = await within(panel).findAllByRole("listitem")
+    within(items[0]).getByRole("button", { name: "Show only this path" }).focus()
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
+    expect(screen.queryByRole("region", { name: "Paths" })).not.toBeInTheDocument()
+    await waitFor(() => expect(widget).toHaveFocus())
   })
 
   it("path nodes outside the view are added without moving existing nodes", async () => {

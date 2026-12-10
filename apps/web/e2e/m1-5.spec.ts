@@ -126,7 +126,7 @@ async function relationshipId(page: Page, workspaceId: string, nodeId: string, l
 }
 
 type Point = { x: number; y: number }
-type Snapshot = { nodeIds: string[]; edgeIds: string[]; selection: string[]; activeId: string | null; highlighted: string[]; dimmed: boolean; zoom: number }
+type Snapshot = { nodeIds: string[]; edgeIds: string[]; selection: string[]; activeId: string | null; highlighted: string[]; dimmed: boolean; zoom: number; connectTarget: string | null }
 type CanvasHook = { snapshot(): Snapshot; screenPositionOf(id: string): Point | null; nodePositions(): Record<string, Point> }
 
 // The dev-only canvas hook (UI_DESIGN §4.2): Playwright runs against the dev server, never the app build.
@@ -441,19 +441,21 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     await dragMode.click()
     await expect(dragMode).toHaveAttribute("aria-pressed", "true")
     // Wait for the fit animation (200 ms) to settle before reading viewport coordinates.
-    let from = (await screenPositionOf(page, pmId))!
+    // Two successive readings 300 ms apart (longer than the animation) must agree. expect.poll makes its
+    // first call at once, so that call only records a reading.
+    let previous: Point | null = null
     await expect
       .poll(
         async () => {
-          await page.waitForTimeout(300)
           const now = (await screenPositionOf(page, pmId))!
-          const settled = Math.abs(now.x - from.x) < 0.5 && Math.abs(now.y - from.y) < 0.5
-          from = now
+          const settled = previous !== null && Math.abs(now.x - previous.x) < 0.5 && Math.abs(now.y - previous.y) < 0.5
+          previous = now
           return settled
         },
-        { timeout: 10_000 },
+        { intervals: [300], timeout: 10_000 },
       )
       .toBe(true)
+    const from = previous!
     const to = (await screenPositionOf(page, directorId))!
     const box = (await canvas.boundingBox())!
     for (const p of [from, to]) {
@@ -466,9 +468,10 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     await page.mouse.down()
     await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 })
     await page.mouse.move(to.x, to.y, { steps: 12 })
-    // edgehandles accepts a target after hovering it for its hoverDelay (120 ms).
+    // Release only once edgehandles has accepted the director as the target (`eh-target`, reported as the
+    // snapshot's connectTarget), instead of sleeping for a guessed hover delay.
     await page.mouse.move(to.x + 1, to.y + 1)
-    await page.waitForTimeout(300)
+    await expect.poll(async () => (await snapshot(page)).connectTarget).toBe(directorId)
     await page.mouse.up()
 
     const dialog = page.getByRole("dialog", { name: "Connect Demo PM" })
@@ -529,7 +532,7 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     await setTheme(page, "Light")
   })
 
-  await test.step("viewer: graph, path view and inspector; no write affordances; forced create is 403", async () => {
+  await test.step("viewer: graph, path view and inspector; no write affordances; forced create, end and delete are 403", async () => {
     const v = viewer.page
     await v.goto(`/w/${workspaceId}/graph?focus=${fdeId}&path=${fdeId},${eduId}`)
     await expect(v.getByRole("region", { name: "Paths" }).getByText(mainSentence, { exact: true })).toBeVisible()
@@ -565,6 +568,31 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
       { workspaceId, from: pmId, to: directorId },
     )
     expect(forced).toEqual({ status: 403, type: "forbidden_action" })
+
+    // Forced end and delete of an existing relationship, with its current version: both 403, nothing changes.
+    const forcedWrites = await v.evaluate(
+      async ({ workspaceId, relId }) => {
+        const me = await (await fetch("/api/v1/me", { credentials: "include" })).json()
+        const url = `/api/v1/workspaces/${workspaceId}/relationships/${relId}`
+        const read = async () => (await (await fetch(url, { credentials: "include" })).json()) as { version: number; valid_to: unknown }
+        const before = await read()
+        const write = async (suffix: string, body: unknown) => {
+          const res = await fetch(`${url}/${suffix}`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json", "X-Octopus-CSRF": me.csrf_token, "If-Match": `"${before.version}"` },
+            body: JSON.stringify(body),
+          })
+          return { status: res.status, type: (await res.json()).type }
+        }
+        const end = await write("end", { valid_to: { date: "2026-01-31", precision: "day" } })
+        const del = await write("delete", { confirm: true })
+        const after = await read()
+        return { end, del, unchanged: after.version === before.version && JSON.stringify(after.valid_to) === JSON.stringify(before.valid_to) }
+      },
+      { workspaceId, relId: reportsId },
+    )
+    expect(forcedWrites).toEqual({ end: { status: 403, type: "forbidden_action" }, del: { status: 403, type: "forbidden_action" }, unchanged: true })
   })
 
   await test.step("isolation: a foreign path end is indistinguishable from a missing one", async () => {
@@ -587,8 +615,10 @@ test("M1.5: explore, expand, keyboard, path view, connect by mouse and keyboard,
     expect(bodies[0]).toEqual(bodies[1])
 
     await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}&path=${fdeId},${foreignId}`)
-    await expect(pathsRegion.getByRole("alert")).toContainText("Not found")
-    await expect(pathsRegion.getByRole("alert")).toContainText("One of these entities doesn't exist, or it isn't available to you.")
+    // Plain text in the panel; the page live region announces it once.
+    await expect(pathsRegion.getByText("Not found", { exact: true })).toBeVisible()
+    await expect(pathsRegion.getByText("One of these entities doesn't exist, or it isn't available to you.", { exact: true })).toBeVisible()
+    await expect(live).toHaveText("One of these entities doesn't exist, or it isn't available to you.")
     await expect(page.getByText("Demo Foreign Person")).toHaveCount(0)
     // The graph itself stays usable.
     await expect(canvas).toBeVisible()

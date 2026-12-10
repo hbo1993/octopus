@@ -152,6 +152,8 @@ export interface CanvasSnapshot {
   /** Anything is dimmed by an overlay. */
   dimmed: boolean
   zoom: number
+  /** Drag to connect: the node the drag would connect to once released (after the hover delay), else null. */
+  connectTarget: string | null
 }
 
 /** Dev-only test hook (`import.meta.env.DEV`); never present in the app build. */
