@@ -89,6 +89,14 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.delete_relationship": Policy(
         required_role="editor", ai_exposure="confirmation", lock="share"
     ),
+    # Spec 4.2 "Change verification or claim type of an existing claim": editors; AI only behind
+    # preview + confirmation (plan M1.6 decision 3). PO must review.
+    "graph.update_claim": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    # Reconfirm asserts the claim still holds, so it is never inferred (decision 4). PO must
+    # review.
+    "graph.reconfirm_claim": Policy(
+        required_role="editor", ai_exposure="confirmation", lock="share"
+    ),
 }
 
 

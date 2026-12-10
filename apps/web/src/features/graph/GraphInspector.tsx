@@ -8,6 +8,9 @@ import { InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
+import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimMarks } from "@/features/claims/ClaimMarks"
+import { useDisclosure } from "@/features/claims/useDisclosure"
 import { useNode } from "@/features/entities/api"
 import { sortDefs } from "@/features/entities/defs"
 import { incompleteParticipantsText } from "@/features/entities/participants"
@@ -57,6 +60,7 @@ export function GraphInspector({
   const nodeType = nodeTypes.data?.find((t) => t.id === node?.type.id)
   const defs = sortDefs(nodeType?.properties ?? [])
   const members = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
+  const claimDetail = useDisclosure()
   if (!node) return null
   const groups = groupByLabel(incidentEdges(view, nodeId))
   const data = record.data
@@ -75,6 +79,12 @@ export function GraphInspector({
             {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
             {isFocus ? <Badge variant="outline">Focus</Badge> : null}
             {data?.distribution === "internal_only" ? <InternalOnlyTag /> : null}
+            {data ? (
+              <>
+                <ClaimMarks claim={data.claim} density="compact" distribution={false} />
+                <ClaimDetailToggle label={data.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
+              </>
+            ) : null}
           </div>
           {data && data.missing_participants.length > 0 ? (
             <p className="mt-2 text-sm">{incompleteParticipantsText(data, nodeType?.participants ?? [])}</p>
@@ -84,6 +94,18 @@ export function GraphInspector({
           <X aria-hidden />
         </Button>
       </div>
+
+      {data && claimDetail.open ? (
+        <ClaimDetail
+          id={claimDetail.id}
+          workspaceId={workspaceId}
+          claimRef={{ kind: "node", id: data.id }}
+          claim={data.claim}
+          ownerVersion={data.version}
+          label={data.display_name}
+          canEdit={canEdit}
+        />
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Button asChild size="sm" variant="outline">

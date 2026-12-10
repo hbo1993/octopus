@@ -7,6 +7,7 @@ import type { NodeSummary, NodeType, Workspace } from "@/api/types"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
 import { EntitiesPage } from "./EntitiesPage"
+import { CLAIM, claim } from "@/test/claims"
 
 const WS = "33333333-3333-4333-8333-333333333333"
 
@@ -59,6 +60,7 @@ function summary(i: number, overrides: Partial<NodeSummary> = {}): NodeSummary {
     distribution: "standard",
     version: 1,
     updated_at: "2026-01-02T00:00:00Z",
+    claim: CLAIM,
     ...overrides,
   }
 }
@@ -106,7 +108,7 @@ describe("EntitiesPage", () => {
     expect(await screen.findByRole("link", { name: "Synthetic Org 1" })).toBeInTheDocument()
     expect(screen.getByText("Draft")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("combobox", { name: /type/i }))
+    await user.click(screen.getByRole("combobox", { name: "Type" }))
     await user.click(await screen.findByRole("option", { name: "Person" }))
     await waitFor(() => expect(nodeCalls(fetchMock).some((u) => u.searchParams.get("type") === "person")).toBe(true))
 
@@ -173,7 +175,7 @@ describe("EntitiesPage", () => {
       new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([organisation, person, archivedType]) : inner(request),
     )
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
-    await user.click(await screen.findByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("combobox", { name: "Type" }))
     expect(await screen.findByRole("option", { name: "Person" })).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /legacy kind/i })).not.toBeInTheDocument()
     await user.keyboard("{Escape}")
@@ -490,9 +492,9 @@ describe("EntitiesPage", () => {
                 type: projectRef,
                 display_name: "Synthetic Project",
                 properties: {
-                  phase: { id: "v1", state: "value", value: "Discovery", version: 1, conformance: "ok" },
-                  budget: { id: "v2", state: "empty", version: 1, conformance: "ok" },
-                  owner: { id: "v3", state: "none", version: 1, conformance: "ok" },
+                  phase: { id: "v1", state: "value", value: "Discovery", version: 1, conformance: "ok", claim: CLAIM },
+                  budget: { id: "v2", state: "empty", version: 1, conformance: "ok", claim: CLAIM },
+                  owner: { id: "v3", state: "none", version: 1, conformance: "ok", claim: CLAIM },
                 },
               }),
             ],
@@ -508,7 +510,7 @@ describe("EntitiesPage", () => {
     await screen.findByRole("link", { name: "Synthetic Org 1" })
     expect(nodeCalls(fetchMock).every((u) => !u.searchParams.has("with_properties"))).toBe(true)
 
-    await user.click(screen.getByRole("combobox", { name: /type/i }))
+    await user.click(screen.getByRole("combobox", { name: "Type" }))
     await user.click(await screen.findByRole("option", { name: "Project" }))
     const link = await screen.findByRole("link", { name: "Synthetic Project" })
     const projectCall = nodeCalls(fetchMock).find((u) => u.searchParams.get("type") === "project")!
@@ -529,7 +531,7 @@ describe("EntitiesPage", () => {
     )
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
     await screen.findByRole("link", { name: "Synthetic Org 1" })
-    await user.click(screen.getByRole("combobox", { name: /type/i }))
+    await user.click(screen.getByRole("combobox", { name: "Type" }))
     await user.click(await screen.findByRole("option", { name: "Organisation" }))
     await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("columnheader").map((h) => h.textContent)).toContain("Region"))
     const row = screen.getByRole("link", { name: "Synthetic Org 1" }).closest("tr") as HTMLElement
@@ -544,6 +546,44 @@ describe("EntitiesPage", () => {
       .getAllByRole("columnheader")
       .map((h) => h.textContent)
     expect(headers).toEqual(["Name", "Type", "Status", "Updated"])
+  })
+
+  it("filters by claim dimensions", async () => {
+    const user = userEvent.setup()
+    const fetchMock = setup("viewer", () => ({
+      items: [summary(1, { claim: claim({ claim_type: "proposal", verification: "disputed" }) }), summary(2)],
+      next_cursor: null,
+    }))
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    const row = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement
+    const status = within(await row("Synthetic Org 1")).getAllByRole("cell")[2]
+    expect(within(status).getByRole("img", { name: "Claim type: Proposal" })).toHaveTextContent("◈ Proposal")
+    expect(within(status).getByRole("img", { name: "Verification: Disputed" })).toBeInTheDocument()
+    expect(within(await row("Synthetic Org 2")).queryAllByRole("img")).toEqual([])
+
+    const choose = async (filter: string, option: string) => {
+      await user.click(screen.getByRole("combobox", { name: filter }))
+      await user.click(await screen.findByRole("option", { name: option }))
+    }
+    await choose("Claim type", "Proposal")
+    await waitFor(() => expect(nodeCalls(fetchMock).some((u) => u.searchParams.get("claim_type") === "proposal")).toBe(true))
+    await choose("Verification", "Disputed")
+    await choose("Origin", "AI extracted")
+    await choose("Distribution", "Internal only")
+    await waitFor(() => {
+      const last = nodeCalls(fetchMock).at(-1)!
+      const params = (k: string) => last.searchParams.get(k)
+      expect(["claim_type", "verification", "origin", "distribution"].map(params)).toEqual([
+        "proposal",
+        "disputed",
+        "ai_extracted",
+        "internal_only",
+      ])
+    })
+    await user.click(screen.getByRole("combobox", { name: "Claim type" }))
+    expect(screen.queryByRole("option", { name: "Assessment" })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole("option", { name: "Any claim type" }))
+    await waitFor(() => expect(nodeCalls(fetchMock).at(-1)!.searchParams.has("claim_type")).toBe(false))
   })
 
   it("lists show the Internal only tag", async () => {

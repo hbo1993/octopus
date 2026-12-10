@@ -10,6 +10,13 @@ from fastapi import APIRouter, Query, Request
 
 from octopus.modules.commands.bus import dispatch
 from octopus.modules.graph import queries
+from octopus.modules.graph.claims import (
+    ClaimRef,
+    ReconfirmClaim,
+    UpdateClaim,
+    handle_reconfirm_claim,
+    handle_update_claim,
+)
 from octopus.modules.graph.commands import (
     ArchiveNode,
     ArchiveRelationship,
@@ -35,12 +42,16 @@ from octopus.modules.graph.commands import (
     handle_update_relationship,
 )
 from octopus.modules.graph.schemas import (
+    ClaimChangeOut,
+    ClaimKind,
+    ClaimType,
     CreateNodeIn,
     CreateRelationshipIn,
     DeletedNodeOut,
     DeletedRelationshipOut,
     DeleteNodeIn,
     DeleteRelationshipIn,
+    Distribution,
     DuplicateCandidates,
     EndRelationshipIn,
     GraphEdges,
@@ -50,9 +61,12 @@ from octopus.modules.graph.schemas import (
     NodeOut,
     NodePage,
     NodeRelationshipOut,
+    Origin,
     RelationshipOut,
+    UpdateClaimIn,
     UpdateNodeIn,
     UpdateRelationshipIn,
+    Verification,
 )
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
@@ -62,8 +76,9 @@ from octopus.platform.text import NoControl
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["graph"])
 
-# NodeOut routes pass response_model_exclude_none=True so absent optional fields (a property's
-# value for empty/none, deprecated_option) are omitted rather than null.
+# NodeOut routes rely on per-field `exclude_if` (a property's value for empty/none,
+# deprecated_option, ...) to omit absent optionals; nullable fields such as
+# `claim.last_confirmed_at` (null = never) stay in the body.
 
 
 # No response_model_exclude_none here: `next_cursor: null` is part of the page contract. The
@@ -85,6 +100,17 @@ async def list_nodes(
             )
         ),
     ] = False,
+    claim_type: Annotated[
+        ClaimType | None, Query(description="Only nodes whose own claim has this claim type.")
+    ] = None,
+    verification: Annotated[
+        Verification | None, Query(description="Only nodes with this verification.")
+    ] = None,
+    origin: Annotated[Origin | None, Query(description="Only nodes with this origin.")] = None,
+    distribution: Annotated[
+        Distribution | None,
+        Query(description="Only nodes with this record distribution (not the effective one)."),
+    ] = None,
 ) -> NodePage:
     return await queries.list_nodes(
         ctx,
@@ -94,6 +120,10 @@ async def list_nodes(
         limit=limit,
         cursor=cursor,
         with_properties=with_properties,
+        claim_type=claim_type,
+        verification=verification,
+        origin=origin,
+        distribution=distribution,
     )
 
 
@@ -110,14 +140,12 @@ async def get_possible_duplicates(
     return await queries.possible_duplicates(ctx, type, name, alias or [])
 
 
-@router.get("/nodes/{node_id}", response_model_exclude_none=True)
+@router.get("/nodes/{node_id}")
 async def get_node(node_id: UUID, ctx: Member) -> NodeOut:
     return await queries.get_node(ctx, node_id)
 
 
-@router.post(
-    "/nodes", status_code=201, dependencies=[CsrfProtected], response_model_exclude_none=True
-)
+@router.post("/nodes", status_code=201, dependencies=[CsrfProtected])
 async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
     cmd = CreateNode(
         node_type_key=body.node_type_key,
@@ -127,6 +155,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         mode=body.mode,
         aliases=body.aliases,
         distribution=body.distribution,
+        claim=body.claim,
         property_validity=body.property_validity,
         acknowledge_duplicates=body.acknowledge_duplicates,
     )
@@ -134,7 +163,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
     return out
 
 
-@router.patch("/nodes/{node_id}", dependencies=[CsrfProtected], response_model_exclude_none=True)
+@router.patch("/nodes/{node_id}", dependencies=[CsrfProtected])
 async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: Member) -> NodeOut:
     cmd = UpdateNode(
         node_id=node_id,
@@ -150,18 +179,14 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
     return out
 
 
-@router.post(
-    "/nodes/{node_id}/archive", dependencies=[CsrfProtected], response_model_exclude_none=True
-)
+@router.post("/nodes/{node_id}/archive", dependencies=[CsrfProtected])
 async def archive_node(node_id: UUID, request: Request, ctx: Member) -> NodeOut:
     cmd = ArchiveNode(node_id=node_id, expected_version=parse_if_match(request))
     out: NodeOut = (await dispatch(ctx, cmd, handle_archive_node)).value
     return out
 
 
-@router.post(
-    "/nodes/{node_id}/restore", dependencies=[CsrfProtected], response_model_exclude_none=True
-)
+@router.post("/nodes/{node_id}/restore", dependencies=[CsrfProtected])
 async def restore_node(node_id: UUID, request: Request, ctx: Member) -> NodeOut:
     cmd = RestoreNode(node_id=node_id, expected_version=parse_if_match(request))
     out: NodeOut = (await dispatch(ctx, cmd, handle_restore_node)).value
@@ -202,6 +227,7 @@ async def create_relationship(body: CreateRelationshipIn, ctx: Member) -> Relati
         target_id=body.target_id,
         validity=body.validity,
         context_node_id=body.context_node_id,
+        claim=body.claim,
     )
     out: RelationshipOut = (await dispatch(ctx, cmd, handle_create_relationship)).value
     return out
@@ -272,6 +298,39 @@ async def restore_relationship(
         relationship_id=relationship_id, expected_version=parse_if_match(request)
     )
     out: RelationshipOut = (await dispatch(ctx, cmd, handle_restore_relationship)).value
+    return out
+
+
+@router.patch("/claims/{kind}/{claim_id}", dependencies=[CsrfProtected])
+async def update_claim(
+    kind: ClaimKind, claim_id: UUID, body: UpdateClaimIn, request: Request, ctx: Member
+) -> ClaimChangeOut:
+    """Change the claim type and/or verification of a node, relationship or property value in
+    place. `If-Match` is the owner's version (the node for node and property-value claims, the
+    relationship for relationship claims). A superseded or archived value is 422
+    `claim_not_current`; an archived node `node_archived`; an archived relationship
+    `relationship_archived`."""
+    cmd = UpdateClaim(
+        target=ClaimRef(kind=kind, id=claim_id),
+        expected_version=parse_if_match(request),
+        claim_type=body.claim_type,
+        verification=body.verification,
+        note=body.note,
+    )
+    out: ClaimChangeOut = (await dispatch(ctx, cmd, handle_update_claim)).value
+    return out
+
+
+@router.post("/claims/{kind}/{claim_id}/reconfirm", dependencies=[CsrfProtected])
+async def reconfirm_claim(
+    kind: ClaimKind, claim_id: UUID, request: Request, ctx: Member
+) -> ClaimChangeOut:
+    """Record that the claim still holds (`last_confirmed_at` = now). `If-Match` as for
+    `PATCH`."""
+    cmd = ReconfirmClaim(
+        target=ClaimRef(kind=kind, id=claim_id), expected_version=parse_if_match(request)
+    )
+    out: ClaimChangeOut = (await dispatch(ctx, cmd, handle_reconfirm_claim)).value
     return out
 
 

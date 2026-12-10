@@ -1,4 +1,4 @@
-"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011, 0015, 0016).
+"""Graph instance tables (Core descriptions of migrations 0003, 0006, 0011, 0015, 0016, 0018).
 
 DDL lives in Alembic."""
 
@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 from sqlalchemy import Boolean, Column, Date, DateTime, Integer, MetaData, Table, Text
-from sqlalchemy.dialects.postgresql import DATERANGE, JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, DATERANGE, JSONB, UUID
 
 metadata: Final = MetaData()
 
@@ -33,6 +33,7 @@ def _claim() -> list[Column[Any]]:
         Column("distribution", Text, nullable=False),
         Column("asserted_by", UUID(as_uuid=True), nullable=False),
         Column("recorded_at", DateTime(timezone=True), nullable=False),
+        Column("last_confirmed_at", DateTime(timezone=True)),  # null = never reconfirmed
         Column("superseded_by_id", UUID(as_uuid=True)),
         Column("version", Integer, nullable=False),
         Column("conformance", Text, nullable=False),
@@ -91,4 +92,22 @@ relationship = Table(
     *_validity(),
     Column("validity", DATERANGE),  # generated: unknown and open bounds are both infinite
     *_claim(),
+)
+
+# Append-only (the app role has SELECT and INSERT only). Exactly one arc is set (D10).
+claim_history = Table(
+    "claim_history",
+    metadata,
+    Column("workspace_id", UUID(as_uuid=True), primary_key=True),
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("node_id", UUID(as_uuid=True)),
+    Column("relationship_id", UUID(as_uuid=True)),
+    Column("property_value_id", UUID(as_uuid=True)),
+    Column("change", Text, nullable=False),
+    Column("field_keys", ARRAY(Text), nullable=False),
+    Column("prior", JSONB, nullable=False),
+    Column("note", Text),
+    Column("target_version", Integer, nullable=False),
+    Column("created_by", UUID(as_uuid=True), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
 )

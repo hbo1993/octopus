@@ -2,7 +2,7 @@ import { queryOptions, useInfiniteQuery, useMutation, useQueries, useQuery, useQ
 
 import { api, unwrap } from "@/api/client"
 import { isApiError } from "@/api/problem"
-import type { Node, NodeCreate, NodeUpdate, PropertyDef } from "@/api/types"
+import type { Claim, Node, NodeCreate, NodeUpdate, PropertyDef } from "@/api/types"
 import { graphKeys } from "@/features/graph/keys"
 import { ifMatch } from "@/features/ontology/api"
 import { relationshipKeys } from "@/features/relationships/keys"
@@ -15,6 +15,11 @@ export interface EntityFilters {
   includeArchived: boolean
   /** Add each item's active property values (the type table view); sent only together with `type`. */
   withProperties?: boolean
+  /** Claim filters on the node's own claim (G09); null/omitted = any. `distribution` is the record value. */
+  claimType?: Claim["claim_type"] | null
+  verification?: Claim["verification"] | null
+  origin?: Claim["origin"] | null
+  distribution?: Claim["distribution"] | null
 }
 
 export const PAGE_SIZE = 50
@@ -42,6 +47,10 @@ export function useNodes(workspaceId: string, filters: EntityFilters, options: {
               ...(filters.type && filters.withProperties ? { with_properties: true } : {}),
               ...(filters.q.trim() ? { q: filters.q.trim() } : {}),
               ...(filters.includeArchived ? { include_archived: true } : {}),
+              ...(filters.claimType ? { claim_type: filters.claimType } : {}),
+              ...(filters.verification ? { verification: filters.verification } : {}),
+              ...(filters.origin ? { origin: filters.origin } : {}),
+              ...(filters.distribution ? { distribution: filters.distribution } : {}),
               limit: PAGE_SIZE,
               ...(pageParam ? { cursor: pageParam } : {}),
             },

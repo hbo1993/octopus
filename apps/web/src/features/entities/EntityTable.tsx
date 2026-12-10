@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useMembers } from "@/features/admin/api"
+import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useNodeTypes } from "@/features/ontology/api"
 import { formatDate } from "@/lib/format"
 
@@ -108,6 +109,7 @@ function EntityRows({
                   {n.is_draft ? <Badge variant="outline">{n.saved_as_draft ? "Draft" : "Incomplete"}</Badge> : null}
                   {n.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
                   {n.distribution === "internal_only" ? <InternalOnlyTag /> : null}
+                  <ClaimMarks claim={n.claim} density="compact" distribution={false} />
                 </span>
               </TableCell>
               {defs.map((d) => (

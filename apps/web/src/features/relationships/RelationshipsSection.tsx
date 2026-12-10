@@ -19,6 +19,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { formatDateValue } from "@/features/entities/dates"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -58,6 +60,15 @@ export function RelationshipsSection({
   const [editing, setEditing] = useState<NodeRelationship | null>(null)
   const [deleting, setDeleting] = useState<NodeRelationship | null>(null)
   const [restoreFailed, setRestoreFailed] = useState<{ row: NodeRelationship; error: unknown } | null>(null)
+  /** Relationship rows whose claim detail is open. */
+  const [claimOpen, setClaimOpen] = useState<ReadonlySet<string>>(new Set())
+  const toggleClaim = (id: string) =>
+    setClaimOpen((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  const claimRegionId = useId()
   const editable = canEdit && !readOnly
 
   const restoreRow = (r: NodeRelationship) => {
@@ -200,6 +211,7 @@ export function RelationshipsSection({
                     </Link>
                     <span className="text-xs text-muted-foreground">{r.other.type.label}</span>
                     {r.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
+                    <ClaimMarks claim={r.claim} density="compact" />
                     <ValidityText validity={r.validity} ended={r.ended} />
                     {r.context ? (
                       <span className="text-xs text-muted-foreground">
@@ -234,6 +246,12 @@ export function RelationshipsSection({
                       </>
                     ) : null}
                     <span className="ml-auto flex items-center gap-1">
+                      <ClaimDetailToggle
+                        label={`${r.label} ${r.other.display_name}`}
+                        expanded={claimOpen.has(r.id)}
+                        controls={`${claimRegionId}-${r.id}`}
+                        onToggle={() => toggleClaim(r.id)}
+                      />
                       <Link
                         to="/w/$workspaceId/graph"
                         params={{ workspaceId }}
@@ -301,6 +319,19 @@ export function RelationshipsSection({
                         </span>
                       ) : null}
                     </span>
+                    {claimOpen.has(r.id) ? (
+                      <div className="basis-full">
+                        <ClaimDetail
+                          id={`${claimRegionId}-${r.id}`}
+                          workspaceId={workspaceId}
+                          claimRef={{ kind: "relationship", id: r.id }}
+                          claim={r.claim}
+                          ownerVersion={r.version}
+                          label={`${r.label} ${r.other.display_name}`}
+                          canEdit={editable}
+                        />
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>

@@ -6,6 +6,7 @@ import type { NodeSummary, NodeType } from "@/api/types"
 import { jsonResponse, renderWithProviders } from "@/test/utils"
 
 import { EntityTable } from "./EntityTable"
+import { CLAIM } from "@/test/claims"
 
 const WS = "33333333-3333-4333-8333-333333333333"
 const project: NodeType = {
@@ -45,6 +46,7 @@ const row: NodeSummary = {
   id: "00000001-0000-4000-8000-000000000000",
   type: { id: project.id, key: "project", label: "Project" },
   display_name: "Synthetic Project",
+  claim: CLAIM,
   is_draft: false,
   saved_as_draft: false,
   lifecycle: "active",

@@ -9,6 +9,7 @@ import type { RelationshipType, Role } from "@/api/types"
 import type { GraphCanvasHandle, GraphCanvasProps } from "@/graph/types"
 import { seedFromString } from "@/graph/seed"
 import { formatDateValue } from "@/features/entities/dates"
+import { CLAIM } from "@/test/claims"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
 import type { GraphPaths, Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
@@ -100,6 +101,7 @@ function relationshipOut(target: { id: string; display_name: string }) {
     label_from_target: "works with",
     lifecycle: "active",
     version: 1,
+    claim: CLAIM,
   }
 }
 
@@ -736,6 +738,7 @@ describe("GraphPage path view", () => {
       version: 1,
       properties: [],
       updated_at: "2026-01-01T00:00:00Z",
+      claim: CLAIM,
     })
     setupPaths(
       { ...threePaths, from_id: OUTSIDER, to_id: SPONSOR, paths: [], nodes: [], edges: [], truncated: false },
@@ -916,6 +919,7 @@ function relationshipE1(overrides: Record<string, unknown> = {}) {
     context: { id: PROJECT, display_name: "Education Ontology", type: PROJECT_T },
     created_at: "2026-03-01T00:00:00Z",
     updated_at: "2026-03-01T00:00:00Z",
+    claim: CLAIM,
     ...overrides,
   }
 }
@@ -1166,10 +1170,11 @@ describe("GraphPage inspector, legend and keyboard", () => {
             lifecycle: "active",
             distribution: "internal_only",
             version: 2,
+            claim: { ...CLAIM, distribution: "internal_only" },
             properties: {
-              role: { id: "v1", state: "value", value: "Synthetic lead role", version: 1, conformance: "ok" },
-              notes: { id: "v2", state: "empty", version: 1, conformance: "ok" },
-              scope: { id: "v3", state: "none", version: 1, conformance: "ok" },
+              role: { id: "v1", state: "value", value: "Synthetic lead role", version: 1, conformance: "ok", claim: CLAIM },
+              notes: { id: "v2", state: "empty", version: 1, conformance: "ok", claim: CLAIM },
+              scope: { id: "v3", state: "none", version: 1, conformance: "ok", claim: CLAIM },
             },
             missing_required: [],
             saved_as_draft: false,

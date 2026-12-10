@@ -18,13 +18,16 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import WorkspaceContext
+from octopus.modules.graph.claims import ClaimRef, claim_outs
 from octopus.modules.graph.schemas import (
     IMPACT_RELATIONSHIP_LIMIT,
     MAX_ALIASES,
     Alias,
     ClaimOut,
+    ClaimType,
     CollapseRef,
     DisplayName,
+    Distribution,
     DuplicateCandidate,
     DuplicateCandidates,
     EndpointRef,
@@ -39,6 +42,7 @@ from octopus.modules.graph.schemas import (
     NodePage,
     NodeRelationshipOut,
     NodeSummary,
+    Origin,
     OtherNodeRef,
     ParticipantOut,
     PropertyValueOut,
@@ -47,6 +51,7 @@ from octopus.modules.graph.schemas import (
     RelationshipTypeRef,
     StyledTypeRef,
     TypeRef,
+    Verification,
 )
 from octopus.modules.graph.validity import (
     ENDED_SQL,
@@ -88,7 +93,7 @@ def escape_like(q: str) -> str:
     return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _summary(row: Any) -> NodeSummary:
+def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
     return NodeSummary(
         id=row["id"],
         type=TypeRef(id=row["type_id"], key=row["type_key"], label=row["type_label"]),
@@ -99,13 +104,15 @@ def _summary(row: Any) -> NodeSummary:
         distribution=row["distribution"],
         updated_at=row["updated_at"],
         version=row["version"],
+        claim=claim,
     )
 
 
+# Claim dimensions come from claim_outs (the only ClaimOut builder); distribution is also a
+# summary field.
 _NODE_COLS = (
     "n.id, n.display_name, n.is_draft, n.saved_as_draft, n.lifecycle, n.updated_at, n.version, "
-    "n.created_at, "
-    "n.claim_type, n.origin, n.verification, n.distribution, n.asserted_by, n.recorded_at, "
+    "n.created_at, n.distribution, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
 )
 
@@ -156,7 +163,12 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         .mappings()
         .all()
     )
-    props = {v["key"]: _property_out(v) for v in values}
+    claims = await claim_outs(
+        session,
+        workspace_id,
+        [ClaimRef(kind="node", id=node_id), *(_value_ref(v) for v in values)],
+    )
+    props = {v["key"]: _property_out(v, claims) for v in values}
     required = (
         await session.execute(
             text(
@@ -177,20 +189,13 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         )
     ).scalars()
     participants, missing = await _participants(session, workspace_id, node_id, row["type_id"])
+    summary = _summary(row, claims[ClaimRef(kind="node", id=node_id)])
     return NodeOut(
-        **_summary(row).model_dump(exclude={"properties"}),
+        **summary.model_dump(exclude={"properties", "claim"}),
         aliases=list(aliases),
         participants=participants,
         missing_participants=missing,
-        claim=ClaimOut(
-            claim_type=row["claim_type"],
-            origin=row["origin"],
-            verification=row["verification"],
-            lifecycle=row["lifecycle"],
-            distribution=row["distribution"],
-            asserted_by=row["asserted_by"],
-            recorded_at=row["recorded_at"],
-        ),
+        claim=summary.claim,
         properties=props,
         missing_required=[k for k in required if k not in props],
         created_at=row["created_at"],
@@ -245,7 +250,11 @@ async def _participants(
     return participants, missing
 
 
-def _property_out(v: Any) -> PropertyValueOut:
+def _value_ref(v: Any) -> ClaimRef:
+    return ClaimRef(kind="property_value", id=v["id"])
+
+
+def _property_out(v: Any, claims: dict[ClaimRef, ClaimOut]) -> PropertyValueOut:
     deprecated: bool | None = None
     if v["value_state"] == "value" and v["datatype"] in ("single_select", "multi_select"):
         used = [v["value"]] if v["datatype"] == "single_select" else list(v["value"])
@@ -261,6 +270,7 @@ def _property_out(v: Any) -> PropertyValueOut:
         deprecated_option=deprecated,
         former_member=True if v["former_member"] else None,
         validity=from_columns(v) if v["is_temporal"] else None,
+        claim=claims[_value_ref(v)],
     )
 
 
@@ -279,9 +289,15 @@ async def list_nodes(
     limit: int,
     cursor: str | None,
     with_properties: bool = False,
+    claim_type: ClaimType | None = None,
+    verification: Verification | None = None,
+    origin: Origin | None = None,
+    distribution: Distribution | None = None,
 ) -> NodePage:
     """One page of node summaries. ``with_properties`` (only with ``type_key``) adds each item's
-    active property values, loaded for the whole page in one query (the type table view)."""
+    active property values, loaded for the whole page in one query (the type table view).
+    ``claim_type``, ``verification``, ``origin`` and ``distribution`` (record value) are AND-ed
+    filters on the node's own claim (plan M1.6 decision 11)."""
     if with_properties and type_key is None:
         raise ValidationFailed(
             errors=[
@@ -307,6 +323,14 @@ async def list_nodes(
                         "AND nt.id = n.node_type_id WHERE n.workspace_id = :ws "
                         "AND (CAST(:type AS text) IS NULL OR nt.key = CAST(:type AS text)) "
                         "AND (:inc OR n.lifecycle <> 'archived') "
+                        "AND (CAST(:ct AS claim_type) IS NULL "
+                        "OR n.claim_type = CAST(:ct AS claim_type)) "
+                        "AND (CAST(:ver AS claim_verification) IS NULL "
+                        "OR n.verification = CAST(:ver AS claim_verification)) "
+                        "AND (CAST(:org AS claim_origin) IS NULL "
+                        "OR n.origin = CAST(:org AS claim_origin)) "
+                        "AND (CAST(:dist AS distribution) IS NULL "
+                        "OR n.distribution = CAST(:dist AS distribution)) "
                         "AND (CAST(:pat AS text) IS NULL "
                         "OR n.display_name ILIKE CAST(:pat AS text) ESCAPE '\\') "
                         "AND (CAST(:cn AS text) IS NULL "
@@ -318,6 +342,10 @@ async def list_nodes(
                         "ws": ctx.workspace_id,
                         "type": type_key,
                         "inc": include_archived,
+                        "ct": claim_type,
+                        "ver": verification,
+                        "org": origin,
+                        "dist": distribution,
                         "pat": pattern,
                         "cn": after[0] if after else None,
                         "ci": after[1] if after else None,
@@ -330,16 +358,25 @@ async def list_nodes(
         )
         page = rows[:limit]
         props: dict[UUID, dict[str, PropertyValueOut]] = {r["id"]: {} for r in page}
+        values: Sequence[Any] = []
         if with_properties and page:
             values = (
                 (await s.execute(_ACTIVE_VALUES_SQL, {"ws": ctx.workspace_id, "ids": list(props)}))
                 .mappings()
                 .all()
             )
-            for v in values:
-                props[v["node_id"]][v["key"]] = _property_out(v)
+        claims = await claim_outs(
+            s,
+            ctx.workspace_id,
+            [
+                *(ClaimRef(kind="node", id=r["id"]) for r in page),
+                *(_value_ref(v) for v in values),
+            ],
+        )
+        for v in values:
+            props[v["node_id"]][v["key"]] = _property_out(v, claims)
     more = len(rows) > limit
-    items = [_summary(r) for r in page]
+    items = [_summary(r, claims[ClaimRef(kind="node", id=r["id"])]) for r in page]
     if with_properties:
         items = [i.model_copy(update={"properties": props[i.id]}) for i in items]
     return NodePage(
@@ -519,8 +556,7 @@ async def fetch_relationship(
             await session.execute(
                 text(
                     "SELECT r.id, r.source_id, r.target_id, r.lifecycle, r.version, "  # noqa: S608
-                    "r.claim_type, r.origin, r.verification, r.distribution, r.asserted_by, "
-                    "r.recorded_at, r.created_at, r.updated_at, "
+                    "r.created_at, r.updated_at, "
                     f"{VALIDITY_COLUMNS_SQL}, {ENDED_SQL} AS ended, "
                     "rt.id AS rt_id, rt.key AS rt_key, rt.label AS rt_label, "
                     "rt.is_symmetric, rt.forward_label, rt.inverse_label, "
@@ -545,6 +581,8 @@ async def fetch_relationship(
     )
     if row is None:
         raise NotFound()
+    ref = ClaimRef(kind="relationship", id=relationship_id)
+    claims = await claim_outs(session, workspace_id, [ref])
     return RelationshipOut(
         id=row["id"],
         type=RelationshipTypeRef(
@@ -563,15 +601,7 @@ async def fetch_relationship(
         ended=row["ended"],
         context=_context_ref(row),
         possible_duplicate_ids=list(row["dup_ids"]),
-        claim=ClaimOut(
-            claim_type=row["claim_type"],
-            origin=row["origin"],
-            verification=row["verification"],
-            lifecycle=row["lifecycle"],
-            distribution=row["distribution"],
-            asserted_by=row["asserted_by"],
-            recorded_at=row["recorded_at"],
-        ),
+        claim=claims[ref],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -675,6 +705,7 @@ async def incident_relationships(
         .mappings()
         .all()
     )
+    claims = await claim_outs(s, ws, [ClaimRef(kind="relationship", id=r["id"]) for r in rows])
     out: list[NodeRelationshipOut] = []
     for r in rows:
         certainty = None if as_of is None else as_of_certainty(cols_of(r), as_of)
@@ -705,6 +736,7 @@ async def incident_relationships(
                 ended=r["ended"],
                 context=_context_ref(r),
                 possible_duplicate_ids=list(r["dup_ids"]),
+                claim=claims[ClaimRef(kind="relationship", id=r["id"])],
                 as_of_certainty=certainty,
             )
         )

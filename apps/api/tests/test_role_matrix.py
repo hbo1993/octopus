@@ -262,6 +262,16 @@ async def test_graph_role_matrix_api_cells(
     if_match = {"If-Match": '"1"'}
     if command.endswith("_relationship"):
         r = await _relationship_cell(client, command, root, nt["key"], node["id"], admin, actor)
+    elif command == "graph.update_claim":
+        r = await client.patch(
+            f"{root}/claims/node/{node['id']}",
+            json={"verification": "verified"},
+            headers={**actor.headers, **if_match},
+        )
+    elif command == "graph.reconfirm_claim":
+        r = await client.post(
+            f"{root}/claims/node/{node['id']}/reconfirm", headers={**actor.headers, **if_match}
+        )
     elif command == "graph.create_node":
         r = await client.post(
             f"{root}/nodes",

@@ -15,7 +15,7 @@ from octopus.modules.ontology.compiler import (
     PropertyInputs,
     PropertyPatches,
 )
-from octopus.platform.text import NoControl
+from octopus.platform.text import NoControl, NoControlMultiline
 
 DISPLAY_NAME_MAX = 300
 DisplayName = Annotated[
@@ -34,6 +34,24 @@ ALIASES_DOC = (
 )
 Lifecycle = Literal["active", "archived"]
 Distribution = Literal["standard", "internal_only"]
+# Claim dimensions (spec 5.3, ADR-0003). Re-exported by ``graph.claims``, which owns the claim
+# commands; defined here so the HTTP schemas can use them without an import cycle.
+ClaimKind = Literal["node", "relationship", "property_value"]
+ClaimType = Literal["fact", "observation", "assessment", "assumption", "proposal"]
+Verification = Literal["unverified", "verified", "disputed"]
+Origin = Literal["manual", "import", "ai_extracted", "ai_inferred"]
+ClaimLifecycle = Literal["active", "archived", "superseded"]
+HistoryChange = Literal["superseded", "corrected", "cleared", "ended", "dimension_change"]
+NOTE_MAX = 1000
+Note = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX),
+    NoControlMultiline,
+]
+CLAIM_TYPE_DOC = (
+    "Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are "
+    "recorded through the governed assessment feature, never as a claim type."
+)
 DISTRIBUTION_DOC = (
     "Record distribution (ADR-0002): a classification, never access control. Omitted = the "
     "node type's default on create and unchanged on update. On create a value below the type "
@@ -117,6 +135,17 @@ DISPLAY_NAME_DOC = (
 )
 
 
+class ClaimIn(_In):
+    """The claim dimensions a user may state when creating a node or relationship. ``origin``
+    is never an input (the server sets it); lifecycle and distribution have their own paths."""
+
+    claim_type: ClaimType = Field(default="fact", description=CLAIM_TYPE_DOC)
+    verification: Verification = "unverified"
+
+
+CLAIM_IN_DOC = "Claim dimensions; omitted = `fact` / `unverified`."
+
+
 class CreateNodeIn(_In):
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
@@ -127,6 +156,7 @@ class CreateNodeIn(_In):
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str](), description=ALIASES_DOC)
     distribution: Distribution | None = Field(default=None, description=DISTRIBUTION_DOC)
+    claim: ClaimIn | None = Field(default=None, description=CLAIM_IN_DOC)
     property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
     acknowledge_duplicates: bool = Field(
         default=False,
@@ -160,13 +190,54 @@ class TypeRef(BaseModel):
 
 
 class ClaimOut(BaseModel):
-    claim_type: str
-    origin: str
-    verification: str
-    lifecycle: str
-    distribution: str
+    """The claim dimensions of a node, relationship or property value (spec 5.3). Built only by
+    ``graph.claims.claim_outs``."""
+
+    claim_type: ClaimType
+    origin: Origin
+    verification: Verification
+    lifecycle: ClaimLifecycle
+    distribution: Distribution = Field(description="Record distribution (ADR-0002).")
     asserted_by: UUID
+    asserted_by_name: str = Field(description="Display name of the user who recorded it.")
     recorded_at: datetime
+    last_confirmed_at: datetime | None = Field(
+        description="When a member last reconfirmed the claim; null = never (not a date)."
+    )
+
+
+class UpdateClaimIn(_In):
+    """Change a claim's type and/or verification in place. At least one of the two is required;
+    a value equal to the current one is a no-op (no audit event, no history)."""
+
+    claim_type: ClaimType | None = Field(default=None, description=CLAIM_TYPE_DOC)
+    verification: Verification | None = Field(
+        default=None,
+        description="`disputed` needs a `note` (the reason); otherwise 422 `note_required`.",
+    )
+    note: Note | None = Field(
+        default=None,
+        description=(
+            "Reason for the change (at most 1000 characters, multi-line). Stored only in the "
+            "claim history; the audit event records the key `note`, never the text."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> UpdateClaimIn:
+        if self.claim_type is None and self.verification is None:
+            raise ValueError("claim_type or verification is required")
+        return self
+
+
+class ClaimChangeOut(BaseModel):
+    claim: ClaimOut
+    owner_version: int = Field(
+        description=(
+            "The new version of the claim's owner (the node for node and property-value "
+            "claims, the relationship for relationship claims): the next `If-Match`."
+        )
+    )
 
 
 class PropertyValueOut(BaseModel):
@@ -197,6 +268,7 @@ class PropertyValueOut(BaseModel):
         exclude_if=_is_none,
         description="Present only for a temporal property (`is_temporal`). " + VALIDITY_DOC,
     )
+    claim: ClaimOut
 
 
 class _NodeFields(BaseModel):
@@ -222,6 +294,7 @@ class _NodeFields(BaseModel):
 
 
 class NodeSummary(_NodeFields):
+    claim: ClaimOut
     properties: dict[str, PropertyValueOut] | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -310,6 +383,7 @@ class CreateRelationshipIn(_In):
         default=None, description="Omitted = unknown start, open end. " + VALIDITY_DOC
     )
     context_node_id: UUID | None = Field(default=None, description=CONTEXT_DOC)
+    claim: ClaimIn | None = Field(default=None, description=CLAIM_IN_DOC)
 
 
 class UpdateRelationshipIn(_In):
@@ -429,6 +503,7 @@ class NodeRelationshipOut(BaseModel):
     ended: bool = Field(description=ENDED_DOC)
     context: OtherNodeRef | None = Field(description=CONTEXT_DOC)
     possible_duplicate_ids: list[UUID] = Field(description=DUPLICATES_DOC)
+    claim: ClaimOut
     as_of_certainty: Certainty | None = Field(
         default=None,
         exclude_if=_is_none,

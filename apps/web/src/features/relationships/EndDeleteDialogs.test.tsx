@@ -10,6 +10,7 @@ import type { NodeRelationship } from "./api"
 import { DeleteRelationshipDialog } from "./DeleteRelationshipDialog"
 import { EndRelationshipDialog } from "./EndRelationshipDialog"
 import { todayIso } from "./validity"
+import { CLAIM } from "@/test/claims"
 
 const WS = "33333333-3333-4333-8333-333333333333"
 const PM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -23,6 +24,7 @@ const row: NodeRelationship = {
   validity: { from: { status: "unknown" }, to: { status: "open" } },
   context: null,
   possible_duplicate_ids: [],
+  claim: CLAIM,
   direction: "outgoing",
   label: "leads",
   relationship_type: { id: "77777777-7777-4777-8777-777777777773", key: "leads" },

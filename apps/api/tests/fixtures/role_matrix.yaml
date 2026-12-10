@@ -13,6 +13,9 @@
 # confirmation because every field it changes overwrites a claim, ADR-0006); PO must review.
 # ontology.add_participant_def and ontology.update_participant_def (admin only, confirmation)
 # join the ontology rows in M1.4 (spec 4.2 "Ontology / schema changes"); PO must review.
+# graph.update_claim and graph.reconfirm_claim (editor, confirmation) are transcribed from §4.2
+# "Change verification or claim type of an existing claim" (AI: preview) in M1.6; reconfirm
+# asserts the claim still holds, so it is never inferred. PO must review.
 #
 # requires: workspace_role -> cells are decided by the caller's role in the target workspace.
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
@@ -177,6 +180,18 @@ commands:
     editor: allow
     admin: allow
   graph.delete_relationship:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.update_claim:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.reconfirm_claim:
     requires: workspace_role
     ai: confirmation
     viewer: deny

@@ -9,6 +9,7 @@ import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test
 import type { NodeRelationship } from "./api"
 import { RelationshipsSection } from "./RelationshipsSection"
 import { todayIso } from "./validity"
+import { CLAIM } from "@/test/claims"
 
 const WS = "33333333-3333-4333-8333-333333333333"
 const PM_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -67,6 +68,7 @@ function row(overrides: Partial<NodeRelationship> = {}): NodeRelationship {
     ended: false,
     context: null,
     possible_duplicate_ids: [],
+    claim: CLAIM,
     ...overrides,
   }
 }

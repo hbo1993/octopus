@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from tests.conftest import SignedInUser
 
 TENANT_TABLES = (
+    "claim_history",
     "notification",
     "membership_change",
     "audit_event",

@@ -7,6 +7,7 @@ import type { Node, NodeType, Workspace } from "@/api/types"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
 import { EntityPage } from "./EntityPage"
+import { CLAIM } from "@/test/claims"
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock("sonner", () => ({ toast: toastMock }))
@@ -72,20 +73,12 @@ function node(overrides: Partial<Node> = {}): Node {
     lifecycle: "active",
     distribution: "standard",
     version: 4,
-    claim: {
-      asserted_by: "11111111-1111-4111-8111-111111111111",
-      claim_type: "fact",
-      distribution: "normal",
-      lifecycle: "active",
-      origin: "manual",
-      recorded_at: "2026-01-01T00:00:00Z",
-      verification: "unverified",
-    },
+    claim: CLAIM,
     properties: {
-      beta: { id: "a1", state: "empty", version: 1, conformance: "ok" },
-      gamma: { id: "a2", state: "none", version: 1, conformance: "ok" },
-      delta: { id: "a3", state: "value", value: "12.5", version: 1, conformance: "ok" },
-      sector: { id: "a4", state: "value", value: "legacy", version: 1, conformance: "ok", deprecated_option: true },
+      beta: { id: "a1", state: "empty", version: 1, conformance: "ok", claim: CLAIM },
+      gamma: { id: "a2", state: "none", version: 1, conformance: "ok", claim: CLAIM },
+      delta: { id: "a3", state: "value", value: "12.5", version: 1, conformance: "ok", claim: CLAIM },
+      sector: { id: "a4", state: "value", value: "legacy", version: 1, conformance: "ok", claim: CLAIM, deprecated_option: true },
     },
     missing_required: [],
     saved_as_draft: false,
@@ -140,6 +133,42 @@ describe("EntityPage", () => {
     expect(sector.getByText(/deprecated/i)).toBeInTheDocument()
   })
 
+  it("opens claim details per property value and changes them with the node's version", async () => {
+    const fetchMock = setup("editor", (request) =>
+      request.method === "PATCH" && new URL(request.url).pathname.includes("/claims/")
+        ? jsonResponse({ claim: { ...CLAIM, verification: "verified" }, owner_version: 5 })
+        : undefined,
+    )
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("heading", { name: "Synthetic Org" })
+    // Unknown has no stored value, so no claim and no [i].
+    expect(within(screen.getByRole("group", { name: "Alpha" })).queryByRole("button", { name: /Claim details/ })).not.toBeInTheDocument()
+    const toggle = within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Claim details for Delta" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    const region = screen.getByRole("region", { name: "Claim details for Delta" })
+    expect(toggle).toHaveAttribute("aria-controls", region.id)
+    await userEvent.click(within(region).getByRole("button", { name: "Verify" }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
+    const [request] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+    expect(new URL(request.url).pathname).toBe(`/api/v1/workspaces/${WS}/claims/property_value/a3`)
+    expect(request.headers.get("If-Match")).toBe('"4"')
+    // The entity's own claim has its own [i] in the header.
+    await userEvent.click(screen.getByRole("button", { name: "Claim details for Synthetic Org" }))
+    expect(screen.getByRole("region", { name: "Claim details for Synthetic Org" })).toHaveTextContent("Last confirmed: Never")
+  })
+
+  it("viewers see claim details without actions", async () => {
+    setup("viewer")
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("heading", { name: "Synthetic Org" })
+    await userEvent.click(within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Claim details for Delta" }))
+    const region = screen.getByRole("region", { name: "Claim details for Delta" })
+    expect(region).toHaveTextContent("Unverified")
+    expect(within(region).queryAllByRole("button")).toEqual([])
+  })
+
   it("incomplete banner lists only Unknown required fields, not Empty ones", async () => {
     const typed: NodeType = {
       ...nodeType,
@@ -148,7 +177,7 @@ describe("EntityPage", () => {
     setup(
       "editor",
       (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined),
-      node({ is_draft: true, missing_required: ["alpha"], properties: { beta: { id: "b1", state: "empty", version: 1, conformance: "ok" } } }),
+      node({ is_draft: true, missing_required: ["alpha"], properties: { beta: { id: "b1", state: "empty", version: 1, conformance: "ok", claim: CLAIM } } }),
     )
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     const banner = await screen.findByText(/still needs/i)
@@ -163,8 +192,8 @@ describe("EntityPage", () => {
       (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined),
       node({
         properties: {
-          site: { id: "u1", state: "value", value: "https://example.test/a", version: 1, conformance: "ok" },
-          other: { id: "u2", state: "value", value: "javascript:alert(1)", version: 1, conformance: "ok" },
+          site: { id: "u1", state: "value", value: "https://example.test/a", version: 1, conformance: "ok", claim: CLAIM },
+          other: { id: "u2", state: "value", value: "javascript:alert(1)", version: 1, conformance: "ok", claim: CLAIM },
         },
       }),
     )
@@ -455,7 +484,7 @@ describe("EntityPage", () => {
         if (path.endsWith("/node-types")) return jsonResponse([typed])
         if (request.method === "PATCH") return jsonResponse(node())
       },
-      node({ properties: { tags: { id: "t1", state: "value", value: ["legacy"], version: 1, conformance: "ok", deprecated_option: true } } }),
+      node({ properties: { tags: { id: "t1", state: "value", value: ["legacy"], version: 1, conformance: "ok", claim: CLAIM, deprecated_option: true } } }),
     )
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
 
@@ -721,7 +750,7 @@ describe("EntityPage", () => {
       setup(
         "viewer",
         withType(budgetType),
-        node({ properties: { budget: { id: "m1", state: "value", value: { amount: "1250000", currency: "CHF" }, version: 1, conformance: "ok" } } }),
+        node({ properties: { budget: { id: "m1", state: "value", value: { amount: "1250000", currency: "CHF" }, version: 1, conformance: "ok", claim: CLAIM } } }),
       )
       await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
       const budget = within(await screen.findByRole("group", { name: /^Budget/ }))
@@ -752,8 +781,8 @@ describe("EntityPage", () => {
         withType(typed),
         node({
           properties: {
-            period: { id: "d1", state: "value", value: { from: { date: "2026-03-01", precision: "month" }, to: { status: "open" } }, version: 1, conformance: "ok" },
-            window: { id: "d2", state: "value", value: { from: { status: "unknown" }, to: { status: "unknown" } }, version: 1, conformance: "ok" },
+            period: { id: "d1", state: "value", value: { from: { date: "2026-03-01", precision: "month" }, to: { status: "open" } }, version: 1, conformance: "ok", claim: CLAIM },
+            window: { id: "d2", state: "value", value: { from: { status: "unknown" }, to: { status: "unknown" } }, version: 1, conformance: "ok", claim: CLAIM },
           },
         }),
       )
@@ -796,10 +825,10 @@ describe("EntityPage", () => {
             state: "value",
             value: "Programme lead",
             version: 1,
-            conformance: "ok",
+            conformance: "ok", claim: CLAIM,
             validity: { from: { date: "2026-03-01", precision: "month" }, to: { status: "open" } },
           },
-          motto: { id: "t2", state: "value", value: "Synthetic", version: 1, conformance: "ok" },
+          motto: { id: "t2", state: "value", value: "Synthetic", version: 1, conformance: "ok", claim: CLAIM },
         },
       })
       const user = userEvent.setup()
@@ -835,8 +864,8 @@ describe("EntityPage", () => {
         withType(typed),
         node({
           properties: {
-            owner: { id: "r1", state: "value", value: GONE_ID, version: 1, conformance: "ok", former_member: true },
-            lead: { id: "r2", state: "value", value: LEAD_ID, version: 1, conformance: "ok" },
+            owner: { id: "r1", state: "value", value: GONE_ID, version: 1, conformance: "ok", claim: CLAIM, former_member: true },
+            lead: { id: "r2", state: "value", value: LEAD_ID, version: 1, conformance: "ok", claim: CLAIM },
           },
         }),
       )
@@ -853,7 +882,7 @@ describe("EntityPage", () => {
       const fetchMock = setup(
         "editor",
         (request) => (request.method === "PATCH" ? jsonResponse(node()) : withType(typed)(request)),
-        node({ properties: { owner: { id: "r1", state: "value", value: GONE_ID, version: 1, conformance: "ok", former_member: true } } }),
+        node({ properties: { owner: { id: "r1", state: "value", value: GONE_ID, version: 1, conformance: "ok", claim: CLAIM, former_member: true } } }),
       )
       await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
       await user.click(await screen.findByRole("button", { name: /^edit$/i }))

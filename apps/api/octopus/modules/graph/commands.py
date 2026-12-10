@@ -48,6 +48,11 @@ validator, authorization from the command bus. Rules:
   ``validity`` / ``context_node_id``; a no-op is not audited). ``graph.delete_relationship``
   needs ``confirm`` and deletes through ``octopus_delete_relationship``. A node that is the
   context of another relationship cannot be deleted (``node_used_as_context``).
+* Claim input (plan M1.6 decision 2): ``CreateNode.claim`` / ``CreateRelationship.claim`` set
+  ``claim_type`` and ``verification`` (default fact / unverified; ``assessment`` is
+  ``assessment_not_allowed`` before any write); non-default values are audited by key.
+  ``origin`` is never an input. A superseding value keeps its predecessor's ``claim_type`` and
+  starts ``unverified``. Changing an existing claim is ``graph.update_claim`` (``graph/claims.py``).
 """
 
 from __future__ import annotations
@@ -64,6 +69,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
+from octopus.modules.graph.claims import check_claim_type
 from octopus.modules.graph.queries import (
     context_uses,
     fetch_node,
@@ -84,6 +90,7 @@ from octopus.modules.graph.schemas import (
     DISPLAY_NAME_MAX,
     MAX_PARTICIPANTS,
     Aliases,
+    ClaimIn,
     DeletedNodeOut,
     DeletedRelationshipOut,
     DisplayName,
@@ -137,6 +144,7 @@ class CreateNode(Command):
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str]())
     distribution: Distribution | None = None  # None = the node type's default
+    claim: ClaimIn | None = None  # None = fact / unverified
     property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
     acknowledge_duplicates: bool = False
 
@@ -177,6 +185,24 @@ class DeleteNode(Command):
 
 
 _RANK: dict[str, int] = {"standard": 0, "internal_only": 1}
+_DEFAULT_CLAIM = ClaimIn()
+
+
+def _claim_in(claim: ClaimIn | None) -> ClaimIn:
+    """The stated claim dimensions (default fact / unverified); ``assessment`` is rejected at
+    ``["claim", "claim_type"]`` before any write."""
+    claim = claim or _DEFAULT_CLAIM
+    check_claim_type(claim.claim_type, ["claim", "claim_type"])
+    return claim
+
+
+def _claim_keys(claim: ClaimIn) -> list[str]:
+    """Audit keys for non-default claim dimensions stated on create (keys only)."""
+    return [
+        k for k in ("claim_type", "verification") if getattr(claim, k) != getattr(_DEFAULT_CLAIM, k)
+    ]
+
+
 DOWNGRADE_DETAIL = (
     "Downgrading Internal Only is an administrator governance action "
     "(governance.downgrade_distribution), not an entity edit"
@@ -275,11 +301,11 @@ def _check_property_validity(
 _INSERT_VALUE = text(
     "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "  # noqa: S608
     "value_state, value, lifecycle, version, distribution, created_by, updated_by, asserted_by, "
-    f"{VALIDITY_COLUMNS_SQL}) "
+    f"claim_type, {VALIDITY_COLUMNS_SQL}) "
     "VALUES (:ws, :id, :def, :node, :node_type, :state, CAST(:value AS jsonb), "
     "CAST(:lifecycle AS claim_lifecycle), :version, "
     "GREATEST(CAST(:dist AS distribution), CAST(:floor AS distribution)), :uid, :uid, :uid, "
-    f"{VALIDITY_PARAMS_SQL})"
+    f"CAST(:claim_type AS claim_type), {VALIDITY_PARAMS_SQL})"
 )
 
 
@@ -295,6 +321,7 @@ async def _insert_value(
     version: int = 1,
     floor: str = "standard",
     validity: ValidityCols | None = None,
+    claim_type: str = "fact",
 ) -> UUID:
     new_id = uuid4()
     await session.execute(
@@ -312,6 +339,7 @@ async def _insert_value(
             "dist": definition.distribution,
             "floor": floor,
             "uid": ctx.user_id,
+            "claim_type": claim_type,
             **(validity or to_columns(None)).as_params(),
         },
     )
@@ -371,6 +399,7 @@ async def handle_create_node(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateNode
 ) -> CommandResult:
     ws = _ws(ctx)
+    claim = _claim_in(cmd.claim)
     nt = (
         (
             await session.execute(
@@ -430,9 +459,11 @@ async def handle_create_node(
     await session.execute(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
-            "saved_as_draft, distribution, created_by, updated_by, asserted_by) "
+            "saved_as_draft, distribution, created_by, updated_by, asserted_by, claim_type, "
+            "verification) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, CAST(:dist AS distribution), "
-            ":uid, :uid, :uid)"
+            ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
+            "CAST(:verification AS claim_verification))"
         ),
         {
             "ws": ws,
@@ -443,6 +474,8 @@ async def handle_create_node(
             "saved": cmd.mode == "draft",
             "dist": distribution,
             "uid": ctx.user_id,
+            "claim_type": claim.claim_type,
+            "verification": claim.verification,
         },
     )
     for key, value in sorted(parsed.items()):
@@ -464,6 +497,7 @@ async def handle_create_node(
         field_keys=[
             "display_name",
             *(["distribution"] if distribution != nt["distribution"] else []),
+            *_claim_keys(claim),
             *(["aliases"] if cmd.aliases else []),
             *(["participants"] if cmd.participants else []),
             *sorted(parsed),
@@ -647,7 +681,7 @@ async def _active_values(
             await session.execute(
                 text(
                     "SELECT pv.id, pv.property_def_id, pv.value_state, pv.value, pv.version, "
-                    "pv.distribution::text AS distribution, "
+                    "pv.distribution::text AS distribution, pv.claim_type::text AS claim_type, "
                     "pv.valid_from, pv.valid_from_precision, pv.valid_from_status, "
                     "pv.valid_to, pv.valid_to_precision, pv.valid_to_status, "
                     "pd.key FROM property_value pv JOIN property_def pd "
@@ -717,6 +751,9 @@ async def _apply(
         version=current["version"] + 1,
         floor=current["distribution"],
         validity=new_cols,
+        # Plan M1.6 decision 2: the successor keeps the claim type; verification resets to
+        # unverified (new content has not been checked) and last_confirmed_at stays null.
+        claim_type=current["claim_type"],
     )
     await _set_lifecycle(session, ctx, current["id"], "superseded", new_id)
     await _set_lifecycle(session, ctx, new_id, "active", None)
@@ -1120,6 +1157,7 @@ class CreateRelationship(Command):
     target_id: UUID
     validity: Validity | None = None  # None = unknown start, open end
     context_node_id: UUID | None = None
+    claim: ClaimIn | None = None  # None = fact / unverified
 
 
 class EndRelationship(Command):
@@ -1168,7 +1206,11 @@ def _type_archived() -> ValidationFailed:
 
 
 async def _insert_relationship(
-    session: AsyncSession, ctx: WorkspaceContext, rt: RelTypeRules, c: Candidate
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    rt: RelTypeRules,
+    c: Candidate,
+    claim: ClaimIn = _DEFAULT_CLAIM,
 ) -> UUID:
     """Insert a checked candidate, stamped with its type's distribution default (ADR-0002)."""
     ws = _ws(ctx)
@@ -1177,8 +1219,9 @@ async def _insert_relationship(
         text(
             "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
             "target_id, context_node_id, distribution, created_by, updated_by, asserted_by, "
-            f"{VALIDITY_COLUMNS_SQL}) "
+            f"claim_type, verification, {VALIDITY_COLUMNS_SQL}) "
             "SELECT :ws, :id, :rt, :s, :t, :ctx, rt.distribution_default, :uid, :uid, :uid, "
+            "CAST(:claim_type AS claim_type), CAST(:verification AS claim_verification), "
             f"{VALIDITY_PARAMS_SQL} FROM relationship_type rt "
             "WHERE rt.workspace_id = :ws AND rt.id = :rt"
         ),
@@ -1190,6 +1233,8 @@ async def _insert_relationship(
             "t": c.target_id,
             "ctx": c.context_node_id,
             "uid": ctx.user_id,
+            "claim_type": claim.claim_type,
+            "verification": claim.verification,
             **c.validity.as_params(),
         },
     )
@@ -1200,6 +1245,7 @@ async def handle_create_relationship(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateRelationship
 ) -> CommandResult:
     ws = _ws(ctx)
+    claim = _claim_in(cmd.claim)
     rt = await load_rules(session, ws, key=cmd.relationship_type_key)
     await lock_nodes(session, ws, [cmd.source_id, cmd.target_id, cmd.context_node_id])
     if rt.archived:
@@ -1208,12 +1254,13 @@ async def handle_create_relationship(
     candidate = Candidate(source, target, cmd.context_node_id, to_columns(cmd.validity))
     await lock_relationship_anchors(session, ws, [(rt, candidate)])
     await check_relationship_rules(session, ws, rt, candidate)
-    rel_id = await _insert_relationship(session, ctx, rt, candidate)
+    rel_id = await _insert_relationship(session, ctx, rt, candidate, claim)
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),
         target_ids=[rel_id],
         field_keys=(["validity"] if cmd.validity is not None else [])
-        + (["context_node_id"] if cmd.context_node_id is not None else []),
+        + (["context_node_id"] if cmd.context_node_id is not None else [])
+        + _claim_keys(claim),
     )
 
 

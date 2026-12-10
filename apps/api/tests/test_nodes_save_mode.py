@@ -256,6 +256,7 @@ async def test_user_ref_former_member_retained(client: AsyncClient, env: Env) ->
         "version",
         "conformance",
         "former_member",
+        "claim",
     }
 
     r = await env.create(nt["key"], "T", {"lead": val(editor_id)}, who="admin")

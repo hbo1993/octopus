@@ -90,6 +90,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/claims/{kind}/{claim_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Claim
+         * @description Change the claim type and/or verification of a node, relationship or property value in
+         *     place. `If-Match` is the owner's version (the node for node and property-value claims, the
+         *     relationship for relationship claims). A superseded or archived value is 422
+         *     `claim_not_current`; an archived node `node_archived`; an archived relationship
+         *     `relationship_archived`.
+         */
+        patch: operations["update_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/claims/{kind}/{claim_id}/reconfirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconfirm Claim
+         * @description Record that the claim still holds (`last_confirmed_at` = now). `If-Match` as for
+         *     `PATCH`.
+         */
+        post: operations["reconfirm_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__reconfirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/graph/edges": {
         parameters: {
             query?: never;
@@ -840,28 +885,87 @@ export interface components {
              */
             role: "viewer" | "editor" | "admin";
         };
-        /** ClaimOut */
+        /** ClaimChangeOut */
+        ClaimChangeOut: {
+            claim: components["schemas"]["ClaimOut"];
+            /**
+             * Owner Version
+             * @description The new version of the claim's owner (the node for node and property-value claims, the relationship for relationship claims): the next `If-Match`.
+             */
+            owner_version: number;
+        };
+        /**
+         * ClaimIn
+         * @description The claim dimensions a user may state when creating a node or relationship. ``origin``
+         *     is never an input (the server sets it); lifecycle and distribution have their own paths.
+         */
+        ClaimIn: {
+            /**
+             * Claim Type
+             * @description Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are recorded through the governed assessment feature, never as a claim type.
+             * @default fact
+             * @enum {string}
+             */
+            claim_type: "fact" | "observation" | "assessment" | "assumption" | "proposal";
+            /**
+             * Verification
+             * @default unverified
+             * @enum {string}
+             */
+            verification: "unverified" | "verified" | "disputed";
+        };
+        /**
+         * ClaimOut
+         * @description The claim dimensions of a node, relationship or property value (spec 5.3). Built only by
+         *     ``graph.claims.claim_outs``.
+         */
         ClaimOut: {
             /**
              * Asserted By
              * Format: uuid
              */
             asserted_by: string;
-            /** Claim Type */
-            claim_type: string;
-            /** Distribution */
-            distribution: string;
-            /** Lifecycle */
-            lifecycle: string;
-            /** Origin */
-            origin: string;
+            /**
+             * Asserted By Name
+             * @description Display name of the user who recorded it.
+             */
+            asserted_by_name: string;
+            /**
+             * Claim Type
+             * @enum {string}
+             */
+            claim_type: "fact" | "observation" | "assessment" | "assumption" | "proposal";
+            /**
+             * Distribution
+             * @description Record distribution (ADR-0002).
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /**
+             * Last Confirmed At
+             * @description When a member last reconfirmed the claim; null = never (not a date).
+             */
+            last_confirmed_at: string | null;
+            /**
+             * Lifecycle
+             * @enum {string}
+             */
+            lifecycle: "active" | "archived" | "superseded";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "manual" | "import" | "ai_extracted" | "ai_inferred";
             /**
              * Recorded At
              * Format: date-time
              */
             recorded_at: string;
-            /** Verification */
-            verification: string;
+            /**
+             * Verification
+             * @enum {string}
+             */
+            verification: "unverified" | "verified" | "disputed";
         };
         /**
          * CollapseRef
@@ -895,6 +999,8 @@ export interface components {
              * @description Other names this entity is known by (at most 20). Two aliases with the same name key (case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`.
              */
             aliases?: string[];
+            /** @description Claim dimensions; omitted = `fact` / `unverified`. */
+            claim?: components["schemas"]["ClaimIn"] | null;
             /**
              * Display Name
              * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). A name derived from an Internal Only participant makes the association Internal Only. Afterwards it is an ordinary, editable name.
@@ -965,6 +1071,8 @@ export interface components {
         };
         /** CreateRelationshipIn */
         CreateRelationshipIn: {
+            /** @description Claim dimensions; omitted = `fact` / `unverified`. */
+            claim?: components["schemas"]["ClaimIn"] | null;
             /**
              * Context Node Id
              * @description The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).
@@ -1444,6 +1552,7 @@ export interface components {
              * @description Present only on an `as_of` list: `definite`, or `possible` when the row relies on an unknown bound or `as_of` falls inside a coarse bound's own period.
              */
             as_of_certainty?: ("definite" | "possible") | null;
+            claim: components["schemas"]["ClaimOut"];
             /** @description The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`). */
             context: components["schemas"]["OtherNodeRef"] | null;
             /**
@@ -1478,6 +1587,7 @@ export interface components {
         };
         /** NodeSummary */
         NodeSummary: {
+            claim: components["schemas"]["ClaimOut"];
             /** Display Name */
             display_name: string;
             /**
@@ -1689,6 +1799,7 @@ export interface components {
         };
         /** PropertyValueOut */
         PropertyValueOut: {
+            claim: components["schemas"]["ClaimOut"];
             /** Conformance */
             conformance: string;
             /** Deprecated Option */
@@ -1871,6 +1982,28 @@ export interface components {
              * @constant
              */
             status: "unknown";
+        };
+        /**
+         * UpdateClaimIn
+         * @description Change a claim's type and/or verification in place. At least one of the two is required;
+         *     a value equal to the current one is a no-op (no audit event, no history).
+         */
+        UpdateClaimIn: {
+            /**
+             * Claim Type
+             * @description Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are recorded through the governed assessment feature, never as a claim type.
+             */
+            claim_type?: ("fact" | "observation" | "assessment" | "assumption" | "proposal") | null;
+            /**
+             * Note
+             * @description Reason for the change (at most 1000 characters, multi-line). Stored only in the claim history; the audit event records the key `note`, never the text.
+             */
+            note?: string | null;
+            /**
+             * Verification
+             * @description `disputed` needs a `note` (the reason); otherwise 422 `note_required`.
+             */
+            verification?: ("unverified" | "verified" | "disputed") | null;
         };
         /**
          * UpdateNodeIn
@@ -2287,6 +2420,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "node" | "relationship" | "property_value";
+                claim_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClaimIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconfirm_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__reconfirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "node" | "relationship" | "property_value";
+                claim_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimChangeOut"];
                 };
             };
             /** @description Validation Error */
@@ -2862,6 +3065,14 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Add each item's active property values (`properties`). Requires `type`; otherwise 422 `type_required`. */
                 with_properties?: boolean;
+                /** @description Only nodes whose own claim has this claim type. */
+                claim_type?: ("fact" | "observation" | "assessment" | "assumption" | "proposal") | null;
+                /** @description Only nodes with this verification. */
+                verification?: ("unverified" | "verified" | "disputed") | null;
+                /** @description Only nodes with this origin. */
+                origin?: ("manual" | "import" | "ai_extracted" | "ai_inferred") | null;
+                /** @description Only nodes with this record distribution (not the effective one). */
+                distribution?: ("standard" | "internal_only") | null;
             };
             header?: never;
             path: {

@@ -329,26 +329,117 @@
         "title": "ChangeRoleIn",
         "type": "object"
       },
+      "ClaimChangeOut": {
+        "properties": {
+          "claim": {
+            "$ref": "#/components/schemas/ClaimOut"
+          },
+          "owner_version": {
+            "description": "The new version of the claim's owner (the node for node and property-value claims, the relationship for relationship claims): the next `If-Match`.",
+            "title": "Owner Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "claim",
+          "owner_version"
+        ],
+        "title": "ClaimChangeOut",
+        "type": "object"
+      },
+      "ClaimIn": {
+        "additionalProperties": false,
+        "description": "The claim dimensions a user may state when creating a node or relationship. ``origin``\nis never an input (the server sets it); lifecycle and distribution have their own paths.",
+        "properties": {
+          "claim_type": {
+            "default": "fact",
+            "description": "Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are recorded through the governed assessment feature, never as a claim type.",
+            "enum": [
+              "fact",
+              "observation",
+              "assessment",
+              "assumption",
+              "proposal"
+            ],
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "verification": {
+            "default": "unverified",
+            "enum": [
+              "unverified",
+              "verified",
+              "disputed"
+            ],
+            "title": "Verification",
+            "type": "string"
+          }
+        },
+        "title": "ClaimIn",
+        "type": "object"
+      },
       "ClaimOut": {
+        "description": "The claim dimensions of a node, relationship or property value (spec 5.3). Built only by\n``graph.claims.claim_outs``.",
         "properties": {
           "asserted_by": {
             "format": "uuid",
             "title": "Asserted By",
             "type": "string"
           },
+          "asserted_by_name": {
+            "description": "Display name of the user who recorded it.",
+            "title": "Asserted By Name",
+            "type": "string"
+          },
           "claim_type": {
+            "enum": [
+              "fact",
+              "observation",
+              "assessment",
+              "assumption",
+              "proposal"
+            ],
             "title": "Claim Type",
             "type": "string"
           },
           "distribution": {
+            "description": "Record distribution (ADR-0002).",
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
             "title": "Distribution",
             "type": "string"
           },
+          "last_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a member last reconfirmed the claim; null = never (not a date).",
+            "title": "Last Confirmed At"
+          },
           "lifecycle": {
+            "enum": [
+              "active",
+              "archived",
+              "superseded"
+            ],
             "title": "Lifecycle",
             "type": "string"
           },
           "origin": {
+            "enum": [
+              "manual",
+              "import",
+              "ai_extracted",
+              "ai_inferred"
+            ],
             "title": "Origin",
             "type": "string"
           },
@@ -358,6 +449,11 @@
             "type": "string"
           },
           "verification": {
+            "enum": [
+              "unverified",
+              "verified",
+              "disputed"
+            ],
             "title": "Verification",
             "type": "string"
           }
@@ -369,7 +465,9 @@
           "lifecycle",
           "distribution",
           "asserted_by",
-          "recorded_at"
+          "asserted_by_name",
+          "recorded_at",
+          "last_confirmed_at"
         ],
         "title": "ClaimOut",
         "type": "object"
@@ -423,6 +521,17 @@
             "maxItems": 20,
             "title": "Aliases",
             "type": "array"
+          },
+          "claim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Claim dimensions; omitted = `fact` / `unverified`."
           },
           "display_name": {
             "anyOf": [
@@ -626,6 +735,17 @@
       "CreateRelationshipIn": {
         "additionalProperties": false,
         "properties": {
+          "claim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Claim dimensions; omitted = `fact` / `unverified`."
+          },
           "context_node_id": {
             "anyOf": [
               {
@@ -1656,6 +1776,9 @@
             "description": "Present only on an `as_of` list: `definite`, or `possible` when the row relies on an unknown bound or `as_of` falls inside a coarse bound's own period.",
             "title": "As Of Certainty"
           },
+          "claim": {
+            "$ref": "#/components/schemas/ClaimOut"
+          },
           "context": {
             "anyOf": [
               {
@@ -1728,13 +1851,17 @@
           "validity",
           "ended",
           "context",
-          "possible_duplicate_ids"
+          "possible_duplicate_ids",
+          "claim"
         ],
         "title": "NodeRelationshipOut",
         "type": "object"
       },
       "NodeSummary": {
         "properties": {
+          "claim": {
+            "$ref": "#/components/schemas/ClaimOut"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -1803,7 +1930,8 @@
           "lifecycle",
           "distribution",
           "updated_at",
-          "version"
+          "version",
+          "claim"
         ],
         "title": "NodeSummary",
         "type": "object"
@@ -2296,6 +2424,9 @@
       },
       "PropertyValueOut": {
         "properties": {
+          "claim": {
+            "$ref": "#/components/schemas/ClaimOut"
+          },
           "conformance": {
             "title": "Conformance",
             "type": "string"
@@ -2361,7 +2492,8 @@
           "id",
           "state",
           "version",
-          "conformance"
+          "conformance",
+          "claim"
         ],
         "title": "PropertyValueOut",
         "type": "object"
@@ -2764,6 +2896,64 @@
           "status"
         ],
         "title": "UnknownBound",
+        "type": "object"
+      },
+      "UpdateClaimIn": {
+        "additionalProperties": false,
+        "description": "Change a claim's type and/or verification in place. At least one of the two is required;\na value equal to the current one is a no-op (no audit event, no history).",
+        "properties": {
+          "claim_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fact",
+                  "observation",
+                  "assessment",
+                  "assumption",
+                  "proposal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are recorded through the governed assessment feature, never as a claim type.",
+            "title": "Claim Type"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reason for the change (at most 1000 characters, multi-line). Stored only in the claim history; the audit event records the key `note`, never the text.",
+            "title": "Note"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unverified",
+                  "verified",
+                  "disputed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`disputed` needs a `note` (the reason); otherwise 422 `note_required`.",
+            "title": "Verification"
+          }
+        },
+        "title": "UpdateClaimIn",
         "type": "object"
       },
       "UpdateNodeIn": {
@@ -3849,6 +4039,152 @@
         "summary": "List Audit",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/claims/{kind}/{claim_id}": {
+      "patch": {
+        "description": "Change the claim type and/or verification of a node, relationship or property value in\nplace. `If-Match` is the owner's version (the node for node and property-value claims, the\nrelationship for relationship claims). A superseded or archived value is 422\n`claim_not_current`; an archived node `node_archived`; an archived relationship\n`relationship_archived`.",
+        "operationId": "update_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "node",
+                "relationship",
+                "property_value"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateClaimIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Claim",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/claims/{kind}/{claim_id}/reconfirm": {
+      "post": {
+        "description": "Record that the claim still holds (`last_confirmed_at` = now). `If-Match` as for\n`PATCH`.",
+        "operationId": "reconfirm_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__reconfirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "node",
+                "relationship",
+                "property_value"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconfirm Claim",
+        "tags": [
+          "graph"
         ]
       }
     },
@@ -4957,6 +5293,100 @@
               "description": "Add each item's active property values (`properties`). Requires `type`; otherwise 422 `type_required`.",
               "title": "With Properties",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Only nodes whose own claim has this claim type.",
+            "in": "query",
+            "name": "claim_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fact",
+                    "observation",
+                    "assessment",
+                    "assumption",
+                    "proposal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only nodes whose own claim has this claim type.",
+              "title": "Claim Type"
+            }
+          },
+          {
+            "description": "Only nodes with this verification.",
+            "in": "query",
+            "name": "verification",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unverified",
+                    "verified",
+                    "disputed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only nodes with this verification.",
+              "title": "Verification"
+            }
+          },
+          {
+            "description": "Only nodes with this origin.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "manual",
+                    "import",
+                    "ai_extracted",
+                    "ai_inferred"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only nodes with this origin.",
+              "title": "Origin"
+            }
+          },
+          {
+            "description": "Only nodes with this record distribution (not the effective one).",
+            "in": "query",
+            "name": "distribution",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "standard",
+                    "internal_only"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only nodes with this record distribution (not the effective one).",
+              "title": "Distribution"
             }
           }
         ],

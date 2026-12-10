@@ -169,6 +169,7 @@ TENANT_TABLES = (
     "audit_event",
     "distribution_default_downgrade",
     "association_participant_def",
+    "claim_history",
 )
 
 _INSERT_DOWNGRADE = (
@@ -219,6 +220,27 @@ async def _seed_participant_def(conn: AsyncConnection, ws: uuid.UUID, user: uuid
         await conn.execute(text(sql), p)
 
 
+_INSERT_HISTORY = (
+    "INSERT INTO claim_history (workspace_id, node_id, change, field_keys, prior, "
+    "target_version, created_by) VALUES (:ws, :n, 'dimension_change', '{verification}', "
+    "'{}'::jsonb, 1, :u)"
+)
+
+
+async def _seed_claim_history(conn: AsyncConnection, ws: uuid.UUID, user: uuid.UUID) -> uuid.UUID:
+    """A node with one claim_history row; returns the node ID."""
+    p = {"ws": ws, "u": user, "nt": uuid.uuid4(), "n": uuid.uuid4()}
+    for sql in (
+        "INSERT INTO node_type (workspace_id, id, key, label, created_by, updated_by) "
+        "VALUES (:ws, :nt, 'person', 'Person', :u, :u)",
+        "INSERT INTO node (workspace_id, id, node_type_id, display_name, asserted_by, "
+        "created_by, updated_by) VALUES (:ws, :n, :nt, 'Ada Synthetic', :u, :u, :u)",
+        _INSERT_HISTORY,
+    ):
+        await conn.execute(text(sql), p)
+    return p["n"]
+
+
 async def test_rls_requires_membership_not_just_workspace_context(owner_db: OwnerDB) -> None:
     """M2: a real workspace_id with a non-member user_id sees nothing and writes nothing."""
     alice, _bob, ws_a, _ws_b = await _two_workspaces(owner_db)
@@ -240,6 +262,7 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
         )
         await conn.execute(text(_INSERT_DOWNGRADE), {"ws": ws_a, "d": uuid.uuid4(), "u": alice})
         await _seed_participant_def(conn, ws_a, alice)
+        history_node = await _seed_claim_history(conn, ws_a, alice)
     # Sanity: the real member sees rows in every table under the same context.
     for table in TENANT_TABLES:
         assert await _raw_app_tx_count(table, ws_a, alice) > 0, table
@@ -268,6 +291,7 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
             {"ws": ws_a, "u": mallory},
         ),
         (_INSERT_DOWNGRADE, {"ws": ws_a, "d": uuid.uuid4(), "u": mallory}),
+        (_INSERT_HISTORY, {"ws": ws_a, "n": history_node, "u": mallory}),
     ]
     for sql, params in blocked_inserts:
         with pytest.raises(DBAPIError, match="row-level security"):

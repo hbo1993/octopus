@@ -420,6 +420,7 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
         "distribution",
         "updated_at",
         "version",
+        "claim",
     }
     assert set(first["type"]) == {"id", "key", "label"}
 

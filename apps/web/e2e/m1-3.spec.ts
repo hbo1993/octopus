@@ -312,7 +312,7 @@ test("M1.3: duplicate warning, Internal Only, archive cascade, delete preview, t
 
   // Table view: selecting type Project adds its property columns; a missing value reads Unknown.
   await page.goto(`/w/${workspaceId}/entities`)
-  await page.getByRole("combobox", { name: "Type" }).click()
+  await page.getByRole("combobox", { name: "Type", exact: true }).click()
   await page.getByRole("option", { name: "Project", exact: true }).click()
   const table = page.getByRole("table", { name: "Entities of type Project" })
   await expect(table.getByRole("columnheader", { name: "Budget available until" })).toBeVisible()

@@ -25,6 +25,9 @@ import { INTERNAL_ONLY_EXPLANATION, InternalOnlyTag } from "@/components/Interna
 import { TypeIcon } from "@/components/TypeIcon"
 import { formatDateTime } from "@/lib/format"
 import { useMembers } from "@/features/admin/api"
+import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimMarks } from "@/features/claims/ClaimMarks"
+import { useDisclosure } from "@/features/claims/useDisclosure"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
@@ -106,6 +109,7 @@ function EntityView({
   const [deleting, setDeleting] = useState(false)
   const nameId = useId()
   const nameErrorId = useId()
+  const claimDetail = useDisclosure()
   const reload = () => {
     update.reset()
     refetch()
@@ -238,6 +242,8 @@ function EntityView({
             {status ? <Badge variant="outline">{status.label}</Badge> : null}
             {archived ? <Badge variant="outline">Archived</Badge> : null}
             {node.distribution === "internal_only" ? <InternalOnlyTag /> : null}
+            <ClaimMarks claim={node.claim} density="compact" distribution={false} />
+            <ClaimDetailToggle label={node.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
           {node.aliases.length > 0 ? (
@@ -273,6 +279,18 @@ function EntityView({
           </div>
         ) : null}
       </header>
+
+      {claimDetail.open ? (
+        <ClaimDetail
+          id={claimDetail.id}
+          workspaceId={workspaceId}
+          claimRef={{ kind: "node", id: node.id }}
+          claim={node.claim}
+          ownerVersion={node.version}
+          label={node.display_name}
+          canEdit={canEdit}
+        />
+      ) : null}
 
       {archived ? (
         <Alert>
@@ -408,7 +426,15 @@ function EntityView({
       ) : (
         <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
           {defs.map((def) => (
-            <ReadRow key={def.id} def={def} value={node.properties[def.key]} members={membersQuery.data} />
+            <ReadRow
+              key={def.id}
+              def={def}
+              value={node.properties[def.key]}
+              members={membersQuery.data}
+              workspaceId={workspaceId}
+              nodeVersion={node.version}
+              canEdit={canEdit}
+            />
           ))}
         </div>
       )}
@@ -491,8 +517,27 @@ function sameList(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((x, i) => x === b[i])
 }
 
-function ReadRow({ def, value, members }: { def: PropertyDef; value: Node["properties"][string] | undefined; members?: readonly Member[] }) {
+/**
+ * One property, read-only. A value's claim marks and `[i]` detail sit beside it; an Unknown value has no row, so it
+ * has no claim (and no `[i]`). Property-value claim changes send the node's version as If-Match.
+ */
+function ReadRow({
+  def,
+  value,
+  members,
+  workspaceId,
+  nodeVersion,
+  canEdit,
+}: {
+  def: PropertyDef
+  value: Node["properties"][string] | undefined
+  members?: readonly Member[]
+  workspaceId: string
+  nodeVersion: number
+  canEdit: boolean
+}) {
   const labelId = useId()
+  const detail = useDisclosure()
   return (
     <div role="group" aria-labelledby={labelId} className="grid gap-1 px-4 py-3 sm:grid-cols-[12rem_1fr] sm:gap-4">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -503,9 +548,30 @@ function ReadRow({ def, value, members }: { def: PropertyDef; value: Node["prope
         {def.is_personal_data ? <Badge variant="outline">Personal data</Badge> : null}
       </div>
       <div className="flex min-w-0 flex-col gap-0.5 text-sm">
-        <PropertyValueView def={def} value={value} members={members} />
+        <div className="flex flex-wrap items-center gap-2">
+          <PropertyValueView def={def} value={value} members={members} />
+          {value ? (
+            <>
+              <ClaimMarks claim={value.claim} density="compact" />
+              <ClaimDetailToggle label={def.label} expanded={detail.open} controls={detail.id} onToggle={detail.toggle} />
+            </>
+          ) : null}
+        </div>
         {def.is_temporal && value?.validity ? <ValidityText validity={value.validity} /> : null}
       </div>
+      {value && detail.open ? (
+        <div className="sm:col-span-2">
+          <ClaimDetail
+            id={detail.id}
+            workspaceId={workspaceId}
+            claimRef={{ kind: "property_value", id: value.id }}
+            claim={value.claim}
+            ownerVersion={nodeVersion}
+            label={def.label}
+            canEdit={canEdit}
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

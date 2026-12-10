@@ -38,6 +38,15 @@ export type NodePage = Schemas["NodePage"]
 export type NodeCreate = Schemas["CreateNodeIn"]
 export type NodeUpdate = Schemas["UpdateNodeIn"]
 export type PropertyValue = Schemas["PropertyValueOut"]
+export type Claim = Schemas["ClaimOut"]
+export type ClaimUpdate = Schemas["UpdateClaimIn"]
+export type ClaimChange = Schemas["ClaimChangeOut"]
+export type ClaimKind = "node" | "relationship" | "property_value"
+/** Addresses one claim of any kind (the server's `ClaimRef`). */
+export interface ClaimRef {
+  kind: ClaimKind
+  id: string
+}
 export type DuplicateCandidate = Schemas["DuplicateCandidate"]
 /** Canonical property write: a value, an explicit Empty, or an explicit None ("not applicable"). Unknown is the absence of a value. */
 export type PropertyInput = Schemas["ValueInput"] | Schemas["EmptyInput"] | Schemas["NoneInput"]

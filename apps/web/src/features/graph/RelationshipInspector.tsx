@@ -5,6 +5,9 @@ import { useEffect, useId, useRef, useState } from "react"
 import { errorMessage, isApiError } from "@/api/problem"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
+import { ClaimMarks } from "@/features/claims/ClaimMarks"
+import { useDisclosure } from "@/features/claims/useDisclosure"
 import { useNodeTypes } from "@/features/ontology/api"
 import { DeleteRelationshipDialog } from "@/features/relationships/DeleteRelationshipDialog"
 import { EditRelationshipDialog } from "@/features/relationships/EditRelationshipDialog"
@@ -30,6 +33,7 @@ function asSourceRow(rel: Relationship, types: readonly NodeTypeRef[] | undefine
     validity: rel.validity,
     context: rel.context,
     possible_duplicate_ids: rel.possible_duplicate_ids,
+    claim: rel.claim,
     direction: rel.type.is_symmetric ? "symmetric" : "outgoing",
     label: rel.label_from_source,
     relationship_type: { id: rel.type.id, key: rel.type.key },
@@ -72,6 +76,7 @@ export function RelationshipInspector({
   const [dialog, setDialog] = useState<"edit" | "end" | "delete" | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const titleId = useId()
+  const claimDetail = useDisclosure()
   useEffect(() => {
     heading.current?.focus()
   }, [focusToken])
@@ -130,7 +135,20 @@ export function RelationshipInspector({
             <Badge variant="secondary">{rel.type.label}</Badge>
             {rel.type.is_symmetric ? <Badge variant="outline">Symmetric</Badge> : null}
             {rel.possible_duplicate_ids.length > 0 ? <Badge variant="outline">Possible duplicate</Badge> : null}
+            <ClaimMarks claim={rel.claim} density="compact" />
+            <ClaimDetailToggle label={title} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
           </div>
+          {claimDetail.open ? (
+            <ClaimDetail
+              id={claimDetail.id}
+              workspaceId={workspaceId}
+              claimRef={{ kind: "relationship", id: rel.id }}
+              claim={rel.claim}
+              ownerVersion={rel.version}
+              label={title}
+              canEdit={canEdit}
+            />
+          ) : null}
           <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-muted-foreground">From</dt>
             <dd>
