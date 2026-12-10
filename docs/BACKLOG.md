@@ -77,3 +77,11 @@ This is the single list of deferred functionality, known bugs, UX improvements a
   - the OpenAPI `truncated` description still says "well-connected entity";
   - the path panel and inspector open together crowd laptop screens.
 - **Claims (product):** reconfirming a disputed claim should be refused with `claim_disputed`. This was ruled; not yet built.
+
+## History (M1.6 Task 4)
+
+- The new value of a claim dimension change isn't stored. The UI works it out from the next newer entry, and shows "?" when there isn't one.
+- An open history list may not refresh after a relationship edit made from the relationship screens.
+- Value rows archived for reasons other than a user clearing them show as "cleared".
+- The 200-row history limit is applied before value and history rows are merged.
+- The graph relationship inspector has no history panel.
