@@ -444,6 +444,41 @@
         "title": "ClaimChangeOut",
         "type": "object"
       },
+      "ClaimHistory": {
+        "properties": {
+          "items": {
+            "description": "Newest first, at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Display names of the nodes named by `prior.context_node_id` that still exist.",
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Names",
+            "type": "object"
+          },
+          "truncated": {
+            "description": "True when more than 200 entries exist.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "names"
+        ],
+        "title": "ClaimHistory",
+        "type": "object"
+      },
       "ClaimIn": {
         "additionalProperties": false,
         "description": "The claim dimensions a user may state when creating a node or relationship. ``origin``\nis never an input (the server sets it); lifecycle and distribution have their own paths.",
@@ -1741,6 +1776,119 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HistoryEntry": {
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "The member who made the change."
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "change": {
+            "enum": [
+              "superseded",
+              "corrected",
+              "cleared",
+              "ended",
+              "dimension_change"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "field_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Field Keys",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "prior": {
+            "additionalProperties": true,
+            "description": "The previous values of the changed fields: `display_name` (node), `validity` and/or `context_node_id` (relationship), `state`/`value`/`validity` (a superseded or cleared property value), or the changed claim dimensions.",
+            "title": "Prior",
+            "type": "object"
+          },
+          "successor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The property value that replaced this one (superseded values only).",
+            "title": "Successor Id"
+          },
+          "target": {
+            "$ref": "#/components/schemas/HistoryTarget"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "target",
+          "change",
+          "field_keys",
+          "prior",
+          "successor_id",
+          "note"
+        ],
+        "title": "HistoryEntry",
+        "type": "object"
+      },
+      "HistoryTarget": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship",
+              "property_value"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "property_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The property's key when the target is a property value; null otherwise.",
+            "title": "Property Key"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "property_key"
+        ],
+        "title": "HistoryTarget",
         "type": "object"
       },
       "MeOut": {
@@ -6339,6 +6487,60 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/history": {
+      "get": {
+        "description": "What the node and its property values said before (renames, superseded and cleared\nvalues, claim dimension changes), newest first, at most 200.",
+        "operationId": "get_node_history_api_v1_workspaces__workspace_id__nodes__node_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Node History",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/impact": {
       "get": {
         "description": "Delete/archive preview: incident relationships, counts and the confirmation fingerprint.",
@@ -7214,6 +7416,60 @@
           }
         },
         "summary": "List Relationship Evidence",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/history": {
+      "get": {
+        "description": "The relationship's corrections, supersedes, end and claim dimension changes, newest\nfirst, at most 200.",
+        "operationId": "get_relationship_history_api_v1_workspaces__workspace_id__relationships__relationship_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Relationship History",
         "tags": [
           "graph"
         ]

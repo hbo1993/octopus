@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
 import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
+import { ClaimHistorySection } from "@/features/claims/HistoryList"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { formatDateValue } from "@/features/entities/dates"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
@@ -339,6 +340,7 @@ export function RelationshipsSection({
                             label={`${r.label} ${r.other.display_name}`}
                             canAttach={editable}
                           />
+                          <ClaimHistorySection workspaceId={workspaceId} owner={{ kind: "relationship", id: r.id }} currentClaims={{ [r.id]: r.claim }} />
                         </ClaimDetail>
                       </div>
                     ) : null}

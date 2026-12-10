@@ -29,6 +29,7 @@ import { useMembers } from "@/features/admin/api"
 import { useEvidence } from "@/features/claims/api"
 import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
 import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
+import { ClaimHistorySection } from "@/features/claims/HistoryList"
 import { EvidenceList } from "@/features/claims/EvidenceList"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useDisclosure } from "@/features/claims/useDisclosure"
@@ -301,6 +302,12 @@ function EntityView({
             claim={node.claim}
             label={node.display_name}
             canAttach={canEdit && !archived}
+          />
+          <ClaimHistorySection
+            workspaceId={workspaceId}
+            owner={{ kind: "node", id: node.id }}
+            propertyDefs={defs}
+            currentClaims={Object.fromEntries([[node.id, node.claim], ...Object.values(node.properties).map((pv) => [pv.id, pv.claim] as const)])}
           />
         </ClaimDetail>
       ) : null}

@@ -503,6 +503,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Node History
+         * @description What the node and its property values said before (renames, superseded and cleared
+         *     values, claim dimension changes), newest first, at most 200.
+         */
+        get: operations["get_node_history_api_v1_workspaces__workspace_id__nodes__node_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/impact": {
         parameters: {
             query?: never;
@@ -737,6 +758,27 @@ export interface paths {
          * @description The relationship's evidence, newest first, at most 200.
          */
         get: operations["list_relationship_evidence_api_v1_workspaces__workspace_id__relationships__relationship_id__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Relationship History
+         * @description The relationship's corrections, supersedes, end and claim dimension changes, newest
+         *     first, at most 200.
+         */
+        get: operations["get_relationship_history_api_v1_workspaces__workspace_id__relationships__relationship_id__history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -994,6 +1036,26 @@ export interface components {
              * @description The new version of the claim's owner (the node for node and property-value claims, the relationship for relationship claims): the next `If-Match`.
              */
             owner_version: number;
+        };
+        /** ClaimHistory */
+        ClaimHistory: {
+            /**
+             * Items
+             * @description Newest first, at most 200.
+             */
+            items: components["schemas"]["HistoryEntry"][];
+            /**
+             * Names
+             * @description Display names of the nodes named by `prior.context_node_id` that still exist.
+             */
+            names: {
+                [key: string]: string;
+            };
+            /**
+             * Truncated
+             * @description True when more than 200 entries exist.
+             */
+            truncated: boolean;
         };
         /**
          * ClaimIn
@@ -1568,6 +1630,56 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HistoryEntry */
+        HistoryEntry: {
+            /** @description The member who made the change. */
+            actor: components["schemas"]["UserRef"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "superseded" | "corrected" | "cleared" | "ended" | "dimension_change";
+            /** Field Keys */
+            field_keys: string[];
+            /** Note */
+            note: string | null;
+            /**
+             * Prior
+             * @description The previous values of the changed fields: `display_name` (node), `validity` and/or `context_node_id` (relationship), `state`/`value`/`validity` (a superseded or cleared property value), or the changed claim dimensions.
+             */
+            prior: {
+                [key: string]: unknown;
+            };
+            /**
+             * Successor Id
+             * @description The property value that replaced this one (superseded values only).
+             */
+            successor_id: string | null;
+            target: components["schemas"]["HistoryTarget"];
+        };
+        /** HistoryTarget */
+        HistoryTarget: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship" | "property_value";
+            /**
+             * Property Key
+             * @description The property's key when the target is a property value; null otherwise.
+             */
+            property_key: string | null;
         };
         /** MeOut */
         MeOut: {
@@ -3632,6 +3744,38 @@ export interface operations {
             };
         };
     };
+    get_node_history_api_v1_workspaces__workspace_id__nodes__node_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_node_impact_api_v1_workspaces__workspace_id__nodes__node_id__impact_get: {
         parameters: {
             query?: never;
@@ -4126,6 +4270,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvidenceList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_relationship_history_api_v1_workspaces__workspace_id__relationships__relationship_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimHistory"];
                 };
             };
             /** @description Validation Error */

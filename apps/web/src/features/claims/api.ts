@@ -94,6 +94,31 @@ export function useEvidence(workspaceId: string, owner: EvidenceOwner, { enabled
   })
 }
 
+/** Under the entity keys, so every node, relationship and claim change refetches an open history. */
+export const historyKeys = {
+  owner: (workspaceId: string, owner: EvidenceOwner) => [...entityKeys.all(workspaceId), "history", owner.kind, owner.id] as const,
+}
+
+/** The supersede history of a node (with its property values') or of a relationship; readable by every member. */
+export function useHistory(workspaceId: string, owner: EvidenceOwner, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    enabled,
+    queryKey: historyKeys.owner(workspaceId, owner),
+    queryFn: () =>
+      owner.kind === "node"
+        ? unwrap(
+            api.GET("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/history", {
+              params: { path: { workspace_id: workspaceId, node_id: owner.id } },
+            }),
+          )
+        : unwrap(
+            api.GET("/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/history", {
+              params: { path: { workspace_id: workspaceId, relationship_id: owner.id } },
+            }),
+          ),
+  })
+}
+
 /**
  * `graph.attach_evidence`: one new evidence item on a claim. It does not change the owner's version, but every view
  * showing a claim's evidence count or an evidence list (and the delete preview) refetches.

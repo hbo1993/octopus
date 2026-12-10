@@ -42,9 +42,11 @@ from octopus.modules.graph.commands import (
     handle_update_relationship,
 )
 from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence, list_evidence
+from octopus.modules.graph.history import claim_history
 from octopus.modules.graph.schemas import (
     AttachEvidenceIn,
     ClaimChangeOut,
+    ClaimHistory,
     ClaimKind,
     ClaimType,
     CreateNodeIn,
@@ -368,6 +370,20 @@ async def list_node_evidence(node_id: UUID, ctx: Member) -> EvidenceList:
 async def list_relationship_evidence(relationship_id: UUID, ctx: Member) -> EvidenceList:
     """The relationship's evidence, newest first, at most 200."""
     return await list_evidence(ctx, ClaimRef(kind="relationship", id=relationship_id))
+
+
+@router.get("/nodes/{node_id}/history")
+async def get_node_history(node_id: UUID, ctx: Member) -> ClaimHistory:
+    """What the node and its property values said before (renames, superseded and cleared
+    values, claim dimension changes), newest first, at most 200."""
+    return await claim_history(ctx, ClaimRef(kind="node", id=node_id))
+
+
+@router.get("/relationships/{relationship_id}/history")
+async def get_relationship_history(relationship_id: UUID, ctx: Member) -> ClaimHistory:
+    """The relationship's corrections, supersedes, end and claim dimension changes, newest
+    first, at most 200."""
+    return await claim_history(ctx, ClaimRef(kind="relationship", id=relationship_id))
 
 
 @router.get("/nodes/{node_id}/relationships")

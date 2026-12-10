@@ -379,6 +379,41 @@ class EvidenceSummary(BaseModel):
     target: EvidenceTarget
 
 
+class HistoryTarget(BaseModel):
+    kind: ClaimKind
+    id: UUID
+    property_key: str | None = Field(
+        description="The property's key when the target is a property value; null otherwise."
+    )
+
+
+class HistoryEntry(BaseModel):
+    at: datetime
+    actor: UserRef = Field(description="The member who made the change.")
+    target: HistoryTarget
+    change: HistoryChange
+    field_keys: list[str]
+    prior: dict[str, Any] = Field(
+        description=(
+            "The previous values of the changed fields: `display_name` (node), `validity` "
+            "and/or `context_node_id` (relationship), `state`/`value`/`validity` (a superseded "
+            "or cleared property value), or the changed claim dimensions."
+        )
+    )
+    successor_id: UUID | None = Field(
+        description="The property value that replaced this one (superseded values only)."
+    )
+    note: str | None
+
+
+class ClaimHistory(BaseModel):
+    items: list[HistoryEntry] = Field(description="Newest first, at most 200.")
+    truncated: bool = Field(description="True when more than 200 entries exist.")
+    names: dict[UUID, str] = Field(
+        description="Display names of the nodes named by `prior.context_node_id` that still exist."
+    )
+
+
 class ClaimChangeOut(BaseModel):
     claim: ClaimOut
     owner_version: int = Field(

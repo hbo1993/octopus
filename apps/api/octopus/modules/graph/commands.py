@@ -73,13 +73,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
-from octopus.modules.graph.claims import check_claim_type
+from octopus.modules.graph.claims import check_claim_type, record_history
 from octopus.modules.graph.classification import (
     check_no_downgrade,
     floor_distribution,
     max_distribution,
 )
-from octopus.modules.graph.evidence import node_evidence
+from octopus.modules.graph.evidence import evidence_counts, node_evidence
+from octopus.modules.graph.history import change_kind, validity_json
 from octopus.modules.graph.queries import (
     context_uses,
     fetch_node,
@@ -101,6 +102,7 @@ from octopus.modules.graph.schemas import (
     MAX_PARTICIPANTS,
     Aliases,
     ClaimIn,
+    ClaimRef,
     DeletedNodeOut,
     DeletedRelationshipOut,
     DisplayName,
@@ -825,6 +827,31 @@ async def _set_lifecycle(
     )
 
 
+async def _record_change(
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    ref: ClaimRef,
+    *,
+    prior: dict[str, Any],
+    field_keys: list[str],
+    target_version: int,
+    validity: ValidityCols | None = None,
+) -> None:
+    """One ``superseded`` / ``corrected`` history row for an in-place edit (``graph.history``)."""
+    ws = _ws(ctx)
+    has_evidence = bool((await evidence_counts(session, ws, [ref])).get(ref))
+    await record_history(
+        session,
+        ws,
+        ctx.user_id,
+        ref,
+        change=change_kind(has_evidence=has_evidence, validity=validity),
+        prior=prior,
+        field_keys=field_keys,
+        target_version=target_version,
+    )
+
+
 async def handle_update_node(
     session: AsyncSession, ctx: WorkspaceContext, cmd: UpdateNode
 ) -> CommandResult:
@@ -936,6 +963,15 @@ async def handle_update_node(
             "id": cmd.node_id,
         },
     )
+    if renamed:
+        await _record_change(
+            session,
+            ctx,
+            ClaimRef(kind="node", id=cmd.node_id),
+            prior={"display_name": node["display_name"]},
+            field_keys=["display_name"],
+            target_version=node["version"],
+        )
     return CommandResult(
         value=await fetch_node(session, ws, cmd.node_id),
         target_ids=[cmd.node_id],
@@ -1395,6 +1431,20 @@ async def handle_update_relationship(
         exclude=cmd.relationship_id,
         context_is_new=context != current.context_node_id,
     )
+    prior: dict[str, Any] = {}
+    if "validity" in changed:
+        prior["validity"] = validity_json(row)
+    if "context_node_id" in changed:
+        prior["context_node_id"] = current.context_node_id
+    await _record_change(
+        session,
+        ctx,
+        ClaimRef(kind="relationship", id=cmd.relationship_id),
+        prior=prior,
+        field_keys=changed,
+        target_version=row["version"],
+        validity=current.validity,
+    )
     await session.execute(
         text(
             "UPDATE relationship SET context_node_id = :ctx, valid_from = :valid_from, "
@@ -1460,9 +1510,8 @@ async def handle_end_relationship(
         (
             await session.execute(
                 text(
-                    "SELECT id, lifecycle, version, valid_from, valid_from_status, "
-                    "valid_to_status FROM relationship "
-                    "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                    f"SELECT id, lifecycle, version, {VALIDITY_COLUMNS_SQL} "  # noqa: S608
+                    "FROM relationship WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": cmd.relationship_id},
             )
@@ -1488,6 +1537,16 @@ async def handle_end_relationship(
             code="range_order",
             errors=[{"loc": ["body", "valid_to"], "code": "range_order", "msg": RANGE_ORDER_MSG}],
         )
+    await record_history(
+        session,
+        ws,
+        ctx.user_id,
+        ClaimRef(kind="relationship", id=cmd.relationship_id),
+        change="ended",
+        prior={"validity": validity_json(row)},
+        field_keys=["valid_to"],
+        target_version=row["version"],
+    )
     await session.execute(
         text(
             "UPDATE relationship SET valid_to = :end, valid_to_precision = :precision, "

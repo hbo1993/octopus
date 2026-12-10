@@ -512,7 +512,7 @@
 - Produces routes `GET …/nodes/{id}/history` and `GET …/relationships/{id}/history` → `ClaimHistory`.
 - Produces in web: `HistoryList({history, propertyDefs?})` and `useHistory(owner)`. An entity-page **History** section loads on demand ("Show history"); the relationship `ClaimDetail` gets a "History" disclosure.
 
-- [ ] **Step 1: Write the failing API tests** in `test_claim_history.py`:
+- [x] **Step 1: Write the failing API tests** in `test_claim_history.py`:
   - `test_relationship_edit_with_validity_is_superseded`:
     - a relationship with `from: Mar 2026`, edited to `from: Apr 2026`, gives one entry with `change == "superseded"`, `field_keys == ["validity"]` and `prior.validity.from == {"date": "2026-03-01", "precision": "month"}`;
     - the actor is the editor;
@@ -531,11 +531,11 @@
   - `test_history_routes_hide_foreign_ids` (Review Focus 4): workspace B's node or relationship from A gives 404, the same as `uuid4()`.
   - `test_history_cascades_on_delete`: after `graph.delete_relationship`, no `claim_history` row references it (owner-role count = 0).
   - `test_no_history_for_noop_edit`: `PATCH` relationship with the same validity writes no entry.
-- [ ] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_claim_history.py tests/test_relationship_edit_delete.py tests/test_relationship_time.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_claim_history.py tests/test_relationship_edit_delete.py tests/test_relationship_time.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - In `handle_update_node` (display-name change), `handle_update_relationship` and `handle_end_relationship`, call `record_history` with the prior values from the already-locked row and `change_kind` (or `"ended"`).
   - `claim_history()` unions the `claim_history` rows (node, its values, or the relationship) with the node's `superseded` and `archived` value rows, then resolves `names` in one query.
-- [ ] **Step 4: Write the failing vitest cases** in `HistoryList.test.tsx`:
+- [x] **Step 4: Write the failing vitest cases** in `HistoryList.test.tsx`:
   - `superseded` reads "Superseded by <name> · <date>" with "Before: Mar 2026 → open" (rendered by `ValidityText`);
   - `corrected` reads "Corrected …";
   - `ended` reads "Ended …";
@@ -545,9 +545,9 @@
   - `truncated` shows "Showing the latest 200 changes.";
   - the empty state reads "No changes recorded yet.";
   - all text is rendered as text.
-- [ ] **Step 5: Implement the UI:** the `HistoryList` and the entity-page "History" section (a button "Show history" with `aria-expanded`, then the list), plus the relationship `ClaimDetail` "History" disclosure.
-- [ ] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/claims src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 7: Commit** `feat(graph): supersede history for nodes, relationships and property values`.
+- [x] **Step 5: Implement the UI:** the `HistoryList` and the entity-page "History" section (a button "Show history" with `aria-expanded`, then the list), plus the relationship `ClaimDetail` "History" disclosure.
+- [x] **Step 6: Run** the full API suite, `make lint typecheck`, `make openapi && pnpm --dir apps/web gen:api`, and `pnpm --dir apps/web test src/features/claims src/features/entities && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 7: Commit** `feat(graph): supersede history for nodes, relationships and property values`.
 
 ### Task 5: M1.6 e2e, docs, ROADMAP status and ticks
 

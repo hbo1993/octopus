@@ -52,6 +52,8 @@ export type EvidenceList = Schemas["EvidenceList"]
 export type EvidenceAttach = Schemas["AttachEvidenceIn"]
 export type EvidenceSummary = Schemas["EvidenceSummary"]
 export type EvidenceTarget = Schemas["EvidenceTarget"]
+export type ClaimHistory = Schemas["ClaimHistory"]
+export type HistoryEntry = Schemas["HistoryEntry"]
 export type SourceType = Evidence["source_type"]
 /** The owner whose evidence list is read: a node (with its property values') or a relationship. */
 export interface EvidenceOwner {
