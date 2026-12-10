@@ -196,7 +196,7 @@ Every data region uses `<QueryBoundary>` with five explicit slots:
 | `0` / `+` / `-` | Fit / zoom in / zoom out |
 | `Esc` | Clear selection, then leave the canvas |
 
-The **accessible list alternative** (`⌥L`, always available) is a DOM tree of the current view: focused node → relationship labels → neighbor nodes. It uses the same selection model and is the recommended screen-reader path. It is not a degraded copy.
+The **accessible list alternative** (`⌥L`, always available) is a DOM tree of the current view: focused node → relationship labels → neighbor nodes. It uses the same selection model and is the recommended screen-reader path. It is not a degraded copy. *M1.5 as built:* each relationship row has a "details" button ("Relationship details: <node> <label> <other>") that opens the relationship panel; this is the accepted keyboard path to relationship details in M1.5 (Enter on an active canvas edge follows it). A canvas key that opens the relationship panel is deferred to M1.12 (accessibility pass).
 
 #### CP3 baseline notes (M1.0)
 The first implementation (Cytoscape.js behind `GraphCanvas`) deviates from the target above as follows:

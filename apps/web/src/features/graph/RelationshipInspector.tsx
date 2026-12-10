@@ -12,6 +12,8 @@ import { EndRelationshipDialog } from "@/features/relationships/EndRelationshipD
 import { useRelationship, type NodeRelationship, type Relationship } from "@/features/relationships/api"
 import { ValidityText } from "@/features/relationships/ValidityText"
 
+import { closeOnEscape } from "./panelKeys"
+
 type NodeTypeRef = { id: string; key: string; label: string; color?: string | null }
 
 /**
@@ -47,6 +49,7 @@ function asSourceRow(rel: Relationship, types: readonly NodeTypeRef[] | undefine
 export function RelationshipInspector({
   workspaceId,
   relationshipId,
+  focusToken,
   canEdit,
   onClose,
   onSelectNode,
@@ -55,11 +58,13 @@ export function RelationshipInspector({
 }: {
   workspaceId: string
   relationshipId: string
+  /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
+  focusToken: number
   canEdit: boolean
   onClose: () => void
   onSelectNode: (id: string) => void
-  /** After a successful End or Delete (the graph refetches through the dialogs' invalidation). */
-  onEnded?: () => void
+  /** After a successful End (with the chosen end) or Delete; the graph refetches through the dialogs' invalidation. */
+  onEnded?: (validTo: { date: string; precision: string }) => void
   onDeleted?: () => void
 }) {
   const query = useRelationship(workspaceId, relationshipId)
@@ -69,16 +74,24 @@ export function RelationshipInspector({
   const titleId = useId()
   useEffect(() => {
     heading.current?.focus()
-  }, [relationshipId])
+  }, [focusToken])
 
   const rel = query.data
   const missing = isApiError(query.error, "not_found")
   const title = rel ? `${rel.source.display_name} ${rel.label_from_source} ${rel.target.display_name}` : missing ? "Relationship not found" : "Relationship"
   const row = rel ? asSourceRow(rel, nodeTypes.data) : null
   const subject = rel ? { id: rel.source.id, display_name: rel.source.display_name } : null
+  // A known end (even today or later) means End is done: the server would refuse a second one.
+  const canEnd = rel ? !("date" in rel.validity.to) : false
+  // When End disappears (a same-day end refreshed the panel), keep focus in the panel rather than on the page.
+  const hadEnd = useRef(false)
+  useEffect(() => {
+    if (hadEnd.current && !canEnd && (document.activeElement === document.body || document.activeElement === null)) heading.current?.focus()
+    hadEnd.current = canEnd
+  }, [canEnd])
 
   return (
-    <aside aria-labelledby={titleId} aria-busy={query.isPending || undefined} className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4">
+    <aside aria-labelledby={titleId} onKeyDown={(e) => closeOnEscape(e, onClose)} aria-busy={query.isPending || undefined} className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="eyebrow text-fg-faint">Relationship</span>
@@ -154,7 +167,7 @@ export function RelationshipInspector({
                 <Button size="sm" variant="outline" onClick={() => setDialog("edit")}>
                   <Pencil aria-hidden /> Edit
                 </Button>
-                {!rel.ended ? (
+                {canEnd ? (
                   <Button size="sm" variant="outline" onClick={() => setDialog("end")}>
                     <Square aria-hidden /> End relationship
                   </Button>

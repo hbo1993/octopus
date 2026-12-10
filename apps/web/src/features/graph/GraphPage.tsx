@@ -11,6 +11,8 @@ import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { ConnectDialog, type ConnectEndpoint } from "@/features/relationships/ConnectDialog"
 import { relationshipChoices } from "@/features/relationships/relationshipChoices"
 import type { Relationship } from "@/features/relationships/api"
+import { periodEnd, todayIso } from "@/features/relationships/validity"
+import { formatDateValue } from "@/features/entities/dates"
 import { TypeChip } from "@/features/relationships/TypeChip"
 import { useWorkspace } from "@/features/workspaces/api"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
@@ -124,8 +126,16 @@ const VIEWER_CONNECT_REASON = "Viewers can't add relationships"
 const ENDED_COPY = "Relationship ended. The graph shows current relationships only."
 const DELETED_COPY = "Relationship deleted."
 
-/** What the side panel shows: an entity or a relationship (one at a time). */
-type Inspecting = { kind: "node" | "relationship"; id: string } | null
+/** Same-day (or future) end: the server still shows it today ("ended" = a known end before today, UTC). */
+function endsLaterCopy(validTo: { date: string; precision: string }) {
+  return `Relationship ends on ${formatDateValue(periodEnd(validTo.date, validTo.precision), "day")}. It stays on the graph until that day has passed.`
+}
+
+/**
+ * What the side panel shows: an entity or a relationship (one at a time). `focusToken` changes only when the user
+ * explicitly opens a panel; the panel moves focus to its heading then, never when it merely follows the selection.
+ */
+type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
 function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string] }) {
   const go = useGraphNavigate(workspaceId)
@@ -210,7 +220,22 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const [listOpen, setListOpen] = useState(false)
   const [connectMode, setConnectMode] = useState(false)
   const [connecting, setConnecting] = useState<{ from: ConnectEndpoint; to?: ConnectEndpoint } | null>(null)
-  const [message, setMessage] = useState("")
+  const [message, setMessageState] = useState("")
+  const announceTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(announceTimer.current), [])
+  /** True while a re-announcement is pending: the live region is empty for a moment. */
+  const [blank, setBlank] = useState(false)
+  const setMessage = (text: string) => {
+    window.clearTimeout(announceTimer.current)
+    setBlank(false)
+    setMessageState(text)
+  }
+  /** Clear, then set: the same sentence is announced again (e.g. Tab out and back in). */
+  const announce = (text: string) => {
+    setMessage(text)
+    setBlank(true)
+    announceTimer.current = window.setTimeout(() => setBlank(false), 50)
+  }
   const [expandTarget, setExpandTarget] = useState<string | null>(null)
   /** Which async result the live region announces when no explicit message is set. */
   const [liveSource, setLiveSource] = useState<"expand" | "collapse" | "path" | null>(path ? "path" : null)
@@ -262,10 +287,26 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     if (canvasRefocus) returnToCanvas()
   }, [canvasRefocus])
 
-  const closeInspector = (announce?: string) => {
+  const closeInspector = (outcome?: string) => {
     setInspecting(null)
-    if (announce) setMessage(announce)
+    if (outcome) setMessage(outcome)
     setCanvasRefocus((n) => n + 1)
+  }
+
+  const focusTokens = useRef(0)
+  /** An explicit open (click, Enter, Details): the panel takes focus. */
+  const openInspector = (kind: "node" | "relationship", id: string) => setInspecting({ kind, id, focusToken: ++focusTokens.current })
+
+  const onEnded = (validTo: { date: string; precision: string }) => {
+    // Still current today: keep the panel open (it refreshes through the dialog's invalidation) and say so.
+    if (periodEnd(validTo.date, validTo.precision) >= todayIso()) setMessage(endsLaterCopy(validTo))
+    else closeInspector(ENDED_COPY)
+  }
+
+  const edgeSentence = (id: string) => {
+    const edge = view.edges.get(id)
+    if (!edge) return ""
+    return `${nodeName(edge.source_id)} ${edge.label} ${nodeName(edge.target_id)}, relationship`
   }
 
   const select = (ids: string[]) => {
@@ -273,7 +314,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     if (ids.length === 1 && view.edges.has(ids[0]) && !view.nodes.has(ids[0])) {
       setSelection(ids)
       setActiveEdgeId(ids[0])
-      setInspecting({ kind: "relationship", id: ids[0] })
+      openInspector("relationship", ids[0])
       return
     }
     setSelection(ids)
@@ -282,7 +323,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     if (last) {
       setActiveNodeId(last)
       setMessage(describeNode(view, last, true))
-      if (inspecting) setInspecting({ kind: "node", id: last })
+      // An open node panel follows the selection without taking focus; a relationship panel stays as it is.
+      if (inspecting?.kind === "node" && inspecting.id !== last) setInspecting({ ...inspecting, id: last })
     } else if (ids.length === 0) {
       setMessage("Selection cleared")
     }
@@ -394,7 +436,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           if (edge) select([edge.source_id === activeNodeId ? edge.target_id : edge.source_id])
           return
         }
-        setInspecting({ kind: "node", id: activeNodeId })
+        openInspector("node", activeNodeId)
         return
       }
       case "nextEdge":
@@ -675,15 +717,16 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
             interaction={{ connect: canEdit, dragPin: true, connectMode: canEdit && connectMode, canConnect }}
             on={{
               select,
-              activate: (id) => setInspecting({ kind: view.nodes.has(id) ? "node" : "relationship", id }),
+              activate: (id) => openInspector(view.nodes.has(id) ? "node" : "relationship", id),
               connectRequest: (s, t) => openConnect(s, t),
               positionsChanged: (delta) => setPositions((prev) => ({ ...prev, ...delta })),
               expandRequest: expand,
               keyCommand: onKeyCommand,
               // Tab into the canvas: say where the user is (one live region, so nothing is announced twice).
               focusIn: () => {
-                if (quietFocus.current || !view.nodes.has(activeNodeId)) return
-                setMessage(describeNode(view, activeNodeId, selection.includes(activeNodeId)))
+                if (quietFocus.current) return
+                if (activeEdgeId && view.edges.has(activeEdgeId)) announce(edgeSentence(activeEdgeId))
+                else if (view.nodes.has(activeNodeId)) announce(describeNode(view, activeNodeId, selection.includes(activeNodeId)))
               },
             }}
           />
@@ -710,14 +753,15 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
             key={inspecting.id}
             workspaceId={workspaceId}
             relationshipId={inspecting.id}
+            focusToken={inspecting.focusToken}
             canEdit={canEdit}
             onClose={() => closeInspector()}
             onSelectNode={(id) => {
               if (!view.nodes.has(id)) return
               select([id])
-              setInspecting({ kind: "node", id })
+              openInspector("node", id)
             }}
-            onEnded={() => closeInspector(ENDED_COPY)}
+            onEnded={onEnded}
             onDeleted={() => closeInspector(DELETED_COPY)}
           />
         ) : null}
@@ -726,10 +770,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
             workspaceId={workspaceId}
             view={view}
             nodeId={inspecting.id}
+            focusToken={inspecting.focusToken}
             isFocus={inspecting.id === focus}
             canEdit={canEdit}
             onClose={() => closeInspector()}
-            onSelect={(id) => select([id])}
+            onSelect={(id) => {
+              select([id])
+              openInspector("node", id)
+            }}
             onExpand={expand}
             onFocus={refocus}
             onConnect={(id) => openConnect(id)}
@@ -745,14 +793,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           onSelect={(id) => select([id])}
           onOpen={(id) => {
             select([id])
-            setInspecting({ kind: "node", id })
+            openInspector("node", id)
           }}
           onOpenRelationship={(id) => select([id])}
         />
       ) : null}
 
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="graph-live">
-        {live}
+        {blank ? "" : live}
       </div>
 
       {pathFrom && view.nodes.has(pathFrom) ? (

@@ -16,6 +16,7 @@ import { useNodeTypes } from "@/features/ontology/api"
 import { TypeChip } from "@/features/relationships/TypeChip"
 import { ValidityText } from "@/features/relationships/ValidityText"
 
+import { closeOnEscape } from "./panelKeys"
 import { groupByLabel, incidentEdges, type GraphView } from "./view"
 
 /** Node summary panel opened with Enter / double-click / "Details". */
@@ -23,6 +24,7 @@ export function GraphInspector({
   workspaceId,
   view,
   nodeId,
+  focusToken,
   isFocus,
   canEdit,
   onClose,
@@ -34,6 +36,8 @@ export function GraphInspector({
   workspaceId: string
   view: GraphView
   nodeId: string
+  /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
+  focusToken: number
   isFocus: boolean
   canEdit: boolean
   onClose: () => void
@@ -45,7 +49,7 @@ export function GraphInspector({
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
-  }, [nodeId])
+  }, [focusToken])
   // The record itself (properties, distribution, missing participants) through the entity page's query.
   const record = useNode(workspaceId, nodeId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
@@ -58,7 +62,7 @@ export function GraphInspector({
   const data = record.data
 
   return (
-    <aside aria-labelledby="graph-inspector-title" className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4">
+    <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="eyebrow text-fg-faint">Inspector</span>
@@ -199,3 +203,4 @@ function PropertyRow({ def, value, members }: { def: PropertyDef; value: Propert
     </div>
   )
 }
+

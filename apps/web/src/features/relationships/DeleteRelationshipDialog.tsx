@@ -31,7 +31,7 @@ export function DeleteRelationshipDialog({
   relationship: NodeRelationship
   subject: { id: string; display_name: string }
   onClose: () => void
-  /** Called once the server has deleted it (before onClose), e.g. for the graph's announcement. */
+  /** Called once the server has deleted it (before onClose). The caller announces it, so no toast is raised. */
   onDeleted?: () => void
   onReload?: () => void
 }) {
@@ -41,8 +41,8 @@ export function DeleteRelationshipDialog({
       { relationship, nodeIds: [subject.id, relationship.other.id] },
       {
         onSuccess: () => {
-          toast.success("Relationship deleted")
-          onDeleted?.()
+          if (onDeleted) onDeleted()
+          else toast.success("Relationship deleted")
           onClose()
         },
       },

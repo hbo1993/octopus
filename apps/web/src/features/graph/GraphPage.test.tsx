@@ -8,6 +8,7 @@ import { setCsrfToken } from "@/api/client"
 import type { RelationshipType, Role } from "@/api/types"
 import type { GraphCanvasHandle, GraphCanvasProps } from "@/graph/types"
 import { seedFromString } from "@/graph/seed"
+import { formatDateValue } from "@/features/entities/dates"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
 import type { GraphPaths, Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
@@ -105,7 +106,7 @@ function relationshipOut(target: { id: string; display_name: string }) {
 interface ServerOptions {
   role?: Role
   hood?: Neighbourhood
-  handler?: (r: Request) => Response | undefined
+  handler?: (r: Request) => Response | Promise<Response> | undefined
   /** Whether neighbourhood responses include the new edge after the POST. */
   returnsEdgeAfterPost?: boolean
   /** Neighbourhood and edge-set responses after the POST wait for this. */
@@ -821,6 +822,7 @@ describe("GraphPage path view", () => {
     const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
     await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
     const dialog = await screen.findByRole("dialog", { name: "End relationship" })
+    endYesterday(dialog)
     await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
 
     await waitFor(() => expect(pathRequests(fetchMock).length).toBeGreaterThan(pathCalls))
@@ -875,8 +877,21 @@ const leadsType: RelationshipType = {
 }
 
 /** Server for relationship-inspector tests: GET e1, and End/Delete remove it from every graph read. */
+const TODAY = new Date().toISOString().slice(0, 10)
+const YESTERDAY = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+
+/** In the open End dialog: a past end date, so the relationship has ended and leaves the graph. */
+function endYesterday(dialog: HTMLElement) {
+  fireEvent.change(within(dialog).getByLabelText("End date"), { target: { value: YESTERDAY } })
+}
+
+/**
+ * GET e1; End and Delete remove it from every graph read. A same-day End (valid_to today or later) keeps it on the
+ * graph, like the server's "ended = known end before today". PATCH applies the patch to later GETs.
+ */
 function setupRelationship(options: ServerOptions & { relationship?: Record<string, unknown>; writeStatus?: number } = {}) {
   const removed = new Set<string>()
+  let current: Record<string, unknown> = { ...options.relationship }
   const fetchMock = setup({
     ...options,
     removed,
@@ -885,12 +900,28 @@ function setupRelationship(options: ServerOptions & { relationship?: Record<stri
       if (custom) return custom
       const path = new URL(r.url).pathname
       if (path.endsWith("/relationships/e1") && r.method === "GET") {
-        return removed.has("e1") ? jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404) : jsonResponse(relationshipE1(options.relationship))
+        return removed.has("e1") ? jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404) : jsonResponse(relationshipE1(current))
       }
-      if ((path.endsWith("/relationships/e1/end") || path.endsWith("/relationships/e1/delete")) && r.method === "POST") {
+      const write = (path.endsWith("/relationships/e1/end") || path.endsWith("/relationships/e1/delete")) && r.method === "POST"
+      if (write || (path.endsWith("/relationships/e1") && r.method === "PATCH")) {
         if (options.writeStatus === 403) return jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403, detail: "Your role does not allow this action." }, 403)
-        removed.add("e1")
-        return jsonResponse(relationshipE1({ ended: path.endsWith("/end"), version: 4 }))
+        if (options.writeStatus === 409) return jsonResponse({ type: "version_conflict", title: "Conflict", status: 409 }, 409)
+        return r
+          .clone()
+          .text()
+          .then((text) => {
+            const body = text ? (JSON.parse(text) as Record<string, unknown>) : {}
+            if (r.method === "PATCH") {
+              current = { ...current, ...("context_node_id" in body && body.context_node_id === null ? { context: null } : {}), version: 4 }
+            } else if (path.endsWith("/end")) {
+              const validTo = body.valid_to as { date: string; precision: string }
+              current = { ...current, validity: { from: { date: "2026-03-01", precision: "month" }, to: validTo }, version: 4 }
+              if (validTo.date < TODAY) removed.add("e1")
+            } else {
+              removed.add("e1")
+            }
+            return jsonResponse(relationshipE1(current))
+          })
       }
       return undefined
     },
@@ -942,6 +973,7 @@ describe("GraphPage inspector, legend and keyboard", () => {
     await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
     const dialog = await screen.findByRole("dialog", { name: "End relationship" })
     const readsBefore = graphReads(fetchMock)
+    endYesterday(dialog)
     await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
 
     const end = await waitFor(() => fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "POST")!)
@@ -1157,9 +1189,26 @@ describe("GraphPage inspector, legend and keyboard", () => {
     act(() => canvas.props!.on.select([]))
     expect(screen.getByTestId("graph-live")).toHaveTextContent("Selection cleared")
     fireEvent.focus(widget)
-    expect(screen.getByTestId("graph-live")).toHaveTextContent("Education Ontology, Project, 1 relationship in view")
+    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent("Education Ontology, Project, 1 relationship in view"))
     // One live region on the page: the announcement is not repeated elsewhere.
     expect(document.querySelectorAll("[aria-live]")).toHaveLength(1)
+
+    // Tab out and back in: the text is cleared first, so the same sentence is announced again.
+    fireEvent.blur(widget)
+    fireEvent.focus(widget)
+    expect(screen.getByTestId("graph-live").textContent).toBe("")
+    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent("Education Ontology, Project, 1 relationship in view"))
+  })
+
+  it("Tab into the canvas announces the active relationship when one is active", async () => {
+    setup()
+    await mount(PM)
+    const widget = await canvasWidget()
+    fireEvent.keyDown(widget, { key: "]" })
+    expect(canvas.props!.activeId).toBe("e1")
+    fireEvent.blur(widget)
+    fireEvent.focus(widget)
+    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent("Demo PM leads Education Ontology"))
   })
 
   it("drag-to-connect and C send the same create request", async () => {
@@ -1226,5 +1275,141 @@ describe("GraphPage inspector, legend and keyboard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Collapse associations" }))
     expect(within(legend).queryByText("⬡ association drawn as an edge")).not.toBeInTheDocument()
     expect(within(legend).getByText("assigns → directed")).toBeInTheDocument()
+  })
+})
+
+describe("GraphPage inspector fix round 1", () => {
+  it("a same-day end keeps the relationship on the graph and says when it ends", async () => {
+    const fetchMock = setupRelationship()
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.select(["e1"]))
+    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
+    const dialog = await screen.findByRole("dialog", { name: "End relationship" })
+    // The default end date is today (UTC).
+    expect(within(dialog).getByLabelText("End date")).toHaveValue(TODAY)
+    await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.url.endsWith("/relationships/e1/end"))).toBe(true))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("graph-live")).toHaveTextContent(
+        `Relationship ends on ${formatDateValue(TODAY, "day")}. It stays on the graph until that day has passed.`,
+      ),
+    )
+    expect(screen.getByTestId("graph-live")).not.toHaveTextContent(/current relationships only/)
+    // The panel stays open, refreshed with the end; End is no longer offered; focus stays in the panel.
+    expect(screen.getByRole("complementary", { name: "Demo PM leads Education Ontology" })).toBeInTheDocument()
+    await waitFor(() => expect(within(panel).getByText(`Mar 2026 → ${formatDateValue(TODAY, "day")}`)).toBeInTheDocument())
+    expect(within(panel).queryByRole("button", { name: "End relationship" })).not.toBeInTheDocument()
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true))
+    // The server still shows it today, so the edge stays.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e1")
+  })
+
+  it("editor edits a relationship from the inspector", async () => {
+    const fetchMock = setupRelationship()
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 0, y: 0 }, [PROJECT]: { x: 200, y: 0 } }))
+    const before = positionsOf()
+    act(() => canvas.props!.on.select(["e1"]))
+    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    expect(await within(panel).findByText("in Education Ontology")).toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole("button", { name: "Edit" }))
+    const dialog = await screen.findByRole("dialog", { name: "Edit relationship" })
+    const picker = within(dialog).getByRole("group", { name: "Context (optional)" })
+    await userEvent.click(within(picker).getByRole("button", { name: /clear context/i }))
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+
+    const patch = await waitFor(() => fetchMock.mock.calls.map(([r]) => r).find((r) => r.method === "PATCH")!)
+    expect(new URL(patch.url).pathname).toBe(`/api/v1/workspaces/${WS}/relationships/e1`)
+    expect(patch.headers.get("If-Match")).toBe('"3"')
+    expect(JSON.parse(await patch.clone().text())).toEqual({ context_node_id: null })
+    // The panel refreshes in place; no layout change.
+    await waitFor(() => expect(within(panel).queryByText("in Education Ontology")).not.toBeInTheDocument())
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(canvas.props!.positions).toEqual(before)
+    expect(canvas.props!.layout.runToken).toBe(1)
+  })
+
+  it("a stale version on End offers Reload latest and refreshes the panel", async () => {
+    const fetchMock = setupRelationship({ writeStatus: 409 })
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.select(["e1"]))
+    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
+    const dialog = await screen.findByRole("dialog", { name: "End relationship" })
+    await userEvent.click(within(dialog).getByRole("button", { name: "End relationship" }))
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This changed while you were working. Reload to see the latest version.")
+    const gets = () => fetchMock.mock.calls.filter(([r]) => r.method === "GET" && r.url.endsWith("/relationships/e1")).length
+    const getsBefore = gets()
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reload latest" }))
+    await waitFor(() => expect(gets()).toBeGreaterThan(getsBefore))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.getByRole("complementary", { name: "Demo PM leads Education Ontology" })).toBeInTheDocument()
+    expect(canvas.props!.elements.edges.map((e) => e.id)).toContain("e1")
+  })
+
+  it("Esc inside a panel closes it and returns focus to the canvas", async () => {
+    setupRelationship()
+    await mount(PM)
+    const widget = await canvasWidget()
+    act(() => canvas.props!.on.select(["e1"]))
+    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    await within(panel).findByText("Mar 2026 → open")
+    expect(within(panel).getByRole("heading", { level: 2 })).toHaveFocus()
+    await userEvent.keyboard("{Escape}")
+    expect(screen.queryByRole("complementary", { name: "Demo PM leads Education Ontology" })).not.toBeInTheDocument()
+    await waitFor(() => expect(widget).toHaveFocus())
+
+    // The node panel too (Enter on an active edge follows it, so make a node active first).
+    act(() => canvas.props!.on.select([PM]))
+    fireEvent.keyDown(widget, { key: "Enter" })
+    const nodePanel = await screen.findByRole("complementary", { name: "Demo PM" })
+    await waitFor(() => expect(within(nodePanel).getByRole("heading", { level: 2 })).toHaveFocus())
+    await userEvent.keyboard("{Escape}")
+    expect(screen.queryByRole("complementary", { name: "Demo PM" })).not.toBeInTheDocument()
+    await waitFor(() => expect(widget).toHaveFocus())
+  })
+
+  it("Esc in a dialog closes only the dialog, not the panel", async () => {
+    setupRelationship()
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.select(["e1"]))
+    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    await userEvent.click(await within(panel).findByRole("button", { name: "End relationship" }))
+    await screen.findByRole("dialog", { name: "End relationship" })
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.getByRole("complementary", { name: "Demo PM leads Education Ontology" })).toBeInTheDocument()
+  })
+
+  it("moving between nodes keeps an open relationship panel and never steals focus from the canvas", async () => {
+    setupRelationship()
+    await mount(PM)
+    const widget = await canvasWidget()
+    canvas.positions = { [PM]: { x: 0, y: 0 }, [PROJECT]: { x: 200, y: 0 }, [FDE]: { x: -200, y: 0 } }
+    act(() => canvas.props!.on.select(["e1"]))
+    await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
+    widget.focus()
+    // From an active edge the first arrow lands on a node, the next moves spatially.
+    fireEvent.keyDown(widget, { key: "ArrowRight" })
+    fireEvent.keyDown(widget, { key: "ArrowRight" })
+    expect(canvas.props!.selection).toEqual([PROJECT])
+    expect(screen.getByRole("complementary", { name: "Demo PM leads Education Ontology" })).toBeInTheDocument()
+    expect(widget).toHaveFocus()
+
+    // An explicitly opened node panel follows the selection, but focus stays on the canvas while moving.
+    fireEvent.keyDown(widget, { key: "Enter" })
+    const nodePanel = await screen.findByRole("complementary", { name: "Education Ontology" })
+    await waitFor(() => expect(within(nodePanel).getByRole("heading", { level: 2 })).toHaveFocus())
+    widget.focus()
+    fireEvent.keyDown(widget, { key: "ArrowLeft" })
+    expect(await screen.findByRole("complementary", { name: "Demo PM" })).toBeInTheDocument()
+    expect(widget).toHaveFocus()
   })
 })

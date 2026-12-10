@@ -29,8 +29,11 @@ export function EndRelationshipDialog({
   /** The entity the row is read from, for the sentence "<subject> <label> <other>". */
   subjectName?: string
   onClose: () => void
-  /** Called once the server has ended it (before onClose), e.g. for the graph's announcement. */
-  onEnded?: () => void
+  /**
+   * Called with the chosen end once the server has ended it (before onClose). The caller then announces the outcome
+   * itself, so no toast is raised (one announcement channel).
+   */
+  onEnded?: (validTo: DateValue) => void
   /** Reload the list after a version conflict. */
   onReload?: () => void
 }) {
@@ -49,8 +52,8 @@ export function EndRelationshipDialog({
       { relationship, validTo: value },
       {
         onSuccess: () => {
-          toast.success("Relationship ended")
-          onEnded?.()
+          if (onEnded) onEnded(value)
+          else toast.success("Relationship ended")
           onClose()
         },
       },
