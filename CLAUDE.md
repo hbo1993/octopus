@@ -26,8 +26,19 @@ Octopus is a configurable, graph-first engagement intelligence workspace for con
 - No arbitrary LLM-generated database writes or shell execution. Validate typed tool inputs and scope all queries to the active workspace. Apply the AI execution rules above; never weaken them to reduce friction.
 - Keep secrets out of source control, logs and prompts. Audit events record IDs and field keys, never personal-data or assessment values; they are append-only. Follow least privilege.
 
+## Lean, AI-first MVP mode (PO decision 2026-12-10, overrides heavier process below)
+- The Knowledge Graph is the foundation; Octopus AI is the differentiator; pilot-user feedback is the priority. Build → release → observe → learn → improve.
+- Build a sufficiently functional graph foundation, then bring the AI layer to life. M2 may start before non-critical M1 items are done, once its real dependencies and essential security controls exist.
+- Per slice: one implementation pass, one focused test pass, one correction pass. Extra iterations only for critical defects, security, data integrity or blocking functionality.
+- Accept minor bugs, visual imperfections and reasonable technical debt. Record every deferred item, bug, UX issue and debt in `docs/BACKLOG.md` with its rationale; never drop requirements silently.
+- Use specialist agents and independent reviews selectively: security-sensitive changes (isolation, authz, Internal Only, Change Set execution, AI execution boundaries) keep an independent review; others get at most one light review.
+- Treat the approved spec, architecture and ADRs as sufficient guidance; no new planning or architecture cycles for decided matters. Read only the relevant sections of large documents. Keep reports short.
+- Testing focus: main user journeys, critical business logic, frontend/backend integration, isolation and authorization, data integrity, AI execution safety, grounded AI answers. Run focused tests while implementing; full regression at checkpoints only.
+- Definition of done: primary journey works; essential validation and security controls in place; no known critical bug or data-loss risk; usable enough for feedback; remaining issues in the backlog.
+- Security is never traded for speed: workspace isolation, authn/authz, data integrity, Internal Only rules, safe Change Set execution, AI execution boundaries and synthetic-data-only remain mandatory.
+
 ## Engineering workflow
-- For significant changes: inspect → plan → agree on design → implement in small vertical slices → test → review → document.
+- For significant changes: inspect → short plan → implement in small vertical slices → focused test → (review only where the Lean rules require it) → document.
 - Use installed Superpowers, Context7, Frontend Design, Playwright, security and review capabilities when relevant and available; verify actual plugin availability and use only approved integrations.
 - Delegate focused tasks to project subagents. Keep the main agent responsible for integration and final verification. Avoid concurrent edits to the same files.
 - Prefer the simplest maintainable solution. Introduce dependencies, services and abstraction only for a demonstrated need. Respect existing lockfiles and tooling.

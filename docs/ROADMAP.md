@@ -68,6 +68,22 @@ flowchart LR
 
 ---
 
+## Lean AI-first re-sequencing (PO decision 2026-12-10)
+
+The approved architecture is unchanged; only the order changes so that the AI vertical slice arrives early. Deferred items live in [BACKLOG.md](BACKLOG.md) with their rationale.
+
+| Step | Scope | Status |
+|---|---|---|
+| 1. **M1.6-lean** | claims, evidence and effective classification (done); minimal supersede history; short docs | in progress |
+| 2. **M1.8-lite: Change Set engine** | temp IDs, per-item decisions, fingerprinted atomic apply, compensating undo, minimal review UI. No CSV import | next |
+| 3. **M1.10-lite: search** | name and alias search for people and AI entity resolution. No perspectives or palette | next |
+| 4. **Synthetic engagement seed** | one command loads the DGE ontology and engagement into a workspace | next |
+| 5. **M2.0–M2.1** | AI foundations and grounded Q&A with citations and graph highlight. Fake LLM in tests; the real provider is configured externally | — |
+| 6. **M2.2–M2.4** | write tools (direct with undo, or staged Change Sets), then advisor recommendations. **Validation checkpoint: the 7-step vertical slice** | — |
+| 7. **M3.0** | meeting-note capture | — |
+
+Deferred to post-feedback or later: M1.7, CSV import, M1.9, most of M1.10 and M1.11, and the M1.12 home and governance UI. The Internal Only downgrade stays 403 until it is built. Admin audit views and the production CSP header are needed before real data.
+
 ## M1 — Octopus Graph
 **Usable outcome:** a team configures an engagement ontology (or starts from the synthetic DGE template), populates it manually or by CSV, explores and edits it on an interactive graph, saves perspectives and sees recent changes — with isolation, roles, classification and audit in place.
 
