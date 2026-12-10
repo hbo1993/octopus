@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, Plus, Spline } from "lucide-react"
+import { Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, Plus, Route, Spline } from "lucide-react"
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -27,12 +27,17 @@ import {
   useExpansions,
   useGraphEdges,
   useNeighbourhood,
+  usePaths,
   type NeighbourhoodEdge,
   type NeighbourhoodNode,
 } from "./api"
 import { FocusPicker } from "./FocusPicker"
 import { GraphInspector } from "./GraphInspector"
+import { PathDialog } from "./PathDialog"
+import { PathPanel } from "./PathPanel"
+import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
 import { collapsible, describeNode, incidentEdges, mergeView, toCanvasElements, type ViewExtras } from "./view"
+import { parsePath, pathParam, type GraphSearch } from "./viewState"
 
 export type GraphDepth = 1 | 2
 
@@ -41,20 +46,36 @@ const graphRouteApi = getRouteApi("/w/$workspaceId/graph")
 /** Route entry (lazy chunk): reads typed params/search and renders the page. */
 export function GraphRouteComponent() {
   const { workspaceId } = graphRouteApi.useParams()
-  const { focus, depth } = graphRouteApi.useSearch()
-  return <GraphPage workspaceId={workspaceId} focus={focus} depth={depth ?? 1} />
+  const { focus, depth, path } = graphRouteApi.useSearch()
+  return <GraphPage workspaceId={workspaceId} focus={focus} depth={depth ?? 1} path={parsePath(path)} />
 }
 
+/** Every view change navigates with the route's search object (viewState.ts), like a later AI action would. */
 function useGraphNavigate(workspaceId: string) {
   const navigate = useNavigate()
   return useCallback(
-    (search: { focus?: string; depth?: GraphDepth }) =>
-      void navigate({ to: "/w/$workspaceId/graph", params: { workspaceId }, search: { ...search, ...(search.depth === 2 ? {} : { depth: undefined }) } }),
+    (search: GraphSearch) =>
+      void navigate({
+        to: "/w/$workspaceId/graph",
+        params: { workspaceId },
+        search: { ...search, ...(search.depth === 2 ? {} : { depth: undefined }), ...(search.path ? {} : { path: undefined }) },
+      }),
     [navigate, workspaceId],
   )
 }
 
-export function GraphPage({ workspaceId, focus, depth }: { workspaceId: string; focus?: string; depth: GraphDepth }) {
+export function GraphPage({
+  workspaceId,
+  focus,
+  depth,
+  path,
+}: {
+  workspaceId: string
+  focus?: string
+  depth: GraphDepth
+  /** `[from, to]` from the URL `path` (parsed by viewState.ts). */
+  path?: [string, string]
+}) {
   const go = useGraphNavigate(workspaceId)
   // Layout and recents belong to one workspace: drop other workspaces' session entries on entry/switch.
   useEffect(() => {
@@ -63,7 +84,7 @@ export function GraphPage({ workspaceId, focus, depth }: { workspaceId: string; 
   }, [workspaceId])
 
   if (!focus) return <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id })} />
-  return <GraphWorkspace key={`${focus}:${depth}`} workspaceId={workspaceId} focus={focus} depth={depth} />
+  return <GraphWorkspace key={`${focus}:${depth}`} workspaceId={workspaceId} focus={focus} depth={depth} path={path} />
 }
 
 function toEndpoint(n: NeighbourhoodNode): ConnectEndpoint {
@@ -100,7 +121,7 @@ function nodeFromEndpoint(
 
 const VIEWER_CONNECT_REASON = "Viewers can't add relationships"
 
-function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; focus: string; depth: GraphDepth }) {
+function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string] }) {
   const go = useGraphNavigate(workspaceId)
   const queryClient = useQueryClient()
   const workspace = useWorkspace(workspaceId)
@@ -109,6 +130,8 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   const relTypes = useRelationshipTypes(workspaceId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const base = useNeighbourhood(workspaceId, focus, depth)
+  const pathKey = path ? pathParam(...path) : ""
+  const paths = usePaths(workspaceId, path)
 
   const [expanded, setExpanded] = useState<string[]>([])
   const expansions = useExpansions(workspaceId, expanded)
@@ -118,9 +141,11 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   /** Optimistic edges/nodes from connects; shown only until every graph query has refetched since. */
   const [optimistic, setOptimistic] = useState<(ViewExtras & { addedAt: number })[]>([])
   const neighbourhoods = [base, ...expansions, ...inclusions]
-  const dataKey = neighbourhoods.map((q) => q.dataUpdatedAt).join(",")
+  const dataKey = [pathKey, paths.dataUpdatedAt, ...neighbourhoods.map((q) => q.dataUpdatedAt)].join(",")
   const parts = useMemo(
     () => [
+      // Path elements are offered first, so the visible-node cap never hides a path node (decision 7).
+      ...(path ? [pathPart(paths.data)] : []),
       { data: base.data, mode: "all" as const },
       ...expansions.map((q) => ({ data: q.data, mode: "all" as const })),
       ...inclusions.map((q) => ({ data: q.data, mode: "self" as const })),
@@ -181,6 +206,12 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   const [connecting, setConnecting] = useState<{ from: ConnectEndpoint; to?: ConnectEndpoint } | null>(null)
   const [message, setMessage] = useState("")
   const [expandTarget, setExpandTarget] = useState<string | null>(null)
+  /** Which async result the live region announces when no explicit message is set. */
+  const [liveSource, setLiveSource] = useState<"expand" | "path" | null>(path ? "path" : null)
+  const [pathFrom, setPathFrom] = useState<string | null>(null)
+  /** "Show only this path": the index within the current path's result. */
+  const [onlyPath, setOnlyPath] = useState<{ key: string; index: number | null }>({ key: "", index: null })
+  const only = onlyPath.key === pathKey ? onlyPath.index : null
   const canvas = useRef<GraphCanvasHandle>(null)
   const viewerReasonId = useId()
 
@@ -225,8 +256,29 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
       return
     }
     setMessage("")
+    setLiveSource("expand")
     setExpanded((prev) => [...prev, id])
     setLayout((l) => ({ ...l, strategy: "incremental" }))
+  }
+
+  const showPath = (fromId: string, toId: string) => {
+    setMessage("")
+    setLiveSource("path")
+    setPathFrom(null)
+    // Path elements not in view are placed incrementally: existing nodes never move.
+    setLayout((l) => ({ ...l, strategy: "incremental" }))
+    go({ focus, depth, path: pathParam(fromId, toId) })
+  }
+
+  const clearPath = () => {
+    setMessage("Path cleared")
+    go({ focus, depth })
+  }
+
+  // Two selected entities: search between them (first selected = from). Otherwise ask for the other end.
+  const openPath = () => {
+    if (selectedNodes.length >= 2) showPath(selectedNodes[0], selectedNodes[1])
+    else setPathFrom(target)
   }
 
   const refocus = (id: string) => {
@@ -278,6 +330,11 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
         return expand(target)
       case "focus":
         return refocus(target)
+      case "path":
+        return openPath()
+      case "collapse":
+        return // ⇧E: M1.5 Task 3
+
       case "connect":
         return openConnect(selectedNodes.length >= 2 ? selectedNodes[0] : target, selectedNodes.length >= 2 ? selectedNodes[1] : undefined)
       case "open": {
@@ -311,7 +368,9 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
         return
       }
       case "clear":
-        select([])
+        // Esc with an empty selection removes the path (the canvas forwards it while a path is shown).
+        if (selection.length === 0 && path) clearPath()
+        else select([])
         return
     }
   }
@@ -326,6 +385,15 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
     [view, relTypes.data],
   )
 
+  // Keyed by the path string: the parsed tuple is a new array on every render.
+  const overlays = useMemo(() => {
+    if (!pathKey) return undefined
+    const found = paths.data?.paths ?? []
+    if (found.length === 0) return { paths: [] }
+    const shown = only !== null && found[only] ? [found[only]] : found
+    return { paths: shown.map(pathElementIds), dimOthers: true }
+  }, [pathKey, paths.data, only])
+
   if (base.isPending) return <PageSkeleton />
   if (base.isError) return <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
 
@@ -333,16 +401,26 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
   const focusName = focusNode?.display_name ?? "Entity"
   const legend = [...new Map([...view.nodes.values()].map((n) => [n.type.id, n.type])).values()].sort((a, b) => a.label.localeCompare(b.label))
 
-  // Derived live-region text for expansions (no state sync needed).
+  // Derived live-region text for expansions and paths (no state sync needed).
   let live = message
   const expandIndex = expandTarget ? expanded.indexOf(expandTarget) : -1
   const expandQuery = expandIndex >= 0 ? expansions[expandIndex] : undefined
-  if (!message && expandTarget && expandQuery) {
+  if (!message && liveSource === "expand" && expandTarget && expandQuery) {
     live = expandQuery.isPending
       ? `Loading neighbours of ${nodeName(expandTarget)}…`
       : expandQuery.isError
         ? `Couldn't expand ${nodeName(expandTarget)}`
         : `Expanded ${nodeName(expandTarget)}. ${view.nodes.size} entities in view.`
+  }
+  if (!message && liveSource === "path" && path) {
+    const name = (id: string) => paths.data?.nodes.find((n) => n.id === id)?.display_name ?? nodeName(id)
+    live = paths.isPending
+      ? `Finding connections between ${name(path[0])} and ${name(path[1])}…`
+      : paths.isError
+        ? classifyGraphError(paths.error) === "not_found"
+          ? NOT_FOUND_COPY
+          : `Couldn't find connections between ${name(path[0])} and ${name(path[1])}`
+        : pathsAnnouncement(paths.data, name(path[0]), name(path[1]))
   }
   if (!live) live = `Graph of ${focusName}: ${view.nodes.size} entities, ${view.edges.size} relationships.`
 
@@ -375,7 +453,7 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
               key={d}
               type="button"
               aria-pressed={depth === d}
-              onClick={() => d !== depth && go({ focus, depth: d })}
+              onClick={() => d !== depth && go({ focus, depth: d, ...(pathKey ? { path: pathKey } : {}) })}
               className={cn(
                 "h-7 rounded-full px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 depth === d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
@@ -390,6 +468,9 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
         </Button>
         <Button size="sm" variant="outline" className={toolbarButton} onClick={() => refocus(target)} aria-keyshortcuts="F">
           <Crosshair aria-hidden /> Focus
+        </Button>
+        <Button size="sm" variant={path ? "default" : "outline"} className={toolbarButton} onClick={openPath} aria-keyshortcuts="P">
+          <Route aria-hidden /> Path
         </Button>
         <Button size="sm" variant="outline" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
           <Maximize2 aria-hidden /> Fit
@@ -520,6 +601,7 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
             layout={layout}
             selection={selection}
             activeId={activeEdgeId ?? activeNodeId}
+            overlays={overlays}
             interaction={{ connect: canEdit, dragPin: true, connectMode: canEdit && connectMode, canConnect }}
             on={{
               select,
@@ -536,6 +618,17 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
             </p>
           ) : null}
         </div>
+
+        {path ? (
+          <PathPanel
+            paths={{ from: path[0], to: path[1], data: paths.data }}
+            view={view}
+            only={only}
+            onOnly={(index) => setOnlyPath({ key: pathKey, index })}
+            onClear={clearPath}
+            error={paths.isError ? paths.error : null}
+          />
+        ) : null}
 
         {inspecting && view.nodes.has(inspecting) ? (
           <GraphInspector
@@ -569,6 +662,15 @@ function GraphWorkspace({ workspaceId, focus, depth }: { workspaceId: string; fo
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="graph-live">
         {live}
       </div>
+
+      {pathFrom && view.nodes.has(pathFrom) ? (
+        <PathDialog
+          workspaceId={workspaceId}
+          from={view.nodes.get(pathFrom)!}
+          onPick={(toId) => showPath(pathFrom, toId)}
+          onClose={() => setPathFrom(null)}
+        />
+      ) : null}
 
       {connecting ? (
         <ConnectDialog

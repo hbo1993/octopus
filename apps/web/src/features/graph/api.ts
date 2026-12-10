@@ -5,14 +5,16 @@ import { ApiError, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
 import { entityKeys } from "@/features/entities/api"
 
-import { graphKeys, NODE_LIMIT } from "./keys"
+import { graphKeys, NODE_LIMIT, PATH_LIMIT, PATH_MAX_LENGTH } from "./keys"
 
 export type Neighbourhood = components["schemas"]["Neighbourhood"]
 export type NeighbourhoodNode = components["schemas"]["NeighbourhoodNode"]
 export type NeighbourhoodEdge = components["schemas"]["NeighbourhoodEdge"]
 export type GraphEdges = components["schemas"]["GraphEdges"]
+export type GraphPaths = components["schemas"]["GraphPaths"]
+export type GraphPath = components["schemas"]["GraphPath"]
 
-export { graphKeys, NODE_LIMIT } from "./keys"
+export { graphKeys, NODE_LIMIT, PATH_LIMIT, PATH_MAX_LENGTH } from "./keys"
 
 function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2) {
   return {
@@ -53,6 +55,23 @@ export function useGraphEdges(workspaceId: string, ids: string[]) {
       ),
     enabled: ids.length > 0 && ids.length <= NODE_LIMIT,
     placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    retry: (count: number, error: unknown) => !isApiError(error) && count < 1,
+  })
+}
+
+/** Shortest connections between two entities (GET /graph/paths); idle without a path. */
+export function usePaths(workspaceId: string, path: [string, string] | undefined) {
+  const [from, to] = path ?? ["", ""]
+  return useQuery({
+    queryKey: graphKeys.paths(workspaceId, from, to),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/graph/paths", {
+          params: { path: { workspace_id: workspaceId }, query: { from_id: from, to_id: to, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT } },
+        }),
+      ),
+    enabled: path !== undefined,
     staleTime: 15_000,
     retry: (count: number, error: unknown) => !isApiError(error) && count < 1,
   })

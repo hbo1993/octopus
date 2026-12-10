@@ -3,6 +3,8 @@ import type { Direction } from "./geometry"
 /** Commands the canvas forwards to its page (UI_DESIGN §3b keyboard model). */
 export type KeyCommand =
   | "expand"
+  | "collapse"
+  | "path"
   | "focus"
   | "connect"
   | "open"
@@ -44,7 +46,7 @@ export function canvasKeyAction(event: Pick<KeyboardEvent, "key" | "shiftKey" | 
     case "Escape":
       return { kind: "command", command: "clear" }
   }
-  if (event.shiftKey) return null
+  if (event.shiftKey) return event.key.toLowerCase() === "e" ? { kind: "command", command: "collapse" } : null
   switch (event.key.toLowerCase()) {
     case "e":
       return { kind: "command", command: "expand" }
@@ -52,6 +54,8 @@ export function canvasKeyAction(event: Pick<KeyboardEvent, "key" | "shiftKey" | 
       return { kind: "command", command: "focus" }
     case "c":
       return { kind: "command", command: "connect" }
+    case "p":
+      return { kind: "command", command: "path" }
   }
   return null
 }

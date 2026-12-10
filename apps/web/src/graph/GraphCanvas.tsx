@@ -115,7 +115,8 @@ export function GraphCanvas({
         return
       }
       case "command":
-        if (action.command === "clear" && selection.length === 0) {
+        // Esc with nothing selected leaves the widget, unless a path is shown: then it dismisses the path first.
+        if (action.command === "clear" && selection.length === 0 && !props.overlays?.paths) {
           widget.current?.blur()
           return
         }

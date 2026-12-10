@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useRouterState } from "@tanstack/react-router"
 import { useImperativeHandle } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -9,8 +10,10 @@ import type { GraphCanvasHandle, GraphCanvasProps } from "@/graph/types"
 import { seedFromString } from "@/graph/seed"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
-import type { Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
+import type { GraphPaths, Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
 import { GraphPage } from "./GraphPage"
+import { pathElementIds } from "./paths"
+import { parsePath } from "./viewState"
 
 /** The library implementation can't render in jsdom: replace it and test the adapter contract + page wiring. */
 const canvas = vi.hoisted(() => ({ props: null as GraphCanvasProps | null, positions: {} as Record<string, { x: number; y: number }> }))
@@ -557,5 +560,215 @@ describe("GraphPage", () => {
     expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toBeUndefined()
     expect(canvas.props?.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["p1", "p2"]))
     expect(screen.queryByRole("button", { name: "Collapse associations" })).not.toBeInTheDocument()
+  })
+})
+
+
+describe("GraphPage path view", () => {
+  const SPONSOR = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+  const E20: NeighbourhoodEdge = { id: "e20", type_key: "peer_of", source_id: FDE, target_id: OUTSIDER, label: "works with", inverse_label: "works with", is_symmetric: true }
+  const E21: NeighbourhoodEdge = { id: "e21", type_key: "advises", source_id: OUTSIDER, target_id: PROJECT, label: "advises", inverse_label: "is advised by", is_symmetric: false }
+  const E22: NeighbourhoodEdge = { id: "e22", type_key: "reports_to", source_id: SPONSOR, target_id: PM, label: "reports to", inverse_label: "manages", is_symmetric: false }
+  const E23: NeighbourhoodEdge = { id: "e23", type_key: "sponsors", source_id: SPONSOR, target_id: PROJECT, label: "sponsors", inverse_label: "is sponsored by", is_symmetric: false }
+  const threePaths: GraphPaths = {
+    from_id: FDE,
+    to_id: PROJECT,
+    max_length: 4,
+    paths: [
+      { node_ids: [FDE, PM, PROJECT], relationship_ids: ["e2", "e1"] },
+      { node_ids: [FDE, OUTSIDER, PROJECT], relationship_ids: ["e20", "e21"] },
+      { node_ids: [FDE, PM, SPONSOR, PROJECT], relationship_ids: ["e2", "e22", "e23"] },
+    ],
+    nodes: [
+      node(FDE, "Demo FDE A", PERSON_T, 0),
+      node(PM, "Demo PM"),
+      node(OUTSIDER, "Demo Outsider"),
+      node(PROJECT, "Education Ontology", PROJECT_T, 2),
+      node(SPONSOR, "Demo Sponsor", PERSON_T, 2),
+    ],
+    edges: [focusHood.edges[0], focusHood.edges[1], E20, E21, E22, E23],
+    truncated: false,
+  }
+  const sentences = [
+    "Demo FDE A → reports to → Demo PM → leads → Education Ontology",
+    "Demo FDE A → works with → Demo Outsider → advises → Education Ontology",
+    "Demo FDE A → reports to → Demo PM → manages → Demo Sponsor → sponsors → Education Ontology",
+  ]
+
+  /** Mounted like the route: GraphPage reads `path` from the URL, so navigation is the source of truth. */
+  function Routed({ focus }: { focus: string }) {
+    const search = useRouterState({ select: (s) => s.location.search as { path?: string } })
+    return <GraphPage workspaceId={WS} focus={focus} depth={1} path={parsePath(search.path)} />
+  }
+
+  async function mountRouted(focus = PM, path?: string) {
+    return renderWithProviders(<Routed focus={focus} />, {
+      queryClient: createTestQueryClient(),
+      initialPath: `/w/${WS}/graph?focus=${focus}${path ? `&path=${path}` : ""}`,
+    })
+  }
+
+  function setupPaths(result: GraphPaths | { status: number; body: unknown } = threePaths, options: ServerOptions = {}) {
+    return setup({
+      extraEdges: [E20, E21, E22, E23],
+      ...options,
+      handler: (r) => {
+        const custom = options.handler?.(r)
+        if (custom) return custom
+        if (!new URL(r.url).pathname.endsWith("/graph/paths")) return undefined
+        return "status" in result ? jsonResponse(result.body, result.status) : jsonResponse(result)
+      },
+    })
+  }
+
+  const pathRequests = (fetchMock: ReturnType<typeof setup>) =>
+    fetchMock.mock.calls.map(([r]) => new URL(r.url)).filter((u) => u.pathname.endsWith("/graph/paths"))
+
+  it("P with two selected nodes shows paths, highlights them and writes path to the URL", async () => {
+    const fetchMock = setupPaths()
+    const { router } = await mountRouted()
+    const widget = await canvasWidget()
+    act(() => canvas.props!.on.select([FDE, PROJECT]))
+    fireEvent.keyDown(widget, { key: "p" })
+
+    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM, path: `${FDE},${PROJECT}` }))
+    const request = await waitFor(() => pathRequests(fetchMock).at(-1)!)
+    expect(request.pathname).toBe(`/api/v1/workspaces/${WS}/graph/paths`)
+    expect(request.search).toBe(`?from_id=${FDE}&to_id=${PROJECT}&max_length=4&limit=3`)
+
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    expect(within(panel).getByRole("heading", { name: "Paths from Demo FDE A to Education Ontology" })).toBeInTheDocument()
+    const items = await within(panel).findAllByRole("listitem")
+    expect(items.map((li) => li.querySelector("[data-path-sentence]")?.textContent)).toEqual(sentences)
+    await waitFor(() => expect(canvas.props!.overlays).toEqual({ paths: threePaths.paths.map(pathElementIds), dimOthers: true }))
+    expect(screen.getByTestId("graph-live")).toHaveTextContent("3 paths between Demo FDE A and Education Ontology. The shortest has 2 steps.")
+  })
+
+  it("P with one node opens the path dialog", async () => {
+    setupPaths(threePaths, {
+      handler: (r) => {
+        const url = new URL(r.url)
+        if (url.pathname.endsWith("/nodes") && r.method === "GET") {
+          return jsonResponse({
+            items: [
+              { id: PM, display_name: "Demo PM", type: PERSON_T, is_draft: false, lifecycle: "active", version: 1, updated_at: "2026-01-01T00:00:00Z" },
+              { id: OUTSIDER, display_name: "Demo Outsider", type: PERSON_T, is_draft: false, lifecycle: "active", version: 1, updated_at: "2026-01-01T00:00:00Z" },
+            ],
+            next_cursor: null,
+          })
+        }
+        return undefined
+      },
+    })
+    const { router } = await mountRouted()
+    const widget = await canvasWidget()
+    fireEvent.keyDown(widget, { key: "p" })
+    const dialog = await screen.findByRole("dialog", { name: "Find a connection from Demo PM to…" })
+    await userEvent.type(within(dialog).getByRole("searchbox"), "Demo")
+    // The starting entity itself is not offered.
+    await within(dialog).findByRole("button", { name: /demo outsider/i })
+    expect(within(dialog).queryByRole("button", { name: /^demo pm/i })).not.toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole("button", { name: /demo outsider/i }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM, path: `${PM},${OUTSIDER}` }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("Show only this path highlights one path", async () => {
+    setupPaths()
+    await mountRouted(PM, `${FDE},${PROJECT}`)
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    const items = await within(panel).findAllByRole("listitem")
+    await userEvent.click(within(items[1]).getByRole("button", { name: "Show only this path" }))
+    expect(within(items[1]).getByRole("button", { name: "Show only this path" })).toHaveAttribute("aria-pressed", "true")
+    expect(canvas.props!.overlays).toEqual({ paths: [pathElementIds(threePaths.paths[1])], dimOthers: true })
+    await userEvent.click(within(items[1]).getByRole("button", { name: "Show only this path" }))
+    expect(canvas.props!.overlays).toEqual({ paths: threePaths.paths.map(pathElementIds), dimOthers: true })
+  })
+
+  it.each([
+    [false, "No connection found within 4 steps."],
+    [true, "No connection found within the search limits. Some well-connected entities were not searched through, so a connection may still exist."],
+  ])("PathPanel distinguishes not found from cut short (truncated %s)", async (truncated, copy) => {
+    setupPaths({ ...threePaths, paths: [], nodes: [], edges: [], truncated })
+    await mountRouted(PM, `${FDE},${PROJECT}`)
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    expect(await within(panel).findByText(copy)).toBeInTheDocument()
+    expect(panel).not.toHaveTextContent(/not connected/i)
+    expect(canvas.props!.overlays).toEqual({ paths: [] })
+    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent(copy))
+  })
+
+  it("path nodes outside the view are added without moving existing nodes", async () => {
+    setupPaths()
+    const { router } = await mountRouted()
+    await canvasWidget()
+    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 0, y: 0 }, [PROJECT]: { x: 200, y: 0 }, [FDE]: { x: -200, y: 0, pinned: true } }))
+    const before = { ...canvas.props!.positions }
+    act(() => canvas.props!.on.select([FDE, PROJECT]))
+    await userEvent.click(screen.getByRole("button", { name: "Path" }))
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ path: `${FDE},${PROJECT}` }))
+    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toEqual(expect.arrayContaining([OUTSIDER, SPONSOR])))
+    expect(canvas.props!.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["e20", "e21", "e22", "e23"]))
+    // Incremental placement only: no layout run, existing positions untouched.
+    expect(canvas.props!.layout).toMatchObject({ strategy: "incremental", runToken: 1 })
+    expect(canvas.props!.positions).toEqual(before)
+    // The canvas reports positions only for the nodes it placed.
+    act(() => canvas.props!.on.positionsChanged({ [OUTSIDER]: { x: -100, y: 120 }, [SPONSOR]: { x: 100, y: 120 } }))
+    expect(canvas.props!.positions).toEqual({ ...before, [OUTSIDER]: { x: -100, y: 120 }, [SPONSOR]: { x: 100, y: 120 } })
+  })
+
+  it("Esc clears the path and removes nodes only the path brought", async () => {
+    setupPaths()
+    const { router } = await mountRouted(PM, `${FDE},${PROJECT}`)
+    const widget = await canvasWidget()
+    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(SPONSOR))
+    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 0, y: 0 }, [SPONSOR]: { x: 50, y: 50 } }))
+    const before = { ...canvas.props!.positions }
+    // First Esc clears the selection, the next (empty selection) clears the path.
+    fireEvent.keyDown(widget, { key: "Escape" })
+    expect(router.state.location.search).toMatchObject({ path: `${FDE},${PROJECT}` })
+    fireEvent.keyDown(widget, { key: "Escape" })
+    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
+    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id).sort()).toEqual([PM, PROJECT, FDE].sort()))
+    expect(canvas.props!.overlays).toBeUndefined()
+    expect(screen.queryByRole("region", { name: "Paths" })).not.toBeInTheDocument()
+    expect(canvas.props!.positions).toEqual(before)
+    expect(canvas.props!.layout.runToken).toBe(1)
+  })
+
+  it("Clear path removes the path", async () => {
+    setupPaths()
+    const { router } = await mountRouted(PM, `${FDE},${PROJECT}`)
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    await userEvent.click(within(panel).getByRole("button", { name: "Clear path" }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
+  })
+
+  it("foreign path endpoint shows Not found in the path panel", async () => {
+    setupPaths({ status: 404, body: { type: "not_found", title: "Not found", status: 404 } })
+    await mountRouted(PM, `${PM},${STRANGER}`)
+    const panel = await screen.findByRole("region", { name: "Paths" })
+    expect(await within(panel).findByText("Not found")).toBeInTheDocument()
+    expect(within(panel).getByText("One of these entities doesn't exist, or it isn't available to you.")).toBeInTheDocument()
+    // The graph stays usable.
+    expect(canvas.props!.elements.nodes).toHaveLength(3)
+    fireEvent.keyDown(window, { key: "¬", code: "KeyL", altKey: true })
+    expect(await screen.findByRole("list", { name: "Entities in view" })).toBeInTheDocument()
+    expect(canvas.props!.overlays).toEqual({ paths: [] })
+  })
+
+  it("viewer can use path view", async () => {
+    const fetchMock = setupPaths(threePaths, { role: "viewer" })
+    const { router } = await mountRouted()
+    const widget = await canvasWidget()
+    await screen.findByRole("button", { name: /connect/i }) // viewer role loaded
+    const pathButton = screen.getByRole("button", { name: "Path" })
+    expect(pathButton).toHaveAttribute("aria-keyshortcuts", "P")
+    expect(pathButton).not.toHaveAttribute("aria-disabled")
+    act(() => canvas.props!.on.select([FDE, PROJECT]))
+    fireEvent.keyDown(widget, { key: "p" })
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ path: `${FDE},${PROJECT}` }))
+    expect(await screen.findAllByText(sentences[0])).not.toHaveLength(0)
+    expect(fetchMock.mock.calls.some(([r]) => r.method !== "GET")).toBe(false)
   })
 })

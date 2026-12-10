@@ -1132,6 +1132,89 @@
         "title": "GraphEdges",
         "type": "object"
       },
+      "GraphPath": {
+        "description": "One simple path: ``relationship_ids[i]`` joins ``node_ids[i]`` and ``node_ids[i + 1]``;\n``node_ids[0]`` is the search's ``from_id``. Relationships may be walked against their\ndirection.",
+        "properties": {
+          "node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "relationship_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Relationship Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "node_ids",
+          "relationship_ids"
+        ],
+        "title": "GraphPath",
+        "type": "object"
+      },
+      "GraphPaths": {
+        "description": "Shortest connections between two entities over current relationships (plan M1.5\ndecision 6). ``nodes`` and ``edges`` describe every element on the paths; a node's ``depth``\nis the smallest index at which it appears on a returned path.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourhoodEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "from_id": {
+            "format": "uuid",
+            "title": "From Id",
+            "type": "string"
+          },
+          "max_length": {
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourhoodNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/GraphPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "to_id": {
+            "format": "uuid",
+            "title": "To Id",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "True when the search was cut short (a well-connected entity was not searched through, or a bound was hit): a connection within max_length may exist that is not listed. An empty, truncated result means 'not found within the search limits', never 'not connected'.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from_id",
+          "to_id",
+          "max_length",
+          "paths",
+          "nodes",
+          "edges",
+          "truncated"
+        ],
+        "title": "GraphPaths",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3913,6 +3996,111 @@
           }
         },
         "summary": "Get Neighbourhood",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/graph/paths": {
+      "get": {
+        "description": "Up to ``limit`` shortest connections between two entities (plan M1.5 decision 6). An\nempty result with ``truncated`` means \"not found within the search limits\".",
+        "operationId": "get_graph_paths_api_v1_workspaces__workspace_id__graph_paths_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "From Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "To Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_length",
+            "required": false,
+            "schema": {
+              "default": 4,
+              "maximum": 4,
+              "minimum": 1,
+              "title": "Max Length",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "maximum": 5,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "types",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 3200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Types"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPaths"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Graph Paths",
         "tags": [
           "graph"
         ]

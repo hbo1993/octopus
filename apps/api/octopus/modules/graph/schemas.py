@@ -497,6 +497,36 @@ class Neighbourhood(BaseModel):
     total_nodes: int
 
 
+class GraphPath(BaseModel):
+    """One simple path: ``relationship_ids[i]`` joins ``node_ids[i]`` and ``node_ids[i + 1]``;
+    ``node_ids[0]`` is the search's ``from_id``. Relationships may be walked against their
+    direction."""
+
+    node_ids: list[UUID]
+    relationship_ids: list[UUID]
+
+
+class GraphPaths(BaseModel):
+    """Shortest connections between two entities over current relationships (plan M1.5
+    decision 6). ``nodes`` and ``edges`` describe every element on the paths; a node's ``depth``
+    is the smallest index at which it appears on a returned path."""
+
+    from_id: UUID
+    to_id: UUID
+    max_length: int
+    paths: list[GraphPath]
+    nodes: list[NeighbourhoodNode]
+    edges: list[NeighbourhoodEdge]
+    truncated: bool = Field(
+        description=(
+            "True when the search was cut short (a well-connected entity was not searched "
+            "through, or a bound was hit): a connection within max_length may exist that is not "
+            "listed. An empty, truncated result means 'not found within the search limits', "
+            "never 'not connected'."
+        )
+    )
+
+
 # --- Archive / delete (G01) ----------------------------------------------------------------
 
 IMPACT_RELATIONSHIP_LIMIT = 100

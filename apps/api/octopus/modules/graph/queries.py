@@ -29,6 +29,8 @@ from octopus.modules.graph.schemas import (
     DuplicateCandidates,
     EndpointRef,
     GraphEdges,
+    GraphPath,
+    GraphPaths,
     Neighbourhood,
     NeighbourhoodEdge,
     NeighbourhoodNode,
@@ -859,6 +861,82 @@ async def _degrees(
     return {r[0]: (int(r[1]), int(r[2])) for r in rows}
 
 
+async def _endpoint_lifecycle(s: AsyncSession, ws: UUID, node_id: UUID) -> None:
+    """A traversal endpoint must exist in this workspace (else 404, identical for foreign and
+    missing IDs) and be active (else 422 ``node_archived``)."""
+    lifecycle = (
+        await s.execute(
+            text("SELECT lifecycle FROM node WHERE workspace_id = :ws AND id = :id"),
+            {"ws": ws, "id": node_id},
+        )
+    ).scalar_one_or_none()
+    if lifecycle is None:
+        raise NotFound()
+    if lifecycle != "active":
+        raise ValidationFailed("Node is archived", code="node_archived")
+
+
+async def _resolve_type_keys(
+    s: AsyncSession, ws: UUID, keys: list[str] | None
+) -> list[UUID] | None:
+    """Relationship type keys to IDs; ``None`` means no filter. Unknown keys are rejected."""
+    if keys is None:
+        return None
+    found = (
+        await s.execute(
+            text(
+                "SELECT id, key FROM relationship_type "
+                "WHERE workspace_id = :ws AND key = ANY(:keys)"
+            ),
+            {"ws": ws, "keys": keys},
+        )
+    ).all()
+    if {r[1] for r in found} != set(keys):  # unknown is not zero
+        raise ValidationFailed(
+            "Unknown relationship type",
+            code="unknown_relationship_type",
+            errors=[{"loc": ["query", "types"], "code": "unknown_relationship_type"}],
+        )
+    return [r[0] for r in found]
+
+
+async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUID, Any]:
+    """Display fields (name, draft flag, styled type) per node ID."""
+    rows = (
+        await s.execute(
+            text(
+                "SELECT n.id, n.display_name, n.is_draft, nt.id AS t_id, "
+                "nt.key AS t_key, nt.label AS t_label, nt.color AS t_color "
+                "FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id "
+                "AND nt.id = n.node_type_id "
+                "WHERE n.workspace_id = :ws AND n.id = ANY(:ids)"
+            ),
+            {"ws": ws, "ids": list(ids)},
+        )
+    ).mappings()
+    return {r["id"]: r for r in rows.all()}
+
+
+def _neighbourhood_node(
+    i: Any,
+    *,
+    depth: int,
+    degrees: tuple[int, int],
+    hub_counts: bool,
+    collapse: CollapseRef | None,
+) -> NeighbourhoodNode:
+    degree, outside = degrees
+    return NeighbourhoodNode(
+        id=i["id"],
+        display_name=i["display_name"],
+        type=StyledTypeRef(id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]),
+        is_draft=i["is_draft"],
+        depth=depth,
+        expandable=outside > 0 or (hub_counts and degree > HUB_LIMIT),
+        collapse=collapse,
+    )
+
+
 async def get_neighbourhood(
     ctx: WorkspaceContext,
     focus: UUID,
@@ -889,55 +967,13 @@ async def get_neighbourhood(
             assert ctx.workspace_id is not None
             ws = ctx.workspace_id
             await s.execute(text(TIMEOUT_SQL))
-            lifecycle = (
-                await s.execute(
-                    text("SELECT lifecycle FROM node WHERE workspace_id = :ws AND id = :id"),
-                    {"ws": ws, "id": focus},
-                )
-            ).scalar_one_or_none()
-            if lifecycle is None:
-                raise NotFound()
-            if lifecycle != "active":
-                raise ValidationFailed("Node is archived", code="node_archived")
-            types: list[UUID] | None = None
-            if type_keys is not None:
-                found = (
-                    await s.execute(
-                        text(
-                            "SELECT id, key FROM relationship_type "
-                            "WHERE workspace_id = :ws AND key = ANY(:keys)"
-                        ),
-                        {"ws": ws, "keys": type_keys},
-                    )
-                ).all()
-                if {r[1] for r in found} != set(type_keys):  # unknown is not zero
-                    raise ValidationFailed(
-                        "Unknown relationship type",
-                        code="unknown_relationship_type",
-                        errors=[{"loc": ["query", "types"], "code": "unknown_relationship_type"}],
-                    )
-                types = [r[0] for r in found]
+            await _endpoint_lifecycle(s, ws, focus)
+            types = await _resolve_type_keys(s, ws, type_keys)
             reached = await _traverse(s, ws, focus, depth, types)
             ordered = sorted(reached, key=lambda n: (reached[n], str(n)))
             kept = ordered[:limit]
             truncated = len(ordered) > limit
-            info = {
-                r["id"]: r
-                for r in (
-                    await s.execute(
-                        text(
-                            "SELECT n.id, n.display_name, n.is_draft, nt.id AS t_id, "
-                            "nt.key AS t_key, nt.label AS t_label, nt.color AS t_color "
-                            "FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id "
-                            "AND nt.id = n.node_type_id "
-                            "WHERE n.workspace_id = :ws AND n.id = ANY(:ids)"
-                        ),
-                        {"ws": ws, "ids": kept},
-                    )
-                )
-                .mappings()
-                .all()
-            }
+            info = await _node_info(s, ws, kept)
             deg = await _degrees(s, ws, kept, types)
             collapse = await association_collapse(s, ws, kept)
             edge_rows = (
@@ -965,23 +1001,16 @@ async def get_neighbourhood(
         if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
             raise TraversalTimeout() from None
         raise
-    nodes: list[NeighbourhoodNode] = []
-    for n in kept:
-        i = info[n]
-        degree, outside = deg.get(n, (0, 0))
-        nodes.append(
-            NeighbourhoodNode(
-                id=n,
-                display_name=i["display_name"],
-                type=StyledTypeRef(
-                    id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]
-                ),
-                is_draft=i["is_draft"],
-                depth=reached[n],
-                expandable=outside > 0 or (n != focus and degree > HUB_LIMIT),
-                collapse=collapse.get(n),
-            )
+    nodes = [
+        _neighbourhood_node(
+            info[n],
+            depth=reached[n],
+            degrees=deg.get(n, (0, 0)),
+            hub_counts=n != focus,
+            collapse=collapse.get(n),
         )
+        for n in kept
+    ]
     return Neighbourhood(
         focus_id=focus,
         nodes=nodes,
@@ -1089,3 +1118,224 @@ async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphE
             raise TraversalTimeout() from None
         raise
     return GraphEdges(edges=[_edge(e) for e in rows])
+
+
+# --- Paths (plan M1.5 decision 6) ----------------------------------------------------------
+
+MAX_PATH_LENGTH = 4
+MAX_PATHS = 5
+DEFAULT_PATHS = 3
+PATH_CANDIDATE_BOUND = 1000
+
+# _EDGES_OF with the relationship ID: (node, other active endpoint, type, relationship) for every
+# shown relationship of the listed nodes, in either direction.
+_ADJ_OF = (
+    "SELECT r.source_id AS n, r.target_id AS o, r.relationship_type_id AS t, "  # noqa: S608
+    "r.id AS rel FROM relationship r "
+    "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.target_id "
+    "AND x.lifecycle = 'active' "
+    f"WHERE r.workspace_id = :ws AND {_SHOWN} "
+    "AND r.source_id = ANY(CAST(:ids AS uuid[])) "
+    "UNION ALL "
+    "SELECT r.target_id, r.source_id, r.relationship_type_id, r.id FROM relationship r "
+    "JOIN node x ON x.workspace_id = r.workspace_id AND x.id = r.source_id "
+    "AND x.lifecycle = 'active' "
+    f"WHERE r.workspace_id = :ws AND {_SHOWN} "
+    "AND r.target_id = ANY(CAST(:ids AS uuid[]))"
+)
+
+_Edges = dict[UUID, tuple[UUID, UUID]]  # relationship ID -> its two endpoints
+_Path = tuple[list[UUID], list[UUID]]  # (node IDs, relationship IDs)
+
+
+async def _collect_adjacency(
+    s: AsyncSession, ws: UUID, a: UUID, b: UUID, max_length: int, types: list[UUID] | None
+) -> tuple[_Edges, bool]:
+    """Bidirectional breadth-first search: one indexed query per level, from the smaller
+    frontier (ties: the shallower side), until the two depths sum to ``max_length`` or the side
+    to expand has nothing left (a frontier holding only hubs stops the search: the two searches
+    may meet at a hub, but neither walks through one). Returns every relationship of an
+    expanded node, which covers every path of length <= ``max_length`` unless the search was
+    cut short (second value): a hub (degree > HUB_LIMIT, endpoints excepted) was reached but
+    not expanded, or a level hit TOTAL_NODES_BOUND."""
+    edges: _Edges = {}
+    truncated = False
+    seen: tuple[set[UUID], set[UUID]] = ({a}, {b})
+    frontier: list[list[UUID]] = [[a], [b]]
+    depth = [0, 0]
+    degree: dict[UUID, int] = {}
+    while depth[0] + depth[1] < max_length:
+        # The smaller frontier; on a tie the shallower side, so the searches meet in the middle.
+        side = 0 if (len(frontier[0]), depth[0]) <= (len(frontier[1]), depth[1]) else 1
+        unknown = [n for n in frontier[side] if n not in (a, b) and n not in degree]
+        if unknown:
+            degree.update({n: d[0] for n, d in (await _degrees(s, ws, unknown, types)).items()})
+        kept = [n for n in frontier[side] if n in (a, b) or degree.get(n, 0) <= HUB_LIMIT]
+        truncated = truncated or len(kept) < len(frontier[side])
+        if not kept:
+            break
+        rows = (
+            await s.execute(
+                text(
+                    f"SELECT e.n, e.o, e.rel FROM ({_ADJ_OF}) e WHERE {_TYPE_FILTER} "  # noqa: S608
+                    "ORDER BY e.n, e.o, e.rel LIMIT :bound"
+                ),
+                {"ws": ws, "ids": kept, "types": types, "bound": TOTAL_NODES_BOUND + 1},
+            )
+        ).all()
+        if len(rows) > TOTAL_NODES_BOUND:
+            truncated = True
+            rows = rows[:TOTAL_NODES_BOUND]
+        following: list[UUID] = []
+        for n, o, rel in rows:
+            edges.setdefault(rel, (n, o))
+            if o not in seen[side]:
+                seen[side].add(o)
+                following.append(o)
+        frontier[side] = following
+        depth[side] += 1
+    return edges, truncated
+
+
+def _path_key(p: _Path) -> tuple[int, list[str], list[str]]:
+    return (len(p[1]), [str(n) for n in p[0]], [str(r) for r in p[1]])
+
+
+def _enumerate_paths(
+    edges: _Edges, a: UUID, b: UUID, max_length: int, limit: int
+) -> tuple[list[_Path], bool]:
+    """Simple paths from ``a`` to ``b`` over ``edges`` (undirected), shortest first, then by the
+    node ID sequence, then the relationship ID sequence. Stops after ``limit`` paths or
+    PATH_CANDIDATE_BOUND partial paths (second value: the bound was hit)."""
+    adj: dict[UUID, list[tuple[UUID, UUID]]] = {}
+    for rel, (n, o) in edges.items():
+        adj.setdefault(n, []).append((o, rel))
+        adj.setdefault(o, []).append((n, rel))
+    dist = {b: 0}  # hops to b, for pruning
+    queue = [b]
+    for n in queue:
+        for o, _ in adj.get(n, []):
+            if o not in dist:
+                dist[o] = dist[n] + 1
+                queue.append(o)
+    if a not in dist or dist[a] > max_length:
+        return [], False
+    found: list[_Path] = []
+    candidates = 0
+    for length in range(dist[a], max_length + 1):
+        batch: list[_Path] = []
+        stack: list[_Path] = [([a], [])]
+        while stack and candidates <= PATH_CANDIDATE_BOUND:
+            nodes, rels = stack.pop()
+            if nodes[-1] == b:
+                batch.append((nodes, rels))
+                continue
+            for o, rel in adj.get(nodes[-1], []):
+                hops = len(rels) + 1
+                if o in nodes or hops + dist.get(o, max_length + 1) > length:
+                    continue
+                if o == b and hops != length:
+                    continue
+                candidates += 1
+                stack.append(([*nodes, o], [*rels, rel]))
+        found.extend(sorted(batch, key=_path_key))
+        if len(found) >= limit or candidates > PATH_CANDIDATE_BOUND:
+            break
+    return found[:limit], candidates > PATH_CANDIDATE_BOUND
+
+
+async def find_paths(
+    ctx: WorkspaceContext,
+    from_id: UUID,
+    to_id: UUID,
+    *,
+    max_length: int = MAX_PATH_LENGTH,
+    limit: int = DEFAULT_PATHS,
+    type_keys: list[str] | None = None,
+) -> GraphPaths:
+    """How are two entities connected? Up to ``limit`` shortest simple paths of at most
+    ``max_length`` current relationships (active, not ended, between active nodes), followed in
+    either direction. A read, scoped to the workspace, shared by the HTTP route and AI tools."""
+    # Bounds are enforced here, not only by the HTTP layer: every caller shares them.
+    if max_length < 1 or max_length > MAX_PATH_LENGTH:
+        raise ValidationFailed(
+            f"Maximum length must be between 1 and {MAX_PATH_LENGTH}",
+            errors=[{"loc": ["query", "max_length"], "code": "out_of_range"}],
+        )
+    if limit < 1 or limit > MAX_PATHS:
+        raise ValidationFailed(
+            f"Limit must be between 1 and {MAX_PATHS}",
+            errors=[{"loc": ["query", "limit"], "code": "out_of_range"}],
+        )
+    if type_keys is not None and len(type_keys) > MAX_TYPE_FILTERS:
+        raise ValidationFailed(
+            "Too many relationship type filters",
+            code="too_many_filters",
+            errors=[{"loc": ["query", "types"], "code": "too_many_filters"}],
+        )
+    if from_id == to_id:
+        raise ValidationFailed(
+            "Choose two different entities",
+            code="same_endpoints",
+            errors=[{"loc": ["query", "to_id"], "code": "same_endpoints"}],
+        )
+    try:
+        async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+            assert ctx.workspace_id is not None
+            ws = ctx.workspace_id
+            await s.execute(text(TIMEOUT_SQL))
+            await _endpoint_lifecycle(s, ws, from_id)
+            await _endpoint_lifecycle(s, ws, to_id)
+            types = await _resolve_type_keys(s, ws, type_keys)
+            edges, cut_short = await _collect_adjacency(s, ws, from_id, to_id, max_length, types)
+            found, over = _enumerate_paths(edges, from_id, to_id, max_length, limit)
+            depth: dict[UUID, int] = {}
+            for nodes_on, _ in found:
+                for i, n in enumerate(nodes_on):
+                    depth[n] = min(depth.get(n, i), i)
+            ids = sorted(depth, key=lambda n: (depth[n], str(n)))
+            rel_ids = sorted({r for _, rels in found for r in rels}, key=str)
+            info = await _node_info(s, ws, ids) if ids else {}
+            deg = await _degrees(s, ws, ids, types) if ids else {}
+            collapse = await association_collapse(s, ws, ids)
+            edge_rows = (
+                (
+                    await s.execute(
+                        text(
+                            "SELECT r.id, r.source_id, r.target_id, rt.key, rt.forward_label, "
+                            "rt.inverse_label, rt.is_symmetric FROM relationship r "
+                            "JOIN relationship_type rt ON rt.workspace_id = r.workspace_id "
+                            "AND rt.id = r.relationship_type_id "
+                            "WHERE r.workspace_id = :ws AND r.id = ANY(CAST(:ids AS uuid[])) "
+                            "ORDER BY r.id"
+                        ),
+                        {"ws": ws, "ids": rel_ids},
+                    )
+                )
+                .mappings()
+                .all()
+                if rel_ids
+                else []
+            )
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
+            raise TraversalTimeout() from None
+        raise
+    return GraphPaths(
+        from_id=from_id,
+        to_id=to_id,
+        max_length=max_length,
+        paths=[GraphPath(node_ids=n, relationship_ids=r) for n, r in found],
+        nodes=[
+            _neighbourhood_node(
+                info[n],
+                depth=depth[n],
+                degrees=deg.get(n, (0, 0)),
+                hub_counts=True,
+                collapse=collapse.get(n),
+            )
+            for n in ids
+        ],
+        edges=[_edge(e) for e in edge_rows],
+        truncated=cut_short or over,
+    )

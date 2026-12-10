@@ -44,6 +44,7 @@ from octopus.modules.graph.schemas import (
     DuplicateCandidates,
     EndRelationshipIn,
     GraphEdges,
+    GraphPaths,
     Neighbourhood,
     NodeImpact,
     NodeOut,
@@ -314,6 +315,23 @@ async def get_neighbourhood(
 ) -> Neighbourhood:
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
     return await queries.get_neighbourhood(ctx, focus, depth=depth, type_keys=keys, limit=limit)
+
+
+@router.get("/graph/paths")
+async def get_graph_paths(
+    ctx: Member,
+    from_id: UUID,
+    to_id: UUID,
+    max_length: Annotated[int, Query(ge=1, le=4)] = 4,
+    limit: Annotated[int, Query(ge=1, le=5)] = 3,
+    types: Annotated[str | None, Query(max_length=3200), NoControl] = None,
+) -> GraphPaths:
+    """Up to ``limit`` shortest connections between two entities (plan M1.5 decision 6). An
+    empty result with ``truncated`` means "not found within the search limits"."""
+    keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
+    return await queries.find_paths(
+        ctx, from_id, to_id, max_length=max_length, limit=limit, type_keys=keys
+    )
 
 
 @router.get("/graph/edges")

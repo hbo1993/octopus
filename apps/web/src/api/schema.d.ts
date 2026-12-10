@@ -127,6 +127,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/graph/paths": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Graph Paths
+         * @description Up to ``limit`` shortest connections between two entities (plan M1.5 decision 6). An
+         *     empty result with ``truncated`` means "not found within the search limits".
+         */
+        get: operations["get_graph_paths_api_v1_workspaces__workspace_id__graph_paths_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/members": {
         parameters: {
             query?: never;
@@ -1155,6 +1176,49 @@ export interface components {
         GraphEdges: {
             /** Edges */
             edges: components["schemas"]["NeighbourhoodEdge"][];
+        };
+        /**
+         * GraphPath
+         * @description One simple path: ``relationship_ids[i]`` joins ``node_ids[i]`` and ``node_ids[i + 1]``;
+         *     ``node_ids[0]`` is the search's ``from_id``. Relationships may be walked against their
+         *     direction.
+         */
+        GraphPath: {
+            /** Node Ids */
+            node_ids: string[];
+            /** Relationship Ids */
+            relationship_ids: string[];
+        };
+        /**
+         * GraphPaths
+         * @description Shortest connections between two entities over current relationships (plan M1.5
+         *     decision 6). ``nodes`` and ``edges`` describe every element on the paths; a node's ``depth``
+         *     is the smallest index at which it appears on a returned path.
+         */
+        GraphPaths: {
+            /** Edges */
+            edges: components["schemas"]["NeighbourhoodEdge"][];
+            /**
+             * From Id
+             * Format: uuid
+             */
+            from_id: string;
+            /** Max Length */
+            max_length: number;
+            /** Nodes */
+            nodes: components["schemas"]["NeighbourhoodNode"][];
+            /** Paths */
+            paths: components["schemas"]["GraphPath"][];
+            /**
+             * To Id
+             * Format: uuid
+             */
+            to_id: string;
+            /**
+             * Truncated
+             * @description True when the search was cut short (a well-connected entity was not searched through, or a bound was hit): a connection within max_length may exist that is not listed. An empty, truncated result means 'not found within the search limits', never 'not connected'.
+             */
+            truncated: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2292,6 +2356,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Neighbourhood"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_graph_paths_api_v1_workspaces__workspace_id__graph_paths_get: {
+        parameters: {
+            query: {
+                from_id: string;
+                to_id: string;
+                max_length?: number;
+                limit?: number;
+                types?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphPaths"];
                 };
             };
             /** @description Validation Error */

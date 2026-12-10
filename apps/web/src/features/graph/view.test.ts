@@ -106,3 +106,22 @@ describe("toCanvasElements association collapse", () => {
     expect(edges.map((e) => e.id).sort()).toEqual(["p1", "p2", "p3", "x"])
   })
 })
+
+describe("mergeView order", () => {
+  it("mergeView offers leading parts first so path nodes survive the cap", () => {
+    const P = (id: string) => n(id, PERSON, "person")
+    const pathPart: Neighbourhood = { focus_id: "p1", nodes: [P("p1"), P("p2")], edges: [], truncated: false, total_nodes: 2 }
+    const hood: Neighbourhood = { focus_id: "a", nodes: ["a", "b", "c", "d", "e"].map(P), edges: [], truncated: false, total_nodes: 5 }
+    const view = mergeView(
+      [
+        { mode: "all", data: pathPart },
+        { mode: "all", data: hood },
+      ],
+      undefined,
+      { cap: 3 },
+    )
+    expect([...view.nodes.keys()]).toEqual(["p1", "p2", "a"])
+    expect(view.capped).toBe(true)
+    expect(view.total).toBe(7)
+  })
+})
