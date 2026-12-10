@@ -46,9 +46,10 @@ export function WorkspaceSwitcher({ workspaces, currentWorkspaceId, canCreateWor
           variant="ghost"
           size="sm"
           className="h-8 max-w-[22rem] gap-2 px-3 font-semibold text-header-fg hover:bg-white/15 hover:text-white aria-expanded:bg-white/15 aria-expanded:text-white"
-          aria-label={`Switch workspace (current: ${current?.name ?? "unknown"})`}
           aria-keyshortcuts="Meta+Shift+W Control+Shift+W"
         >
+          {/* The accessible name contains the visible text (WCAG 2.5.3 label in name; axe label-content-name-mismatch). */}
+          <span className="sr-only">Switch workspace, current:</span>
           <span className="truncate">{current?.name ?? "Workspace"}</span>
           {current ? <DataFlagChip flag={current.data_flag} className={current.data_flag === "real" ? "border-[#f0b24a] bg-[#f0b24a]/15 text-[#f0b24a]" : "border-white/30 bg-white/10 text-white"} /> : null}
           <ChevronsUpDown aria-hidden className="size-3.5 text-white/70" />

@@ -1,6 +1,6 @@
 # M1.5 Graph canvas Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Finish acceptance criterion G04 ("Pan, zoom, drag, select, focus, fit, expand neighborhood, path view; keyboard-operable; collaborator updates do not move the user's pinned layout") on top of CP3, M1.1 and M1.4. This covers four things:
 - the M1.1 follow-ups: the tuned fcose profile in production, the worker-layout decision, the RTL ellipsis fix, canvas testability hooks and the strict `style-src` stylesheet, re-measured on the canvas benchmark;
@@ -126,7 +126,7 @@
 - Produces `window.__octopusCanvas?: { snapshot(): CanvasSnapshot; screenPositionOf(id: string): { x: number; y: number } | null; nodePositions(): Record<string, Point> }`, in dev builds only. `screenPositionOf` adds the canvas container's `getBoundingClientRect()` offset, so it returns viewport coordinates.
 - Produces in `elements.ts`: `MAX_LABEL_GRAPHEMES = 32`, and `nodeLabel(n)` per decision 3.
 
-- [ ] **Step 1: Write the failing unit tests.**
+- [x] **Step 1: Write the failing unit tests.**
   - `elements.test.ts`:
     - `truncates long RTL names inside a bidi isolate`. A 40-grapheme Arabic name gives a label that starts with `"⁨"`, ends with `"…⁩"`, and has 32 name graphemes before the "…".
     - With badges and the `pending` claim, the marks precede the isolate (`label.indexOf("⁨") > label.indexOf("Pending")`).
@@ -141,8 +141,8 @@
   - `productionBuild.test.ts`:
     - add `"__octopusCanvas"` to the forbidden needles;
     - `pre-empts Cytoscape's injected stylesheet`: `dist/index.html` contains `id="__________cytoscape_stylesheet"` and `dist/cytoscape-container.css` exists.
-- [ ] **Step 2: Run them.** Run `pnpm --dir apps/web test src/graph && pnpm --dir apps/web test:build`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them.** Run `pnpm --dir apps/web test src/graph && pnpm --dir apps/web test:build`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - `fcoseProfile(nodeCount)`. `CytoscapeCanvas` always seeds around `run.run()` and ignores `layout.profile`, keeping its `animate` rule apart from the profile.
   - `snapshot()` reads `cy` (classes `is-selected`, `is-active`, `ov-highlight`, `ov-path`, `ov-dim`; `cy.zoom()`).
   - The dev hook lives in `GraphCanvas` behind `import.meta.env.DEV`.
@@ -150,13 +150,13 @@
   - `nodeLabel` truncation and isolates; `text-wrap: "none"`.
   - The stylesheet file and the two `<link>` tags (decision 4).
   - Update the `profile` and `layoutCompute` doc comments (decision 2).
-- [ ] **Step 4: Run** `pnpm --dir apps/web test && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck && pnpm --dir apps/web test:build`. Expected: all pass, including the existing CP3/M1.4 graph tests unchanged.
-- [ ] **Step 5: Run the canvas benchmark** (headed Chrome, laptop plugged in) from the repo root:
+- [x] **Step 4: Run** `pnpm --dir apps/web test && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck && pnpm --dir apps/web test:build`. Expected: all pass, including the existing CP3/M1.4 graph tests unchanged.
+- [x] **Step 5: Run the canvas benchmark** (headed Chrome, laptop plugged in) from the repo root:
   - `pnpm --dir apps/web bench:run --lib cytoscape --dataset S --repeats 3 --skip-bundle --out "$PWD/docs/benchmarks/2026-12-m1-5-canvas-S"`;
   - the same with `--dataset M` and `--out "$PWD/docs/benchmarks/2026-12-m1-5-canvas-M"`.
   - Expected (decision 14): S pan+zoom ≥ 60 fps, M ≥ 50 fps, S cold layout ≤ 500 ms at 1×, CSP strict "0 violations, renders and lays out".
   - If a gate fails, stop and report it to the product owner with the numbers. Do not change the gates or the worker decision on your own.
-- [ ] **Step 6: Commit** `feat(graph): tuned fcose in production, RTL-safe labels, strict style-src, canvas snapshot hook, M1.5 benchmark`.
+- [x] **Step 6: Commit** `feat(graph): tuned fcose in production, RTL-safe labels, strict style-src, canvas snapshot hook, M1.5 benchmark`.
 
 ### Task 2: Path view — server query, URL state, highlight and side list
 
@@ -184,7 +184,7 @@
   - `keyboard.ts`: `KeyCommand` gains `"path"` (`p`) and `"collapse"` (`⇧E`; used by Task 3).
   - `PathPanel({paths, view, only, onOnly, onClear, error})` and `PathDialog({workspaceId, from, onPick, onClose})`.
 
-- [ ] **Step 1: Write the failing API tests** in `test_graph_paths.py` (synthetic "Demo …" names, the `test_neighbourhood.py` `Env` pattern):
+- [x] **Step 1: Write the failing API tests** in `test_graph_paths.py` (synthetic "Demo …" names, the `test_neighbourhood.py` `Env` pattern):
   - `test_shortest_paths_first_and_ordered`: with A–B–C–D and A–X–D, the first path is `[A,X,D]`, then `[A,B,C,D]`; `relationship_ids` align with the node pairs; `nodes` and `edges` cover every element on the paths.
   - `test_direction_ignored`: A ← B (B is the source) is found from A, and the edge carries `label` and `inverse_label`.
   - `test_parallel_relationships_are_distinct_paths`: two relationship types between A and B give two length-1 paths, ordered by relationship ID.
@@ -201,10 +201,10 @@
   - `test_viewer_can_find_paths` (200).
   - `test_paths_timeout_is_503_without_detail` (mirroring the neighbourhood case).
   - `test_association_counts_as_hop`: person–assignment–project gives a length-2 path, and the assignment node in `nodes` has `collapse` set.
-- [ ] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_graph_paths.py tests/test_neighbourhood.py -q`. Expected: FAIL (paths); neighbourhood stays green.
-- [ ] **Step 3: Implement** `find_paths` per decision 6, with `_ADJ_OF`: the `_EDGES_OF` union extended with `r.id AS rel` and the other endpoint's active-node join. Validate bounds first, then the endpoints, under `TIMEOUT_SQL`, mapping sqlstate `57014` to `TraversalTimeout`. Refactor `get_neighbourhood` onto the shared helpers with no behaviour change (its tests stay green unchanged). Add the route with `from_id`/`to_id` as `UUID` query parameters and `types` parsed like the neighbourhood.
-- [ ] **Step 4: Run** `uv --directory apps/api run pytest -q && make lint typecheck && make openapi && pnpm --dir apps/web gen:api`. Expected: all pass.
-- [ ] **Step 5: Write the failing web tests:**
+- [x] **Step 2: Run them.** Run `uv --directory apps/api run pytest tests/test_graph_paths.py tests/test_neighbourhood.py -q`. Expected: FAIL (paths); neighbourhood stays green.
+- [x] **Step 3: Implement** `find_paths` per decision 6, with `_ADJ_OF`: the `_EDGES_OF` union extended with `r.id AS rel` and the other endpoint's active-node join. Validate bounds first, then the endpoints, under `TIMEOUT_SQL`, mapping sqlstate `57014` to `TraversalTimeout`. Refactor `get_neighbourhood` onto the shared helpers with no behaviour change (its tests stay green unchanged). Add the route with `from_id`/`to_id` as `UUID` query parameters and `types` parsed like the neighbourhood.
+- [x] **Step 4: Run** `uv --directory apps/api run pytest -q && make lint typecheck && make openapi && pnpm --dir apps/web gen:api`. Expected: all pass.
+- [x] **Step 5: Write the failing web tests:**
   - `viewState.test.ts`, `parseGraphSearch drops malformed paths`:
     - `path` with one ID, equal IDs, a non-UUID or three IDs is dropped;
     - `focus` and `depth` keep their CP3 rules;
@@ -222,9 +222,9 @@
     - `foreign path endpoint shows Not found in the path panel`: the 404 body gives "One of these entities doesn't exist, or it isn't available to you."; the canvas and list still render.
     - `viewer can use path view` (no edit role needed).
     - The live region announces "3 paths between A and B. The shortest has 2 steps." or the empty copy.
-- [ ] **Step 6: Implement** `viewState.ts` (and wire it into `router.tsx`), `usePaths`, `paths.ts`, `PathPanel` (a `role="region"` with `aria-label="Paths"`, keyboard-operable buttons), `PathDialog` (Radix dialog, entity search with `useNodes`, the same debounce as `ConnectDialog`), the "Path" toolbar button (`aria-keyshortcuts="P"`) and `onKeyCommand("path")` in `GraphPage`. Path nodes and edges join the view as the first part while `path` is set; their positions are incremental.
-- [ ] **Step 7: Run** `pnpm --dir apps/web test src/features/graph src/graph && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 8: Commit** `feat(graph): path view with a bounded server path query and URL state (G04)`.
+- [x] **Step 6: Implement** `viewState.ts` (and wire it into `router.tsx`), `usePaths`, `paths.ts`, `PathPanel` (a `role="region"` with `aria-label="Paths"`, keyboard-operable buttons), `PathDialog` (Radix dialog, entity search with `useNodes`, the same debounce as `ConnectDialog`), the "Path" toolbar button (`aria-keyshortcuts="P"`) and `onKeyCommand("path")` in `GraphPage`. Path nodes and edges join the view as the first part while `path` is set; their positions are incremental.
+- [x] **Step 7: Run** `pnpm --dir apps/web test src/features/graph src/graph && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 8: Commit** `feat(graph): path view with a bounded server path query and URL state (G04)`.
 
 ### Task 3: Inspector, legend and keyboard completion
 
@@ -241,7 +241,7 @@
 - Produces `AccessibleList` prop `onOpenRelationship(id: string)`.
 - The page's inspector state becomes `{kind: "node" | "relationship", id: string} | null`.
 
-- [ ] **Step 1: Write the failing tests** in `GraphPage.test.tsx`:
+- [x] **Step 1: Write the failing tests** in `GraphPage.test.tsx`:
   - `clicking an edge opens the relationship inspector`. The canvas `select([edgeId])` opens a panel titled with the sentence ("Demo PM leads Education Ontology"), showing "Mar 2026 → open", "in Education Ontology" and, when `possible_duplicate_ids` is non-empty, the "Possible duplicate" tag.
   - `accessible list offers relationship details`: the button "Relationship details: Demo PM leads Education Ontology" opens the same panel.
   - `editor ends a relationship from the inspector`:
@@ -255,16 +255,16 @@
   - `Tab into the canvas announces the active entity`: `focusIn` sets the live text to `describeNode` of the active node.
   - `drag-to-connect and C send the same create request`: `connectRequest(PM, PROJECT)` and `C` with the same two nodes selected both post an identical JSON body to `POST …/relationships`.
   - `legend lists relationship types in view and the association entry`: "leads → directed", "collaborates with ↔ symmetric", "⬡ association drawn as an edge" (only when something is collapsed), "Highlighted: path; others dimmed" (only with a path); the key line includes "P path" and "⇧E collapse".
-- [ ] **Step 2: Run them.** Run `pnpm --dir apps/web test src/features/graph`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them.** Run `pnpm --dir apps/web test src/features/graph`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - `useRelationship`, then `RelationshipInspector`, reusing the M1.4 dialogs and `relationshipErrorCopy`. Focus moves to its heading on open, as `GraphInspector` does. A `not_found` response shows "This relationship no longer exists." with Close.
   - The `GraphInspector` properties block and tags.
   - The edge-selection branch in `select()`.
   - `"collapse"` in `onKeyCommand`; `focusIn` → `setMessage(describeNode(...))`.
   - The legend entries.
   - All controls keyboard operable, with loading, error and permission-denied states.
-- [ ] **Step 4: Run** `pnpm --dir apps/web test && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
-- [ ] **Step 5: Commit** `feat(graph): relationship and node inspector, legend, collapse and focus announce`.
+- [x] **Step 4: Run** `pnpm --dir apps/web test && pnpm --dir apps/web lint && pnpm --dir apps/web typecheck`. Expected: all pass.
+- [x] **Step 5: Commit** `feat(graph): relationship and node inspector, legend, collapse and focus announce`.
 
 ### Task 4: M1.5 e2e with axe, and docs
 
@@ -275,8 +275,8 @@
 **Interfaces:**
 - Consumes `window.__octopusCanvas` (Task 1), the routes and UI from Tasks 2–3, and the `m1-4.spec.ts` helpers (copied locally, as the existing specs do).
 
-- [ ] **Step 1: Add the dev dependency.** Run `pnpm --dir apps/web add -D @axe-core/playwright`. Expected: the lockfile changes, with no runtime dependency added.
-- [ ] **Step 2: Write `m1-5.spec.ts`** (synthetic users `admin15`, `editor15`, `viewer15`). Setup: the admin creates Person and Project types, LEADS (person → project), REPORTS_TO (person → person) and COLLABORATES_WITH (symmetric). The editor creates Demo FDE A, Demo PM, Demo Director and Education Ontology, with FDE reports to PM and PM leads Education Ontology.
+- [x] **Step 1: Add the dev dependency.** Run `pnpm --dir apps/web add -D @axe-core/playwright`. Expected: the lockfile changes, with no runtime dependency added.
+- [x] **Step 2: Write `m1-5.spec.ts`** (synthetic users `admin15`, `editor15`, `viewer15`). Setup: the admin creates Person and Project types, LEADS (person → project), REPORTS_TO (person → person) and COLLABORATES_WITH (symmetric). The editor creates Demo FDE A, Demo PM, Demo Director and Education Ontology, with FDE reports to PM and PM leads Education Ontology.
   - **Explore and expand (mouse):** open Demo FDE A from the entity page's "Open in graph". Switch to depth 2, then back. Expand Demo PM with the toolbar. Education Ontology appears in the accessible list, and the stored positions of the existing nodes are unchanged.
   - **Keyboard:** Tab into the canvas; the live region names the active entity. Arrows move, `]` announces "reports to Demo PM, 1 of 1", Enter opens the inspector, `E` expands, `⇧E` collapses, `F` refocuses, `0` fits, and `⌥L` toggles the list.
   - **Path:** select Demo FDE A in the list, focus the canvas and press `P`; in "Find a connection from Demo FDE A to…" search and pick Education Ontology with the keyboard. (The two-selected entry point is covered by the T2 vitest, because spatial arrow order is not deterministic in a browser.)
@@ -293,12 +293,17 @@
   - **Viewer:** the graph, path view and inspector work; there is no Connect, drag mode, Edit, End or Delete; a forced `POST …/relationships` returns 403.
   - **Isolation:** `GET …/graph/paths` with a foreign `to_id` returns 404, identical to a random UUID. The graph URL with a foreign `path` shows Not found in the panel.
   - **Axe:** with the list, inspector and path panel open, `new AxeBuilder({ page }).analyze()` has no violation with impact `serious` or `critical`, in light theme and again after switching to dark with the shell's theme control.
-- [ ] **Step 3: Run all checks:**
+  - *Recorded calls (Task 4):*
+    - Connect by keyboard runs before connect by mouse and before the path: Demo Director has no relationship in the seed, so it can only be on the canvas next to Demo PM once it is connected (keyboard: Director collaborates with FDE A, from a Director-focused graph). This also gives the path view an off-path entity, so `dimmed` is observable.
+    - The relationship is ended with yesterday (UTC), not today: a same-day end keeps the edge on the graph until the day has passed (Task 3 fix round).
+    - The review carry is covered: after the main path, an Assignment (FDE A – Education Ontology) is created, and the path panel lists the path through it while `snapshot()` shows the collapsed ⬡ edge (the association node's ID) highlighted and no association node drawn.
+    - Axe's first run found real violations, fixed rather than excluded: the scrollable legend had no focusable content (now `tabIndex=0`, a tab stop before the canvas), and the workspace switcher and account menu buttons had names that did not contain their visible text (WCAG 2.5.3). No rule is disabled and nothing is excluded.
+- [x] **Step 3: Run all checks:**
   - `make test lint typecheck`;
   - `pnpm --dir apps/web test`, `lint`, `typecheck`, `build` and `test:build`;
   - the e2e: `OCTOPUS_CI_E2E=1 ./scripts/ci.sh`, or start the stack and run `pnpm --dir apps/web exec playwright test`.
   - Expected: all pass, including `cp1`–`cp3` and `m1-2` to `m1-4`. Copy updates are allowed; no assertion may be weakened. If a failure has a product cause, fix it in the owning task's files and say so in the commit.
-- [ ] **Step 4: Update the docs:**
+- [x] **Step 4: Update the docs:**
   - `docs/UI_DESIGN.md`:
     - §3b: "M1.5 as built" notes for path view (entry points, panel copy, URL `path`, no length/type controls yet), the keyboard rows `⇧E`, `P` and Tab announce, the legend entries; update the CP3 baseline notes (path, `⇧E` now built; drag mode kept; per-node handles deferred);
     - §3c: the graph inspector as built (node properties, tags, relationship inspector actions);
@@ -325,7 +330,7 @@
     - the AI `find_paths` tool shape and association projection (M2).
   - `README.md`: add an "M1.5 (graph canvas)" bullet after M1.4.
   - Tick every checkbox in this plan.
-- [ ] **Step 5: Commit** `feat: M1.5 graph canvas e2e, axe and docs`.
+- [x] **Step 5: Commit** `feat: M1.5 graph canvas e2e, axe and docs`.
 
 ## Self-review notes
 

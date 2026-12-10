@@ -77,13 +77,15 @@ The measured subtotal is Cytoscape 45.00 and React Flow 25.71 out of 45. The con
   - React Flow's `cull=0` displacement check covered only 3 datasets (S, M, L), not all 6.
 - Close these gaps in M1.5 acceptance.
 
-**M1.5 status (Task 1, 2026-12-10; plan decisions 1–5).**
+**M1.5 disposition (2026-12-10; M1.5 plan decisions 1–5).** Every Cytoscape follow-up above is closed:
 - Tuned fcose is the production profile (`fcoseProfile(nodeCount)`); every Cytoscape organic run seeds `Math.random` around `run()`, animated or not, with a guard test. Cytoscape ignores `GraphLayout.profile`, which remains a bench knob for the React Flow prototype.
 - Worker: none. Pinned nodes stay fixed through a re-layout (`fixedNodeConstraint` with the spectral start, covered by a headless Cytoscape and fcose test). The app lays out at most 300 nodes, and only on first open without stored positions or an explicit Re-layout. Revisit if S layout exceeds 500 ms at 1× or the visible cap rises above 300.
 - RTL: `nodeLabel` truncates to 32 graphemes at the logical end inside a first-strong isolate (marks stay outside it, trailing whitespace trimmed). The stylesheet never ellipsises: over a 280 px backstop a label wraps at whitespace.
 - Testability: `GraphCanvasHandle.snapshot()` plus a dev-only `window.__octopusCanvas` (absent from the app build, guarded by `test:build`).
 - Strict `style-src`: `public/cytoscape-container.css` linked as `<link id="__________cytoscape_stylesheet">` in `index.html` and `bench.html`.
 - Re-measured (`docs/benchmarks/2026-12-m1-5-canvas-{S,M}.{md,json}`, medians of 3, headed Chrome, AC power, 120 Hz display): S pan+zoom 119.8 fps (gate ≥ 60), S cold layout 226 ms at 1× (gate ≤ 500 ms; ~0.9 s at 4×), M pan+zoom 119.6 fps (gate ≥ 50), M cold layout 1,216 ms at 1× (~4.8 s at 4×, not reachable in the app), displacement 0.00 px, strict CSP 0 violations, renders and lays out. In these runs `tuned=0` and `tuned=1` measure the same Cytoscape settings, since the profile knob is ignored.
+- Gate results: all pass (S fps ≥ 60, M fps ≥ 50, S layout ≤ 0.5 s at 1×, displacement 0 px, strict CSP 0 violations). The worker decision stands on these numbers (decision 1); its revisit trigger is carried to the M1.12 reference-laptop performance validation.
+- Acceptance gaps listed above: the M1.5 Playwright e2e (`apps/web/e2e/m1-5.spec.ts`) drives the canvas by keyboard (Tab in and out with no stray Cytoscape tab stop, arrows, `]`, Enter, `E`, `⇧E`, `F`, `0`, `P`, `C`, `⌥L`) and by mouse (drag to connect between two nodes using `screenPositionOf`), asserts path highlight and dimming through `snapshot()`, and runs axe on the graph page in light and dark themes (no serious or critical violations). Still open: the human team review of the five UX tasks, a screen-reader run, dark-mode contrast of canvas-drawn content at 100% zoom (axe cannot see into the canvas) and connect at 50% and 150% zoom (M1.12 accessibility and performance pass).
 
 **React Flow strengths noted by the reviewer** (to inform any revisit):
 - DOM testability: `data-*` state on nodes and edges, real renders in jsdom, DevTools-debuggable.

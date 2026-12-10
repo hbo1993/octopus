@@ -60,7 +60,8 @@ export function UserMenu({ me }: { me: Me }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="rounded-full text-header-fg hover:bg-white/15 hover:text-white aria-expanded:bg-white/15" aria-label={`Account: ${me.display_name || me.email}`}>
+        <Button variant="ghost" size="icon-sm" className="rounded-full text-header-fg hover:bg-white/15 hover:text-white aria-expanded:bg-white/15" aria-label={`Account: ${me.display_name || me.email}, initials ${initials(me)}`}>
+          {/* The name includes the visible initials, so speech input can say them (WCAG 2.5.3; axe label-content-name-mismatch). */}
           <span className="grid size-7 place-items-center rounded-full bg-white text-[11px] font-bold text-black">
             {initials(me)}
           </span>

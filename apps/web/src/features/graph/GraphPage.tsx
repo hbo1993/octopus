@@ -674,7 +674,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
       ) : null}
 
       <div className="flex min-h-0 flex-1">
-        <aside aria-label="Legend" className="hidden w-44 shrink-0 flex-col gap-2 overflow-y-auto border-r bg-card p-3 text-xs md:flex">
+        {/* Focusable: the legend scrolls and has no focusable content (axe scrollable-region-focusable, WCAG 2.1.1). */}
+        <aside aria-label="Legend" tabIndex={0} className="hidden w-44 shrink-0 flex-col gap-2 overflow-y-auto border-r bg-card p-3 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:flex">
           <span className="eyebrow text-fg-faint">Legend</span>
           <ul className="flex flex-col gap-1.5">
             {legend.map((t) => (
