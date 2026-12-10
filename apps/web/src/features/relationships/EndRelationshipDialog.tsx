@@ -22,12 +22,15 @@ export function EndRelationshipDialog({
   subjectName,
   onClose,
   onReload,
+  onEnded,
 }: {
   workspaceId: string
   relationship: NodeRelationship
   /** The entity the row is read from, for the sentence "<subject> <label> <other>". */
   subjectName?: string
   onClose: () => void
+  /** Called once the server has ended it (before onClose), e.g. for the graph's announcement. */
+  onEnded?: () => void
   /** Reload the list after a version conflict. */
   onReload?: () => void
 }) {
@@ -47,6 +50,7 @@ export function EndRelationshipDialog({
       {
         onSuccess: () => {
           toast.success("Relationship ended")
+          onEnded?.()
           onClose()
         },
       },

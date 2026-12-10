@@ -25,11 +25,14 @@ export function DeleteRelationshipDialog({
   subject,
   onClose,
   onReload,
+  onDeleted,
 }: {
   workspaceId: string
   relationship: NodeRelationship
   subject: { id: string; display_name: string }
   onClose: () => void
+  /** Called once the server has deleted it (before onClose), e.g. for the graph's announcement. */
+  onDeleted?: () => void
   onReload?: () => void
 }) {
   const remove = useDeleteRelationship(workspaceId)
@@ -39,6 +42,7 @@ export function DeleteRelationshipDialog({
       {
         onSuccess: () => {
           toast.success("Relationship deleted")
+          onDeleted?.()
           onClose()
         },
       },

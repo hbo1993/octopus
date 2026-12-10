@@ -35,6 +35,7 @@ import { FocusPicker } from "./FocusPicker"
 import { GraphInspector } from "./GraphInspector"
 import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
+import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
 import { collapsible, describeNode, incidentEdges, mergeView, toCanvasElements, type ViewExtras } from "./view"
 import { parsePath, pathParam, type GraphSearch } from "./viewState"
@@ -120,6 +121,11 @@ function nodeFromEndpoint(
 }
 
 const VIEWER_CONNECT_REASON = "Viewers can't add relationships"
+const ENDED_COPY = "Relationship ended. The graph shows current relationships only."
+const DELETED_COPY = "Relationship deleted."
+
+/** What the side panel shows: an entity or a relationship (one at a time). */
+type Inspecting = { kind: "node" | "relationship"; id: string } | null
 
 function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string] }) {
   const go = useGraphNavigate(workspaceId)
@@ -200,19 +206,24 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const [selection, setSelection] = useState<string[]>([focus])
   const [activeNodeId, setActiveNodeId] = useState(focus)
   const [activeEdgeId, setActiveEdgeId] = useState<string | null>(null)
-  const [inspecting, setInspecting] = useState<string | null>(null)
+  const [inspecting, setInspecting] = useState<Inspecting>(null)
   const [listOpen, setListOpen] = useState(false)
   const [connectMode, setConnectMode] = useState(false)
   const [connecting, setConnecting] = useState<{ from: ConnectEndpoint; to?: ConnectEndpoint } | null>(null)
   const [message, setMessage] = useState("")
   const [expandTarget, setExpandTarget] = useState<string | null>(null)
   /** Which async result the live region announces when no explicit message is set. */
-  const [liveSource, setLiveSource] = useState<"expand" | "path" | null>(path ? "path" : null)
+  const [liveSource, setLiveSource] = useState<"expand" | "collapse" | "path" | null>(path ? "path" : null)
+  /** Name of the entity whose expansion ⇧E removed (it may leave the view itself). */
+  const [collapsedName, setCollapsedName] = useState("")
   const [pathFrom, setPathFrom] = useState<string | null>(null)
   /** "Show only this path": the index within the current path's result. */
   const [onlyPath, setOnlyPath] = useState<{ key: string; index: number | null }>({ key: "", index: null })
   const only = onlyPath.key === pathKey ? onlyPath.index : null
   const canvas = useRef<GraphCanvasHandle>(null)
+  const canvasArea = useRef<HTMLDivElement>(null)
+  /** Set while focus returns to the canvas from a panel, so its Tab-in announcement does not replace the outcome. */
+  const quietFocus = useRef(false)
   const viewerReasonId = useId()
 
   useEffect(() => {
@@ -236,14 +247,42 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const selectedNodes = selection.filter((id) => view.nodes.has(id))
   const target = selectedNodes[selectedNodes.length - 1] ?? (view.nodes.has(activeNodeId) ? activeNodeId : focus)
 
+  /** Back to the canvas when a panel closes (focus would otherwise fall to the page). */
+  const returnToCanvas = () => {
+    const widget = canvasArea.current?.querySelector<HTMLElement>("[role='application']")
+    if (!widget) return
+    quietFocus.current = true
+    widget.focus()
+    quietFocus.current = false
+  }
+
+  // After the panel (and any dialog in it, with its focus trap) has unmounted.
+  const [canvasRefocus, setCanvasRefocus] = useState(0)
+  useEffect(() => {
+    if (canvasRefocus) returnToCanvas()
+  }, [canvasRefocus])
+
+  const closeInspector = (announce?: string) => {
+    setInspecting(null)
+    if (announce) setMessage(announce)
+    setCanvasRefocus((n) => n + 1)
+  }
+
   const select = (ids: string[]) => {
+    // A single relationship (clicking an edge) opens its panel; association edges carry their node's id.
+    if (ids.length === 1 && view.edges.has(ids[0]) && !view.nodes.has(ids[0])) {
+      setSelection(ids)
+      setActiveEdgeId(ids[0])
+      setInspecting({ kind: "relationship", id: ids[0] })
+      return
+    }
     setSelection(ids)
     setActiveEdgeId(null)
     const last = [...ids].reverse().find((id) => view.nodes.has(id))
     if (last) {
       setActiveNodeId(last)
       setMessage(describeNode(view, last, true))
-      if (inspecting) setInspecting(last)
+      if (inspecting) setInspecting({ kind: "node", id: last })
     } else if (ids.length === 0) {
       setMessage("Selection cleared")
     }
@@ -258,6 +297,19 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     setMessage("")
     setLiveSource("expand")
     setExpanded((prev) => [...prev, id])
+    setLayout((l) => ({ ...l, strategy: "incremental" }))
+  }
+
+  // ⇧E: drop this entity's expansion. Nodes only it brought leave; every other node keeps its position.
+  const collapse = (id: string) => {
+    if (!expanded.includes(id)) {
+      setMessage(`${nodeName(id)} has no expansion to collapse`)
+      return
+    }
+    setCollapsedName(nodeName(id))
+    setMessage("")
+    setLiveSource("collapse")
+    setExpanded((prev) => prev.filter((x) => x !== id))
     setLayout((l) => ({ ...l, strategy: "incremental" }))
   }
 
@@ -333,8 +385,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
       case "path":
         return openPath()
       case "collapse":
-        return // ⇧E: M1.5 Task 3
-
+        return collapse(target)
       case "connect":
         return openConnect(selectedNodes.length >= 2 ? selectedNodes[0] : target, selectedNodes.length >= 2 ? selectedNodes[1] : undefined)
       case "open": {
@@ -343,7 +394,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           if (edge) select([edge.source_id === activeNodeId ? edge.target_id : edge.source_id])
           return
         }
-        setInspecting(activeNodeId)
+        setInspecting({ kind: "node", id: activeNodeId })
         return
       }
       case "nextEdge":
@@ -400,6 +451,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const focusNode = view.nodes.get(focus)
   const focusName = focusNode?.display_name ?? "Entity"
   const legend = [...new Map([...view.nodes.values()].map((n) => [n.type.id, n.type])).values()].sort((a, b) => a.label.localeCompare(b.label))
+  // Relationship types drawn (participant edges of a collapsed association are drawn as the association instead).
+  const drawnEdges = new Set(elements.edges.map((e) => e.id))
+  const relLegend = [
+    ...new Map([...view.edges.values()].filter((e) => drawnEdges.has(e.id)).map((e) => [e.type_key, { key: e.type_key, label: e.label, symmetric: e.is_symmetric }])).values(),
+  ].sort((a, b) => a.label.localeCompare(b.label))
+  const anyCollapsed = elements.nodes.some((n) => n.association)
 
   // Derived live-region text for expansions and paths (no state sync needed).
   let live = message
@@ -412,6 +469,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
         ? `Couldn't expand ${nodeName(expandTarget)}`
         : `Expanded ${nodeName(expandTarget)}. ${view.nodes.size} entities in view.`
   }
+  if (!message && liveSource === "collapse" && collapsedName) live = `Collapsed ${collapsedName}. ${view.nodes.size} entities in view.`
   if (!message && liveSource === "path" && path) {
     const name = (id: string) => paths.data?.nodes.find((n) => n.id === id)?.display_name ?? nodeName(id)
     live = paths.isPending
@@ -585,13 +643,25 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
               </li>
             ))}
           </ul>
+          {relLegend.length > 0 ? (
+            <>
+              <span className="eyebrow mt-2 text-fg-faint">Relationships</span>
+              <ul className="flex flex-col gap-1">
+                {relLegend.map((r) => (
+                  <li key={r.key}>{r.symmetric ? `${r.label} ↔ symmetric` : `${r.label} → directed`}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {anyCollapsed ? <span className="mt-1">⬡ association drawn as an edge</span> : null}
+          {path ? <span className="mt-1">Highlighted: path; others dimmed</span> : null}
           <span className="mt-2 text-muted-foreground">Dashed outline: incomplete. Dark ring: pinned (drag to pin).</span>
           <span className="mt-2 text-muted-foreground">
-            Keys: arrows move · ] [ relationships · Enter details · E expand · F focus{canEdit ? " · C connect" : ""} · 0 fit · ⌥L list
+            {`Keys: arrows move · ] [ relationships · Enter details · E expand · ⇧E collapse · F focus · P path${canEdit ? " · C connect" : ""} · 0 fit · ⌥L list`}
           </span>
         </aside>
 
-        <div className="relative flex min-w-0 flex-1 flex-col">
+        <div ref={canvasArea} className="relative flex min-w-0 flex-1 flex-col">
           <GraphCanvas
             ref={canvas}
             label={`Graph of ${focusName}. Arrow keys move between entities; press Enter for details.`}
@@ -605,11 +675,16 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
             interaction={{ connect: canEdit, dragPin: true, connectMode: canEdit && connectMode, canConnect }}
             on={{
               select,
-              activate: (id) => setInspecting(id),
+              activate: (id) => setInspecting({ kind: view.nodes.has(id) ? "node" : "relationship", id }),
               connectRequest: (s, t) => openConnect(s, t),
               positionsChanged: (delta) => setPositions((prev) => ({ ...prev, ...delta })),
               expandRequest: expand,
               keyCommand: onKeyCommand,
+              // Tab into the canvas: say where the user is (one live region, so nothing is announced twice).
+              focusIn: () => {
+                if (quietFocus.current || !view.nodes.has(activeNodeId)) return
+                setMessage(describeNode(view, activeNodeId, selection.includes(activeNodeId)))
+              },
             }}
           />
           {isolated ? (
@@ -630,14 +705,30 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           />
         ) : null}
 
-        {inspecting && view.nodes.has(inspecting) ? (
+        {inspecting?.kind === "relationship" ? (
+          <RelationshipInspector
+            key={inspecting.id}
+            workspaceId={workspaceId}
+            relationshipId={inspecting.id}
+            canEdit={canEdit}
+            onClose={() => closeInspector()}
+            onSelectNode={(id) => {
+              if (!view.nodes.has(id)) return
+              select([id])
+              setInspecting({ kind: "node", id })
+            }}
+            onEnded={() => closeInspector(ENDED_COPY)}
+            onDeleted={() => closeInspector(DELETED_COPY)}
+          />
+        ) : null}
+        {inspecting?.kind === "node" && view.nodes.has(inspecting.id) ? (
           <GraphInspector
             workspaceId={workspaceId}
             view={view}
-            nodeId={inspecting}
-            isFocus={inspecting === focus}
+            nodeId={inspecting.id}
+            isFocus={inspecting.id === focus}
             canEdit={canEdit}
-            onClose={() => setInspecting(null)}
+            onClose={() => closeInspector()}
             onSelect={(id) => select([id])}
             onExpand={expand}
             onFocus={refocus}
@@ -654,8 +745,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           onSelect={(id) => select([id])}
           onOpen={(id) => {
             select([id])
-            setInspecting(id)
+            setInspecting({ kind: "node", id })
           }}
+          onOpenRelationship={(id) => select([id])}
         />
       ) : null}
 

@@ -12,12 +12,15 @@ export function AccessibleList({
   selection,
   onSelect,
   onOpen,
+  onOpenRelationship,
 }: {
   view: GraphView
   focusId: string
   selection: string[]
   onSelect: (id: string) => void
   onOpen: (id: string) => void
+  /** Opens the relationship panel (the same one as clicking the edge on the canvas). */
+  onOpenRelationship: (id: string) => void
 }) {
   const ordered = [...view.nodes.values()].sort((a, b) =>
     a.id === focusId ? -1 : b.id === focusId ? 1 : a.depth - b.depth || a.display_name.localeCompare(b.display_name),
@@ -64,7 +67,7 @@ export function AccessibleList({
                       <span className="text-muted-foreground">{label}</span>
                       <ul aria-label={`${node.display_name} ${label}`} className="ml-3 flex flex-wrap gap-x-2">
                         {rows.map((r) => (
-                          <li key={r.edge.id}>
+                          <li key={r.edge.id} className="inline-flex items-center gap-1">
                             <button
                               type="button"
                               className={itemClass(r.other.id)}
@@ -72,6 +75,14 @@ export function AccessibleList({
                               onClick={() => onSelect(r.other.id)}
                             >
                               {r.other.display_name}
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded px-1 text-xs text-ink-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                              aria-label={`Relationship details: ${node.display_name} ${label} ${r.other.display_name}`}
+                              onClick={() => onOpenRelationship(r.edge.id)}
+                            >
+                              details
                             </button>
                           </li>
                         ))}

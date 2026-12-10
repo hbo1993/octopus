@@ -1,10 +1,20 @@
 import { Link } from "@tanstack/react-router"
 import { Crosshair, ExternalLink, Expand, Plus, X } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useId, useRef } from "react"
 
+import type { Member, PropertyDef, PropertyValue } from "@/api/types"
+import { errorMessage, isApiError } from "@/api/problem"
+import { InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { useMembers } from "@/features/admin/api"
+import { useNode } from "@/features/entities/api"
+import { sortDefs } from "@/features/entities/defs"
+import { incompleteParticipantsText } from "@/features/entities/participants"
+import { PropertyValueView } from "@/features/entities/PropertyValueView"
+import { useNodeTypes } from "@/features/ontology/api"
 import { TypeChip } from "@/features/relationships/TypeChip"
+import { ValidityText } from "@/features/relationships/ValidityText"
 
 import { groupByLabel, incidentEdges, type GraphView } from "./view"
 
@@ -36,9 +46,16 @@ export function GraphInspector({
   useEffect(() => {
     heading.current?.focus()
   }, [nodeId])
+  // The record itself (properties, distribution, missing participants) through the entity page's query.
+  const record = useNode(workspaceId, nodeId)
+  const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const node = view.nodes.get(nodeId)
+  const nodeType = nodeTypes.data?.find((t) => t.id === node?.type.id)
+  const defs = sortDefs(nodeType?.properties ?? [])
+  const members = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
   if (!node) return null
   const groups = groupByLabel(incidentEdges(view, nodeId))
+  const data = record.data
 
   return (
     <aside aria-labelledby="graph-inspector-title" className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4">
@@ -53,7 +70,11 @@ export function GraphInspector({
             <Badge variant="secondary">{node.type.label}</Badge>
             {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
             {isFocus ? <Badge variant="outline">Focus</Badge> : null}
+            {data?.distribution === "internal_only" ? <InternalOnlyTag /> : null}
           </div>
+          {data && data.missing_participants.length > 0 ? (
+            <p className="mt-2 text-sm">{incompleteParticipantsText(data, nodeType?.participants ?? [])}</p>
+          ) : null}
         </div>
         <Button size="icon-sm" variant="ghost" aria-label="Close inspector" onClick={onClose}>
           <X aria-hidden />
@@ -80,6 +101,15 @@ export function GraphInspector({
           </Button>
         ) : null}
       </div>
+
+      <PropertiesBlock
+        defs={defs}
+        values={data?.properties}
+        members={members.data}
+        loading={record.isPending || nodeTypes.isPending}
+        error={record.isError && !isApiError(record.error, "unauthenticated") ? record.error : null}
+        retry={() => void record.refetch()}
+      />
 
       <section aria-labelledby="graph-inspector-rels" className="flex flex-col gap-2">
         <h3 id="graph-inspector-rels" className="text-sm font-semibold">
@@ -110,5 +140,62 @@ export function GraphInspector({
         )}
       </section>
     </aside>
+  )
+}
+
+/** Read-only properties (Unknown, Empty and Not applicable stay distinct, as on the entity page). */
+function PropertiesBlock({
+  defs,
+  values,
+  members,
+  loading,
+  error,
+  retry,
+}: {
+  defs: PropertyDef[]
+  values: Record<string, PropertyValue> | undefined
+  members: readonly Member[] | undefined
+  loading: boolean
+  error: unknown
+  retry: () => void
+}) {
+  const headingId = useId()
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h3 id={headingId} className="text-sm font-semibold">
+        Properties
+      </h3>
+      {error ? (
+        <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+          <span>{errorMessage(error)}</span>
+          <Button size="sm" variant="outline" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      ) : loading ? (
+        <p className="text-sm text-muted-foreground">Loading properties…</p>
+      ) : defs.length === 0 ? (
+        <p className="text-sm text-muted-foreground">This type has no properties.</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {defs.map((def) => (
+            <PropertyRow key={def.key} def={def} value={values?.[def.key]} members={members} />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function PropertyRow({ def, value, members }: { def: PropertyDef; value: PropertyValue | undefined; members: readonly Member[] | undefined }) {
+  const labelId = useId()
+  return (
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-0.5 text-sm">
+      <span id={labelId} className="text-xs font-medium text-muted-foreground">
+        {def.label}
+      </span>
+      <PropertyValueView def={def} value={value} members={members} />
+      {def.is_temporal && value?.validity ? <ValidityText validity={value.validity} /> : null}
+    </div>
   )
 }

@@ -48,13 +48,30 @@ export function useNodeRelationships(workspaceId: string, nodeId: string, includ
   })
 }
 
-/** A relationship change affects both endpoints' lists and every graph view. */
+/** One relationship (GET …/relationships/{id}), e.g. for the graph's relationship inspector. Members read; 404 when missing or foreign. */
+export function useRelationship(workspaceId: string, relationshipId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    enabled: options.enabled ?? true,
+    queryKey: relationshipKeys.detail(workspaceId, relationshipId),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}", {
+          params: { path: { workspace_id: workspaceId, relationship_id: relationshipId } },
+        }),
+      ),
+    staleTime: 15_000,
+    retry: (count, error) => !isApiError(error) && count < 1,
+  })
+}
+
+/** A relationship change affects both endpoints' lists, the relationship itself and every graph view. */
 function useAfterWrite(workspaceId: string) {
   const queryClient = useQueryClient()
   return (nodeIds: string[]) => {
     for (const id of new Set(nodeIds)) {
       void queryClient.invalidateQueries({ queryKey: relationshipKeys.forNode(workspaceId, id) })
     }
+    void queryClient.invalidateQueries({ queryKey: relationshipKeys.details(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
   }

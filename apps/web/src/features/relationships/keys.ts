@@ -6,4 +6,7 @@ export const relationshipKeys = {
   forNode: (workspaceId: string, nodeId: string) => [...relationshipKeys.all(workspaceId), nodeId] as const,
   list: (workspaceId: string, nodeId: string, includeArchived: boolean, asOf: string | null = null) =>
     [...relationshipKeys.forNode(workspaceId, nodeId), { includeArchived, asOf }] as const,
+  /** One relationship by id ("detail" never collides with a node id). */
+  details: (workspaceId: string) => [...relationshipKeys.all(workspaceId), "detail"] as const,
+  detail: (workspaceId: string, relationshipId: string) => [...relationshipKeys.details(workspaceId), relationshipId] as const,
 }

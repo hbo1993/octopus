@@ -150,7 +150,7 @@ test("graph opens focused, expands, and the accessible list shows the relationsh
   await page.keyboard.press("Alt+L")
   const list = page.getByRole("list", { name: "Entities in view" })
   await expect(list).toBeVisible()
-  await expect(list.getByRole("button", { name: `${ada} leads ${ben}` })).toBeVisible()
+  await expect(list.getByRole("button", { name: `${ada} leads ${ben}`, exact: true })).toBeVisible()
   await expect(list.getByRole("button", { name: cy, exact: true })).toHaveCount(0)
 
   // Wait for the initial layout to be recorded, then expand Ben.
@@ -163,7 +163,7 @@ test("graph opens focused, expands, and the accessible list shows the relationsh
   await list.getByRole("button", { name: ben, exact: true }).first().click()
   await page.getByRole("button", { name: "Expand" }).click()
   await expect(list.getByRole("button", { name: cy, exact: true }).first()).toBeVisible()
-  await expect(list.getByRole("button", { name: `${ben} leads ${cy}` })).toBeVisible()
+  await expect(list.getByRole("button", { name: `${ben} leads ${cy}`, exact: true })).toBeVisible()
   await expect.poll(async () => Object.keys(await read()).length).toBeGreaterThanOrEqual(3)
 
   // Expanding is incremental: existing nodes keep their positions.
@@ -196,8 +196,8 @@ test("expanding shows links between nodes that came from different neighbourhood
   const list = page.getByRole("list", { name: "Entities in view" })
   await list.getByRole("button", { name: ben, exact: true }).first().click()
   await page.getByRole("button", { name: "Expand" }).click()
-  await expect(list.getByRole("button", { name: `${ben} leads ${cy}` })).toBeVisible()
-  await expect(list.getByRole("button", { name: `${dee} leads ${cy}` })).toBeVisible()
+  await expect(list.getByRole("button", { name: `${ben} leads ${cy}`, exact: true })).toBeVisible()
+  await expect(list.getByRole("button", { name: `${dee} leads ${cy}`, exact: true })).toBeVisible()
 
   await alice.context.close()
 })
@@ -218,7 +218,7 @@ test("editor connects via keyboard C in the graph", async ({ browser }) => {
 
   await page.keyboard.press("Alt+L")
   const list = page.getByRole("list", { name: "Entities in view" })
-  await expect(list.getByRole("button", { name: `${ada} leads ${dee}` })).toBeVisible()
+  await expect(list.getByRole("button", { name: `${ada} leads ${dee}`, exact: true })).toBeVisible()
 
   await alice.context.close()
 })
@@ -246,7 +246,7 @@ test("viewer sees the graph but no connect affordance", async ({ browser }) => {
   await expect(page.getByRole("button", { name: "Drag to connect" })).toHaveCount(0)
 
   await page.keyboard.press("Alt+L")
-  await expect(page.getByRole("list", { name: "Entities in view" }).getByRole("button", { name: `${ben} led by ${ada}` })).toBeVisible()
+  await expect(page.getByRole("list", { name: "Entities in view" }).getByRole("button", { name: `${ben} led by ${ada}`, exact: true })).toBeVisible()
 
   // Keyboard C does nothing for a viewer.
   await canvas.focus()

@@ -333,7 +333,7 @@ test("M1.4: rules, validity and as-of, end vs delete, cardinality, associations 
   await page.keyboard.press("Alt+L")
   const list = page.getByRole("list", { name: "Entities in view" })
   await expect(list.getByRole("button", { name: assignmentName, exact: true }).first()).toBeVisible()
-  await expect(list.getByRole("button", { name: `${assignmentName} assignment of Demo FDE A` })).toBeVisible()
+  await expect(list.getByRole("button", { name: `${assignmentName} assignment of Demo FDE A`, exact: true })).toBeVisible()
 
   // Viewer: same knowledge, no Connect, End, Edit or Delete; a forced end is a 403 role check.
   const v = viewer.page
