@@ -837,17 +837,13 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(screen.getByRole("application")).toHaveFocus()
   })
 
-  it("relationship inspector shows the Internal only tag", async () => {
+  it("relationship inspector omits the distribution badge for a classified relationship", async () => {
     setupRelationship({ relationship: { claim: { ...CLAIM, effective_distribution: "internal_only", effective_reasons: ["endpoint"] } } })
     await mount(PM)
     await canvasWidget()
     act(() => canvas.props!.on.select(["e1"]))
     const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    const label = await within(panel).findByText("Internal only (from a connected entity)")
-    const tag = label.closest<HTMLElement>("[data-slot='internal-only-tag']")!
-    expect(tag).toHaveTextContent(/^⊘\s*Internal only \(from a connected entity\)$/)
-    expect(tag).toHaveAccessibleDescription("Visible to all workspace members. Excluded from exports, client handovers and templates.")
-    expect(within(panel).getAllByText(/Internal only/)).toHaveLength(1)
+    expect(within(panel).queryByText(/Internal only/)).not.toBeInTheDocument()
   })
 
   it("relationship inspector shows no Internal only tag for a standard relationship", async () => {
@@ -860,7 +856,7 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(within(panel).queryByText(/Internal only/)).not.toBeInTheDocument()
   })
 
-  it("node inspector shows properties, Internal only and Incomplete", async () => {
+  it("node inspector shows properties and completeness without a distribution badge", async () => {
     const AS1 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
     const ASSIGNMENT_T = { id: "66666666-6666-4666-8666-666666666663", key: "assignment", label: "Assignment", color: null }
     const propDef = (key: string, label: string, order: number) => ({
@@ -951,8 +947,8 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(within(props).getByRole("group", { name: "Rate" })).toHaveTextContent("Unknown")
     expect(within(props).getByRole("group", { name: "Notes" })).toHaveTextContent("Empty")
     expect(within(props).getByRole("group", { name: "Scope" })).toHaveTextContent("Not applicable")
-    expect(within(panel).getByText("Internal only")).toBeInTheDocument()
-    expect(within(panel).getByText("⊘")).toBeInTheDocument()
+    expect(within(panel).queryByText("Internal only")).not.toBeInTheDocument()
+    expect(within(panel).queryByText("⊘")).not.toBeInTheDocument()
     expect(within(panel).getByText("Incomplete — missing: Assignee")).toBeInTheDocument()
   })
 

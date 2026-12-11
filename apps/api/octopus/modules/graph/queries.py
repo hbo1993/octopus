@@ -1099,6 +1099,7 @@ async def get_neighbourhood(
     type_keys: list[str] | None,
     limit: int,
     opportunity_id: UUID | None = None,
+    medpicc_overview: bool = False,
 ) -> Neighbourhood:
     # Bounds are enforced here too, not only by the HTTP layer: every caller shares them.
     if depth < 1 or depth > MAX_DEPTH:
@@ -1125,13 +1126,53 @@ async def get_neighbourhood(
             await _endpoint_lifecycle(s, ws, focus)
             types = await _resolve_type_keys(s, ws, type_keys)
             reached = await _traverse(s, ws, focus, depth, types)
+            opportunities: set[UUID] = set()
+            if medpicc_overview and opportunity_id is None:
+                opportunities = set(
+                    (
+                        await s.execute(
+                            text("""
+                            SELECT n.id FROM node n
+                            JOIN node_type nt ON nt.workspace_id = n.workspace_id
+                                AND nt.id = n.node_type_id
+                            WHERE n.workspace_id = :ws AND n.lifecycle = 'active'
+                                AND nt.key = 'opportunity' AND nt.archived_at IS NULL
+                            ORDER BY n.id LIMIT :limit
+                        """),
+                            {"ws": ws, "limit": limit + 1},
+                        )
+                    ).scalars()
+                )
+                for node_id in opportunities:
+                    reached.setdefault(node_id, 1)
             medpicc = (
-                await _opportunity_view(s, ws, opportunity_id, reached, types, limit)
-                if opportunity_id
+                await _opportunity_view(s, ws, opportunity_id, opportunities, reached, types, limit)
+                if opportunity_id or opportunities
                 else {}
             )
+            if medpicc_overview and opportunity_id is None and len(reached) <= limit:
+                remaining = (
+                    await s.execute(
+                        text("""
+                            SELECT id FROM node
+                            WHERE workspace_id = :ws AND lifecycle = 'active'
+                                AND NOT (id = ANY(CAST(:reached AS uuid[])))
+                            ORDER BY id LIMIT :limit
+                        """),
+                        {"ws": ws, "reached": list(reached), "limit": limit + 1 - len(reached)},
+                    )
+                ).scalars()
+                for node_id in remaining:
+                    reached[node_id] = 2
             ordered = sorted(
-                reached, key=lambda n: (n != focus, n not in medpicc, reached[n], str(n))
+                reached,
+                key=lambda n: (
+                    n != focus,
+                    n not in opportunities,
+                    n not in medpicc,
+                    reached[n],
+                    str(n),
+                ),
             )
             kept = ordered[:limit]
             truncated = len(ordered) > limit
@@ -1186,22 +1227,34 @@ async def get_neighbourhood(
 async def _opportunity_view(
     s: AsyncSession,
     ws: UUID,
-    opportunity_id: UUID,
+    opportunity_id: UUID | None,
+    opportunities: set[UUID],
     reached: dict[UUID, int],
     types: list[UUID] | None,
     limit: int,
 ) -> dict[UUID, MedpiccAssignment]:
-    await require_opportunity(s, ws, opportunity_id)
+    if opportunity_id:
+        await require_opportunity(s, ws, opportunity_id)
     rows = (
         await s.execute(
             text("""
-        SELECT t.node_id, t.tags, t.version
-        FROM opportunity_tag t JOIN node n ON n.workspace_id = t.workspace_id AND n.id = t.node_id
-        WHERE t.workspace_id = :ws AND t.opportunity_id = :op
-            AND n.lifecycle = 'active' AND cardinality(t.tags) > 0
-        ORDER BY t.node_id LIMIT :limit
+        SELECT t.node_id,
+            CASE WHEN :overview THEN array_agg(DISTINCT tag.value ORDER BY tag.value)
+                ELSE array_agg(tag.value ORDER BY tag.position) END AS tags,
+            max(t.version) AS version
+        FROM opportunity_tag t
+        JOIN node n ON n.workspace_id = t.workspace_id AND n.id = t.node_id
+        CROSS JOIN LATERAL unnest(t.tags) WITH ORDINALITY AS tag(value, position)
+        WHERE t.workspace_id = :ws AND t.opportunity_id = ANY(CAST(:opportunities AS uuid[]))
+            AND n.lifecycle = 'active'
+        GROUP BY t.node_id ORDER BY t.node_id LIMIT :limit
     """),
-            {"ws": ws, "op": opportunity_id, "limit": limit + 1},
+            {
+                "ws": ws,
+                "opportunities": [opportunity_id] if opportunity_id else list(opportunities),
+                "overview": opportunity_id is None,
+                "limit": limit + 1,
+            },
         )
     ).all()
     assignments = {
@@ -1209,14 +1262,15 @@ async def _opportunity_view(
     }
     for node_id in assignments:
         reached.setdefault(node_id, 1)
-    if assignments and len(reached) < limit:
+    anchors = opportunities.union(assignments)
+    if anchors and len(reached) <= limit:
         neighbours = (
             await s.execute(
                 text(
                     f"SELECT DISTINCT e.o FROM ({_EDGES_OF}) e WHERE {_TYPE_FILTER} "  # noqa: S608
                     "ORDER BY e.o LIMIT :limit"
                 ),
-                {"ws": ws, "ids": list(assignments), "types": types, "limit": limit + 1},
+                {"ws": ws, "ids": list(anchors), "types": types, "limit": limit + 1},
             )
         ).scalars()
         for node_id in neighbours:

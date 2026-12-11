@@ -19,7 +19,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 import {
-  CONFIRM_DOWNGRADE_MESSAGE,
   hasFieldErrors,
   ontologyFieldErrors,
   ontologyKeys,
@@ -27,9 +26,7 @@ import {
   useNodeTypes,
   useUpdateRelationshipType,
 } from "./api"
-import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
-import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./distribution"
-import { DistributionDefaultField } from "./DistributionDefaultField"
+import { COLOR_PRESETS } from "./datatypes"
 import { EndpointPicker, RelationshipSentence, type EndpointOption, type EndpointSelection } from "./EndpointPicker"
 import { MutationAlert } from "./MutationAlert"
 import {
@@ -103,14 +100,12 @@ function RelationshipTypeForm({
   const [label, setLabel] = useState(relationshipType?.label ?? "")
   const [description, setDescription] = useState(relationshipType?.description ?? "")
   const [color, setColor] = useState<string | null>(relationshipType?.color ?? null)
-  const [customKey, setCustomKey] = useState<string | null>(null)
   const [forward, setForward] = useState(relationshipType?.forward_label ?? "")
   const [inverse, setInverse] = useState(relationshipType?.inverse_label ?? "")
   const [symmetric, setSymmetric] = useState(relationshipType?.is_symmetric ?? false)
   const [selfLoop, setSelfLoop] = useState(relationshipType?.allow_self_loop ?? false)
   const [source, setSource] = useState<EndpointSelection>(initialSelection(relationshipType?.source_types))
   const [target, setTarget] = useState<EndpointSelection>(initialSelection(relationshipType?.target_types))
-  const [distribution, setDistribution] = useState<Distribution>(relationshipType?.distribution_default ?? "standard")
   const [context, setContext] = useState<EndpointSelection>({
     any: false,
     ids: relationshipType?.context_types?.map((t) => t.id) ?? [],
@@ -119,13 +114,8 @@ function RelationshipTypeForm({
   const [maxTarget, setMaxTarget] = useState(relationshipType?.max_per_target?.toString() ?? "")
   const [scope, setScope] = useState<CardinalityScope>(relationshipType?.cardinality_scope ?? "global")
   const [duplicates, setDuplicates] = useState<DuplicatePolicy>(relationshipType?.duplicate_policy ?? "flag_overlapping")
-  const [confirmed, setConfirmed] = useState(false)
-  const [reason, setReason] = useState("")
   const [errors, setErrors] = useState<{
-    distribution?: string
-    reason?: string
     label?: string
-    key?: string
     forward?: string
     inverse?: string
     source?: string
@@ -134,11 +124,6 @@ function RelationshipTypeForm({
   const ids = {
     label: useId(),
     labelError: useId(),
-    key: useId(),
-    keyHint: useId(),
-    keyError: useId(),
-    confirm: useId(),
-    reason: useId(),
     forward: useId(),
     forwardError: useId(),
     inverse: useId(),
@@ -160,9 +145,7 @@ function RelationshipTypeForm({
     duplicatesError: useId(),
   }
 
-  const key = customKey ?? deriveKey(label)
-  const downgrade = isDowngrade(relationshipType?.distribution_default, distribution)
-  const server = ontologyFieldErrors(mutation.error, downgrade)
+  const server = ontologyFieldErrors(mutation.error, false)
   // Symmetric: the inverse is the forward label and the target mirrors the source.
   const effectiveInverse = symmetric ? forward : inverse
   const effectiveTarget = symmetric ? source : target
@@ -199,21 +182,17 @@ function RelationshipTypeForm({
     const next: typeof errors = {}
     if (!trimmed) next.label = "A label is required."
     else if (trimmed.length > LABEL_MAX) next.label = `Use at most ${LABEL_MAX} characters.`
-    if (!editing && customKey !== null && !KEY_PATTERN.test(customKey))
-      next.key = "Start with a lowercase letter; use only a-z, 0-9 and _ (max 63)."
     if (!forward.trim()) next.forward = "A forward label is required, for example “leads”."
     if (!symmetric && !inverse.trim()) next.inverse = "An inverse label is required, for example “led by”."
     if (!source.any && source.ids.length === 0) next.source = "Choose at least one type, or Any type."
     if (!source.any && source.ids.length > MAX_ENDPOINTS) next.source = `Choose at most ${MAX_ENDPOINTS} types.`
     if (!symmetric && !target.any && target.ids.length === 0) next.target = "Choose at least one type, or Any type."
     if (!symmetric && !target.any && target.ids.length > MAX_ENDPOINTS) next.target = `Choose at most ${MAX_ENDPOINTS} types.`
-    if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
-    if (downgrade && !reason.trim()) next.reason = DOWNGRADE_REASON_MESSAGE
     setErrors(next)
-    const order: (keyof typeof next)[] = ["label", "key", "forward", "inverse", "source", "target", "distribution", "reason"]
+    const order: (keyof typeof next)[] = ["label", "forward", "inverse", "source", "target"]
     const first = order.find((k) => next[k])
     if (first) {
-      const fieldIds = { label: ids.label, key: ids.key, forward: ids.forward, inverse: ids.inverse, source: ids.source, target: ids.target, distribution: ids.confirm, reason: ids.reason } as Record<string, string>
+      const fieldIds = { label: ids.label, forward: ids.forward, inverse: ids.inverse, source: ids.source, target: ids.target } as Record<string, string>
       if (fieldIds[first]) document.getElementById(fieldIds[first])?.focus()
       return
     }
@@ -230,6 +209,7 @@ function RelationshipTypeForm({
           relationshipType,
           body: {
             label: trimmed,
+            confirm: false,
             description: description.trim() || null,
             color,
             forward_label: forward.trim(),
@@ -238,14 +218,11 @@ function RelationshipTypeForm({
             add_target_type_ids: addTarget,
             source_any: source.any && relationshipType.source_types !== null,
             target_any: effectiveTarget.any && relationshipType.target_types !== null,
-            ...(distribution !== relationshipType.distribution_default ? { distribution_default: distribution } : {}),
             add_context_type_ids: context.ids.filter((id) => !lockedContext.includes(id)),
             ...(parseMax(maxSource) !== relationshipType.max_per_source ? { max_per_source: parseMax(maxSource) } : {}),
             ...(parseMax(maxTarget) !== relationshipType.max_per_target ? { max_per_target: parseMax(maxTarget) } : {}),
             ...(scope !== relationshipType.cardinality_scope ? { cardinality_scope: scope } : {}),
             ...(duplicates !== relationshipType.duplicate_policy ? { duplicate_policy: duplicates } : {}),
-            confirm: downgrade,
-            ...(downgrade ? { reason: reason.trim() } : {}),
           },
         },
         { onSuccess: done },
@@ -254,7 +231,6 @@ function RelationshipTypeForm({
       create.mutate(
         {
           label: trimmed,
-          ...(customKey !== null ? { key: customKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),
           forward_label: forward.trim(),
@@ -263,7 +239,7 @@ function RelationshipTypeForm({
           source_type_ids: source.any ? null : source.ids,
           target_type_ids: effectiveTarget.any ? null : effectiveTarget.ids,
           allow_self_loop: selfLoop,
-          distribution_default: distribution,
+          distribution_default: "standard",
           context_type_ids: context.ids.length ? context.ids : null,
           max_per_source: symmetric ? null : parseMax(maxSource),
           max_per_target: symmetric ? null : parseMax(maxTarget),
@@ -314,28 +290,6 @@ function RelationshipTypeForm({
           aria-describedby={errors.label ? ids.labelError : undefined}
         />
         {fieldError(ids.labelError, errors.label)}
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        {editing ? <span className="text-sm font-medium leading-none">Key</span> : <Label htmlFor={ids.key}>Key</Label>}
-        {editing ? (
-          <p id={ids.key} className="font-mono text-sm">
-            {relationshipType.key}
-          </p>
-        ) : (
-          <Input
-            id={ids.key}
-            value={key}
-            className="font-mono"
-            onChange={(e) => setCustomKey(e.target.value)}
-            aria-invalid={errors.key ? true : undefined}
-            aria-describedby={[ids.keyHint, errors.key ? ids.keyError : null].filter(Boolean).join(" ")}
-          />
-        )}
-        <p id={ids.keyHint} className="text-xs text-muted-foreground">
-          {editing ? "The key is permanent." : "Derived from the label. It can't be changed later."}
-        </p>
-        {fieldError(ids.keyError, errors.key)}
       </div>
 
       <label className="flex items-center gap-2 text-sm">
@@ -616,32 +570,7 @@ function RelationshipTypeForm({
         </div>
       </fieldset>
 
-      <DistributionDefaultField
-        value={distribution}
-        initial={relationshipType?.distribution_default}
-        onChange={(next) => {
-          setDistribution(next)
-          setErrors((prev) => ({ ...prev, distribution: undefined }))
-          if (server.distribution_default) mutation.reset()
-        }}
-        confirmed={confirmed}
-        onConfirmedChange={(next) => {
-          setConfirmed(next)
-          if (next) setErrors((prev) => ({ ...prev, distribution: undefined }))
-        }}
-        error={errors.distribution ?? server.distribution_default}
-        confirmInputId={ids.confirm}
-        reason={reason}
-        onReasonChange={(next) => {
-          setReason(next)
-          if (next.trim()) setErrors((prev) => ({ ...prev, reason: undefined }))
-          if (server.reason) mutation.reset()
-        }}
-        reasonError={errors.reason ?? server.reason}
-        reasonInputId={ids.reason}
-      />
-
-      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />
+      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

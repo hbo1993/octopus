@@ -129,10 +129,21 @@ export function GraphPage({
       <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
         <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
         <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} />
-        <OpportunityPicker key={workspaceId} workspaceId={workspaceId} opportunityId={opportunityId} onChange={(id) => {
-          if (id && !opportunityId) previousFocus.current = focus
-          go({ focus: id ?? previousFocus.current, depth, opportunity: id })
-        }} />
+        <OpportunityPicker
+          key={workspaceId}
+          workspaceId={workspaceId}
+          opportunityId={opportunityId}
+          overview={columnLayout === "medpicc" && !opportunityId}
+          onOverview={(id) => {
+            setLayoutChoice({ layout: "medpicc" })
+            go({ focus: focus ?? id, depth, opportunity: undefined })
+          }}
+          onChange={(id) => {
+            if (!id) setLayoutChoice(undefined)
+            if (id && !opportunityId) previousFocus.current = focus
+            go({ focus: id ?? (opportunityId ? previousFocus.current : focus), depth, opportunity: id })
+          }}
+        />
         {canUseAi ? (
           <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0"
             aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
@@ -190,7 +201,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     ]))
     return (key: string) => byKey.get(key) ?? relationshipPalette[seedFromString(key) % relationshipPalette.length]
   }, [relationshipTypes.data])
-  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId)
+  const medpiccOverview = !opportunityId && columnLayout === "medpicc"
+  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined)
   const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
   const paths = usePaths(workspaceId, path, asOf)
 
@@ -603,7 +615,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
               <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
-              {opportunityId ? <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem> : null}
+              <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -695,7 +707,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           columnLayout === "group" && groups.isError ? <ErrorState error={groups.error} onRetry={() => void groups.refetch()} /> :
           columnLayout ? (
             <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
-              medpicc={opportunityId ? base.data?.medpicc : undefined}
+              medpicc={opportunityId || columnLayout === "medpicc" ? base.data?.medpicc : undefined}
               expandedView={expandedView}
               fit={fitGrouped}
               selection={selection} overlays={overlays}

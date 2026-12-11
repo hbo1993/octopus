@@ -14,9 +14,11 @@ import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from 
 
 const tagPath = "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}/medpicc/{node_id}"
 
-export function OpportunityPicker({ workspaceId, opportunityId, onChange }: {
+export function OpportunityPicker({ workspaceId, opportunityId, overview, onOverview, onChange }: {
   workspaceId: string
   opportunityId?: string
+  overview: boolean
+  onOverview: (focus: string) => void
   onChange: (id?: string) => void
 }) {
   const label = useId()
@@ -27,10 +29,15 @@ export function OpportunityPicker({ workspaceId, opportunityId, onChange }: {
   return (
     <div className="flex min-w-0 items-center gap-1">
       <label htmlFor={label} className="sr-only">Opportunity view</label>
-      <select id={label} value={opportunityId ?? ""}
+      <select id={label} value={opportunityId ?? (overview ? "all" : "")}
         className="h-8 min-w-0 max-w-48 rounded-lg border border-input bg-background px-2 text-xs font-medium"
-        onChange={(event) => onChange(event.target.value || undefined)}>
+        onChange={(event) => {
+          const value = event.target.value
+          if (value === "all" && opportunities[0]) onOverview(opportunities[0].id)
+          else onChange(value || undefined)
+        }}>
         <option value="">Opportunity view</option>
+        {overview || opportunities.length ? <option value="all" disabled={!opportunities.length}>All opportunities</option> : null}
         {opportunities.map((node) => <option value={node.id} key={node.id}>{node.display_name}</option>)}
         {opportunityId && !opportunities.some((node) => node.id === opportunityId) ?
           <option value={opportunityId}>Selected opportunity</option> : null}

@@ -55,7 +55,7 @@ async function definePersonType(page: Page, workspaceId: string) {
   await page.getByRole("button", { name: "Add property to Person" }).click()
   dialog = page.getByRole("dialog")
   await dialog.getByLabel("Label", { exact: true }).fill("Email")
-  await dialog.getByLabel("Key", { exact: true }).fill("email")
+  await expect(dialog.getByLabel("Key", { exact: true })).toHaveCount(0)
   await dialog.getByRole("combobox", { name: "Data type" }).click()
   await page.getByRole("option", { name: "URL", exact: true }).click()
   await dialog.getByRole("button", { name: "Add property" }).click()

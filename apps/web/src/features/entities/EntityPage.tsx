@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { INTERNAL_ONLY_EXPLANATION, InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { TypeIcon } from "@/components/TypeIcon"
 import { formatDateTime } from "@/lib/format"
 import { useMembers } from "@/features/admin/api"
@@ -110,8 +109,6 @@ function EntityView({
   const [aliasEdit, setAliasEdit] = useState<string[] | null>(null)
   /** Edited validity of temporal properties, by key; compared with the stored validity on save. */
   const [validityEdits, setValidityEdits] = useState<Record<string, ValidityDraft>>({})
-  /** Marking the record Internal Only (an upgrade). The reverse is an administrator governance action. */
-  const [markInternal, setMarkInternal] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -158,7 +155,6 @@ function EntityView({
     setAliasEdit(null)
     setGroupEdit(null)
     setValidityEdits({})
-    setMarkInternal(false)
     setSubmitted(false)
     setTouched(new Set())
     update.reset()
@@ -182,7 +178,6 @@ function EntityView({
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (aliasEdit !== null && !sameList(aliasEdit, node.aliases)) body.aliases = aliasEdit
     if (groupEdit !== null && !sameList(groupEdit, groups)) body.groups = groupEdit
-    if (markInternal && node.distribution === "standard") body.distribution = "internal_only"
     if (changed.length) {
       const properties: Record<string, PropertyInput | null> = {}
       for (const d of changed) properties[d.key] = edits[d.key]
@@ -201,7 +196,6 @@ function EntityView({
       body.property_validity === undefined &&
       body.aliases === undefined &&
       body.groups === undefined &&
-      body.distribution === undefined &&
       !modeChanges
     )
       return stopEditing()
@@ -230,7 +224,7 @@ function EntityView({
     )
   }
 
-  const dirty = nameEdit !== null || aliasEdit !== null || groupEdit !== null || markInternal || Object.keys(edits).length > 0 || Object.keys(validityEdits).length > 0
+  const dirty = nameEdit !== null || aliasEdit !== null || groupEdit !== null || Object.keys(edits).length > 0 || Object.keys(validityEdits).length > 0
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
@@ -252,8 +246,7 @@ function EntityView({
             </Badge>
             {status ? <Badge variant="outline">{status.label}</Badge> : null}
             {archived ? <Badge variant="outline">Archived</Badge> : null}
-            {node.claim.effective_distribution === "internal_only" ? <InternalOnlyTag reasons={node.claim.effective_reasons} /> : null}
-            <ClaimMarks claim={node.claim} density="compact" distribution={false} />
+            <ClaimMarks claim={node.claim} />
             <ClaimDetailToggle label={node.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
@@ -297,12 +290,8 @@ function EntityView({
       {claimDetail.open ? (
         <ClaimDetail
           id={claimDetail.id}
-          workspaceId={workspaceId}
-          claimRef={{ kind: "node", id: node.id }}
           claim={node.claim}
-          ownerVersion={node.version}
           label={node.display_name}
-          canEdit={canEdit}
         >
           <ClaimEvidence
             workspaceId={workspaceId}
@@ -316,7 +305,6 @@ function EntityView({
             workspaceId={workspaceId}
             owner={{ kind: "node", id: node.id }}
             propertyDefs={defs}
-            currentClaims={Object.fromEntries([[node.id, node.claim], ...Object.values(node.properties).map((pv) => [pv.id, pv.claim] as const)])}
           />
         </ClaimDetail>
       ) : null}
@@ -382,8 +370,6 @@ function EntityView({
           />
 
           <GroupPicker workspaceId={workspaceId} value={groupEdit ?? groups} onChange={setGroupEdit} />
-
-          <InternalOnlyField internal={node.distribution === "internal_only"} checked={markInternal} onChange={setMarkInternal} />
 
           <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
             {defs.map((def) => {
@@ -464,7 +450,6 @@ function EntityView({
               members={membersQuery.data}
               workspaceId={workspaceId}
               nodeId={node.id}
-              nodeVersion={node.version}
               canEdit={canEdit}
               archived={archived}
             />
@@ -519,35 +504,6 @@ function EntityView({
   )
 }
 
-/**
- * Record-level Internal Only (ADR-0002, spec §4.3): editors may mark a record Internal only. Once it is, the box
- * stays checked and disabled: changing it back to Standard is an administrator governance action, not an edit.
- */
-function InternalOnlyField({ internal, checked, onChange }: { internal: boolean; checked: boolean; onChange: (checked: boolean) => void }) {
-  const id = useId()
-  const hintId = useId()
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="flex items-center gap-2 text-sm font-medium">
-        <input
-          id={id}
-          type="checkbox"
-          className="size-4 accent-primary"
-          checked={internal || checked}
-          disabled={internal}
-          onChange={(e) => onChange(e.target.checked)}
-          aria-describedby={hintId}
-        />
-        Internal only
-      </label>
-      <p id={hintId} className="text-xs text-muted-foreground">
-        {internal ? "Only an administrator can change this back to Standard. " : ""}
-        {INTERNAL_ONLY_EXPLANATION}
-      </p>
-    </div>
-  )
-}
-
 function sameList(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((x, i) => x === b[i])
 }
@@ -562,7 +518,6 @@ function ReadRow({
   members,
   workspaceId,
   nodeId,
-  nodeVersion,
   canEdit,
   archived,
 }: {
@@ -571,7 +526,6 @@ function ReadRow({
   members?: readonly Member[]
   workspaceId: string
   nodeId: string
-  nodeVersion: number
   canEdit: boolean
   archived: boolean
 }) {
@@ -584,14 +538,13 @@ function ReadRow({
           {def.label}
         </span>
         {def.required_for_complete ? <Badge variant="secondary">Required</Badge> : null}
-        {def.is_personal_data ? <Badge variant="outline">Personal data</Badge> : null}
       </div>
       <div className="flex min-w-0 flex-col gap-0.5 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <PropertyValueView def={def} value={value} members={members} />
           {value ? (
             <>
-              <ClaimMarks claim={value.claim} density="compact" />
+              <ClaimMarks claim={value.claim} />
               <ClaimDetailToggle label={def.label} expanded={detail.open} controls={detail.id} onToggle={detail.toggle} />
             </>
           ) : null}
@@ -602,12 +555,8 @@ function ReadRow({
         <div className="sm:col-span-2">
           <ClaimDetail
             id={detail.id}
-            workspaceId={workspaceId}
-            claimRef={{ kind: "property_value", id: value.id }}
             claim={value.claim}
-            ownerVersion={nodeVersion}
             label={def.label}
-            canEdit={canEdit}
           >
             <ClaimEvidence
               workspaceId={workspaceId}

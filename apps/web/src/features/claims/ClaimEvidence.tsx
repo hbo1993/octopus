@@ -66,7 +66,6 @@ export function ClaimEvidence({
           workspaceId={workspaceId}
           target={claimRef}
           targetLabel={label}
-          defaultDistribution={claim.effective_distribution}
           onClose={() => setAttaching(false)}
         />
       ) : null}

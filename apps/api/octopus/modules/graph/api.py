@@ -466,10 +466,17 @@ async def get_neighbourhood(
     types: Annotated[str | None, Query(max_length=3200), NoControl] = None,
     limit: Annotated[int, Query(ge=1, le=300)] = 300,
     opportunity_id: UUID | None = None,
+    medpicc_overview: bool = False,
 ) -> Neighbourhood:
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
     return await queries.get_neighbourhood(
-        ctx, focus, depth=depth, type_keys=keys, limit=limit, opportunity_id=opportunity_id
+        ctx,
+        focus,
+        depth=depth,
+        type_keys=keys,
+        limit=limit,
+        opportunity_id=opportunity_id,
+        medpicc_overview=medpicc_overview,
     )
 
 

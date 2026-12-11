@@ -57,14 +57,12 @@ function PropertyRow({ property, onEdit, label }: { property: PropertyDef; onEdi
     <li className="flex items-center gap-3 px-3 py-2 text-sm">
       <div className="min-w-0 flex-1">
         <span className="font-medium">{property.label}</span>{" "}
-        <span className="font-mono text-xs text-fg-faint">{property.key}</span>
       </div>
       <span className="text-muted-foreground">
         {datatypeLabel(property.datatype)}
         {property.options.length ? ` · ${options} option${options === 1 ? "" : "s"}` : ""}
       </span>
       {property.required_for_complete ? <Badge variant="secondary">Required</Badge> : null}
-      {property.is_personal_data ? <Badge variant="outline">Personal data</Badge> : null}
       {onEdit ? (
         <Button variant="ghost" size="icon-sm" aria-label={`Edit property ${property.label} of ${label}`} onClick={onEdit}>
           <Pencil aria-hidden />
@@ -162,7 +160,6 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                     {archived ? <Badge variant="outline">Archived</Badge> : null}
                     {nt.is_association ? <Badge variant="outline">Association</Badge> : null}
                   </div>
-                  <span className="font-mono text-xs text-fg-faint">{nt.key}</span>
                 </div>
                 <span className="tabular text-sm text-muted-foreground">
                   {count} {count === 1 ? "property" : "properties"}

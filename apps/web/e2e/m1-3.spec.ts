@@ -222,7 +222,7 @@ test("archive cascades to relationships and restore brings them back; delete pre
   await alice.context.close()
 })
 
-test("M1.3: duplicate warning, Internal Only, archive cascade, delete preview, table view and viewer restrictions", async ({ browser }) => {
+test("M1.3: duplicate warning, archive cascade, delete preview, table view and viewer restrictions", async ({ browser }) => {
   test.setTimeout(120_000)
   const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`
   const admin = await newUser(browser, `admin13-${stamp}`)
@@ -262,18 +262,10 @@ test("M1.3: duplicate warning, Internal Only, archive cascade, delete preview, t
   await expect(list.getByRole("link", { name: "demo pm", exact: true })).toBeVisible()
   await expect(list.getByRole("link", { name: /^demo pm$/i })).toHaveCount(2)
 
-  // Internal Only (ADR-0002): the editor marks Demo PM; the tag shows on the page and in the list.
   await page.goto(`/w/${workspaceId}/entities/${pmId}`)
   await page.getByRole("button", { name: "Edit", exact: true }).click()
-  await page.getByLabel("Internal only", { exact: true }).check()
-  await page.getByRole("button", { name: "Save", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible()
-  await expect(page.locator('[data-slot="internal-only-tag"]')).toBeVisible()
-  await page.goto(`/w/${workspaceId}/entities`)
-  const pmRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Demo PM", exact: true }) })
-  const dupRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "demo pm", exact: true }) })
-  await expect(pmRow.locator('[data-slot="internal-only-tag"]')).toBeVisible()
-  await expect(dupRow.locator('[data-slot="internal-only-tag"]')).toHaveCount(0)
+  await expect(page.getByLabel("Internal only", { exact: true })).toHaveCount(0)
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
 
   // Archive cascade (G01): the dialog states the server count; the project loses the relationship until restore.
   await connectFromEntityPage(page, workspaceId, pmId, "Demo PM", projectName, `Demo PM contributes to ${projectName}`)
@@ -326,9 +318,6 @@ test("M1.3: duplicate warning, Internal Only, archive cascade, delete preview, t
   await expect(v.getByRole("button", { name: "New entity" })).toHaveCount(0)
   await v.goto(`/w/${workspaceId}/entities/${pmId}`)
   await expect(v.getByRole("heading", { name: "Demo PM", exact: true })).toBeVisible()
-  // The page header's own tag (Demo PM's relationship rows carry "Internal only (from a connected entity)" too).
-  await expect(v.locator('header [data-slot="internal-only-tag"]')).toBeVisible()
-  await expect(v.locator('header [data-slot="internal-only-tag"]')).toHaveText("⊘Internal only")
   await expect(v.getByRole("button", { name: "Archive", exact: true })).toHaveCount(0)
   await expect(v.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0)
   const forced = await v.evaluate(

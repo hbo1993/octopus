@@ -139,8 +139,24 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await expect(columns.getByRole("button", { name: "Demo FDE A Person", exact: true })).toBeVisible()
 
   const opportunityPicker = page.getByRole("combobox", { name: "Opportunity view" })
-  await opportunityPicker.selectOption({ label: "Education Ontology Extension" })
   const medpicc = page.getByRole("region", { name: "Graph grouped by MEDPICC" })
+  await page.getByRole("button", { name: /^Graph layout:/ }).click()
+  await page.getByRole("menuitemradio", { name: "By MEDPICC" }).click()
+  await expect(opportunityPicker).toHaveValue("all")
+  const firstDeal = medpicc.getByRole("button", { name: /^Education Ontology Extension/ })
+  const secondDeal = medpicc.getByRole("button", { name: /^Service Operations Expansion/ })
+  await expect(firstDeal).toBeVisible()
+  await expect(secondDeal).toBeVisible()
+  await expect(medpicc.getByText("Opportunities", { exact: true })).toBeVisible()
+  await expect(medpicc.getByRole("button", { name: /Demo PM .*Champion/ })).toBeVisible()
+  await expect(medpicc.getByRole("button", { name: /Demo FDE B .*Champion/ })).toBeVisible()
+  const frame = (await medpicc.boundingBox())!
+  const first = (await firstDeal.boundingBox())!
+  const second = (await secondDeal.boundingBox())!
+  expect(Math.abs(first.x + first.width / 2 - (frame.x + frame.width / 2))).toBeLessThan(2)
+  expect(second.x).toBeCloseTo(first.x)
+
+  await opportunityPicker.selectOption({ label: "Education Ontology Extension" })
   await expect(medpicc.getByRole("button", { name: /Demo PM .*Champion/ })).toBeVisible()
   await expect(medpicc.getByText("Untagged", { exact: true })).toBeVisible()
   await opportunityPicker.selectOption({ label: "Service Operations Expansion" })

@@ -221,6 +221,23 @@ async def test_medpicc_tags_follow_the_opportunity_and_do_not_create_edges(env: 
     assert graph["edges"] == []
     assert (await env.nb(two, opportunity_id=two)).json()["medpicc"] == {other: second.json()}
     assert (await env.nb(one)).json()["medpicc"] == {}
+    connected = await env.node("Untagged contact")
+    isolated = await env.node("Isolated untagged contact")
+    relationship = await env.rel_type("Coordinates")
+    edge = await env.link(relationship["key"], two, connected)
+    extra = await env.client.patch(
+        f"{env.root}/opportunities/{two}/medpicc/{person}",
+        json={"tags": ["champion", "competition"], "expected_version": 0},
+        headers=env.admin.headers,
+    )
+    assert extra.status_code == 200, extra.text
+    overview = await env.nb(one, medpicc_overview=True)
+    assert overview.status_code == 200, overview.text
+    summary = overview.json()
+    assert ids(summary) == {one, two, person, other, connected, isolated}
+    assert set(summary["medpicc"][person]["tags"]) == {"champion", "competition", "economic_buyer"}
+    assert set(summary["medpicc"][other]["tags"]) == set(body["tags"])
+    assert [item["id"] for item in summary["edges"]] == [edge]
     assert (await env.nb(person, opportunity_id=person)).status_code == 404
 
     viewer = await create_test_session("medpicc-viewer@synthetic.test")

@@ -66,13 +66,14 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     const record = view.nodes.get(node.id)
     if (!record) continue
     const firstGroup = record.groups?.[0]
-    const firstTag = medpicc?.[node.id]?.tags[0]
-    const key = layout === "medpicc" ? firstTag ?? "" :
+    const primaryTag = medpicc?.[node.id]?.tags[0]
+    const isOpportunity = record.type.key === "opportunity"
+    const key = layout === "medpicc" ? isOpportunity ? "opportunities" : primaryTag ?? "" :
       layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
     const definition = layout === "group" ? definitions.get(key) : undefined
     const lane = byGroup.get(key) ?? {
       key,
-      label: layout === "medpicc" ? firstTag ? MEDPICC[firstTag] : "Untagged" :
+      label: layout === "medpicc" ? isOpportunity ? "Opportunities" : primaryTag ? MEDPICC[primaryTag] : "Untagged" :
         layout === "type" ? record.type.label : definition?.name ?? firstGroup ?? "Ungrouped",
       orientation: definition?.orientation ?? "vertical",
       nodes: [],
@@ -92,13 +93,20 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
       return byInfluence || a.label.localeCompare(b.label) || a.id.localeCompare(b.id)
     })
   }
-  const columns = lanes.filter((lane) => lane.orientation === "vertical")
+  const verticalLanes = lanes.filter((lane) => lane.orientation === "vertical")
+  const opportunityLane = layout === "medpicc" ? byGroup.get("opportunities") : undefined
+  const otherLanes = verticalLanes.filter((lane) => lane !== opportunityLane)
+  const sideWidth = Math.ceil(otherLanes.length / 2)
+  const columns = opportunityLane
+    ? [...otherLanes.slice(0, sideWidth), opportunityLane, ...otherLanes.slice(sideWidth)]
+    : verticalLanes
+  const columnCount = opportunityLane ? 2 * sideWidth + 1 : columns.length
   const rows = lanes.filter((lane) => lane.orientation === "horizontal")
   const horizontalStep = laneWidth + 34
   const verticalHeight = columns.length ? headerHeight + Math.max(...columns.map((lane) => lane.nodes.length)) * rowHeight : 0
   const rowWidth = (lane: Lane) => laneWidth + (lane.nodes.length - 1) * horizontalStep
   const width = inset * 2 + Math.max(
-    laneWidth, columns.length * (laneWidth + laneGap) - laneGap, ...rows.map(rowWidth),
+    laneWidth, columnCount * (laneWidth + laneGap) - laneGap, ...rows.map(rowWidth),
   )
   const rowSpace = headerHeight + rowHeight + 31
   const height = inset * 2 + verticalHeight + rows.length * rowSpace

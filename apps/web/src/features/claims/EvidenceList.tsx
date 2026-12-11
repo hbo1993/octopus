@@ -1,5 +1,4 @@
 import type { Evidence } from "@/api/types"
-import { InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { Badge } from "@/components/ui/badge"
 import { formatDateValue } from "@/features/entities/dates"
 import { formatDate } from "@/lib/format"
@@ -22,7 +21,6 @@ export function EvidenceList({ items, targetLabel }: { items: readonly Evidence[
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="secondary">{SOURCE_TYPE_LABEL[item.source_type]}</Badge>
             {item.title ? <span className="min-w-0 break-words font-medium">{item.title}</span> : null}
-            {item.distribution === "internal_only" ? <InternalOnlyTag /> : null}
             {targetLabel ? <span className="text-xs text-muted-foreground">on {targetLabel(item)}</span> : null}
             {item.target.lifecycle === "superseded" ? <Badge variant="outline">on a previous value</Badge> : null}
           </div>

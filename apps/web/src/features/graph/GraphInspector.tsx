@@ -4,7 +4,6 @@ import { useEffect, useId, useRef } from "react"
 
 import type { Member, PropertyDef, PropertyValue } from "@/api/types"
 import { errorMessage, isApiError } from "@/api/problem"
-import { InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
@@ -53,7 +52,7 @@ export function GraphInspector({
   useEffect(() => {
     heading.current?.focus()
   }, [focusToken])
-  // The record itself (properties, distribution, missing participants) through the entity page's query.
+  // The record itself (properties and missing participants) through the entity page's query.
   const record = useNode(workspaceId, nodeId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const node = view.nodes.get(nodeId)
@@ -78,10 +77,9 @@ export function GraphInspector({
             <Badge variant="secondary">{node.type.label}</Badge>
             {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
             {isFocus ? <Badge variant="outline">Focus</Badge> : null}
-            {data?.claim.effective_distribution === "internal_only" ? <InternalOnlyTag reasons={data.claim.effective_reasons} /> : null}
             {data ? (
               <>
-                <ClaimMarks claim={data.claim} density="compact" distribution={false} />
+                <ClaimMarks claim={data.claim} />
                 <ClaimDetailToggle label={data.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
               </>
             ) : null}
@@ -100,12 +98,8 @@ export function GraphInspector({
       {data && claimDetail.open ? (
         <ClaimDetail
           id={claimDetail.id}
-          workspaceId={workspaceId}
-          claimRef={{ kind: "node", id: data.id }}
           claim={data.claim}
-          ownerVersion={data.version}
           label={data.display_name}
-          canEdit={false}
         >
           <ClaimEvidence
             workspaceId={workspaceId}
@@ -237,4 +231,3 @@ function PropertyRow({ def, value, members }: { def: PropertyDef; value: Propert
     </div>
   )
 }
-

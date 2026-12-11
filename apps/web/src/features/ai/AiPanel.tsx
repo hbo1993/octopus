@@ -9,7 +9,6 @@ import type { components } from "@/api/schema"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { CLAIM_TYPE_LABEL, VERIFICATION_LABEL } from "@/features/claims/labels"
 import { useNodesById } from "@/features/entities/api"
 import { pathParam } from "@/features/graph/viewState"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
@@ -58,9 +57,6 @@ function Sources({ workspaceId, citations }: { workspaceId: string; citations: C
       {citations.map((citation) => (
         <li key={citation.id} className="flex max-w-full flex-wrap items-center gap-2">
           <SourceLink workspaceId={workspaceId} citation={citation} />
-          <span className="text-xs text-muted-foreground">
-            {CLAIM_TYPE_LABEL[citation.claim_type]} · {VERIFICATION_LABEL[citation.verification]}
-          </span>
         </li>
       ))}
     </ul>
@@ -147,7 +143,6 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
     <section aria-label="Graph answer" className="grid gap-3 rounded-lg border bg-background p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-semibold">{headings[answer.kind]}</h2>
-        {answer.distribution === "internal_only" ? <Badge variant="outline">Internal only</Badge> : null}
         {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
       </div>
       {answer.scope.focus_name ? <p className="break-words text-xs text-muted-foreground">Asked about {answer.scope.focus_name}</p> : null}
@@ -181,7 +176,6 @@ function DraftCard({ workspaceId, draft }: { workspaceId: string; draft: compone
     <section aria-label="Draft result" className="grid gap-3 rounded-lg border bg-background p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">Change Set ready for review</h3>
-        {draft.distribution === "internal_only" ? <Badge variant="outline">Internal only</Badge> : null}
       </div>
       <p className="text-sm">Review the draft and approve the changes you want to apply to the graph.</p>
       {draft.ignored_lines > 0 ? (
@@ -211,7 +205,6 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
   const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult }[]>([])
   const [input, setInput] = useState("")
-  const [internalOnly, setInternalOnly] = useState(false)
   const scope = { path: { workspace_id: workspaceId } }
   const synthetic = workspace.data?.data_flag === "synthetic"
   const status = useQuery({
@@ -255,12 +248,12 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
     if (!canSubmit) return
     const previous = chat.variables
     const retryId = chat.isError && previous?.request === value &&
-      previous.internal_only === internalOnly && previous.focus_node_id === focus
+      previous.focus_node_id === focus
       ? previous.request_id : undefined
     chat.mutate({
       request: value,
       request_id: retryId ?? crypto.randomUUID(),
-      internal_only: internalOnly,
+      internal_only: false,
       focus_node_id: focus,
     })
   }
@@ -354,11 +347,7 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
               rows={3} maxLength={8000} required disabled={pending}
               className="max-h-[30svh] resize-y overflow-y-auto font-normal" />
           </label>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={internalOnly} onChange={(event) => setInternalOnly(event.target.checked)} disabled={pending} />
-              Mark message Internal only
-            </label>
+          <div className="flex justify-end">
             <Button type="submit" size="sm" disabled={!canSubmit}>
               <Send aria-hidden /> Send
             </Button>

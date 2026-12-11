@@ -121,16 +121,10 @@ function ItemDetails({ workspaceId, proposal, item }: {
       current?.state === "empty" ? "Empty" : current?.state === "none" ? "None" :
         current === null ? "Unknown" : undefined
     data.push(valueChange("Role", previous, item.role))
-    data.push(field("Claim type", "observation"), field("Verification", "unverified"))
   } else {
     data.push(field("Relationship", proposal.labels.relationships[item.relationship_id] ?? item.relationship_id))
     const previous = proposal.labels.relationship_validities?.[item.relationship_id]
     data.push(valueChange("Dates", previous && formatValidity(previous), formatValidity(item.validity)))
-  }
-  if (item.action === "create_node" || item.action === "create_relationship") {
-    const { claim, distribution } = item.action === "create_node" ? item.node : item
-    data.push(field("Claim type", claim?.claim_type ?? "fact"), field("Verification", claim?.verification ?? "unverified"))
-    data.push(field("Distribution", distribution === "internal_only" ? "Internal only" : distribution ?? "Inherit"))
   }
   return <dl className="grid gap-2 text-sm sm:grid-cols-2">{data}</dl>
 }
@@ -208,15 +202,14 @@ function StageEntity({ workspaceId, onStaged }: { workspaceId: string; onStaged:
   const types = useNodeTypes(workspaceId)
   const [name, setName] = useState("")
   const [type, setType] = useState("")
-  const [internal, setInternal] = useState(false)
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const displayName = name.trim()
     if (!displayName || !type) return
     stage.mutate({
+      distribution: "standard",
       title: `Add ${displayName}`.slice(0, 160),
-      distribution: internal ? "internal_only" : "standard",
       items: [{
         id: crypto.randomUUID(),
         action: "create_node",
@@ -239,10 +232,6 @@ function StageEntity({ workspaceId, onStaged }: { workspaceId: string; onStaged:
       <label className="grid gap-1 text-sm">
         Name
         <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={1000} required />
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={internal} onChange={(event) => setInternal(event.target.checked)} />
-        Internal only
       </label>
       <MutationError error={stage.error || types.error} />
       <Button className="justify-self-start" type="submit" disabled={!type || !name.trim() || stage.isPending}>Stage for review</Button>
@@ -286,7 +275,6 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
         <h2 className="text-lg font-semibold">{proposal.title}</h2>
         <div className="flex flex-wrap gap-2">
           <Badge variant="secondary">{statuses[proposal.status]}</Badge>
-          {proposal.distribution === "internal_only" ? <Badge variant="outline">Internal only</Badge> : null}
         </div>
       </header>
       {proposal.reverts_id ? <Link className="text-sm underline" to="/w/$workspaceId/change-sets"

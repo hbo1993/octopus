@@ -4348,6 +4348,7 @@ export interface operations {
                 types?: string | null;
                 limit?: number;
                 opportunity_id?: string | null;
+                medpicc_overview?: boolean;
             };
             header?: never;
             path: {

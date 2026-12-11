@@ -7700,6 +7700,16 @@
               ],
               "title": "Opportunity Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "medpicc_overview",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Medpicc Overview",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

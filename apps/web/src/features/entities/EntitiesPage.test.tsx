@@ -417,10 +417,9 @@ describe("EntitiesPage", () => {
     await within(dialog).findByRole("alert")
     expect(posts).toHaveLength(1)
 
-    // Edits while the warning is open: a property and the distribution.
+    // Edit a property while the warning is open.
     await user.clear(region)
     await user.type(region, "South")
-    await user.click(within(dialog).getByRole("radio", { name: "Internal only" }))
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Possible duplicate")
     await user.click(within(dialog).getByRole("button", { name: /create anyway/i }))
     await waitFor(() => expect(posts).toHaveLength(2))
@@ -430,12 +429,11 @@ describe("EntitiesPage", () => {
       display_name: "Synthetic Org",
       properties: { region: { state: "value", value: "South" } },
       mode: "active",
-      distribution: "internal_only",
       acknowledge_duplicates: true,
     })
   })
 
-  it("create offers Internal only, defaulting to the type default", async () => {
+  it("creates a record using the type default", async () => {
     const user = userEvent.setup()
     const internal = { ...type("dossier", "Dossier"), distribution_default: "internal_only" as const }
     const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
@@ -451,29 +449,17 @@ describe("EntitiesPage", () => {
     const dialog = await screen.findByRole("dialog")
     await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
     await user.click(await screen.findByRole("option", { name: "Dossier" }))
-    const standard = within(dialog).getByRole("radio", { name: "Standard" })
-    expect(standard).toBeDisabled()
-    expect(within(dialog).getByRole("radio", { name: "Internal only" })).toBeChecked()
-    expect(within(dialog).getByText("This type defaults to Internal only.")).toBeInTheDocument()
-
-    // On a Standard type both are offered; choosing Internal only is sent explicitly.
-    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
-    await user.click(await screen.findByRole("option", { name: "Person" }))
-    expect(within(dialog).getByRole("radio", { name: "Standard" })).toBeChecked()
-    expect(within(dialog).getByRole("radio", { name: "Standard" })).toBeEnabled()
-    expect(within(dialog).queryByText("This type defaults to Internal only.")).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole("radio", { name: "Internal only" }))
+    expect(within(dialog).queryByRole("group", { name: "Distribution" })).not.toBeInTheDocument()
     await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Person")
     await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
     const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
     expect(await post.clone().json()).toEqual({
-      node_type_key: "person",
+      node_type_key: "dossier",
       display_name: "Synthetic Person",
       properties: {},
       mode: "active",
-      distribution: "internal_only",
     })
   })
 
@@ -549,49 +535,23 @@ describe("EntitiesPage", () => {
     expect(headers).toEqual(["Name", "Type", "Status", "Updated"])
   })
 
-  it("filters by claim dimensions", async () => {
+  it("filters by origin without the retired claim filters", async () => {
     const user = userEvent.setup()
-    const fetchMock = setup("viewer", () => ({
-      items: [summary(1, { claim: claim({ claim_type: "proposal", verification: "disputed" }) }), summary(2)],
-      next_cursor: null,
-    }))
+    const fetchMock = setup("viewer", () => ({ items: [summary(1)], next_cursor: null }))
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
-    const row = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement
-    const status = within(await row("Synthetic Org 1")).getAllByRole("cell")[2]
-    expect(within(status).getByRole("img", { name: "Claim type: Proposal" })).toHaveTextContent("◈ Proposal")
-    expect(within(status).getByRole("img", { name: "Verification: Disputed" })).toBeInTheDocument()
-    expect(within(await row("Synthetic Org 2")).queryAllByRole("img")).toEqual([])
-
-    const choose = async (filter: string, option: string) => {
-      await user.click(screen.getByRole("combobox", { name: filter }))
-      await user.click(await screen.findByRole("option", { name: option }))
+    for (const name of ["Claim type", "Verification", "Distribution"]) {
+      expect(screen.queryByRole("combobox", { name })).not.toBeInTheDocument()
     }
-    await choose("Claim type", "Proposal")
-    await waitFor(() => expect(nodeCalls(fetchMock).some((u) => u.searchParams.get("claim_type") === "proposal")).toBe(true))
-    await choose("Verification", "Disputed")
-    await choose("Origin", "AI extracted")
-    await choose("Distribution", "Internal only")
-    await waitFor(() => {
-      const last = nodeCalls(fetchMock).at(-1)!
-      const params = (k: string) => last.searchParams.get(k)
-      expect(["claim_type", "verification", "origin", "distribution"].map(params)).toEqual([
-        "proposal",
-        "disputed",
-        "ai_extracted",
-        "internal_only",
-      ])
-    })
-    await user.click(screen.getByRole("combobox", { name: "Claim type" }))
-    expect(screen.queryByRole("option", { name: "Assessment" })).not.toBeInTheDocument()
-    await user.click(await screen.findByRole("option", { name: "Any claim type" }))
-    await waitFor(() => expect(nodeCalls(fetchMock).at(-1)!.searchParams.has("claim_type")).toBe(false))
+    await user.click(screen.getByRole("combobox", { name: "Origin" }))
+    await user.click(await screen.findByRole("option", { name: "AI extracted" }))
+    await waitFor(() => expect(nodeCalls(fetchMock).at(-1)?.searchParams.get("origin")).toBe("ai_extracted"))
   })
 
-  it("lists show the Internal only tag", async () => {
+  it("lists omit distribution badges", async () => {
     setup("viewer", () => ({ items: [summary(1, { distribution: "internal_only" }), summary(2)], next_cursor: null }))
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
     const row = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement
-    expect(within(await row("Synthetic Org 1")).getByText("Internal only")).toBeInTheDocument()
+    expect(within(await row("Synthetic Org 1")).queryByText("Internal only")).not.toBeInTheDocument()
     expect(within(await row("Synthetic Org 2")).queryByText("Internal only")).not.toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/private|restricted|secure/i)
   })
@@ -703,13 +663,7 @@ describe("EntitiesPage", () => {
     await user.type(within(participants).getByRole("searchbox", { name: "Search Project entities for Project" }), "Edu")
     await user.click(await within(participants).findByRole("button", { name: /Education Ontology/ }))
     expect(within(participants).getByRole("button", { name: "Clear Assignee Demo FDE A" })).toBeInTheDocument()
-    // The derived name comes from an Internal Only participant: predicted inline, decided by the server.
-    const hint = "This entity will be Internal Only because its name comes from an Internal Only participant."
-    expect(within(dialog).getByText(hint)).toBeInTheDocument()
-    await user.type(name, "Synthetic Named Assignment")
-    expect(within(dialog).queryByText(hint)).not.toBeInTheDocument()
-    await user.clear(name)
-    expect(within(dialog).getByText(hint)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Internal Only/i)).not.toBeInTheDocument()
     const searches = nodeCalls(fetchMock).filter((u) => u.searchParams.get("q"))
     expect(searches.map((u) => u.searchParams.get("type"))).toEqual(expect.arrayContaining(["person", "project"]))
 

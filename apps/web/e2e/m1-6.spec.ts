@@ -20,10 +20,10 @@ async function signIn(browser: Browser, username: string, baseURL: string) {
   return { page, context, user, headers: { "X-Octopus-CSRF": user.csrf_token } }
 }
 
-const titleClaim = (page: Page) => page.getByRole("region", { name: "Claim details for Title" })
-const openTitle = (page: Page) => page.getByRole("button", { name: "Claim details for Title" }).click()
+const titleClaim = (page: Page) => page.getByRole("region", { name: "Evidence and history for Title" })
+const openTitle = (page: Page) => page.getByRole("button", { name: "Evidence and history for Title" }).click()
 
-test("M1.6: claim review, evidence and supersede history", async ({ browser, baseURL }) => {
+test("M1.6: evidence and supersede history", async ({ browser, baseURL }) => {
   test.setTimeout(90_000)
   if (!baseURL) throw new Error("An Octopus web base URL is required")
   const stamp = Date.now()
@@ -60,48 +60,30 @@ test("M1.6: claim review, evidence and supersede history", async ({ browser, bas
   }))
   const entityPage = `/w/${workspace.id}/entities/${entity.id}`
 
-  await test.step("editor disputes, resolves and reconfirms the claim", async () => {
+  await test.step("editor sees evidence without classification controls", async () => {
     const page = editor.page
     await page.goto(entityPage)
     await openTitle(page)
-    const claim = titleClaim(page)
-    await claim.getByRole("button", { name: "Change claim type…" }).click()
-    const typeDialog = page.getByRole("dialog", { name: "Change claim type" })
-    await typeDialog.getByRole("radio", { name: /^Proposal/ }).check()
-    await typeDialog.getByRole("button", { name: "Save" }).click()
-    await expect(claim.getByText("Proposal", { exact: true })).toBeVisible()
-
-    await claim.getByRole("button", { name: "Dispute…" }).click()
-    const dispute = page.getByRole("dialog", { name: "Dispute this claim" })
-    await dispute.getByLabel("Reason").fill("The synthetic org chart differs")
-    await dispute.getByRole("button", { name: "Save" }).click()
-    await expect(claim.getByText("Disputed", { exact: true })).toBeVisible()
-    await expect(claim.getByRole("button", { name: "Reconfirm" })).toHaveCount(0)
-    await claim.getByRole("button", { name: "Verify", exact: true }).click()
-    await expect(claim.getByText("Verified", { exact: true })).toBeVisible()
-    await expect(claim.getByText("Last confirmed: Never")).toBeVisible()
-    await claim.getByRole("button", { name: "Reconfirm" }).click()
-    await expect(claim.getByText(/^Last confirmed: (?!Never)/)).toBeVisible()
+    await expect(titleClaim(page)).toBeVisible()
+    await expect(titleClaim(page).getByText(/Claim type|Verification|Distribution/)).toHaveCount(0)
   })
 
-  await test.step("evidence stays classified when the editor supersedes the value", async () => {
+  await test.step("evidence stays visible when the editor supersedes the value", async () => {
     const page = editor.page
     await titleClaim(page).getByRole("button", { name: "Attach evidence…" }).click()
     const evidence = page.getByRole("dialog", { name: "Attach evidence to Title" })
     await evidence.getByLabel("Source").selectOption({ label: "Meeting record" })
     await evidence.getByLabel("Text").fill("<b>meeting note</b>")
-    await evidence.getByLabel("Internal only").check()
+    await expect(evidence.getByLabel("Internal only")).toHaveCount(0)
     await evidence.getByRole("button", { name: "Save" }).click()
     await expect(titleClaim(page).getByText("<b>meeting note</b>", { exact: true })).toBeVisible()
-    await expect(titleClaim(page).getByText(/Effective: Internal only \(from evidence\)/)).toBeVisible()
 
     await page.getByRole("button", { name: "Edit", exact: true }).click()
     await page.getByRole("textbox", { name: "Title" }).fill("Delivery lead")
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByText("Delivery lead", { exact: true })).toBeVisible()
     await openTitle(page)
-    await expect(titleClaim(page).getByText("Internal only", { exact: true })).toBeVisible()
-    await page.getByRole("button", { name: "Claim details for Demo PM" }).click()
+    await page.getByRole("button", { name: "Evidence and history for Demo PM" }).click()
     await page.getByRole("button", { name: "Show history" }).click()
     const history = page.getByRole("group", { name: "History", exact: true })
     await expect(history.getByText(/Superseded by/)).toBeVisible()
@@ -114,12 +96,11 @@ test("M1.6: claim review, evidence and supersede history", async ({ browser, bas
     const page = viewer.page
     await page.goto(entityPage)
     await openTitle(page)
-    await expect(titleClaim(page).getByText("Internal only", { exact: true })).toBeVisible()
     await expect(titleClaim(page).getByRole("button")).toHaveCount(0)
     const evidence = page.getByRole("region", { name: "Evidence (1)" })
     await expect(evidence.getByText("<b>meeting note</b>", { exact: true })).toBeVisible()
     await expect(evidence.getByText("on a previous value")).toBeVisible()
-    await page.getByRole("button", { name: "Claim details for Demo PM" }).click()
+    await page.getByRole("button", { name: "Evidence and history for Demo PM" }).click()
     await page.getByRole("button", { name: "Show history" }).click()
     await expect(page.getByRole("group", { name: "History", exact: true }).getByText("Programme lead", { exact: true })).toBeVisible()
 
