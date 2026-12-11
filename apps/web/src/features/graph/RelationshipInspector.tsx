@@ -9,6 +9,7 @@ import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
 import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useDisclosure } from "@/features/claims/useDisclosure"
+import { MEDPICC } from "@/features/opportunities/medpicc"
 import { useRelationship } from "@/features/relationships/api"
 import { ValidityText } from "@/features/relationships/ValidityText"
 
@@ -17,18 +18,25 @@ import { closeOnEscape } from "./panelKeys"
 export function RelationshipInspector({
   workspaceId,
   relationshipId,
+  stakeholder,
   focusToken,
   onClose,
   onSelectNode,
 }: {
   workspaceId: string
   relationshipId: string
+  stakeholder?: {
+    role: "champion" | "economic_buyer"
+    opportunity: { id: string; name: string }
+    person: { id: string; name: string }
+    label: string
+  }
   /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
   focusToken: number
   onClose: () => void
   onSelectNode: (id: string) => void
 }) {
-  const query = useRelationship(workspaceId, relationshipId)
+  const query = useRelationship(workspaceId, relationshipId, { enabled: !stakeholder })
   const heading = useRef<HTMLHeadingElement>(null)
   const titleId = useId()
   const claimDetail = useDisclosure()
@@ -38,9 +46,10 @@ export function RelationshipInspector({
 
   const rel = query.data
   const missing = isApiError(query.error, "not_found")
-  const title = rel ? `${rel.source.display_name} ${rel.label_from_source} ${rel.target.display_name}` : missing ? "Relationship not found" : "Relationship"
+  const loading = !stakeholder && query.isPending
+  const title = stakeholder ? `${stakeholder.opportunity.name} ${stakeholder.label} ${stakeholder.person.name}` : rel ? `${rel.source.display_name} ${rel.label_from_source} ${rel.target.display_name}` : missing ? "Relationship not found" : "Relationship"
   return (
-    <aside aria-labelledby={titleId} onKeyDown={(e) => closeOnEscape(e, onClose)} aria-busy={query.isPending || undefined} className="flex w-full flex-col gap-4 overflow-y-auto bg-card p-4">
+    <aside aria-labelledby={titleId} onKeyDown={(e) => closeOnEscape(e, onClose)} aria-busy={loading || undefined} className="flex w-full flex-col gap-4 overflow-y-auto bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="eyebrow text-fg-faint">Relationship</span>
@@ -53,9 +62,9 @@ export function RelationshipInspector({
         </Button>
       </div>
 
-      {query.isPending ? <p className="text-sm text-muted-foreground">Loading relationship…</p> : null}
+      {loading ? <p className="text-sm text-muted-foreground">Loading relationship…</p> : null}
 
-      {query.isError ? (
+      {!stakeholder && query.isError ? (
         missing ? (
           <div className="flex flex-col items-start gap-2">
             <p className="text-sm">This relationship no longer exists.</p>
@@ -71,6 +80,23 @@ export function RelationshipInspector({
             </Button>
           </div>
         )
+      ) : null}
+
+      {stakeholder ? (
+        <>
+          <div><Badge variant="secondary">{MEDPICC[stakeholder.role]}</Badge></div>
+          <p className="text-sm text-muted-foreground">This edge follows the opportunity’s MEDPICC assignment.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline">
+              <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: stakeholder.opportunity.id }}>
+                <ExternalLink aria-hidden /> Open opportunity
+              </Link>
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onSelectNode(stakeholder.person.id)}>
+              {stakeholder.person.name}
+            </Button>
+          </div>
+        </>
       ) : null}
 
       {rel ? (

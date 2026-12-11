@@ -2460,6 +2460,8 @@ export interface components {
              * Format: uuid
              */
             source_id: string;
+            /** Stakeholder Role */
+            stakeholder_role?: ("champion" | "economic_buyer") | null;
             /**
              * Target Id
              * Format: uuid

@@ -199,6 +199,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     const byKey = new Map(types.map((type, index) => [
       type.key, type.color ?? relationshipPalette[index % relationshipPalette.length],
     ]))
+    byKey.set("medpicc:champion", "#0F766E")
+    byKey.set("medpicc:economic_buyer", "#B45309")
     return (key: string) => byKey.get(key) ?? relationshipPalette[seedFromString(key) % relationshipPalette.length]
   }, [relationshipTypes.data])
   const medpiccOverview = !opportunityId && columnLayout === "medpicc"
@@ -229,8 +231,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     const edges = edgeSet.data && !edgeSet.isPlaceholderData
       ? edgeSet.data.edges
       : [...parts.flatMap((p) => p.data?.edges ?? []), ...(edgeSet.data?.edges ?? [])]
-    return mergeView(parts, undefined, { edges })
-  }, [parts, edgeSet.data, edgeSet.isPlaceholderData])
+    const scoped = opportunityId ? edges.filter((edge) => !edge.stakeholder_role || edge.source_id === opportunityId) : edges
+    return mergeView(parts, undefined, { edges: scoped })
+  }, [parts, edgeSet.data, edgeSet.isPlaceholderData, opportunityId])
   const view = useMemo(() => filterView(fullView, filters), [fullView, filters])
   // Path ends neither in view nor on a found path (nothing found, or an error): read their summaries so
   // the path panel and the live region still name them.
@@ -524,6 +527,13 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     key: edge.type_key, label: edge.label, symmetric: edge.is_symmetric, color: relationshipColor(edge.type_key),
   }])).values()].sort((a, b) => a.label.localeCompare(b.label))
   const anyCollapsed = elements.nodes.some((n) => n.association)
+  const inspectedEdge = inspecting?.kind === "relationship" ? view.edges.get(inspecting.id) : undefined
+  const stakeholder = inspectedEdge?.stakeholder_role ? {
+    role: inspectedEdge.stakeholder_role,
+    label: inspectedEdge.label,
+    opportunity: { id: inspectedEdge.source_id, name: nodeName(inspectedEdge.source_id) },
+    person: { id: inspectedEdge.target_id, name: nodeName(inspectedEdge.target_id) },
+  } : undefined
   const pathFiltered = path && view !== fullView && overlays?.paths?.some((ids) =>
     ids.some((id) => (fullView.nodes.has(id) || fullView.edges.has(id)) && !view.nodes.has(id) && !view.edges.has(id)),
   )
@@ -772,6 +782,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
                 key={inspecting.id}
                 workspaceId={workspaceId}
                 relationshipId={inspecting.id}
+                stakeholder={stakeholder}
                 focusToken={inspecting.focusToken}
                 onClose={closeInspector}
                 onSelectNode={(id) => {

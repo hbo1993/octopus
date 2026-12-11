@@ -194,7 +194,7 @@ async def test_graph_secondary_display_property_is_scoped_and_optional(env: Env)
     assert all(node["secondary_display"] is None for node in (await env.nb(entity)).json()["nodes"])
 
 
-async def test_medpicc_tags_follow_the_opportunity_and_do_not_create_edges(env: Env) -> None:
+async def test_medpicc_stakeholder_edges_follow_the_opportunity_assignments(env: Env) -> None:
     kind = await env.post("/node-types", {"label": "Opportunity"})
     assert kind.status_code == 201, kind.text
     one, two = [
@@ -218,7 +218,18 @@ async def test_medpicc_tags_follow_the_opportunity_and_do_not_create_edges(env: 
     graph = (await env.nb(one, opportunity_id=one)).json()
     assert ids(graph) == {one, person}
     assert graph["medpicc"] == {person: first.json()}
-    assert graph["edges"] == []
+    assert {
+        (item["source_id"], item["target_id"], item["stakeholder_role"]) for item in graph["edges"]
+    } == {(one, person, "champion"), (one, person, "economic_buyer")}
+    merged = await env.client.get(
+        f"{env.root}/graph/edges", params={"ids": f"{one},{person}"}, headers=env.admin.cookies
+    )
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["edges"] == graph["edges"]
+    filtered = await env.nb(person, types="medpicc:champion")
+    assert filtered.status_code == 200, filtered.text
+    assert ids(filtered.json()) == {one, person}
+    assert [item["stakeholder_role"] for item in filtered.json()["edges"]] == ["champion"]
     assert (await env.nb(two, opportunity_id=two)).json()["medpicc"] == {other: second.json()}
     assert (await env.nb(one)).json()["medpicc"] == {}
     connected = await env.node("Untagged contact")
@@ -237,7 +248,18 @@ async def test_medpicc_tags_follow_the_opportunity_and_do_not_create_edges(env: 
     assert ids(summary) == {one, two, person, other, connected, isolated}
     assert set(summary["medpicc"][person]["tags"]) == {"champion", "competition", "economic_buyer"}
     assert set(summary["medpicc"][other]["tags"]) == set(body["tags"])
-    assert [item["id"] for item in summary["edges"]] == [edge]
+    assert [item["id"] for item in summary["edges"] if "stakeholder_role" not in item] == [edge]
+    assert {
+        (item["source_id"], item["target_id"], item["stakeholder_role"])
+        for item in summary["edges"]
+        if "stakeholder_role" in item
+    } == {
+        (one, person, "champion"),
+        (one, person, "economic_buyer"),
+        (two, other, "champion"),
+        (two, other, "economic_buyer"),
+        (two, person, "champion"),
+    }
     assert (await env.nb(person, opportunity_id=person)).status_code == 404
 
     viewer = await create_test_session("medpicc-viewer@synthetic.test")
@@ -253,7 +275,9 @@ async def test_medpicc_tags_follow_the_opportunity_and_do_not_create_edges(env: 
         env.root + path, json={"tags": [], "expected_version": 1}, headers=env.admin.headers
     )
     assert untagged.json() == {"tags": [], "version": 2}
-    assert (await env.nb(one, opportunity_id=one)).json()["medpicc"] == {}
+    cleared = (await env.nb(one, opportunity_id=one)).json()
+    assert cleared["medpicc"] == {}
+    assert cleared["edges"] == []
 
 
 async def test_neighbour_counts_are_distinct_and_independent_of_graph_filters(env: Env) -> None:

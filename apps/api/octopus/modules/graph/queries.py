@@ -9,7 +9,7 @@ import json
 from collections.abc import Sequence
 from datetime import date
 from typing import Any, cast
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
@@ -885,6 +885,81 @@ MAX_EDGES = 5000  # hard bound on edges returned among at most MAX_NODES nodes
 # The canvas shows current facts: active relationships that have not ended (plan M1.4 decision
 # 5). Ended relationships stay listed on the entity page and in as-of views.
 _SHOWN = f"r.lifecycle = 'active' AND NOT {ENDED_SQL}"
+# The assignment is the source of truth for these current graph edges. The namespace and
+# endpoint IDs keep an edge stable across reads, including the merged graph-edges response.
+_STAKEHOLDER_LABELS = {
+    "champion": ("has champion", "champions"),
+    "economic_buyer": ("has economic buyer", "is economic buyer for"),
+}
+_STAKEHOLDER_TYPE_IDS = {
+    f"medpicc:{role}": uuid5(NAMESPACE_URL, f"octopus:medpicc:{role}")
+    for role in _STAKEHOLDER_LABELS
+}
+_STAKEHOLDER_VALUES = ", ".join(
+    f"('{role}', '{_STAKEHOLDER_TYPE_IDS[f'medpicc:{role}']}'::uuid)"
+    for role in _STAKEHOLDER_LABELS
+)
+_STAKEHOLDER_JOIN = f"""
+    FROM opportunity_tag tag
+    JOIN node op ON op.workspace_id = tag.workspace_id AND op.id = tag.opportunity_id
+        AND op.lifecycle = 'active'
+    JOIN node_type nt ON nt.workspace_id = op.workspace_id AND nt.id = op.node_type_id
+        AND nt.key = 'opportunity' AND nt.archived_at IS NULL
+    JOIN node person ON person.workspace_id = tag.workspace_id AND person.id = tag.node_id
+        AND person.lifecycle = 'active'
+    JOIN (VALUES {_STAKEHOLDER_VALUES}) AS role(key, id) ON role.key = ANY(tag.tags)
+"""
+_STAKEHOLDER_ADJACENCY = " UNION ALL ".join(
+    f"SELECT tag.{source}, tag.{target}, role.id "
+    f"{_STAKEHOLDER_JOIN} WHERE tag.workspace_id = :ws "
+    f"AND tag.{source} = ANY(CAST(:ids AS uuid[])) "
+    "AND (CAST(:stakeholder_op AS uuid) IS NULL OR tag.opportunity_id = :stakeholder_op)"
+    for source, target in (("opportunity_id", "node_id"), ("node_id", "opportunity_id"))
+)
+
+
+async def _stakeholder_edges(
+    s: AsyncSession,
+    ws: UUID,
+    ids: list[UUID],
+    types: list[UUID] | None,
+    limit: int,
+    opportunity_id: UUID | None = None,
+) -> list[NeighbourhoodEdge]:
+    if limit <= 0 or (
+        types is not None and not any(t in types for t in _STAKEHOLDER_TYPE_IDS.values())
+    ):
+        return []
+    rows = (
+        await s.execute(
+            text(f"""
+                SELECT tag.opportunity_id, tag.node_id, role.key
+                {_STAKEHOLDER_JOIN}
+                WHERE tag.workspace_id = :ws
+                    AND tag.opportunity_id = ANY(CAST(:ids AS uuid[]))
+                    AND tag.node_id = ANY(CAST(:ids AS uuid[]))
+                    AND (CAST(:op AS uuid) IS NULL OR tag.opportunity_id = :op)
+                    AND (CAST(:types AS uuid[]) IS NULL OR role.id = ANY(CAST(:types AS uuid[])))
+                ORDER BY tag.opportunity_id, tag.node_id, role.key LIMIT :limit
+            """),
+            {"ws": ws, "ids": ids, "types": types, "limit": limit, "op": opportunity_id},
+        )
+    ).all()
+    return [
+        NeighbourhoodEdge(
+            id=uuid5(NAMESPACE_URL, f"octopus:stakeholder:{ws}:{source}:{target}:{role}"),
+            source_id=source,
+            target_id=target,
+            type_key=f"medpicc:{role}",
+            label=_STAKEHOLDER_LABELS[role][0],
+            inverse_label=_STAKEHOLDER_LABELS[role][1],
+            is_symmetric=False,
+            stakeholder_role=role,
+        )
+        for source, target, role in rows
+    ]
+
+
 _EDGES_OF = (
     "SELECT r.source_id AS n, r.target_id AS o, r.relationship_type_id AS t "  # noqa: S608
     "FROM relationship r "
@@ -899,28 +974,45 @@ _EDGES_OF = (
     f"WHERE r.workspace_id = :ws AND {_SHOWN} "
     "AND r.target_id = ANY(CAST(:ids AS uuid[]))"
 )
+_EDGES_WITH_STAKEHOLDERS = f"{_EDGES_OF} UNION ALL {_STAKEHOLDER_ADJACENCY}"
 _TYPE_FILTER = "(CAST(:types AS uuid[]) IS NULL OR e.t = ANY(CAST(:types AS uuid[])))"
 
 
 async def _traverse(
-    s: AsyncSession, ws: UUID, focus: UUID, depth: int, types: list[UUID] | None
+    s: AsyncSession,
+    ws: UUID,
+    focus: UUID,
+    depth: int,
+    types: list[UUID] | None,
+    *,
+    stakeholders: bool,
+    opportunity_id: UUID | None,
 ) -> dict[UUID, int]:
     """Breadth-first, one indexed query per level. Hubs (degree > HUB_LIMIT) are not expanded."""
+    adjacency = _EDGES_WITH_STAKEHOLDERS if stakeholders else _EDGES_OF
     seen: dict[UUID, int] = {focus: 0}
     frontier: list[UUID] = [focus]
     for level in range(1, depth + 1):
         if level > 1:
-            deg = await _degrees(s, ws, frontier, types)
+            deg = await _degrees(
+                s, ws, frontier, types, stakeholders=stakeholders, opportunity_id=opportunity_id
+            )
             frontier = [n for n in frontier if deg.get(n, (0, 0))[0] <= HUB_LIMIT]
         if not frontier:
             break
         rows = (
             await s.execute(
                 text(
-                    f"SELECT DISTINCT e.o FROM ({_EDGES_OF}) e WHERE {_TYPE_FILTER} "  # noqa: S608
+                    f"SELECT DISTINCT e.o FROM ({adjacency}) e WHERE {_TYPE_FILTER} "  # noqa: S608
                     "ORDER BY e.o LIMIT :bound"
                 ),
-                {"ws": ws, "ids": frontier, "types": types, "bound": TOTAL_NODES_BOUND + 2},
+                {
+                    "ws": ws,
+                    "ids": frontier,
+                    "types": types,
+                    "bound": TOTAL_NODES_BOUND + 2,
+                    "stakeholder_op": opportunity_id,
+                },
             )
         ).all()
         frontier = list[UUID]()
@@ -932,18 +1024,25 @@ async def _traverse(
 
 
 async def _degrees(
-    s: AsyncSession, ws: UUID, ids: list[UUID], types: list[UUID] | None
+    s: AsyncSession,
+    ws: UUID,
+    ids: list[UUID],
+    types: list[UUID] | None,
+    *,
+    stakeholders: bool = False,
+    opportunity_id: UUID | None = None,
 ) -> dict[UUID, tuple[int, int]]:
     """(unfiltered active degree, filtered neighbours outside ``ids``) per node."""
+    adjacency = _EDGES_WITH_STAKEHOLDERS if stakeholders else _EDGES_OF
     rows = (
         await s.execute(
             text(
                 "SELECT e.n, count(*) AS deg, "  # noqa: S608 - fixed literals
                 f"count(DISTINCT e.o) FILTER (WHERE {_TYPE_FILTER} "
                 "AND e.o <> ALL(CAST(:ids AS uuid[]))) AS outside "
-                f"FROM ({_EDGES_OF}) e GROUP BY e.n"
+                f"FROM ({adjacency}) e GROUP BY e.n"
             ),
-            {"ws": ws, "ids": ids, "types": types},
+            {"ws": ws, "ids": ids, "types": types, "stakeholder_op": opportunity_id},
         )
     ).all()
     return {r[0]: (int(r[1]), int(r[2])) for r in rows}
@@ -965,27 +1064,29 @@ async def _endpoint_lifecycle(s: AsyncSession, ws: UUID, node_id: UUID) -> None:
 
 
 async def _resolve_type_keys(
-    s: AsyncSession, ws: UUID, keys: list[str] | None
+    s: AsyncSession, ws: UUID, keys: list[str] | None, *, include_stakeholders: bool = False
 ) -> list[UUID] | None:
     """Relationship type keys to IDs; ``None`` means no filter. Unknown keys are rejected."""
     if keys is None:
         return None
+    virtual = _STAKEHOLDER_TYPE_IDS if include_stakeholders else {}
+    stored_keys = [key for key in keys if key not in virtual]
     found = (
         await s.execute(
             text(
                 "SELECT id, key FROM relationship_type "
                 "WHERE workspace_id = :ws AND key = ANY(:keys)"
             ),
-            {"ws": ws, "keys": keys},
+            {"ws": ws, "keys": stored_keys},
         )
     ).all()
-    if {r[1] for r in found} != set(keys):  # unknown is not zero
+    if {r[1] for r in found} != set(stored_keys):  # unknown is not zero
         raise ValidationFailed(
             "Unknown relationship type",
             code="unknown_relationship_type",
             errors=[{"loc": ["query", "types"], "code": "unknown_relationship_type"}],
         )
-    return [r[0] for r in found]
+    return [r[0] for r in found] + [virtual[key] for key in keys if key in virtual]
 
 
 async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUID, Any]:
@@ -1127,8 +1228,21 @@ async def get_neighbourhood(
             ws = ctx.workspace_id
             await s.execute(text(TIMEOUT_SQL))
             await _endpoint_lifecycle(s, ws, focus)
-            types = await _resolve_type_keys(s, ws, type_keys)
-            reached = await _traverse(s, ws, focus, depth, types)
+            types = await _resolve_type_keys(s, ws, type_keys, include_stakeholders=True)
+            stakeholders = bool(
+                (
+                    await s.execute(
+                        text("""
+                    SELECT 1 FROM opportunity_tag WHERE workspace_id = :ws
+                        AND tags && ARRAY['champion', 'economic_buyer'] LIMIT 1
+                """),
+                        {"ws": ws},
+                    )
+                ).scalar_one_or_none()
+            )
+            reached = await _traverse(
+                s, ws, focus, depth, types, stakeholders=stakeholders, opportunity_id=opportunity_id
+            )
             opportunities: set[UUID] = set()
             if medpicc_overview and opportunity_id is None:
                 opportunities = set(
@@ -1180,8 +1294,15 @@ async def get_neighbourhood(
             kept = ordered[:limit]
             truncated = len(ordered) > limit
             info = await _node_info(s, ws, kept)
-            deg = await _degrees(s, ws, kept, types)
+            deg = await _degrees(
+                s, ws, kept, types, stakeholders=stakeholders, opportunity_id=opportunity_id
+            )
             collapse = await association_collapse(s, ws, kept)
+            stakeholder_edges = (
+                await _stakeholder_edges(s, ws, kept, types, MAX_EDGES, opportunity_id)
+                if stakeholders
+                else []
+            )
             edge_rows = (
                 (
                     await s.execute(
@@ -1197,7 +1318,12 @@ async def get_neighbourhood(
                             "OR r.relationship_type_id = ANY(CAST(:types AS uuid[]))) "
                             "ORDER BY r.id LIMIT :lim"
                         ),
-                        {"ws": ws, "ids": kept, "types": types, "lim": MAX_EDGES},
+                        {
+                            "ws": ws,
+                            "ids": kept,
+                            "types": types,
+                            "lim": MAX_EDGES - len(stakeholder_edges),
+                        },
                     )
                 )
                 .mappings()
@@ -1220,7 +1346,7 @@ async def get_neighbourhood(
     return Neighbourhood(
         focus_id=focus,
         nodes=nodes,
-        edges=[_edge(e) for e in edge_rows],
+        edges=[*stakeholder_edges, *(_edge(e) for e in edge_rows)],
         truncated=truncated,
         total_nodes=min(len(ordered), TOTAL_NODES_BOUND),
         medpicc={n: medpicc[n] for n in kept if n in medpicc},
@@ -1350,6 +1476,7 @@ async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphE
         async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
             assert ctx.workspace_id is not None
             await s.execute(text(TIMEOUT_SQL))
+            stakeholder_edges = await _stakeholder_edges(s, ctx.workspace_id, ids, None, MAX_EDGES)
             rows = (
                 (
                     await s.execute(
@@ -1368,7 +1495,11 @@ async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphE
                             "AND r.target_id = ANY(CAST(:ids AS uuid[])) "
                             "ORDER BY r.id LIMIT :lim"
                         ),
-                        {"ws": ctx.workspace_id, "ids": ids, "lim": MAX_EDGES},
+                        {
+                            "ws": ctx.workspace_id,
+                            "ids": ids,
+                            "lim": MAX_EDGES - len(stakeholder_edges),
+                        },
                     )
                 )
                 .mappings()
@@ -1378,7 +1509,7 @@ async def get_graph_edges(ctx: WorkspaceContext, node_ids: list[UUID]) -> GraphE
         if getattr(exc.orig, "sqlstate", None) == "57014":  # query_canceled (statement_timeout)
             raise TraversalTimeout() from None
         raise
-    return GraphEdges(edges=[_edge(e) for e in rows])
+    return GraphEdges(edges=[*stakeholder_edges, *(_edge(e) for e in rows)])
 
 
 # --- Paths (plan M1.5 decision 6) ----------------------------------------------------------

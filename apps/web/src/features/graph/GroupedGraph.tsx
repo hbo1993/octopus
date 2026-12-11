@@ -5,6 +5,7 @@ import type { GroupDefinition } from "@/features/groups/api"
 import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "@/features/opportunities/medpicc"
 import { iconUrl } from "@/graph/cytoscape/elements"
+import { parallelIndex } from "@/graph/reactflow/elements"
 import type { GraphElements, GraphOverlays } from "@/graph/types"
 import { cn } from "@/lib/utils"
 
@@ -138,6 +139,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     panels.push({ lane, left: inset, top, width: rowWidth(lane), height: 36 + rowHeight })
   })
   const highlighted = new Set(overlays?.paths?.flat())
+  const parallel = parallelIndex(elements.edges)
 
   return (
     <section ref={frame} aria-label={layout === "medpicc" ? "Graph grouped by MEDPICC" :
@@ -166,12 +168,16 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
             const x2 = from.x === to.x ? x1 : right ? to.x : to.x + laneWidth - 2 * inset
             const bend = right ? 54 : -54
             const loop = edge.source === edge.target
+            const slot = parallel.get(edge.id)
+            const offset = slot ? 12 * (slot.index - (slot.count - 1) / 2) : 0
+            const y1 = from.y + offset
+            const y2 = to.y + offset
             const sameRow = from.y === to.y && Math.abs(from.x - to.x) > horizontalStep
             const curve = sameRow
-              ? `M ${x1} ${from.y} C ${x1 + bend} ${from.y + 66}, ${x2 - bend} ${to.y + 66}, ${x2} ${to.y}`
+              ? `M ${x1} ${y1} C ${x1 + bend} ${y1 + 66}, ${x2 - bend} ${y2 + 66}, ${x2} ${y2}`
               : loop
-              ? `M ${x1} ${from.y - 10} C ${x1 + 56} ${from.y - 42}, ${x1 + 56} ${from.y + 42}, ${x2} ${to.y + 10}`
-              : `M ${x1} ${from.y} C ${x1 + bend} ${from.y}, ${x2 + (from.x === to.x ? bend : -bend)} ${to.y}, ${x2} ${to.y}`
+              ? `M ${x1} ${y1 - 10} C ${x1 + 56} ${y1 - 42}, ${x1 + 56} ${y2 + 42}, ${x2} ${y2 + 10}`
+              : `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 + (from.x === to.x ? bend : -bend)} ${y2}, ${x2} ${y2}`
             const active = highlighted.has(edge.id) || selection.includes(edge.id)
             return (
               <path key={edge.id} d={curve} fill="none" stroke={active ? "currentColor" : edge.color ?? "currentColor"} strokeWidth={active ? 3 : 1.5}

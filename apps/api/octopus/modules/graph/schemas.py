@@ -787,6 +787,9 @@ class NeighbourhoodEdge(BaseModel):
     label: str
     inverse_label: str
     is_symmetric: bool
+    stakeholder_role: Literal["champion", "economic_buyer"] | None = Field(
+        default=None, exclude_if=_is_none
+    )
 
 
 class GraphEdges(BaseModel):

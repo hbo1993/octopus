@@ -3262,6 +3262,21 @@
             "title": "Source Id",
             "type": "string"
           },
+          "stakeholder_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "champion",
+                  "economic_buyer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stakeholder Role"
+          },
           "target_id": {
             "format": "uuid",
             "title": "Target Id",
