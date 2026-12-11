@@ -2849,6 +2849,10 @@ export interface components {
             overlapping_relationships?: {
                 [key: string]: string[];
             };
+            /** Relationship Validities */
+            relationship_validities?: {
+                [key: string]: components["schemas"]["Validity"];
+            };
             /** Relationships */
             relationships: {
                 [key: string]: string;

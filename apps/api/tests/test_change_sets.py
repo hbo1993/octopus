@@ -273,6 +273,7 @@ async def test_update_proposals_validate_current_labels_and_compensate(env: Env)
         },
     }
     original_dates = await _stage(env, [dates])
+    assert original_dates["labels"]["relationship_validities"][edge["id"]] == edge["validity"]
     rename = {
         "action": "rename_node",
         "id": str(uuid4()),

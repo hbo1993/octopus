@@ -4338,6 +4338,16 @@
             "title": "Overlapping Relationships",
             "type": "object"
           },
+          "relationship_validities": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Validity"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Relationship Validities",
+            "type": "object"
+          },
           "relationships": {
             "additionalProperties": {
               "type": "string"

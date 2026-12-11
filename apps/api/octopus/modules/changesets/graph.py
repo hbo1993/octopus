@@ -161,6 +161,7 @@ async def inspect_references(
             key: f"{rel.source.display_name} · {rel.label_from_source} · {rel.target.display_name}"
             for key, rel in relationships.items()
         },
+        relationship_validities={key: rel.validity for key, rel in relationships.items()},
         role_values={
             item.node.id: _property_input(nodes[item.node.id].properties.get("role"))
             for item in items

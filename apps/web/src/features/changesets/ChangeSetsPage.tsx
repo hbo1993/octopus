@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router"
+import { Archive, Pencil, Plus } from "lucide-react"
 import { useState, type FormEvent, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { useNodeTypes } from "@/features/ontology/api"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { ValidityText } from "@/features/relationships/ValidityText"
-import { draftOf, toValidity, validityProblem } from "@/features/relationships/validity"
+import { draftOf, formatValidity, toValidity, validityProblem } from "@/features/relationships/validity"
 import { useWorkspace } from "@/features/workspaces/api"
 import { formatDate } from "@/lib/format"
 
@@ -23,6 +24,17 @@ const actions = {
   rename_node: "Rename entity",
   set_node_role: "Change role",
   set_relationship_validity: "Change relationship dates",
+}
+
+const actionBadge = {
+  new: { label: "New", Icon: Plus, color: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" },
+  change: { label: "Change", Icon: Pencil, color: "border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-200" },
+  archive: { label: "Archive", Icon: Archive, color: "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200" },
+}
+
+function ActionBadge({ kind }: { kind: keyof typeof actionBadge }) {
+  const { label, Icon, color } = actionBadge[kind]
+  return <Badge variant="outline" className={color}><Icon aria-hidden="true" />{label}</Badge>
 }
 
 type NodeReference = components["schemas"]["NodeRef"]
@@ -40,6 +52,23 @@ function field(label: string, value: ReactNode) {
       <dd>{value}</dd>
     </div>
   )
+}
+
+function valueChange(label: string, before: string | undefined, after: string) {
+  if (before === after) return field(label, after)
+  return field(label, (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {before !== undefined ? <>
+        <del className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-red-800 line-through dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+          <span className="sr-only">Previous value </span>{before}
+        </del>
+        <span aria-hidden="true" className="text-muted-foreground">→</span>
+      </> : null}
+      <ins className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800 no-underline dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+        <span className="sr-only">Proposed value </span>{after}
+      </ins>
+    </span>
+  ))
 }
 
 function ItemDetails({ workspaceId, proposal, item }: {
@@ -84,20 +113,19 @@ function ItemDetails({ workspaceId, proposal, item }: {
       data.push(field("Possible duplicates", "Acknowledged"))
     }
   } else if (item.action === "rename_node") {
-    data.push(field("Current name", refLabel(proposal, item.node)), field("Proposed name", item.display_name))
+    data.push(valueChange("Name", proposal.labels.nodes[item.node.id], item.display_name))
   } else if (item.action === "set_node_role") {
     data.push(field("Entity", refLabel(proposal, item.node)))
     const current = proposal.labels.role_values?.[item.node.id]
-    if (current !== undefined) {
-      const value = current?.state === "value" ? String(current.value) :
-        current?.state === "empty" ? "Empty" : current?.state === "none" ? "None" : "Unknown"
-      data.push(field("Role at draft time", value))
-    }
-    data.push(field("Proposed role", item.role))
+    const previous = current?.state === "value" ? String(current.value) :
+      current?.state === "empty" ? "Empty" : current?.state === "none" ? "None" :
+        current === null ? "Unknown" : undefined
+    data.push(valueChange("Role", previous, item.role))
     data.push(field("Claim type", "observation"), field("Verification", "unverified"))
   } else {
     data.push(field("Relationship", proposal.labels.relationships[item.relationship_id] ?? item.relationship_id))
-    data.push(field("Proposed dates", <ValidityText validity={item.validity} />))
+    const previous = proposal.labels.relationship_validities?.[item.relationship_id]
+    data.push(valueChange("Dates", previous && formatValidity(previous), formatValidity(item.validity)))
   }
   if (item.action === "create_node" || item.action === "create_relationship") {
     const { claim, distribution } = item.action === "create_node" ? item.node : item
@@ -278,7 +306,10 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
           return (
             <li key={item.id} className="grid gap-3 rounded-md border bg-card p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-medium">{actions[item.action]}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ActionBadge kind={item.action === "create_node" || item.action === "create_relationship" ? "new" : "change"} />
+                  <h3 className="font-medium">{actions[item.action]}</h3>
+                </div>
                 {outcomes ? <Badge variant="outline">{outcome}</Badge> : null}
               </div>
               {item.rationale ? <p className="text-sm">{item.rationale}</p> : null}
@@ -329,6 +360,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
       {canEdit && proposal.status === "applied" && proposal.undo_fingerprint ? (
         confirmUndo ? (
           <div className="grid gap-2 rounded-md border p-3 text-sm">
+            {outcomes?.compensation.some((item) => item.action === "archive") ? <ActionBadge kind="archive" /> : null}
             <p>Undo will archive newly created records and restore prior names, roles or dates. Later edits can prevent undo.</p>
             <div className="flex gap-2">
               <Button type="button" disabled={pending} onClick={() => {

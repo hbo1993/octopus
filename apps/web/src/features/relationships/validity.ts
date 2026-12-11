@@ -1,10 +1,19 @@
 import type { components } from "@/api/schema"
-import { isDateBound, type Bound } from "@/features/entities/dates"
+import { formatDateValue, isDateBound, type Bound } from "@/features/entities/dates"
 
 /** Business validity (ADR-0003): `from` is dated or unknown; `to` is dated, open or unknown. Unknown ≠ open. */
 export type Validity = components["schemas"]["Validity"]
 
 export const UNKNOWN_OPEN: Validity = { from: { status: "unknown" }, to: { status: "open" } }
+
+function boundText(bound: Bound): string {
+  if (isDateBound(bound)) return formatDateValue(bound.date, bound.precision)
+  return bound.status === "open" ? "open" : "Unknown"
+}
+
+export function formatValidity(validity: Validity): string {
+  return `${boundText(validity.from)} → ${boundText(validity.to)}`
+}
 
 /** Editable form state: bounds may be a date still being typed (empty string). */
 export interface ValidityDraft {
