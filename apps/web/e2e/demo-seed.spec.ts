@@ -182,6 +182,8 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
     const cards = page.getByRole("region", { name: "Graph grouped by membership" })
     const delivery = cards.getByRole("button").filter({ has: page.getByText("Demo FDE A", { exact: true }) })
     const manager = cards.getByRole("button").filter({ has: page.getByText("Demo PM", { exact: true }) })
+    await expect(delivery).toBeVisible()
+    await expect(manager).toBeVisible()
     const originalCount = await cards.getByRole("button").count()
 
     await delivery.click()
