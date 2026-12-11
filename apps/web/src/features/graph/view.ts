@@ -27,9 +27,15 @@ export function toggleSet(values: ReadonlySet<string>, key: string): Set<string>
   return next
 }
 
-export function filterView(view: GraphView, filters: GraphFilters): GraphView {
-  if (!filters.nodeTypes.size && !filters.relationshipTypes.size) return view
-  const nodes = new Map([...view.nodes].filter(([, node]) => !filters.nodeTypes.has(node.type.id)))
+export function filterView(
+  view: GraphView,
+  filters: GraphFilters,
+  visibility?: { hidden: ReadonlySet<string>; allowed: ReadonlySet<string> | null },
+): GraphView {
+  if (!filters.nodeTypes.size && !filters.relationshipTypes.size && !visibility?.hidden.size && !visibility?.allowed) return view
+  const nodes = new Map([...view.nodes].filter(([id, node]) =>
+    !filters.nodeTypes.has(node.type.id) && !visibility?.hidden.has(id) && (!visibility?.allowed || visibility.allowed.has(id)),
+  ))
   const edges = new Map([...view.edges].filter(([, edge]) =>
     nodes.has(edge.source_id) && nodes.has(edge.target_id) && !filters.relationshipTypes.has(edge.type_key),
   ))

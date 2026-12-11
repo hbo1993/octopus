@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route, Scan } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -33,6 +33,7 @@ import { GraphLegend } from "./GraphLegend"
 import { GraphInspector } from "./GraphInspector"
 import { GroupedGraph, type ColumnLayout } from "./GroupedGraph"
 import { GraphStart } from "./GraphStart"
+import { NodeMenu } from "./NodeMenu"
 import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
@@ -209,6 +210,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const paths = usePaths(workspaceId, path, asOf)
 
   const [expanded, setExpanded] = useState<string[]>([])
+  const [isolated, setIsolated] = useState<{ ids: string[]; expanded: string[] } | null>(null)
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
+  const [visibilityRevision, setVisibilityRevision] = useState(0)
+  const [nodeMenu, setNodeMenu] = useState<{ ids: string[]; x: number; y: number } | null>(null)
   const [fitGrouped, setFitGrouped] = useState(true)
   const expansions = useExpansions(workspaceId, expanded)
   const expandedView = expanded.filter((_, index) => expansions[index]?.isSuccess).join(",")
@@ -234,7 +239,18 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     const scoped = opportunityId ? edges.filter((edge) => !edge.stakeholder_role || edge.source_id === opportunityId) : edges
     return mergeView(parts, undefined, { edges: scoped })
   }, [parts, edgeSet.data, edgeSet.isPlaceholderData, opportunityId])
-  const view = useMemo(() => filterView(fullView, filters), [fullView, filters])
+  const visibility = useMemo(() => {
+    const allowed = isolated ? new Set(isolated.ids) : null
+    if (allowed && isolated) {
+      for (const id of isolated.expanded) {
+        const result = expansions[expanded.indexOf(id)]?.data
+        for (const node of result?.nodes ?? []) allowed.add(node.id)
+      }
+    }
+    return { hidden, allowed }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks the expansion results
+  }, [isolated, hidden, dataKey])
+  const view = useMemo(() => filterView(fullView, filters, visibility), [fullView, filters, visibility])
   // Path ends neither in view nor on a found path (nothing found, or an error): read their summaries so
   // the path panel and the live region still name them.
   const unnamedEnds = path && !base.isPending && !paths.isPending ? path.filter((id) => !view.nodes.has(id) && !paths.data?.nodes.some((n) => n.id === id)) : []
@@ -249,8 +265,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
   const [collapseAssociations, setCollapseAssociations] = useState(!citation)
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus, relationshipColor, secondaryProperties }),
-    [view, iconByTypeId, collapseAssociations, focus, relationshipColor, secondaryProperties],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
   const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties }) : elements,
@@ -290,7 +306,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     setBlank(true)
     announceTimer.current = window.setTimeout(() => setBlank(false), 50)
   }
-  const [expandTarget, setExpandTarget] = useState<string | null>(null)
+  const [expandTargets, setExpandTargets] = useState<string[]>([])
   /** Which async result the live region announces when no explicit message is set. */
   const [liveSource, setLiveSource] = useState<"expand" | "collapse" | "path" | null>(path ? "path" : null)
   /** Name of the entity whose expansion ⇧E removed (it may leave the view itself). */
@@ -327,18 +343,48 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const target = selectedNodes[selectedNodes.length - 1] ??
     (view.nodes.has(activeNodeId) ? activeNodeId : view.nodes.keys().next().value)
 
-  const applyFilters = (next: GraphFilters) => {
-    const visible = filterView(fullView, next)
+  const actionTargets = selectedNodes.length ? selectedNodes : target ? [target] : []
+
+  const syncVisibleSelection = (visible: typeof view) => {
     const selected = selection.filter((id) => visible.nodes.has(id) || visible.edges.has(id))
     const nextNode = selected.findLast((id) => visible.nodes.has(id)) ??
       (visible.nodes.has(activeNodeId) ? activeNodeId : visible.nodes.keys().next().value)
-    setFilters(next)
     setSelection(selected)
     if (activeEdgeId && !visible.edges.has(activeEdgeId)) setActiveEdgeId(null)
     if (nextNode) setActiveNodeId(nextNode)
     if (inspecting && !(inspecting.kind === "node" ? visible.nodes : visible.edges).has(inspecting.id)) setInspecting(null)
     onSelectForAi(nextNode)
     setMessage(`${visible.nodes.size} entities, ${visible.edges.size} relationships in view.`)
+  }
+
+  const applyFilters = (next: GraphFilters) => {
+    setFilters(next)
+    syncVisibleSelection(filterView(fullView, next, visibility))
+  }
+
+  const fitVisibilityChange = () => {
+    setFitGrouped(true)
+    setVisibilityRevision((revision) => revision + 1)
+  }
+
+  const restrictNodes = (ids: string[], action: "isolate" | "hide") => {
+    if (action === "isolate") {
+      setIsolated({ ids, expanded: [] })
+      syncVisibleSelection(filterView(fullView, filters, { hidden, allowed: new Set(ids) }))
+    } else {
+      const next = new Set([...hidden, ...ids])
+      setHidden(next)
+      syncVisibleSelection(filterView(fullView, filters, { ...visibility, hidden: next }))
+    }
+    fitVisibilityChange()
+  }
+
+  const showAllNodes = () => {
+    const next = new Set<string>()
+    setIsolated(null)
+    setHidden(next)
+    syncVisibleSelection(filterView(fullView, filters))
+    fitVisibilityChange()
   }
 
   /** Back to the canvas when a panel closes (focus would otherwise fall to the page). */
@@ -393,18 +439,31 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     }
   }
 
-  const expand = (id: string) => {
-    setExpandTarget(id)
-    if ((id === focus && depth === 1) || expanded.includes(id)) {
-      setMessage(`${nodeName(id)}: neighbours already shown`)
+  const openNodeMenu = (id: string, client: { x: number; y: number }) => {
+    if (!view.nodes.has(id)) return
+    const ids = selectedNodes.includes(id) ? selectedNodes : [id]
+    if (ids.length === 1 && selectedNodes[0] !== id) select(ids)
+    setNodeMenu({ ids, ...client })
+  }
+
+  const expandNodes = (ids: string[]) => {
+    const pending = ids.filter((id) => isolated
+      ? !isolated.expanded.includes(id)
+      : !expanded.includes(id) && !(id === focus && depth === 1))
+    if (!pending.length) {
+      setMessage(ids.length === 1 ? `${nodeName(ids[0])}: neighbours already shown` : "Selected neighbours already shown")
       return
     }
+    if (isolated) setIsolated({ ...isolated, expanded: [...isolated.expanded, ...pending] })
+    setExpandTargets(pending)
     setMessage("")
     setLiveSource("expand")
-    setExpanded((prev) => [...prev, id])
-    setFitGrouped(true)
-    setLayout((l) => ({ ...l, strategy: "incremental" }))
+    setExpanded((previous) => [...new Set([...previous, ...pending])])
+    fitVisibilityChange()
+    setLayout((current) => ({ ...current, strategy: "incremental" }))
   }
+
+  const expand = (id: string) => expandNodes([id])
 
   // ⇧E: drop this entity's expansion. Nodes only it brought leave; every other node keeps its position.
   const collapse = (id: string) => {
@@ -416,6 +475,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     setMessage("")
     setLiveSource("collapse")
     setExpanded((prev) => prev.filter((x) => x !== id))
+    if (isolated) setIsolated({ ...isolated, expanded: isolated.expanded.filter((x) => x !== id) })
     setLayout((l) => ({ ...l, strategy: "incremental" }))
   }
 
@@ -456,7 +516,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const onKeyCommand = (command: KeyCommand) => {
     switch (command) {
       case "expand":
-        return target && expand(target)
+        return actionTargets.length && expandNodes(actionTargets)
       case "focus":
         return target && refocus(target)
       case "path":
@@ -540,14 +600,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
 
   // Derived live-region text for expansions and paths (no state sync needed).
   let live = message
-  const expandIndex = expandTarget ? expanded.indexOf(expandTarget) : -1
-  const expandQuery = expandIndex >= 0 ? expansions[expandIndex] : undefined
-  if (!message && liveSource === "expand" && expandTarget && expandQuery) {
-    live = expandQuery.isPending
-      ? `Loading neighbours of ${nodeName(expandTarget)}…`
-      : expandQuery.isError
-        ? `Couldn't expand ${nodeName(expandTarget)}`
-        : `Expanded ${nodeName(expandTarget)}. ${view.nodes.size} entities in view.`
+  if (!message && liveSource === "expand" && expandTargets.length) {
+    const queries = expandTargets.map((id) => expansions[expanded.indexOf(id)])
+    const name = expandTargets.length === 1 ? nodeName(expandTargets[0]) : `${expandTargets.length} selected entities`
+    live = queries.some((query) => query?.isPending)
+      ? `Loading neighbours of ${name}…`
+      : queries.some((query) => query?.isError)
+        ? `Couldn't expand ${name}`
+        : `Expanded ${name}. ${view.nodes.size} entities in view.`
   }
   if (!message && liveSource === "collapse" && collapsedName) live = `Collapsed ${collapsedName}. ${view.nodes.size} entities in view.`
   if (!message && liveSource === "path" && path) {
@@ -567,7 +627,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     const d = expansions[i]?.data
     return d?.truncated ? [{ id, shown: d.nodes.length, total: d.total_nodes }] : []
   })
-  const isolated = view.edges.size === 0
   // One truncation notice at most: the focus neighbourhood, else the merged-view cap, else an expansion.
   const truncation = base.data.truncated
     ? { shown: base.data.nodes.length, total: formatTotal(base.data.total_nodes), around: null }
@@ -598,9 +657,15 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             </button>
           ))}
         </div>
-        <Button size="sm" variant="outline" className={toolbarButton} disabled={!target} onClick={() => target && expand(target)} aria-keyshortcuts="E">
+        <Button size="sm" variant="outline" className={toolbarButton} disabled={!actionTargets.length} onClick={() => expandNodes(actionTargets)} aria-keyshortcuts="E">
           <Expand aria-hidden /> Expand
         </Button>
+        <Button size="sm" variant="outline" className={toolbarButton} disabled={!actionTargets.length} onClick={() => restrictNodes(actionTargets, "isolate")}>
+          <Scan aria-hidden /> Isolate
+        </Button>
+        {isolated || hidden.size ? (
+          <Button size="sm" variant="outline" className={toolbarButton} onClick={showAllNodes}>Show all nodes</Button>
+        ) : null}
         <Button size="sm" variant="outline" className={toolbarButton} disabled={!target} onClick={() => target && refocus(target)} aria-keyshortcuts="F">
           <Crosshair aria-hidden /> Focus
         </Button>
@@ -718,13 +783,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           columnLayout ? (
             <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
               medpicc={opportunityId || columnLayout === "medpicc" ? base.data?.medpicc : undefined}
-              expandedView={expandedView}
+              expandedView={`${expandedView}:${visibilityRevision}`}
               fit={fitGrouped}
               selection={selection} overlays={overlays}
               onNode={(id, extend) => {
                 select(extend ? selection.includes(id) ? selection.filter((selected) => selected !== id) : [...selection, id] : [id])
                 if (!extend) openInspector("node", id)
               }}
+              onNodeMenu={openNodeMenu}
               onEdge={(id) => select([id])} />
           ) : <GraphCanvas
             ref={canvas}
@@ -732,13 +798,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             className="bg-background"
             elements={elements}
             positions={positions}
-            layout={{ ...layout, fitRevision: expandedView }}
+            layout={{ ...layout, fitRevision: `${expandedView}:${visibilityRevision}` }}
             selection={selection}
             activeId={activeEdgeId ?? activeNodeId}
             overlays={overlays}
             interaction={{ connect: false, dragPin: true, openOnTap: true }}
             on={{
               select,
+              nodeMenu: openNodeMenu,
               activate: (id) => openInspector(view.nodes.has(id) ? "node" : "relationship", id),
               connectRequest: () => {},
               positionsChanged: (delta) => setPositions((prev) => ({ ...prev, ...delta })),
@@ -754,9 +821,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           />}
           {view.nodes.size === 0 ? (
             <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
-              No entities match the current filters.
+              {hidden.size || isolated ? "No nodes are visible." : "No entities match the current filters."}
             </p>
-          ) : isolated && !columnLayout ? (
+          ) : view.edges.size === 0 && !isolated && !columnLayout ? (
             <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
               {fullView.edges.size ? "No relationships match the current filters." : `No relationships recorded for ${focusName} yet.`}
             </p>
@@ -830,6 +897,17 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="graph-live">
         {blank ? "" : live}
       </div>
+
+      {nodeMenu && active ? (
+        <NodeMenu
+          x={nodeMenu.x} y={nodeMenu.y} count={nodeMenu.ids.length}
+          onExpand={() => expandNodes(nodeMenu.ids)}
+          onIsolate={() => restrictNodes(nodeMenu.ids, "isolate")}
+          onHide={() => restrictNodes(nodeMenu.ids, "hide")}
+          onClose={() => setNodeMenu(null)}
+          onRestoreFocus={() => setCanvasRefocus((n) => n + 1)}
+        />
+      ) : null}
 
       {pathFrom && view.nodes.has(pathFrom) ? (
         <PathDialog

@@ -73,6 +73,7 @@ export interface GraphCanvasCallbacks {
   connectRequest(sourceId: string, targetId: string): void
   positionsChanged(delta: Record<string, StoredPosition>): void
   expandRequest(id: string): void
+  nodeMenu?(id: string, client: { x: number; y: number }): void
   keyCommand(command: KeyCommand): void
   /**
    * An organic layout (runToken change) has finished: final positions applied and reported, viewport

@@ -104,9 +104,15 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         return
       }
       const id = target.id() as string
-      const shift = (event.originalEvent as MouseEvent | undefined)?.shiftKey
+      const pointer = event.originalEvent as MouseEvent | undefined
+      const shift = pointer?.shiftKey || pointer?.metaKey || pointer?.ctrlKey
       on.select(shift ? (selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]) : [id])
       if (!shift && latest.current.interaction.openOnTap && (target.isNode() || target.data("association"))) on.activate(id)
+    })
+    cy.on("cxttap", "node", (event) => {
+      if (event.target.hasClass("eh-ghost-node")) return
+      const pointer = event.originalEvent as MouseEvent | undefined
+      if (pointer) latest.current.on.nodeMenu?.(event.target.id(), { x: pointer.clientX, y: pointer.clientY })
     })
     cy.on("dbltap", "node", (event) => {
       if (!latest.current.interaction.openOnTap) latest.current.on.activate(event.target.id())

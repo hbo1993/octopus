@@ -248,7 +248,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
 
   const toggleOrSelect = useCallback((id: string, event: MouseEvent) => {
     const { selection, on } = latest.current
-    on.select(event.shiftKey ? (selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]) : [id])
+    on.select(event.shiftKey || event.metaKey || event.ctrlKey ? (selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]) : [id])
   }, [])
 
   const isValidConnection = useCallback(
@@ -342,6 +342,12 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
             onlyRenderVisibleElements={cullOffscreen ?? view.nodes.length > CULL_ABOVE}
             onNodesChange={onNodesChange}
             onNodeClick={(event, node) => toggleOrSelect(node.id, event)}
+            onNodeContextMenu={(event, node) => {
+              const open = latest.current.on.nodeMenu
+              if (!open) return
+              event.preventDefault()
+              open(node.id, { x: event.clientX, y: event.clientY })
+            }}
             onEdgeClick={(event, edge) => toggleOrSelect(edge.id, event)}
             onPaneClick={() => latest.current.on.select([])}
             onNodeDoubleClick={(_, node) => latest.current.on.activate(node.id)}

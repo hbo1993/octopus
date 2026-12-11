@@ -30,7 +30,7 @@ function influence(node: NeighbourhoodNode | undefined) {
   return (node?.neighbour_count ?? 0) + (node?.cross_group_neighbour_count ?? 0)
 }
 
-export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, onNode, onEdge }: {
+export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, onNode, onNodeMenu, onEdge }: {
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
@@ -41,6 +41,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   expandedView: string
   fit: boolean
   onNode: (id: string, extend: boolean) => void
+  onNodeMenu: (id: string, client: Point) => void
   onEdge: (id: string) => void
 }) {
   const arrow = useId()
@@ -203,7 +204,17 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
               className={cn("absolute flex items-center gap-2 rounded-lg border bg-card px-2 text-left shadow-xs hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
                 selected && "border-primary ring-1 ring-primary", overlays?.dimOthers && !highlighted.has(node.id) && !selected && "opacity-50")}
               style={{ left: point.x, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
-              onClick={(event) => onNode(node.id, event.shiftKey)}>
+              onClick={(event) => onNode(node.id, event.shiftKey || event.metaKey || event.ctrlKey)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                onNodeMenu(node.id, { x: event.clientX, y: event.clientY })
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return
+                event.preventDefault()
+                const rect = event.currentTarget.getBoundingClientRect()
+                onNodeMenu(node.id, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+              }}>
               <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={{ backgroundColor: node.color ?? "var(--ink)" }}>
                 {node.iconKey ? <img src={iconUrl(node.iconKey, node.color)} alt="" className="size-5" /> : null}
               </span>
