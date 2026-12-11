@@ -86,8 +86,8 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
 
   return (
     <section aria-label={layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
-      tabIndex={0} data-grouped-graph className="min-h-0 flex-1 overflow-auto bg-background">
-      <div className="relative" style={{ width, height }}>
+      tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
+      <div className="relative m-auto shrink-0" style={{ width, height }}>
         {panels.map((panel) => (
           <div key={panel.lane.key} className="absolute rounded-xl border bg-muted/60 px-3 pt-2"
             style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}>
