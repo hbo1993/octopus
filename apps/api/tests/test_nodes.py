@@ -186,6 +186,42 @@ async def test_node_groups_are_ordered_versioned_and_returned_on_the_graph(
     assert stale.status_code == 409
 
 
+async def test_group_rename_updates_every_membership_and_preserves_order(
+    env: Env, stake: dict[str, Any]
+) -> None:
+    original = (await env.admin_post("/groups", {"name": "Partner A"})).json()
+    await env.admin_post("/groups", {"name": "Training"})
+    first = (await env.create(stake["key"], "First Member")).json()
+    second = (await env.create(stake["key"], "Second Member")).json()
+    outsider = (await env.create(stake["key"], "Non Member")).json()
+    for node, groups in ((first, ["Partner A", "Training"]), (second, ["Training", "Partner A"])):
+        patch = await env.patch(node["id"], {"groups": groups}, node["version"])
+        assert patch.status_code == 200, patch.text
+    archived = await env.act(second["id"], "archive", second["version"] + 1)
+    assert archived.status_code == 200, archived.text
+
+    path = f"/groups/{original['id']}"
+    duplicate = await env.admin_patch(path, {"name": "training"}, original["version"])
+    assert duplicate.status_code == 422
+    assert (await env.get(first["id"])).json()["groups"] == ["Partner A", "Training"]
+
+    rename = await env.admin_patch(
+        path, {"name": "Partner North", "orientation": "horizontal"}, original["version"]
+    )
+    assert rename.status_code == 200, rename.text
+    assert rename.json()["orientation"] == "horizontal"
+    active = (await env.get(first["id"])).json()
+    assert active["groups"] == ["Partner North", "Training"]
+    assert active["version"] == first["version"] + 2
+    saved_archived = (await env.get(second["id"])).json()
+    assert saved_archived["groups"] == ["Training", "Partner North"]
+    assert saved_archived["lifecycle"] == "archived"
+    assert (await env.get(outsider["id"])).json()["version"] == outsider["version"]
+
+    stale = await env.admin_patch(path, {"name": "Stale"}, original["version"])
+    assert stale.status_code == 409
+
+
 async def test_invalid_property_422_with_field_loc(env: Env, stake: dict[str, Any]) -> None:
     r = await env.create(stake["key"], "X", {"budget": val("1e3"), "nope": val("x")})
     assert r.status_code == 422

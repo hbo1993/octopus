@@ -46,8 +46,10 @@ from octopus.modules.graph.groups import (
     CreateGroup,
     GroupDefinitionIn,
     GroupDefinitionOut,
+    UpdateGroup,
     create_group,
     list_groups,
+    update_group,
 )
 from octopus.modules.graph.history import claim_history
 from octopus.modules.graph.schemas import (
@@ -170,6 +172,15 @@ async def post_group(body: GroupDefinitionIn, ctx: Member) -> GroupDefinitionOut
     out: GroupDefinitionOut = (
         await dispatch(ctx, CreateGroup(definition=body), create_group)
     ).value
+    return out
+
+
+@router.patch("/groups/{group_id}", dependencies=[CsrfProtected])
+async def patch_group(
+    group_id: UUID, body: GroupDefinitionIn, request: Request, ctx: Member
+) -> GroupDefinitionOut:
+    cmd = UpdateGroup(group_id=group_id, expected_version=parse_if_match(request), definition=body)
+    out: GroupDefinitionOut = (await dispatch(ctx, cmd, update_group)).value
     return out
 
 

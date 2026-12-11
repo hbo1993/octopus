@@ -282,6 +282,16 @@ async def test_graph_role_matrix_api_cells(
             },
             headers=actor.headers,
         )
+    elif command == "graph.update_group":
+        group = await client.post(
+            f"{root}/groups", json={"name": "Fixture Group"}, headers=admin.headers
+        )
+        assert group.status_code == 201, group.text
+        r = await client.patch(
+            f"{root}/groups/{group.json()['id']}",
+            json={"name": "Renamed Fixture Group"},
+            headers={**actor.headers, **if_match},
+        )
     elif command == "graph.create_group":
         r = await client.post(
             f"{root}/groups", json={"name": "Fixture Group"}, headers=actor.headers

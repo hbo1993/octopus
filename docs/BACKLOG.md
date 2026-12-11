@@ -9,7 +9,7 @@ This is the single list of deferred functionality, known bugs, UX improvements a
 
 | Item | Requirement | Why it can wait | Target |
 |---|---|---|---|
-| Badges, bulk group management, per-type strength scales, legend mapping (M1.7) | S02, S04, G03 | Workspace group definitions, entity membership and graph layout are available. Bulk reassignment, group renaming and filtering are deferred. Strength must never be inferred by AI. | post-feedback |
+| Badges, bulk group management, per-type strength scales, legend mapping (M1.7) | S02, S04, G03 | Workspace group definitions, entity membership and graph layout are available. Bulk reassignment and filtering are deferred. Strength must never be inferred by AI. | post-feedback |
 | Relationship properties | — | No vertical-slice journey needs them. | post-feedback |
 | CSV import with mapping (part of M1.8) | I01 | The synthetic engagement loads from bundled fixtures, and meeting-note capture (M3) is the main way knowledge comes in. | post-feedback |
 | Schema evolution: compatibility table, migration previews, type change, conformance job (M1.9) | S05, S06 | The pilot ontology is fixed from the DGE template. Existing loosen-only rules already prevent silent data loss. | post-feedback |

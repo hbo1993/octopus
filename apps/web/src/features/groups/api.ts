@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
 import type { components } from "@/api/schema"
+import { entityKeys } from "@/features/entities/api"
+import { graphKeys } from "@/features/graph/keys"
+import { ifMatch } from "@/features/ontology/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 
 export type GroupDefinition = components["schemas"]["GroupDefinitionOut"]
@@ -26,5 +29,23 @@ export function useCreateGroup(workspaceId: string) {
       params: { path: { workspace_id: workspaceId } }, body,
     })),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: groupsKey(workspaceId) }),
+  })
+}
+
+
+export function useUpdateGroup(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ group, body }: { group: GroupDefinition; body: GroupInput }) =>
+      unwrap(api.PATCH("/api/v1/workspaces/{workspace_id}/groups/{group_id}", {
+        params: { path: { workspace_id: workspaceId, group_id: group.id } },
+        headers: ifMatch(group.version),
+        body,
+      })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: groupsKey(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: entityKeys.all(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+    },
   })
 }

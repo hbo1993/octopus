@@ -58,6 +58,7 @@ POLICY: Final[dict[str, Policy]] = {
             "update_participant_def",
         )
     },
+    "graph.update_group": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "graph.create_group": Policy(required_role="admin", ai_exposure="manual_only"),
     # Entity commands: editors act directly; archive/restore need confirmation when AI-driven.
     "graph.create_node": Policy(

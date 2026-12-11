@@ -26,6 +26,12 @@
 #                             holds that role elsewhere (a non-creator is denied in every cell).
 # ai: manual_only = never exposed to Octopus AI (spec §4.2: membership/role changes are manual only).
 commands:
+  graph.update_group:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
   graph.create_group:
     requires: workspace_role
     ai: manual_only

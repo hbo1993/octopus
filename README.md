@@ -32,7 +32,7 @@ Open **http://localhost:5173**. You are redirected to the mock identity provider
 
 Workspaces open on **Graph**. Search for entities by name or alias above the canvas, or use the graph controls to expand neighborhoods, inspect connections, or switch to the accessible list. Create or edit nodes and relationships on **Entities** and configure their types from the admin links.
 
-Create named groups under **Admin → Groups** and choose a vertical column or horizontal row. Assign memberships from the **Groups** picker in **Entities → Edit**. Set a primary group when an entity belongs to several. In **By group** layout, horizontal rows appear below the vertical columns. **By node type** stacks the visible entities by type.
+Create and edit named groups under **Admin → Groups**. Choose a vertical column or horizontal row. A group rename updates its assigned entities. Assign memberships from the **Groups** picker in **Entities → Edit**. Set a primary group when an entity belongs to several. In **By group** layout, horizontal rows appear below the vertical columns. **By node type** stacks the visible entities by type.
 
 To try the sample engagement, create a synthetic workspace and click **Load DGE demo** on the empty graph. The app loads the bundled ontology and sample data and focuses Education Ontology. Search **Delivery Engineer** above the canvas to find Demo FDE A by alias.
 

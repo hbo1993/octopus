@@ -1,5 +1,5 @@
-import { Plus } from "lucide-react"
-import { useState } from "react"
+import { Pencil, Plus } from "lucide-react"
+import { useRef, useState } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, PermissionDeniedState } from "@/components/states/States"
@@ -9,15 +9,37 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useWorkspace } from "@/features/workspaces/api"
 
-import { useCreateGroup, useGroups, type GroupDefinition } from "./api"
+import { useCreateGroup, useGroups, useUpdateGroup, type GroupDefinition } from "./api"
 
 export function GroupsPage({ workspaceId }: { workspaceId: string }) {
   const workspace = useWorkspace(workspaceId)
   const admin = workspace.data?.role === "admin"
   const groups = useGroups(workspaceId, admin)
   const create = useCreateGroup(workspaceId)
+  const update = useUpdateGroup(workspaceId)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const [editing, setEditing] = useState<GroupDefinition>()
+  const pending = create.isPending || update.isPending
+  const error = editing ? update.error : create.error
   const [name, setName] = useState("")
   const [orientation, setOrientation] = useState<GroupDefinition["orientation"]>("vertical")
+
+  function resetForm() {
+    setEditing(undefined)
+    setName("")
+    setOrientation("vertical")
+    create.reset()
+    update.reset()
+  }
+
+  function edit(group: GroupDefinition) {
+    create.reset()
+    update.reset()
+    setEditing(group)
+    setName(group.name)
+    setOrientation(group.orientation)
+    nameInput.current?.focus()
+  }
 
   if (workspace.isPending) return <PageSkeleton />
   if (!admin) return <PermissionDeniedState />
@@ -29,12 +51,17 @@ export function GroupsPage({ workspaceId }: { workspaceId: string }) {
       <form className="grid items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_auto_auto]"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!name.trim() || create.isPending) return
-          create.mutate({ name: name.trim(), orientation }, { onSuccess: () => setName("") })
+          if (!name.trim() || pending) return
+          const body = { name: name.trim(), orientation }
+          if (editing) {
+            update.mutate({ group: editing, body }, { onSuccess: resetForm })
+          } else {
+            create.mutate(body, { onSuccess: resetForm })
+          }
         }}>
         <label className="grid gap-1.5 text-sm font-medium">
           Group name
-          <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
+          <Input ref={nameInput} value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
         </label>
         <div className="grid gap-1.5 text-sm font-medium">
           <span id="group-orientation-label">Orientation</span>
@@ -46,9 +73,21 @@ export function GroupsPage({ workspaceId }: { workspaceId: string }) {
             </SelectContent>
           </Select>
         </div>
-        <Button type="submit" size="sm" disabled={create.isPending || !name.trim()}><Plus aria-hidden /> Create group</Button>
-        {create.error ? <p role="alert" className="text-sm text-destructive sm:col-span-3">
-          {isApiError(create.error) ? create.error.detail || errorMessage(create.error) : errorMessage(create.error)}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="sm" disabled={pending || !name.trim()}>
+            {editing ? <Pencil aria-hidden /> : <Plus aria-hidden />}
+            {editing ? "Save changes" : "Create group"}
+          </Button>
+          {editing ? <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={resetForm}>Cancel</Button> : null}
+        </div>
+        {error ? <p role="alert" className="text-sm text-destructive sm:col-span-3">
+          {isApiError(error) ? error.detail || errorMessage(error) : errorMessage(error)}
+          {editing && isApiError(error, "version_conflict") ? (
+            <Button type="button" size="sm" variant="ghost" onClick={async () => {
+              const latest = (await groups.refetch()).data?.find((group) => group.id === editing.id)
+              if (latest) edit(latest)
+            }}>Reload group</Button>
+          ) : null}
         </p> : null}
       </form>
       {groups.isPending ? <PageSkeleton /> : groups.data?.length ? (
@@ -56,7 +95,11 @@ export function GroupsPage({ workspaceId }: { workspaceId: string }) {
           {groups.data.map((group) => (
             <li key={group.id} className="flex items-center justify-between gap-2 px-4 py-3">
               <span className="font-medium">{group.name}</span>
-              <Badge variant="outline">{group.orientation === "horizontal" ? "Horizontal row" : "Vertical column"}</Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">{group.orientation === "horizontal" ? "Horizontal row" : "Vertical column"}</Badge>
+                <Button type="button" size="sm" variant="outline" aria-label={`Edit ${group.name}`}
+                  disabled={pending} onClick={() => edit(group)}><Pencil aria-hidden /> Edit</Button>
+              </div>
             </li>
           ))}
         </ul>
