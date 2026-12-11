@@ -91,6 +91,8 @@ export interface GraphCanvasProps {
   /** Keyboard-active element (node or edge). */
   activeId?: string
   interaction: {
+    /** Open details on a single pointer tap. */
+    openOnTap?: boolean
     /** Drag-to-connect allowed (editors only). */
     connect: boolean
     /** Dragging a node moves and pins it. */

@@ -265,6 +265,21 @@ describe("CytoscapeCanvas", () => {
     expect([...live.records.values()].some((r) => [...r.classes].some((c) => c.startsWith("ov-")))).toBe(false)
   })
 
+  it("opens node details on a plain tap and preserves shift selection", () => {
+    const p = props({ selection: ["n2"], interaction: { connect: false, dragPin: true, openOnTap: true } })
+    render(<CytoscapeCanvas {...p} />)
+    const live = fake.instances.at(-1)!
+    const target = { id: () => "n1", isNode: () => true }
+
+    live.emit!("tap", { target, originalEvent: { shiftKey: true } })
+    expect(p.on.select).toHaveBeenCalledWith(["n2", "n1"])
+    expect(p.on.activate).not.toHaveBeenCalled()
+
+    live.emit!("tap", { target })
+    expect(p.on.select).toHaveBeenLastCalledWith(["n1"])
+    expect(p.on.activate).toHaveBeenCalledWith("n1")
+  })
+
   it("lasso adds the boxed nodes to the selection", async () => {
     fake.instances.length = 0
     const p = props({ selection: ["n2"], interaction: { connect: false, dragPin: true, lasso: true } })

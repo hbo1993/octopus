@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button"
 import { AiPanel } from "@/features/ai/AiPanel"
 import { useNodeTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
-import { TypeChip } from "@/features/relationships/TypeChip"
+import { iconUrl } from "@/graph/cytoscape/elements"
+import { isKnownIcon } from "@/lib/iconLabels"
 import { useWorkspace } from "@/features/workspaces/api"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
 import { clearOtherWorkspacePositions, loadPositions, savePositions, type Positions } from "@/graph/positions"
@@ -586,13 +587,18 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
         <aside aria-label="Legend" tabIndex={0} className="hidden w-36 shrink-0 flex-col gap-2 overflow-y-auto border-r bg-card p-3 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset @min-[38rem]:flex">
           <span className="eyebrow text-fg-faint">Legend</span>
           <ul className="flex flex-col gap-1.5">
-            {legend.map((t) => (
-              <li key={t.id} className="flex items-center gap-2">
-                {/* Same fallback as the canvas (Unit8 accent) so the legend decodes uncoloured types. */}
-                <TypeChip label={t.label} color={t.color ?? "var(--ink)"} />
-                {t.label}
-              </li>
-            ))}
+            {legend.map((type) => {
+              const icon = iconByTypeId.get(type.id)
+              return (
+                <li key={type.id} className="flex items-center gap-2">
+                  <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full"
+                    style={{ backgroundColor: type.color ?? "var(--ink)" }}>
+                    {isKnownIcon(icon) ? <img src={iconUrl(icon, type.color ?? null)} alt="" className="size-3.5" /> : null}
+                  </span>
+                  {type.label}
+                </li>
+              )
+            })}
           </ul>
           {relLegend.length > 0 ? (
             <>
@@ -623,7 +629,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
             selection={selection}
             activeId={activeEdgeId ?? activeNodeId}
             overlays={overlays}
-            interaction={{ connect: false, dragPin: true }}
+            interaction={{ connect: false, dragPin: true, openOnTap: true }}
             on={{
               select,
               activate: (id) => openInspector(view.nodes.has(id) ? "node" : "relationship", id),
