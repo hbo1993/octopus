@@ -10,6 +10,8 @@ import { graphKeys } from "@/features/graph/keys"
 import { useNodeTypes } from "@/features/ontology/api"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 
+import { opportunityKey } from "./api"
+import { OPPORTUNITY_KEY } from "./style"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "./medpicc"
 
 const tagPath = "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}/medpicc/{node_id}"
@@ -23,8 +25,8 @@ export function OpportunityPicker({ workspaceId, opportunityId, overview, onOver
 }) {
   const label = useId()
   const types = useNodeTypes(workspaceId)
-  const hasType = types.data?.some((type) => type.key === "opportunity") === true
-  const list = useNodes(workspaceId, { type: "opportunity", q: "", includeArchived: false }, { enabled: hasType })
+  const hasType = types.data?.some((type) => type.key === OPPORTUNITY_KEY) === true
+  const list = useNodes(workspaceId, { type: OPPORTUNITY_KEY, q: "", includeArchived: false }, { enabled: hasType })
   const opportunities = list.data?.pages.flatMap((page) => page.items) ?? []
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -43,7 +45,7 @@ export function OpportunityPicker({ workspaceId, opportunityId, overview, onOver
           <option value={opportunityId}>Selected opportunity</option> : null}
         {opportunities.length === 0 ? (
           <option disabled>{types.isPending || (hasType && list.isPending) ? "Loading opportunities…" :
-            !hasType ? "Create an Opportunity node type" : "Create an Opportunity entity"}</option>
+            "Create an opportunity in Opportunities"}</option>
         ) : null}
       </select>
       {list.hasNextPage ? <Button type="button" variant="ghost" size="sm" disabled={list.isFetchingNextPage}
@@ -71,6 +73,7 @@ export function MedpiccTagsEditor({ workspaceId, opportunityId, nodeId }: {
     onSuccess: (assignment) => {
       queryClient.setQueryData(key, assignment)
       void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: opportunityKey(workspaceId, opportunityId) })
     },
   })
   return (

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import type { GroupDefinition } from "@/features/groups/api"
+import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "@/features/opportunities/medpicc"
 import { iconUrl } from "@/graph/cytoscape/elements"
 import type { GraphElements, GraphOverlays } from "@/graph/types"
@@ -67,7 +68,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     if (!record) continue
     const firstGroup = record.groups?.[0]
     const primaryTag = medpicc?.[node.id]?.tags[0]
-    const isOpportunity = record.type.key === "opportunity"
+    const isOpportunity = record.type.key === OPPORTUNITY_KEY
     const key = layout === "medpicc" ? isOpportunity ? "opportunities" : primaryTag ?? "" :
       layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
     const definition = layout === "group" ? definitions.get(key) : undefined

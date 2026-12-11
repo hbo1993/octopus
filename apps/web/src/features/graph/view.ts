@@ -1,5 +1,6 @@
 import type { PropertyDef } from "@/api/types"
 import { propertyText } from "@/features/entities/propertyText"
+import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import type { GraphElements } from "@/graph/GraphCanvas"
 import { isKnownIcon } from "@/lib/iconLabels"
 
@@ -136,7 +137,8 @@ export function toCanvasElements(
   const dropped = new Set([...collapsed.values()].flatMap((c) => c.edge_ids))
   return {
     nodes: [...view.nodes.values()].map((n) => {
-      const icon = iconByTypeId.get(n.type.id)
+      const opportunity = n.type.key === OPPORTUNITY_KEY
+      const icon = opportunity ? OPPORTUNITY_ICON : iconByTypeId.get(n.type.id)
       const c = collapsed.get(n.id)
       const secondary = n.secondary_display
       const property = secondary && options.secondaryProperties?.get(secondary.property_id)
@@ -146,7 +148,7 @@ export function toCanvasElements(
         label: n.display_name,
         secondaryLabel: secondaryLabel || n.type.label,
         typeKey: n.type.key,
-        color: n.type.color ?? null,
+        color: opportunity ? OPPORTUNITY_COLOR : n.type.color ?? null,
         isDraft: n.is_draft,
         ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
         ...(c ? { association: { sourceId: c.source_id, targetId: c.target_id } } : {}),

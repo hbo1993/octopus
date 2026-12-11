@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 
+import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { iconUrl } from "@/graph/cytoscape/elements"
 import { isKnownIcon } from "@/lib/iconLabels"
 import { cn } from "@/lib/utils"
@@ -42,13 +43,15 @@ export function GraphLegend({ nodes, relationships, icons, filters, onChange, ch
       <div aria-label="Node types" role="group" className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-xs font-semibold text-muted-foreground">Nodes</span>
         {nodes.map((type) => {
-          const icon = icons.get(type.id)
+          const opportunity = type.key === OPPORTUNITY_KEY
+          const icon = opportunity ? OPPORTUNITY_ICON : icons.get(type.id)
+          const color = opportunity ? OPPORTUNITY_COLOR : type.color
           return (
             <LegendPill key={type.id} label={type.label} shown={!filters.nodeTypes.has(type.id)}
               onClick={() => onChange({ ...filters, nodeTypes: toggleSet(filters.nodeTypes, type.id) })}>
               <span aria-hidden className="grid size-3.5 shrink-0 place-items-center rounded-full"
-                style={{ backgroundColor: type.color ?? "var(--ink)" }}>
-                {isKnownIcon(icon) ? <img src={iconUrl(icon, type.color ?? null)} alt="" className="size-2.5" /> : null}
+                style={{ backgroundColor: color ?? "var(--ink)" }}>
+                {isKnownIcon(icon) ? <img src={iconUrl(icon, color ?? null)} alt="" className="size-2.5" /> : null}
               </span>
             </LegendPill>
           )

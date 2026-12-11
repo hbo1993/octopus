@@ -18,6 +18,7 @@ import { MembersPage } from "@/features/admin/MembersPage"
 import { ChangeSetsPage } from "@/features/changesets/ChangeSetsPage"
 import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
+import { OpportunitiesPage, OpportunityPage } from "@/features/opportunities/OpportunitiesPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
 import { parseGraphSearch } from "@/features/graph/viewState"
@@ -106,6 +107,24 @@ const entitiesRoute = createRoute({
   component: function EntitiesRouteComponent() {
     const { workspaceId } = entitiesRoute.useParams()
     return <EntitiesPage workspaceId={workspaceId} />
+  },
+})
+
+const opportunitiesRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "opportunities",
+  component: function OpportunitiesRouteComponent() {
+    const { workspaceId } = opportunitiesRoute.useParams()
+    return <OpportunitiesPage workspaceId={workspaceId} />
+  },
+})
+
+const opportunityRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "opportunities/$opportunityId",
+  component: function OpportunityRouteComponent() {
+    const { workspaceId, opportunityId } = opportunityRoute.useParams()
+    return <OpportunityPage key={opportunityId} workspaceId={workspaceId} opportunityId={opportunityId} />
   },
 })
 
@@ -231,6 +250,8 @@ export const routeTree = rootRoute.addChildren([
     homeRoute,
     entitiesRoute,
     entityRoute,
+    opportunitiesRoute,
+    opportunityRoute,
     graphRoute,
     aiRoute,
     changeSetsRoute,

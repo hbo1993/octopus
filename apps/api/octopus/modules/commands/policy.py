@@ -60,6 +60,12 @@ POLICY: Final[dict[str, Policy]] = {
     },
     "graph.update_group": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "graph.create_group": Policy(required_role="admin", ai_exposure="manual_only"),
+    "graph.create_opportunity": Policy(
+        required_role="editor", ai_exposure="manual_only", lock="update"
+    ),
+    "graph.update_opportunity": Policy(
+        required_role="editor", ai_exposure="manual_only", lock="update"
+    ),
     "graph.set_medpicc_tags": Policy(
         required_role="editor", ai_exposure="manual_only", lock="share"
     ),

@@ -15,3 +15,13 @@ export const MEDPICC = {
 } satisfies Record<MedpiccTag, string>
 
 export const MEDPICC_ORDER = Object.keys(MEDPICC) as MedpiccTag[]
+
+export const noteFields = [
+  ["description", "Description"],
+  ["identify_pain", "Customer pain"],
+  ["metrics", "Metrics"],
+  ["decision_criteria", "Decision criteria"],
+  ["decision_process", "Decision process"],
+  ["paper_process", "Paper process"],
+  ["competition", "Competition"],
+] as const

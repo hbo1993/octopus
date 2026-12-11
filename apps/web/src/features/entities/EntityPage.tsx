@@ -39,6 +39,7 @@ import { RelationshipsSection } from "@/features/relationships/RelationshipsSect
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { ValidityText } from "@/features/relationships/ValidityText"
+import { OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { AliasesField } from "./AliasesField"
@@ -120,6 +121,7 @@ function EntityView({
     refetch()
   }
   const archived = node.lifecycle === "archived"
+  const isOpportunity = node.type.key === OPPORTUNITY_KEY
   // The archive preview: how many active relationships the server will archive with the node.
   const impact = useNodeImpact(workspaceId, node.id, { enabled: confirming && !archived })
   const cascade = impact.data?.active_relationship_count ?? 0
@@ -229,11 +231,11 @@ function EntityView({
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
       <Link
-        to="/w/$workspaceId/entities"
+        to={isOpportunity ? "/w/$workspaceId/opportunities" : "/w/$workspaceId/entities"}
         params={{ workspaceId }}
         className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft aria-hidden className="size-3.5" /> Entities
+        <ArrowLeft aria-hidden className="size-3.5" /> {isOpportunity ? "Opportunities" : "Entities"}
       </Link>
 
       <header className="flex items-start justify-between gap-4">
@@ -241,7 +243,7 @@ function EntityView({
           <h1 className="break-words text-3xl font-bold tracking-tight">{node.display_name}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <Badge variant="secondary">
-              <TypeIcon iconKey={iconKey} className="size-3.5" />
+              <TypeIcon iconKey={isOpportunity ? OPPORTUNITY_ICON : iconKey} className={isOpportunity ? "size-3.5 text-amber-600" : "size-3.5"} />
               {node.type.label}
             </Badge>
             {status ? <Badge variant="outline">{status.label}</Badge> : null}

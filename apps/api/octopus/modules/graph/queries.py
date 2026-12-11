@@ -298,6 +298,7 @@ async def list_nodes(
     limit: int,
     cursor: str | None,
     with_properties: bool = False,
+    exclude_opportunities: bool = False,
     match_exact: bool = False,
     stable_snapshot: bool = False,
     claim_type: ClaimType | None = None,
@@ -335,6 +336,7 @@ async def list_nodes(
                         "FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id "
                         "AND nt.id = n.node_type_id WHERE n.workspace_id = :ws "
                         "AND (CAST(:type AS text) IS NULL OR nt.key = CAST(:type AS text)) "
+                        "AND (NOT :exclude_opportunities OR nt.key <> 'opportunity') "
                         "AND (:inc OR n.lifecycle <> 'archived') "
                         "AND (CAST(:ct AS claim_type) IS NULL "
                         "OR n.claim_type = CAST(:ct AS claim_type)) "
@@ -362,6 +364,7 @@ async def list_nodes(
                         "ws": ctx.workspace_id,
                         "type": type_key,
                         "inc": include_archived,
+                        "exclude_opportunities": exclude_opportunities,
                         "ct": claim_type,
                         "ver": verification,
                         "org": origin,

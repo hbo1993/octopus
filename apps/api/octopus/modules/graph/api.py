@@ -58,6 +58,16 @@ from octopus.modules.graph.opportunities import (
     get_medpicc_assignment,
     handle_set_medpicc_tags,
 )
+from octopus.modules.graph.opportunity_details import (
+    CreateOpportunity,
+    OpportunityCreateIn,
+    OpportunityDetails,
+    OpportunityUpdateIn,
+    UpdateOpportunity,
+    get_opportunity,
+    handle_create_opportunity,
+    handle_update_opportunity,
+)
 from octopus.modules.graph.schemas import (
     AttachEvidenceIn,
     ClaimChangeOut,
@@ -113,6 +123,7 @@ async def list_nodes(
         str | None, Query(max_length=200, description="Match entity names or aliases."), NoControl
     ] = None,
     include_archived: Annotated[bool, Query()] = False,
+    exclude_opportunities: bool = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=600), NoControl] = None,
     with_properties: Annotated[
@@ -141,6 +152,7 @@ async def list_nodes(
         type_key=type,
         q=q,
         include_archived=include_archived,
+        exclude_opportunities=exclude_opportunities,
         limit=limit,
         cursor=cursor,
         with_properties=with_properties,
@@ -478,6 +490,24 @@ async def get_neighbourhood(
         opportunity_id=opportunity_id,
         medpicc_overview=medpicc_overview,
     )
+
+
+@router.post("/opportunities", status_code=201, dependencies=[CsrfProtected])
+async def create_opportunity(ctx: Member, body: OpportunityCreateIn) -> OpportunityDetails:
+    return (await dispatch(ctx, CreateOpportunity(body=body), handle_create_opportunity)).value
+
+
+@router.get("/opportunities/{opportunity_id}")
+async def read_opportunity(ctx: Member, opportunity_id: UUID) -> OpportunityDetails:
+    return await get_opportunity(ctx, opportunity_id)
+
+
+@router.patch("/opportunities/{opportunity_id}", dependencies=[CsrfProtected])
+async def update_opportunity(
+    ctx: Member, opportunity_id: UUID, body: OpportunityUpdateIn
+) -> OpportunityDetails:
+    cmd = UpdateOpportunity(opportunity_id=opportunity_id, body=body)
+    return (await dispatch(ctx, cmd, handle_update_opportunity)).value
 
 
 @router.get("/opportunities/{opportunity_id}/medpicc/{node_id}")

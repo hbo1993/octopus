@@ -788,6 +788,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/opportunities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Opportunity */
+        post: operations["create_opportunity_api_v1_workspaces__workspace_id__opportunities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Opportunity */
+        get: operations["read_opportunity_api_v1_workspaces__workspace_id__opportunities__opportunity_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Opportunity */
+        patch: operations["update_opportunity_api_v1_workspaces__workspace_id__opportunities__opportunity_id__patch"];
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}/medpicc/{node_id}": {
         parameters: {
             query?: never;
@@ -2785,6 +2820,96 @@ export interface components {
              */
             status: "open";
         };
+        /** OpportunityCreateIn */
+        OpportunityCreateIn: {
+            /**
+             * Acknowledge Duplicates
+             * @default false
+             */
+            acknowledge_duplicates: boolean;
+            /** Champion */
+            champion?: string[];
+            /** Display Name */
+            display_name: string;
+            /** Economic Buyer */
+            economic_buyer?: string[];
+            notes?: components["schemas"]["OpportunityNotes"];
+        };
+        /** OpportunityDetails */
+        OpportunityDetails: {
+            /** Champion */
+            champion: components["schemas"]["Stakeholder"][];
+            /** Display Name */
+            display_name: string;
+            /** Economic Buyer */
+            economic_buyer: components["schemas"]["Stakeholder"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Node Version */
+            node_version: number;
+            notes: components["schemas"]["OpportunityNotes"];
+            /** Version */
+            version: number;
+        };
+        /** OpportunityNotes */
+        OpportunityNotes: {
+            /**
+             * Competition
+             * @default
+             */
+            competition: string;
+            /**
+             * Decision Criteria
+             * @default
+             */
+            decision_criteria: string;
+            /**
+             * Decision Process
+             * @default
+             */
+            decision_process: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Identify Pain
+             * @default
+             */
+            identify_pain: string;
+            /**
+             * Metrics
+             * @default
+             */
+            metrics: string;
+            /**
+             * Paper Process
+             * @default
+             */
+            paper_process: string;
+        };
+        /** OpportunityUpdateIn */
+        OpportunityUpdateIn: {
+            /** Champion */
+            champion?: string[];
+            /** Display Name */
+            display_name: string;
+            /** Economic Buyer */
+            economic_buyer?: string[];
+            /** Expected Node Version */
+            expected_node_version: number;
+            /** Expected Version */
+            expected_version: number;
+            notes?: components["schemas"]["OpportunityNotes"];
+            /** Previous Champion */
+            previous_champion: string[];
+            /** Previous Economic Buyer */
+            previous_economic_buyer: string[];
+        };
         /** OptionIn */
         OptionIn: {
             /** Key */
@@ -3245,6 +3370,16 @@ export interface components {
             distribution: "standard" | "internal_only";
             items: components["schemas"]["Items"];
             title: components["schemas"]["Title"];
+        };
+        /** Stakeholder */
+        Stakeholder: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** StyledTypeRef */
         StyledTypeRef: {
@@ -4971,6 +5106,7 @@ export interface operations {
                 /** @description Match entity names or aliases. */
                 q?: string | null;
                 include_archived?: boolean;
+                exclude_opportunities?: boolean;
                 limit?: number;
                 cursor?: string | null;
                 /** @description Add each item's active property values (`properties`). Requires `type`; otherwise 422 `type_required`. */
@@ -5370,6 +5506,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_opportunity_api_v1_workspaces__workspace_id__opportunities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpportunityCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpportunityDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_opportunity_api_v1_workspaces__workspace_id__opportunities__opportunity_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                opportunity_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpportunityDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_opportunity_api_v1_workspaces__workspace_id__opportunities__opportunity_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                opportunity_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpportunityUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpportunityDetails"];
                 };
             };
             /** @description Validation Error */

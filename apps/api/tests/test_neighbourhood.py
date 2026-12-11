@@ -421,3 +421,70 @@ async def test_traversal_timeout_is_503_without_detail(
     r = await env.nb(a)
     assert r.status_code == 503 and r.json()["type"] == "traversal_timeout"
     assert set(r.json()) == {"type", "title", "status"}
+
+
+async def test_opportunity_form_creates_and_updates_the_same_graph_assignments(env: Env) -> None:
+    champion = await env.node("Demo Champion")
+    buyer = await env.node("Demo Buyer")
+    editor = await create_test_session("opportunity-editor@synthetic.test")
+    assert (
+        await env.post("/members", {"email": editor.email, "role": "editor", "reason": "Test"})
+    ).status_code == 201
+
+    payload = {
+        "display_name": "Education expansion",
+        "notes": {"metrics": "Cut onboarding time by 30%", "identify_pain": "Manual reviews"},
+        "champion": [champion],
+        "economic_buyer": [buyer],
+    }
+    path = f"{env.root}/opportunities"
+    created = await env.client.post(path, json=payload, headers=editor.headers)
+    assert created.status_code == 201, created.text
+    opportunity = created.json()
+    opportunity_id = opportunity["id"]
+    detail_path = f"{path}/{opportunity_id}"
+    assert opportunity["champion"] == [{"id": champion, "display_name": "Demo Champion"}]
+    assert opportunity["notes"]["metrics"] == payload["notes"]["metrics"]
+    graph = await env.nb(opportunity_id, opportunity_id=opportunity_id)
+    assert graph.status_code == 200, graph.text
+    assert graph.json()["medpicc"][buyer]["tags"] == ["economic_buyer"]
+    assert graph.json()["medpicc"][champion]["tags"] == ["champion"]
+
+    assignment = await env.client.patch(
+        f"{detail_path}/medpicc/{champion}",
+        json={"tags": ["champion", "decision_process"], "expected_version": 1},
+        headers=editor.headers,
+    )
+    assert assignment.status_code == 200, assignment.text
+    update = {
+        **payload,
+        "display_name": "Education expansion revised",
+        "champion": [],
+        "expected_version": opportunity["version"],
+        "expected_node_version": opportunity["node_version"],
+        "previous_champion": [champion],
+        "previous_economic_buyer": [buyer],
+    }
+    saved = await env.client.patch(detail_path, json=update, headers=editor.headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["display_name"] == update["display_name"]
+    assert saved.json()["champion"] == []
+    graph = (await env.nb(opportunity_id, opportunity_id=opportunity_id)).json()
+    assert graph["medpicc"][champion]["tags"] == ["decision_process"]
+    assert (
+        await env.client.patch(detail_path, json=update, headers=editor.headers)
+    ).status_code == 409
+    entities = await env.client.get(
+        f"{env.root}/nodes", params={"exclude_opportunities": True}, headers=editor.cookies
+    )
+    assert {item["id"] for item in entities.json()["items"]} == {champion, buyer}
+    rejected = await env.client.post(
+        path,
+        json={**payload, "display_name": "Invalid stakeholder", "champion": [str(uuid.uuid4())]},
+        headers=editor.headers,
+    )
+    assert rejected.status_code == 404, rejected.text
+    listed = await env.client.get(
+        f"{env.root}/nodes", params={"type": "opportunity"}, headers=editor.cookies
+    )
+    assert [item["id"] for item in listed.json()["items"]] == [opportunity_id]

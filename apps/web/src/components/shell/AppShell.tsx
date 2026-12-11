@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Boxes, ClipboardList, Columns3, Link2, Network, ScrollText, Shapes, Users, type LucideIcon } from "lucide-react"
+import { Boxes, ClipboardList, Columns3, Link2, Network, ScrollText, Shapes, Target, Users, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
@@ -20,7 +20,7 @@ import { TopBar, SkipLink } from "./TopBar"
 import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
-type WorkspaceNavPath = "/w/$workspaceId/entities" | "/w/$workspaceId/graph" | "/w/$workspaceId/change-sets" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit" | "/w/$workspaceId/admin/groups"
+type WorkspaceNavPath = "/w/$workspaceId/entities" | "/w/$workspaceId/opportunities" | "/w/$workspaceId/graph" | "/w/$workspaceId/change-sets" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit" | "/w/$workspaceId/admin/groups"
 
 function NavItem({
   to,
@@ -125,6 +125,9 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
         </NavItem>
         <NavItem to="/w/$workspaceId/entities" workspaceId={workspaceId} icon={Boxes}>
           Entities
+        </NavItem>
+        <NavItem to="/w/$workspaceId/opportunities" workspaceId={workspaceId} icon={Target}>
+          Opportunities
         </NavItem>
         <NavItem to="/w/$workspaceId/change-sets" workspaceId={workspaceId} icon={ClipboardList}>
           Change sets

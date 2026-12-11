@@ -4100,6 +4100,213 @@
         "title": "OpenBound",
         "type": "object"
       },
+      "OpportunityCreateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_duplicates": {
+            "default": false,
+            "title": "Acknowledge Duplicates",
+            "type": "boolean"
+          },
+          "champion": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Champion",
+            "type": "array"
+          },
+          "display_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "economic_buyer": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Economic Buyer",
+            "type": "array"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/OpportunityNotes"
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "title": "OpportunityCreateIn",
+        "type": "object"
+      },
+      "OpportunityDetails": {
+        "properties": {
+          "champion": {
+            "items": {
+              "$ref": "#/components/schemas/Stakeholder"
+            },
+            "title": "Champion",
+            "type": "array"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "economic_buyer": {
+            "items": {
+              "$ref": "#/components/schemas/Stakeholder"
+            },
+            "title": "Economic Buyer",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node_version": {
+            "title": "Node Version",
+            "type": "integer"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/OpportunityNotes"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "node_version",
+          "version",
+          "notes",
+          "champion",
+          "economic_buyer"
+        ],
+        "title": "OpportunityDetails",
+        "type": "object"
+      },
+      "OpportunityNotes": {
+        "additionalProperties": false,
+        "properties": {
+          "competition": {
+            "default": "",
+            "maxLength": 6000,
+            "title": "Competition",
+            "type": "string"
+          },
+          "decision_criteria": {
+            "default": "",
+            "maxLength": 6000,
+            "title": "Decision Criteria",
+            "type": "string"
+          },
+          "decision_process": {
+            "default": "",
+            "maxLength": 6000,
+            "title": "Decision Process",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 6000,
+            "title": "Description",
+            "type": "string"
+          },
+          "identify_pain": {
+            "default": "",
+            "maxLength": 6000,
+            "title": "Identify Pain",
+            "type": "string"
+          },
+          "metrics": {
+            "default": "",
+            "maxLength": 6000,
+            "title": "Metrics",
+            "type": "string"
+          },
+          "paper_process": {
+            "default": "",
+            "maxLength": 6000,
+            "title": "Paper Process",
+            "type": "string"
+          }
+        },
+        "title": "OpportunityNotes",
+        "type": "object"
+      },
+      "OpportunityUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "champion": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Champion",
+            "type": "array"
+          },
+          "display_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "economic_buyer": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Economic Buyer",
+            "type": "array"
+          },
+          "expected_node_version": {
+            "minimum": 1.0,
+            "title": "Expected Node Version",
+            "type": "integer"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/OpportunityNotes"
+          },
+          "previous_champion": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Previous Champion",
+            "type": "array"
+          },
+          "previous_economic_buyer": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Previous Economic Buyer",
+            "type": "array"
+          }
+        },
+        "required": [
+          "display_name",
+          "expected_version",
+          "expected_node_version",
+          "previous_champion",
+          "previous_economic_buyer"
+        ],
+        "title": "OpportunityUpdateIn",
+        "type": "object"
+      },
       "OptionIn": {
         "additionalProperties": false,
         "properties": {
@@ -5343,6 +5550,25 @@
           "items"
         ],
         "title": "StageIn",
+        "type": "object"
+      },
+      "Stakeholder": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "Stakeholder",
         "type": "object"
       },
       "StyledTypeRef": {
@@ -8839,6 +9065,16 @@
           },
           {
             "in": "query",
+            "name": "exclude_opportunities",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Exclude Opportunities",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -9671,6 +9907,173 @@
           }
         },
         "summary": "Restore Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/opportunities": {
+      "post": {
+        "operationId": "create_opportunity_api_v1_workspaces__workspace_id__opportunities_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpportunityCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpportunityDetails"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Opportunity",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}": {
+      "get": {
+        "operationId": "read_opportunity_api_v1_workspaces__workspace_id__opportunities__opportunity_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "opportunity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Opportunity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpportunityDetails"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Opportunity",
+        "tags": [
+          "graph"
+        ]
+      },
+      "patch": {
+        "operationId": "update_opportunity_api_v1_workspaces__workspace_id__opportunities__opportunity_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "opportunity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Opportunity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpportunityUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpportunityDetails"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Opportunity",
         "tags": [
           "graph"
         ]

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useMembers } from "@/features/admin/api"
+import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
@@ -68,7 +69,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const nameErrorId = useId()
   const nameHintId = useId()
 
-  const available = useMemo(() => (types.data ?? []).filter((t) => t.archived_at === null), [types.data])
+  const available = useMemo(() => (types.data ?? []).filter((t) => t.archived_at === null && t.key !== OPPORTUNITY_KEY), [types.data])
   const nodeType: NodeType | undefined = available.find((t) => t.key === typeKey)
   const defs = useMemo(
     () => [...(nodeType?.properties ?? [])].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)),

@@ -16,6 +16,7 @@ import { sortDefs } from "@/features/entities/defs"
 import { incompleteParticipantsText } from "@/features/entities/participants"
 import { PropertyValueView } from "@/features/entities/PropertyValueView"
 import { useNodeTypes } from "@/features/ontology/api"
+import { OPPORTUNITY_COLOR, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { MedpiccTagsEditor } from "@/features/opportunities/OpportunityControls"
 import { TypeChip } from "@/features/relationships/TypeChip"
 import { ValidityText } from "@/features/relationships/ValidityText"
@@ -70,7 +71,7 @@ export function GraphInspector({
         <div className="min-w-0">
           <span className="eyebrow text-fg-faint">Inspector</span>
           <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="flex items-center gap-2 break-words text-lg font-bold outline-none">
-            <TypeChip label={node.type.label} color={node.type.color} />
+            <TypeChip label={node.type.label} color={node.type.key === OPPORTUNITY_KEY ? OPPORTUNITY_COLOR : node.type.color} />
             {node.display_name}
           </h2>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -114,9 +115,15 @@ export function GraphInspector({
 
       <div className="flex flex-wrap gap-2">
         <Button asChild size="sm" variant="outline">
-          <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }}>
-            <ExternalLink aria-hidden /> Open entity page
-          </Link>
+          {node.type.key === OPPORTUNITY_KEY ? (
+            <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: nodeId }}>
+              <ExternalLink aria-hidden /> Open opportunity
+            </Link>
+          ) : (
+            <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }}>
+              <ExternalLink aria-hidden /> Open entity page
+            </Link>
+          )}
         </Button>
         <Button size="sm" variant="outline" onClick={() => onExpand(nodeId)}>
           <Expand aria-hidden /> Expand

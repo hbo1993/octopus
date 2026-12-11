@@ -13,6 +13,7 @@ export interface EntityFilters {
   type: string | null
   q: string
   includeArchived: boolean
+  excludeOpportunities?: boolean
   /** Add each item's active property values (the type table view); sent only together with `type`. */
   withProperties?: boolean
   /** Claim filters on the node's own claim (G09); null/omitted = any. `distribution` is the record value. */
@@ -46,6 +47,7 @@ export function useNodes(workspaceId: string, filters: EntityFilters, options: {
               ...(filters.type ? { type: filters.type } : {}),
               ...(filters.type && filters.withProperties ? { with_properties: true } : {}),
               ...(filters.q.trim() ? { q: filters.q.trim() } : {}),
+              ...(filters.excludeOpportunities ? { exclude_opportunities: true } : {}),
               ...(filters.includeArchived ? { include_archived: true } : {}),
               ...(filters.claimType ? { claim_type: filters.claimType } : {}),
               ...(filters.verification ? { verification: filters.verification } : {}),

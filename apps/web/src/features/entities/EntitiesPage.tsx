@@ -13,6 +13,8 @@ import { useNodeTypes } from "@/features/ontology/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { useNodes, type EntityFilters } from "./api"
+import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
+
 import { CreateEntityDialog } from "./CreateEntityDialog"
 import { EntityTable } from "./EntityTable"
 
@@ -40,7 +42,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   const [creating, setCreating] = useState(false)
   const q = useDebounced(search, SEARCH_DEBOUNCE_MS)
   // A selected type turns the list into that type's table: its property values come with the page.
-  const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived, withProperties: typeKey !== null, origin }
+  const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived, excludeOpportunities: true, withProperties: typeKey !== null, origin }
   const nodes = useNodes(workspaceId, filters)
   const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
 
@@ -107,7 +109,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
             <SelectContent>
               <SelectItem value={ALL_TYPES}>All types</SelectItem>
               {(types.data ?? [])
-                .filter((t) => t.archived_at === null)
+                .filter((t) => t.archived_at === null && t.key !== OPPORTUNITY_KEY)
                 .map((t) => (
                 <SelectItem key={t.id} value={t.key}>
                   {t.label}
