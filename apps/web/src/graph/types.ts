@@ -52,6 +52,8 @@ export interface GraphLayout {
   strategy: "organic" | "incremental"
   /** The layout algorithm runs only when this value changes. */
   runToken?: number
+  /** Fit the Cytoscape viewport after placing nodes on mount or when this value changes. */
+  fitRevision?: string
   /** Seed for reproducible organic layouts (same seed + same elements → same layout). */
   seed?: number
   /** false = apply the final layout without animating (benchmarks). Reduced motion always disables it. Default true. */

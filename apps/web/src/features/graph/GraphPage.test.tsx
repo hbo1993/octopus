@@ -192,7 +192,7 @@ describe("GraphPage", () => {
     const legendEntry = within(screen.getByRole("complementary", { name: "Legend" })).getByText("leads")
     expect(legendEntry.previousElementSibling).toHaveStyle({ backgroundColor: canvas.props!.elements.edges[0].color })
     // Seeded from the focus id so the first layout is reproducible.
-    expect(canvas.props!.layout).toEqual({ strategy: "organic", runToken: 1, seed: seedFromString(PM) })
+    expect(canvas.props!.layout).toEqual({ strategy: "organic", runToken: 1, seed: seedFromString(PM), fitRevision: "" })
 
     // ⌥L opens the list: focus → labels from its point of view → neighbours.
     fireEvent.keyDown(window, { key: "¬", code: "KeyL", altKey: true })
@@ -335,7 +335,7 @@ describe("GraphPage", () => {
     setup()
     await mount(PM)
     await canvasWidget()
-    expect(canvas.props!.layout).toEqual({ strategy: "incremental", seed: seedFromString(PM) })
+    expect(canvas.props!.layout).toEqual({ strategy: "incremental", seed: seedFromString(PM), fitRevision: "" })
     expect(canvas.props!.positions).toEqual({ [PM]: { x: 5, y: 6 } })
   })
 

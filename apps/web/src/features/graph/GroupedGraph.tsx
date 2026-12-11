@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from "react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 
 import type { GroupDefinition } from "@/features/groups/api"
 import { iconUrl } from "@/graph/cytoscape/elements"
@@ -23,7 +23,7 @@ type Lane = {
   nodes: GraphElements["nodes"]
 }
 
-export function GroupedGraph({ elements, view, layout, groups, selection, overlays, expandedView, onNode, onEdge }: {
+export function GroupedGraph({ elements, view, layout, groups, selection, overlays, expandedView, fit, onNode, onEdge }: {
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
@@ -31,11 +31,27 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
   selection: string[]
   overlays?: GraphOverlays
   expandedView: string
+  fit: boolean
   onNode: (id: string, extend: boolean) => void
   onEdge: (id: string) => void
 }) {
   const arrow = useId()
   const frame = useRef<HTMLElement>(null)
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const viewport = frame.current
+    if (!viewport) return
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = viewport
+      if (width && height) setFrameSize((previous) =>
+        previous.width === width && previous.height === height ? previous : { width, height },
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [])
   const byGroup = new Map<string, Lane>()
   const definitions = new Map((groups ?? []).map((item) => [item.name.toLowerCase(), item]))
   for (const node of elements.nodes) {
@@ -69,13 +85,16 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
   )
   const rowSpace = headerHeight + rowHeight + 31
   const height = inset * 2 + verticalHeight + rows.length * rowSpace
+  const scale = fit && frameSize.width && frameSize.height
+    ? Math.min(1, frameSize.width / width, frameSize.height / height)
+    : 1
   useLayoutEffect(() => {
     const viewport = frame.current
     if (!viewport) return
     // Auto margins center content that fits. Center the scroll position on axes that overflow.
     viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2
     viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2
-  }, [width, height, layout, expandedView])
+  }, [width, height, layout, expandedView, fit, scale])
 
   const points = new Map<string, Point>()
   const panels = columns.map((lane, index) => {
@@ -97,7 +116,7 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
   return (
     <section ref={frame} aria-label={layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
       tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
-      <div className="relative m-auto shrink-0" style={{ width, height }}>
+      <div className="relative m-auto shrink-0" style={{ width, height, zoom: scale }}>
         {panels.map((panel) => (
           <div key={panel.lane.key} className="absolute rounded-xl border bg-muted/60 px-3 pt-2"
             style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}>

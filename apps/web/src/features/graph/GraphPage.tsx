@@ -182,6 +182,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const paths = usePaths(workspaceId, path, asOf)
 
   const [expanded, setExpanded] = useState<string[]>([])
+  const [fitGrouped, setFitGrouped] = useState(true)
   const expansions = useExpansions(workspaceId, expanded)
   const expandedView = expanded.filter((_, index) => expansions[index]?.isSuccess).join(",")
   const neighbourhoods = [base, ...expansions]
@@ -368,6 +369,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     setMessage("")
     setLiveSource("expand")
     setExpanded((prev) => [...prev, id])
+    setFitGrouped(true)
     setLayout((l) => ({ ...l, strategy: "incremental" }))
   }
 
@@ -577,6 +579,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           <DropdownMenuContent align="start">
             <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
               if (value !== "free") setLayout((previous) => ({ ...previous, strategy: "incremental" }))
+              setFitGrouped(true)
               setColumnLayout(value === "group" || value === "type" ? value : undefined)
             }}>
               <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
@@ -585,7 +588,11 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        {!columnLayout ? <>
+        {columnLayout ? (
+          <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setFitGrouped(!fitGrouped)}>
+            <Maximize2 aria-hidden /> {fitGrouped ? "Actual size" : "Fit"}
+          </Button>
+        ) : <>
         <Button size="sm" variant="outline" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
           <Maximize2 aria-hidden /> Fit
         </Button>
@@ -597,7 +604,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
         >
           <LayoutGrid aria-hidden /> Re-layout
         </Button>
-        </> : null}
+        </>}
         {!columnLayout && hasAssociations ? (
           <Button
             size="sm"
@@ -664,6 +671,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           columnLayout ? (
             <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
               expandedView={expandedView}
+              fit={fitGrouped}
               selection={selection} overlays={overlays}
               onNode={(id, extend) => {
                 select(extend ? selection.includes(id) ? selection.filter((selected) => selected !== id) : [...selection, id] : [id])
@@ -676,7 +684,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             className="bg-background"
             elements={elements}
             positions={positions}
-            layout={layout}
+            layout={{ ...layout, fitRevision: expandedView }}
             selection={selection}
             activeId={activeEdgeId ?? activeNodeId}
             overlays={overlays}
