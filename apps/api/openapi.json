@@ -4324,6 +4324,20 @@
             "title": "Nodes",
             "type": "object"
           },
+          "overlapping_relationships": {
+            "additionalProperties": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Overlapping Relationships",
+            "type": "object"
+          },
           "relationships": {
             "additionalProperties": {
               "type": "string"
@@ -4332,6 +4346,41 @@
               "format": "uuid"
             },
             "title": "Relationships",
+            "type": "object"
+          },
+          "role_values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "empty": "#/components/schemas/EmptyInput",
+                      "none": "#/components/schemas/NoneInput",
+                      "value": "#/components/schemas/ValueInput"
+                    },
+                    "propertyName": "state"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValueInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmptyInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoneInput"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Role Values",
             "type": "object"
           }
         },

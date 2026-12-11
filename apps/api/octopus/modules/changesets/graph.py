@@ -14,6 +14,7 @@ from octopus.modules.changesets.schemas import (
     Effect,
     ExistingNode,
     NodeRef,
+    ReferenceLabels,
     RenameNode,
     RestoreName,
     RestoreRole,
@@ -39,14 +40,22 @@ from octopus.modules.graph.commands import (
 )
 from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence
 from octopus.modules.graph.queries import fetch_node, fetch_relationship
+from octopus.modules.graph.rules import (
+    Candidate,
+    canonical,
+    load_rules,
+    overlapping_relationship_ids,
+)
 from octopus.modules.graph.schemas import (
     ClaimRef,
     ClaimType,
     Distribution,
     NodeOut,
+    PropertyValueOut,
     RelationshipOut,
 )
-from octopus.modules.ontology.compiler import EmptyInput, NoneInput, ValueInput
+from octopus.modules.graph.validity import to_columns
+from octopus.modules.ontology.compiler import EmptyInput, NoneInput, PropertyInput, ValueInput
 from octopus.modules.ontology.queries import fetch_node_type
 from octopus.platform.errors import (
     ConfirmationRequired,
@@ -112,7 +121,9 @@ async def inspect_references(
     session: AsyncSession,
     ws: UUID,
     items: list[ChangeItem],
-) -> tuple[Distribution, dict[UUID, str], dict[UUID, str]]:
+    *,
+    preview: bool = False,
+) -> tuple[Distribution, ReferenceLabels]:
     nodes: dict[UUID, NodeOut] = {}
     relationships: dict[UUID, RelationshipOut] = {}
     for item in items:
@@ -144,23 +155,77 @@ async def inspect_references(
             current = node.properties.get("role")
             if current is not None:
                 roles.append(current.claim.effective_distribution)
+    labels = ReferenceLabels(
+        nodes={key: node.display_name for key, node in nodes.items()},
+        relationships={
+            key: f"{rel.source.display_name} · {rel.label_from_source} · {rel.target.display_name}"
+            for key, rel in relationships.items()
+        },
+        role_values={
+            item.node.id: _property_input(nodes[item.node.id].properties.get("role"))
+            for item in items
+            if isinstance(item, SetRole)
+        },
+    )
+    overlap_distribution: Distribution = "standard"
+    if preview:
+        labels.overlapping_relationships, overlap_distribution = await _preview_overlaps(
+            session, ws, items
+        )
     distribution = (
         "internal_only"
-        if "internal_only" in roles
+        if overlap_distribution == "internal_only"
+        or "internal_only" in roles
         or any(
             obj.claim.effective_distribution == "internal_only"
             for obj in [*nodes.values(), *relationships.values()]
         )
         else "standard"
     )
-    return (
-        distribution,
-        {key: node.display_name for key, node in nodes.items()},
-        {
-            key: f"{rel.source.display_name} · {rel.label_from_source} · {rel.target.display_name}"
-            for key, rel in relationships.items()
-        },
-    )
+    return distribution, labels
+
+
+def _property_input(value: PropertyValueOut | None) -> PropertyInput | None:
+    if value is None:
+        return None
+    if value.state == "empty":
+        return EmptyInput(state="empty")
+    if value.state == "none":
+        return NoneInput(state="none")
+    return ValueInput(state="value", value=value.value)
+
+
+async def _preview_overlaps(
+    session: AsyncSession, ws: UUID, items: list[ChangeItem]
+) -> tuple[dict[UUID, list[UUID]], Distribution]:
+    overlaps: dict[UUID, list[UUID]] = {}
+    distribution: Distribution = "standard"
+    classified: set[UUID] = set()
+    for item in items:
+        if not isinstance(item, AddRelationship) or any(
+            not isinstance(ref, ExistingNode) for ref in node_refs(item)
+        ):
+            continue
+        policy = await load_rules(session, ws, key=item.relationship_type_key)
+        source, target = canonical(policy, item.source.id, item.target.id)
+        ids = await overlapping_relationship_ids(
+            session,
+            ws,
+            policy,
+            Candidate(
+                source, target, item.context.id if item.context else None, to_columns(item.validity)
+            ),
+        )
+        if ids:
+            overlaps[item.id] = ids
+            for record_id in ids:
+                if distribution == "internal_only":
+                    break
+                if record_id not in classified:
+                    rel = await fetch_relationship(session, ws, record_id)
+                    distribution = rel.claim.effective_distribution
+                    classified.add(record_id)
+    return overlaps, distribution
 
 
 def _resolve(ref: NodeRef, temporary: dict[UUID, UUID]) -> UUID:
@@ -318,21 +383,11 @@ async def apply_item(
             item,
             ClaimRef(kind="property_value", id=node.properties["role"].id),
         )
-        prior_value = None
-        if previous is not None:
-            if previous.state == "value":
-                prior_value = ValueInput(state="value", value=previous.value)
-            else:
-                prior_value = (
-                    EmptyInput(state="empty")
-                    if previous.state == "empty"
-                    else NoneInput(state="none")
-                )
         return Effect(kind="node", id=node.id, version=version), RestoreRole(
             kind="node",
             id=node.id,
             version=version,
-            previous=prior_value,
+            previous=_property_input(previous),
             claim_type=previous.claim.claim_type if previous else None,
             saved_as_draft=before.saved_as_draft,
         )

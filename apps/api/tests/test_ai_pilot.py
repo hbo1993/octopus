@@ -136,6 +136,7 @@ async def test_free_text_capture_reviews_applies_and_undoes_changes(client: Asyn
     note = (
         "Demo PM is now the Delivery Coordinator. "
         "Demo FDE B contributes to Education Ontology.\r\n"
+        "Demo FDE B contributes to Service Operations.\n"
         "Unknown entity reports to Demo PM.\n"
         "Does Demo FDE A lead Education Ontology?"
     )
@@ -148,10 +149,21 @@ async def test_free_text_capture_reviews_applies_and_undoes_changes(client: Asyn
     assert captured.json()["ignored_lines"] == 2
     url = f"{root}/change-sets/{captured.json()['change_set_id']}"
     proposal = (await client.get(url, headers=admin.cookies)).json()
-    role, relation = proposal["items"]
+    role, relation, duplicate = proposal["items"]
     assert role["action"] == "set_node_role"
     assert relation["relationship_type_key"] == "contributes_to"
-    for item in (role, relation):
+    assert proposal["labels"]["role_values"][role["node"]["id"]] == {
+        "state": "value",
+        "value": "Project Manager",
+    }
+    matches = proposal["labels"]["overlapping_relationships"]
+    assert set(matches) == {duplicate["id"]}
+    (existing_id,) = matches[duplicate["id"]]
+    existing = (
+        await client.get(f"{root}/relationships/{existing_id}", headers=admin.cookies)
+    ).json()
+    assert existing["target"]["display_name"] == "Service Operations"
+    for item in (role, relation, duplicate):
         span = item["source_span"]
         assert span["quote"] == note[span["start"] : span["end"]]
     node_url = f"{root}/nodes/{role['node']['id']}"

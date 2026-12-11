@@ -2845,9 +2845,17 @@ export interface components {
             nodes: {
                 [key: string]: string;
             };
+            /** Overlapping Relationships */
+            overlapping_relationships?: {
+                [key: string]: string[];
+            };
             /** Relationships */
             relationships: {
                 [key: string]: string;
+            };
+            /** Role Values */
+            role_values?: {
+                [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };
         };
         /** RelationshipOut */

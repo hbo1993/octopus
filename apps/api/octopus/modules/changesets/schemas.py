@@ -183,6 +183,8 @@ class Application(Input):
 class ReferenceLabels(Input):
     nodes: dict[UUID, str]
     relationships: dict[UUID, str]
+    role_values: dict[UUID, PropertyInput | None] = Field(default_factory=dict)
+    overlapping_relationships: dict[UUID, list[UUID]] = Field(default_factory=dict)
 
 
 class Summary(BaseModel):

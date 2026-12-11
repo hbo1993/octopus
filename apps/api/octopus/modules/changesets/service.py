@@ -26,7 +26,6 @@ from octopus.modules.changesets.schemas import (
     Compensation,
     EditIn,
     Effect,
-    ReferenceLabels,
     RenameNode,
     SetRole,
     SetValidity,
@@ -237,10 +236,10 @@ async def _proposal(
     floor: Distribution,
 ) -> tuple[Distribution, str]:
     _validate_items(items)
-    refs, nodes, relationships = await inspect_references(session, ws, items)
-    return _floor(floor, refs, await proposed_distribution(session, ws, items)), ReferenceLabels(
-        nodes=nodes, relationships=relationships
-    ).model_dump_json()
+    refs, labels = await inspect_references(session, ws, items, preview=True)
+    return _floor(
+        floor, refs, await proposed_distribution(session, ws, items)
+    ), labels.model_dump_json()
 
 
 async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage) -> CommandResult:
@@ -400,13 +399,14 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
             raise VersionConflict(
                 "The ontology changed. Review the proposal against the current schema."
             )
-        refs, nodes, relationships = await inspect_references(session, ws, items)
+        refs, labels = await inspect_references(session, ws, items)
         if _floor(out.distribution, refs) != out.distribution:
             raise VersionConflict(
                 "The proposal's distribution changed. Review an updated proposal."
             )
-        if any(out.labels.nodes.get(key) != label for key, label in nodes.items()) or any(
-            out.labels.relationships.get(key) != label for key, label in relationships.items()
+        if any(out.labels.nodes.get(key) != label for key, label in labels.nodes.items()) or any(
+            out.labels.relationships.get(key) != label
+            for key, label in labels.relationships.items()
         ):
             raise VersionConflict("A referenced label changed. Review an updated proposal.")
 

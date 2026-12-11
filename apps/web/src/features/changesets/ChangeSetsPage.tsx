@@ -42,7 +42,11 @@ function field(label: string, value: ReactNode) {
   )
 }
 
-function ItemDetails({ proposal, item }: { proposal: ChangeSet; item: ChangeItem }) {
+function ItemDetails({ workspaceId, proposal, item }: {
+  workspaceId: string
+  proposal: ChangeSet
+  item: ChangeItem
+}) {
   const data: ReactNode[] = []
   if (item.action === "create_node") {
     data.push(field("Name", item.node.display_name || "Unnamed"), field("Type", item.node.node_type_key))
@@ -59,11 +63,37 @@ function ItemDetails({ proposal, item }: { proposal: ChangeSet; item: ChangeItem
     data.push(field("Type", item.relationship_type_key))
     if (item.context) data.push(field("Context", refLabel(proposal, item.context)))
     data.push(field("Dates", <ValidityText validity={toValidity(draftOf(item.validity))} />))
-    data.push(field("Duplicates", item.acknowledge_duplicates ? "Acknowledged" : "Check"))
+    const overlaps = proposal.labels.overlapping_relationships?.[item.id] ?? []
+    if (overlaps.length && item.source.kind === "node") {
+      data.push(field("Possible duplicates",
+        <div className="space-y-1">
+          <p>{overlaps.length === 1 ? "An existing relationship has" : "Existing relationships have"} overlapping dates.</p>
+          <ul className="space-y-1">
+            {overlaps.map((id, index) => (
+              <li key={id}>
+                <Link className="underline" to="/w/$workspaceId/graph" params={{ workspaceId }}
+                  search={{ focus: item.source.id, citation: id }}>
+                  View existing relationship{overlaps.length === 1 ? "" : ` ${index + 1}`}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {item.acknowledge_duplicates ? <p>Acknowledged</p> : null}
+        </div>))
+    } else if (item.acknowledge_duplicates) {
+      data.push(field("Possible duplicates", "Acknowledged"))
+    }
   } else if (item.action === "rename_node") {
     data.push(field("Current name", refLabel(proposal, item.node)), field("Proposed name", item.display_name))
   } else if (item.action === "set_node_role") {
-    data.push(field("Entity", refLabel(proposal, item.node)), field("Proposed role", item.role))
+    data.push(field("Entity", refLabel(proposal, item.node)))
+    const current = proposal.labels.role_values?.[item.node.id]
+    if (current !== undefined) {
+      const value = current?.state === "value" ? String(current.value) :
+        current?.state === "empty" ? "Empty" : current?.state === "none" ? "None" : "Unknown"
+      data.push(field("Role at draft time", value))
+    }
+    data.push(field("Proposed role", item.role))
     data.push(field("Claim type", "observation"), field("Verification", "unverified"))
   } else {
     data.push(field("Relationship", proposal.labels.relationships[item.relationship_id] ?? item.relationship_id))
@@ -257,7 +287,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                   {item.source_span.quote}
                 </blockquote>
               ) : null}
-              <ItemDetails proposal={proposal} item={item} />
+              <ItemDetails workspaceId={workspaceId} proposal={proposal} item={item} />
               {canReview ? (
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-2 text-sm">
@@ -299,7 +329,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
       {canEdit && proposal.status === "applied" && proposal.undo_fingerprint ? (
         confirmUndo ? (
           <div className="grid gap-2 rounded-md border p-3 text-sm">
-            <p>Undo will archive newly created records and restore prior names or dates. Later edits can prevent undo.</p>
+            <p>Undo will archive newly created records and restore prior names, roles or dates. Later edits can prevent undo.</p>
             <div className="flex gap-2">
               <Button type="button" disabled={pending} onClick={() => {
                 if (proposal.undo_fingerprint) {
