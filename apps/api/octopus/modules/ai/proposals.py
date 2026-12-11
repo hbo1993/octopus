@@ -1,6 +1,7 @@
 """Convert bounded synthetic requests and note decisions into reviewable Change Sets."""
 
 import re
+from bisect import bisect_right
 from hashlib import sha256
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -15,6 +16,7 @@ from octopus.modules.changesets.schemas import (
     ExistingNode,
     NodeDraft,
     RenameNode,
+    SetRole,
     SourceSpan,
     StageIn,
 )
@@ -23,6 +25,7 @@ from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.queries import list_nodes
 from octopus.modules.graph.schemas import ClaimIn
 from octopus.modules.ontology.queries import list_node_types, list_relationship_types
+from octopus.modules.ontology.schemas import RelationshipTypeOut
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed
 from octopus.platform.text import has_invalid_characters
@@ -31,6 +34,13 @@ _CREATE = re.compile(r"(?:create|add) (?:an? )?(.+?) named (.+)", re.IGNORECASE)
 _RENAME = re.compile(r"rename (.+?) to (.+)", re.IGNORECASE)
 _CONNECT = re.compile(r"connect (.+?) to (.+?) with (.+)", re.IGNORECASE)
 _DECISION = re.compile(r"decision\s*:\s*", re.IGNORECASE)
+_ROLE_NOTE = re.compile(
+    r"(.+?) (?:is now (?:the|an?)|has taken (?:on )?the role of|"
+    r"prend le rôle de|occupe désormais le poste de) (.+)",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r".+?(?:[.!?](?=\s|$)|$)")
+_BULLET = re.compile(r"^(?:[-*•]|\d+[.)])\s+")
 _MAX_NOTE_ITEMS = 10
 _REQUEST_HELP = (
     "Try a single clear instruction such as Create a Person named Delivery Lead, "
@@ -132,24 +142,83 @@ async def _parse(
     return None
 
 
-def _note_spans(note: str) -> list[tuple[str, SourceSpan]]:
-    items: list[tuple[str, SourceSpan]] = []
+async def _parse_note_statement(
+    ctx: WorkspaceContext,
+    statement: str,
+    item_id: UUID,
+    span: SourceSpan,
+    types: list[RelationshipTypeOut],
+) -> ChangeItem | None:
+    if statement.endswith("?"):
+        return None
+    statement = statement.rstrip(".!")
+    if role := _ROLE_NOTE.fullmatch(statement):
+        return SetRole(
+            id=item_id,
+            action="set_node_role",
+            node=await _node(ctx, role[1]),
+            role=_trim(role[2]),
+            source_span=span,
+        )
+    # Match an exact configured label between two explicit entity names. Prefixes such as
+    # "consider whether" or "X may" cannot resolve as an entity name. No guessed direction.
+    matches: list[tuple[RelationshipTypeOut, str, str]] = []
+    for kind in types:
+        label = r"\s+".join(re.escape(part) for part in kind.forward_label.split())
+        pattern = rf"(.+?)\s+(?:now\s+|désormais\s+)?{label}\s+(.+)"
+        if relation := re.fullmatch(pattern, statement, re.IGNORECASE):
+            matches.append((kind, relation[1], relation[2]))
+    if len(matches) != 1:
+        return None
+    kind, name, target = matches[0]
+    return AddRelationship(
+        id=item_id,
+        action="create_relationship",
+        relationship_type_key=kind.key,
+        source=await _node(ctx, name),
+        target=await _node(ctx, target),
+        source_span=span,
+        claim=ClaimIn(claim_type="observation"),
+    )
+
+
+def _note_spans(note: str) -> tuple[list[tuple[str, SourceSpan, bool]], list[int]]:
+    items: list[tuple[str, SourceSpan, bool]] = []
+    nonempty_lines: list[int] = []
     mark = 0
     for line in note.splitlines(keepends=True):
-        quote = line.strip()
-        decision = _DECISION.match(quote)
-        if decision and len(quote) <= 1000 and not has_invalid_characters(quote):
-            start = mark + len(line) - len(line.lstrip())
-            items.append(
-                (
-                    quote[decision.end() :],
-                    SourceSpan(
-                        start=start, end=start + len(quote), quote=note[start : start + len(quote)]
-                    ),
-                )
-            )
+        stripped = line.strip()
+        if stripped:
+            nonempty_lines.append(mark)
+        if stripped and not has_invalid_characters(stripped):
+            offset = mark + len(line) - len(line.lstrip())
+            if _DECISION.match(stripped):
+                segments = [(0, stripped)]
+            else:
+                bullet = _BULLET.match(stripped)
+                skip = bullet.end() if bullet else 0
+                segments = [
+                    (skip + part.start(), part[0]) for part in _SENTENCE.finditer(stripped[skip:])
+                ]
+            for index, segment in segments:
+                quote = segment.strip()
+                if not quote or len(quote) > 1000:
+                    continue
+                start = offset + index + len(segment) - len(segment.lstrip())
+                span = SourceSpan(start=start, end=start + len(quote), quote=quote)
+                decision = _DECISION.match(quote)
+                items.append((quote[decision.end() :] if decision else quote, span, bool(decision)))
         mark += len(line)
-    return items
+    return items, nonempty_lines
+
+
+def _ignored_lines(items: list[ChangeItem], nonempty_lines: list[int]) -> int:
+    represented = {
+        bisect_right(nonempty_lines, item.source_span.start)
+        for item in items
+        if item.source_span is not None
+    }
+    return len(nonempty_lines) - len(represented)
 
 
 async def stage_request(
@@ -170,10 +239,7 @@ async def stage_request(
         NAMESPACE_URL,
         f"octopus/{workspace.id}/{ctx.user_id}/{source}/{body.request_id}/{body.internal_only}/{digest}",
     )
-    notes = _note_spans(body.request) if capture else []
-    if len(notes) > _MAX_NOTE_ITEMS:
-        raise ValidationFailed(f"Use up to {_MAX_NOTE_ITEMS} decision lines in one note.")
-    line_count = sum(bool(line.strip()) for line in body.request.splitlines()) if capture else 0
+    notes, nonempty_lines = _note_spans(body.request) if capture else ([], [])
     try:
         existing = await get_change_set(ctx, proposal_id)
     except NotFound:
@@ -184,25 +250,45 @@ async def stage_request(
         return ProposalReceipt(
             change_set_id=existing.id,
             distribution=existing.distribution,
-            ignored_lines=max(
-                0, line_count - sum(item.source_span is not None for item in existing.items)
-            ),
+            ignored_lines=_ignored_lines(existing.items, nonempty_lines),
         )
 
-    commands: list[tuple[str, SourceSpan | None]] = (
-        [(command, span) for command, span in notes] if capture else [(body.request.strip(), None)]
+    commands: list[tuple[str, SourceSpan | None, bool]] = (
+        [(command, span, explicit) for command, span, explicit in notes]
+        if capture
+        else [(body.request.strip(), None, True)]
+    )
+    types = (
+        await list_relationship_types(ctx, False)
+        if any(not explicit for _, _, explicit in notes)
+        else []
     )
     items: list[ChangeItem] = []
-    for index, (command, span) in enumerate(commands):
+    for index, (command, span, explicit) in enumerate(commands):
+        item_id = uuid5(proposal_id, str(index))
         try:
-            item = await _parse(ctx, command, uuid5(proposal_id, str(index)), span)
+            if explicit or span is None:
+                item = await _parse(ctx, command, item_id, span)
+            else:
+                item = await _parse_note_statement(ctx, command, item_id, span, types)
         except ValidationError:
+            if not explicit:
+                continue
             raise ValidationFailed("A proposed name or type is invalid.") from None
+        except ValidationFailed:
+            if not explicit:
+                continue
+            raise
         if item is not None:
             items.append(item)
+            if capture and len(items) > _MAX_NOTE_ITEMS:
+                raise ValidationFailed(
+                    f"Use up to {_MAX_NOTE_ITEMS} supported changes in one note."
+                )
     if not items:
         message = (
-            "I found no supported decisions. Start an action line with Decision:. " + _REQUEST_HELP
+            "No supported changes were found. Name existing entities and state a new role "
+            "or a relationship using its label in the graph."
             if capture
             else _REQUEST_HELP
         )
@@ -220,5 +306,5 @@ async def stage_request(
     return ProposalReceipt(
         change_set_id=result.value.id,
         distribution=result.value.distribution,
-        ignored_lines=max(0, line_count - len(items)),
+        ignored_lines=_ignored_lines(items, nonempty_lines),
     )

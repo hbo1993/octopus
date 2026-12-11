@@ -10,7 +10,7 @@
     {"key": "education", "node_type_key": "project", "display_name": "Education Ontology", "groups": ["Demo Initiatives"],
       "properties": {"budget_available_until": {"state": "value", "value": {"date": "2027-06-30", "precision": "day"}}}},
     {"key": "operations", "node_type_key": "project", "display_name": "Service Operations"},
-    {"key": "pm", "node_type_key": "person", "display_name": "Demo PM", "groups": ["Demo Client"], "aliases": ["Programme Lead"]},
+    {"key": "pm", "node_type_key": "person", "display_name": "Demo PM", "groups": ["Demo Client"], "aliases": ["Programme Lead"], "properties": {"role": {"state": "value", "value": "Project Manager"}}},
     {"key": "fde", "node_type_key": "person", "display_name": "Demo FDE A", "groups": ["Delivery Partner A"], "aliases": ["Delivery Engineer"]},
     {"key": "fde_b", "node_type_key": "person", "display_name": "Demo FDE B", "groups": ["Delivery Partner B"]},
     {"key": "org", "node_type_key": "organization", "display_name": "Demo Delivery Office", "groups": ["Demo Client"]},

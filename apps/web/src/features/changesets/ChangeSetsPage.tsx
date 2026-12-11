@@ -21,6 +21,7 @@ const actions = {
   create_node: "Create entity",
   create_relationship: "Create relationship",
   rename_node: "Rename entity",
+  set_node_role: "Change role",
   set_relationship_validity: "Change relationship dates",
 }
 
@@ -61,6 +62,9 @@ function ItemDetails({ proposal, item }: { proposal: ChangeSet; item: ChangeItem
     data.push(field("Duplicates", item.acknowledge_duplicates ? "Acknowledged" : "Check"))
   } else if (item.action === "rename_node") {
     data.push(field("Current name", refLabel(proposal, item.node)), field("Proposed name", item.display_name))
+  } else if (item.action === "set_node_role") {
+    data.push(field("Entity", refLabel(proposal, item.node)), field("Proposed role", item.role))
+    data.push(field("Claim type", "observation"), field("Verification", "unverified"))
   } else {
     data.push(field("Relationship", proposal.labels.relationships[item.relationship_id] ?? item.relationship_id))
     data.push(field("Proposed dates", <ValidityText validity={item.validity} />))
@@ -79,21 +83,25 @@ function ItemEditor({ item, pending, onSave, onCancel }: {
   onSave: (item: ChangeItem) => void
   onCancel: () => void
 }) {
-  const isName = item.action === "create_node" || item.action === "rename_node"
-  const [name, setName] = useState(item.action === "create_node" ? item.node.display_name ?? "" : item.action === "rename_node" ? item.display_name : "")
-  const [validity, setValidity] = useState(draftOf(isName ? undefined : item.validity))
+  const isRole = item.action === "set_node_role"
+  const isText = item.action === "create_node" || item.action === "rename_node" || isRole
+  const [name, setName] = useState(item.action === "create_node" ? item.node.display_name ?? "" : item.action === "rename_node" ? item.display_name : isRole ? item.role : "")
+  const [validity, setValidity] = useState(draftOf(isText ? undefined : item.validity))
   const [duplicates, setDuplicates] = useState(item.action === "create_node" ? item.node.acknowledge_duplicates : item.action === "create_relationship" && item.acknowledge_duplicates)
-  const dateProblem = isName ? undefined : validityProblem(validity)
+  const dateProblem = isText ? undefined : validityProblem(validity)
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (dateProblem || (isName && !name.trim())) return
+    if (dateProblem || (isText && !name.trim())) return
     switch (item.action) {
       case "create_node":
         onSave({ ...item, node: { ...item.node, display_name: name.trim(), acknowledge_duplicates: duplicates } })
         break
       case "rename_node":
         onSave({ ...item, display_name: name.trim() })
+        break
+      case "set_node_role":
+        onSave({ ...item, role: name.trim() })
         break
       case "create_relationship":
         onSave({ ...item, validity: toValidity(validity), acknowledge_duplicates: duplicates })
@@ -106,10 +114,10 @@ function ItemEditor({ item, pending, onSave, onCancel }: {
 
   return (
     <form className="grid gap-3 rounded-md border p-3" onSubmit={submit}>
-      {isName ? (
+      {isText ? (
         <label className="grid gap-1 text-sm">
-          Proposed name
-          <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={1000} required />
+          {isRole ? "Proposed role" : "Proposed name"}
+          <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={isRole ? 200 : 1000} required />
         </label>
       ) : <ValidityField label="Proposed dates" value={validity} onChange={setValidity} error={dateProblem} />}
       {item.action === "create_node" || item.action === "create_relationship" ? (

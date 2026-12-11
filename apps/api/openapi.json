@@ -965,6 +965,7 @@
             "create_node": "#/components/schemas/AddNode",
             "create_relationship": "#/components/schemas/AddRelationship",
             "rename_node": "#/components/schemas/RenameNode",
+            "set_node_role": "#/components/schemas/SetRole",
             "set_relationship_validity": "#/components/schemas/SetValidity"
           },
           "propertyName": "action"
@@ -978,6 +979,9 @@
           },
           {
             "$ref": "#/components/schemas/RenameNode"
+          },
+          {
+            "$ref": "#/components/schemas/SetRole"
           },
           {
             "$ref": "#/components/schemas/SetValidity"
@@ -1464,6 +1468,7 @@
           "mapping": {
             "archive": "#/components/schemas/ArchiveEffect",
             "restore_name": "#/components/schemas/RestoreName",
+            "restore_role": "#/components/schemas/RestoreRole",
             "restore_validity": "#/components/schemas/RestoreValidity"
           },
           "propertyName": "action"
@@ -1474,6 +1479,9 @@
           },
           {
             "$ref": "#/components/schemas/RestoreName"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreRole"
           },
           {
             "$ref": "#/components/schemas/RestoreValidity"
@@ -4758,6 +4766,94 @@
         "title": "RestoreName",
         "type": "object"
       },
+      "RestoreRole": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "restore_role",
+            "default": "restore_role",
+            "title": "Action",
+            "type": "string"
+          },
+          "claim_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fact",
+                  "observation",
+                  "assessment",
+                  "assumption",
+                  "proposal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Type"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "empty": "#/components/schemas/EmptyInput",
+                    "none": "#/components/schemas/NoneInput",
+                    "value": "#/components/schemas/ValueInput"
+                  },
+                  "propertyName": "state"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmptyInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoneInput"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
+          },
+          "saved_as_draft": {
+            "title": "Saved As Draft",
+            "type": "boolean"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "previous",
+          "claim_type",
+          "saved_as_draft"
+        ],
+        "title": "RestoreRole",
+        "type": "object"
+      },
       "RestoreValidity": {
         "additionalProperties": false,
         "properties": {
@@ -4794,6 +4890,58 @@
           "validity"
         ],
         "title": "RestoreValidity",
+        "type": "object"
+      },
+      "SetRole": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "set_node_role",
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/ExistingNode"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Role",
+            "type": "string"
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "node",
+          "role"
+        ],
+        "title": "SetRole",
         "type": "object"
       },
       "SetValidity": {

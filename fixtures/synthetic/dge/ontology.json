@@ -5,7 +5,7 @@
       "key": "person",
       "label": "Person",
       "icon": "user",
-      "properties": []
+      "properties": [{ "key": "role", "label": "Role", "datatype": "short_text" }]
     },
     {
       "key": "organization",

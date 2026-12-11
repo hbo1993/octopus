@@ -131,6 +131,59 @@ async def test_capture_preserves_quote_and_claim_origin(client: AsyncClient) -> 
         assert node.json()["claim"]["distribution"] == "internal_only"
 
 
+async def test_free_text_capture_reviews_applies_and_undoes_changes(client: AsyncClient) -> None:
+    root, admin = await _seed(client)
+    note = (
+        "Demo PM is now the Delivery Coordinator. "
+        "Demo FDE B contributes to Education Ontology.\r\n"
+        "Unknown entity reports to Demo PM.\n"
+        "Does Demo FDE A lead Education Ontology?"
+    )
+    captured = await client.post(
+        f"{root}/ai/capture",
+        headers=admin.headers,
+        json={"request": note, "request_id": str(uuid4())},
+    )
+    assert captured.status_code == 200, captured.text
+    assert captured.json()["ignored_lines"] == 2
+    url = f"{root}/change-sets/{captured.json()['change_set_id']}"
+    proposal = (await client.get(url, headers=admin.cookies)).json()
+    role, relation = proposal["items"]
+    assert role["action"] == "set_node_role"
+    assert relation["relationship_type_key"] == "contributes_to"
+    for item in (role, relation):
+        span = item["source_span"]
+        assert span["quote"] == note[span["start"] : span["end"]]
+    node_url = f"{root}/nodes/{role['node']['id']}"
+    before = (await client.get(node_url, headers=admin.cookies)).json()
+    assert before["properties"]["role"]["value"] == "Project Manager"
+    applied = await client.post(
+        f"{url}/apply",
+        headers=admin.headers,
+        json={"fingerprint": proposal["fingerprint"], "approve": [role["id"], relation["id"]]},
+    )
+    assert applied.status_code == 200, applied.text
+    after = (await client.get(node_url, headers=admin.cookies)).json()["properties"]["role"]
+    assert after["value"] == "Delivery Coordinator"
+    assert after["claim"]["claim_type"] == "observation"
+    assert after["claim"]["origin"] == "ai_extracted"
+    assert after["claim"]["evidence_count"] == 1
+    effect = applied.json()["application"]["effects"][1]
+    rel_url = f"{root}/relationships/{effect['id']}"
+    rel = (await client.get(rel_url, headers=admin.cookies)).json()
+    assert rel["claim"]["evidence_count"] == 1
+    undone = await client.post(
+        f"{url}/undo",
+        headers=admin.headers,
+        json={"fingerprint": applied.json()["undo_fingerprint"]},
+    )
+    assert undone.status_code == 200, undone.text
+    restored = (await client.get(node_url, headers=admin.cookies)).json()["properties"]["role"]
+    assert restored["value"] == "Project Manager"
+    assert restored["claim"]["claim_type"] == before["properties"]["role"]["claim"]["claim_type"]
+    assert (await client.get(rel_url, headers=admin.cookies)).json()["lifecycle"] == "archived"
+
+
 class RecordingProvider(FakeProvider):
     def __init__(self) -> None:
         self.prompts: list[str] = []

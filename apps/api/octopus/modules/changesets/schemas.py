@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from octopus.modules.graph.schemas import (
     ClaimIn,
+    ClaimType,
     CreateNodeIn,
     DisplayName,
     Distribution,
@@ -16,6 +17,7 @@ from octopus.modules.graph.schemas import (
     RelationshipTypeKeyStr,
     Validity,
 )
+from octopus.modules.ontology.compiler import PropertyInput
 from octopus.platform.text import NoControl
 
 type Version = Annotated[int, Field(ge=1)]
@@ -95,6 +97,14 @@ class RenameNode(Item):
     display_name: DisplayName
 
 
+class SetRole(Item):
+    action: Literal["set_node_role"]
+    node: ExistingNode
+    role: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoControl
+    ]
+
+
 class SetValidity(Item):
     action: Literal["set_relationship_validity"]
     relationship_id: UUID
@@ -103,7 +113,7 @@ class SetValidity(Item):
 
 
 type ChangeItem = Annotated[
-    AddNode | AddRelationship | RenameNode | SetValidity, Field(discriminator="action")
+    AddNode | AddRelationship | RenameNode | SetRole | SetValidity, Field(discriminator="action")
 ]
 type Items = Annotated[list[ChangeItem], Field(min_length=1, max_length=20)]
 
@@ -149,8 +159,15 @@ class RestoreValidity(Effect):
     validity: Validity
 
 
+class RestoreRole(Effect):
+    action: Literal["restore_role"] = "restore_role"
+    previous: PropertyInput | None
+    claim_type: ClaimType | None
+    saved_as_draft: bool
+
+
 type Compensation = Annotated[
-    ArchiveEffect | RestoreName | RestoreValidity, Field(discriminator="action")
+    ArchiveEffect | RestoreName | RestoreRole | RestoreValidity, Field(discriminator="action")
 ]
 
 

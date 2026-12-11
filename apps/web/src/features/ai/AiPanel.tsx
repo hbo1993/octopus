@@ -34,7 +34,7 @@ const modes = {
   },
   capture: {
     label: "Capture notes", field: "Meeting notes", submit: "Draft from notes",
-    instruction: "Paste synthetic meeting notes. Start each action line with “Decision:” to include it in the draft.",
+    instruction: "Paste synthetic meeting notes. Use full entity names and the relationship labels from your graph.",
     pending: "Finding decisions to review…",
   },
 } as const
@@ -51,8 +51,8 @@ const proposalExamples = [
   "Connect Demo PM to Service Operations with Leads",
 ]
 const captureExamples = [
+  "Demo PM is now the Delivery Coordinator. Demo FDE B contributes to Education Ontology.",
   "Decision: Create a Person named Delivery Lead",
-  "Decision: Rename Demo PM to Programme Lead",
 ]
 
 function requestError(error: unknown) {

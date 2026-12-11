@@ -52,14 +52,16 @@ test("advises from the graph and sends requests and notes through Change Set rev
   await page.getByRole("link", { name: "Graph", exact: true }).click()
   await page.getByRole("button", { name: "Capture notes", exact: true }).click()
   await page.getByRole("textbox", { name: "Meeting notes" }).fill(
-    "Reviewed the current handoff.\nDecision: Create a Person named Intake Lead",
+    "Reviewed the current handoff.\nDemo PM is now the Delivery Coordinator. Demo FDE B contributes to Education Ontology.",
   )
-  await page.getByRole("checkbox", { name: "Mark draft Internal only" }).check()
   await page.getByRole("button", { name: "Draft from notes" }).click()
-  await expect(result.getByText("Internal only")).toBeVisible()
   await expect(result.getByText(/1 line was skipped/)).toBeVisible()
   await result.getByRole("link", { name: "Review Change Set" }).click()
-  await expect(review.getByText("Intake Lead", { exact: true })).toBeVisible()
-  await expect(review.getByText("Decision: Create a Person named Intake Lead", { exact: true })).toBeVisible()
-  await expectEntityMissing("Intake Lead")
+  await expect(review.getByText("Demo PM is now the Delivery Coordinator.", { exact: true })).toBeVisible()
+  await expect(review.getByText("Demo FDE B contributes to Education Ontology.", { exact: true })).toBeVisible()
+  await review.getByRole("checkbox", { name: "Approve item 1" }).check()
+  await review.getByRole("checkbox", { name: "Approve item 2" }).check()
+  await review.getByRole("button", { name: "Apply 2 approved" }).click()
+  await review.getByRole("link", { name: /^Open entity/ }).click()
+  await expect(page.getByText("Delivery Coordinator", { exact: true })).toBeVisible()
 })

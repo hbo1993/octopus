@@ -16,10 +16,13 @@ from octopus.modules.changesets.schemas import (
     NodeRef,
     RenameNode,
     RestoreName,
+    RestoreRole,
     RestoreValidity,
+    SetRole,
     SetValidity,
 )
 from octopus.modules.commands.bus import WorkspaceContext, dispatch_reviewed
+from octopus.modules.graph.claims import UpdateClaim, handle_update_claim
 from octopus.modules.graph.commands import (
     ArchiveNode,
     ArchiveRelationship,
@@ -34,8 +37,17 @@ from octopus.modules.graph.commands import (
     handle_update_node,
     handle_update_relationship,
 )
+from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence
 from octopus.modules.graph.queries import fetch_node, fetch_relationship
-from octopus.modules.graph.schemas import Distribution, NodeOut, RelationshipOut
+from octopus.modules.graph.schemas import (
+    ClaimRef,
+    ClaimType,
+    Distribution,
+    NodeOut,
+    RelationshipOut,
+)
+from octopus.modules.ontology.compiler import EmptyInput, NoneInput, ValueInput
+from octopus.modules.ontology.queries import fetch_node_type
 from octopus.platform.errors import (
     ConfirmationRequired,
     NotFound,
@@ -47,7 +59,7 @@ from octopus.platform.errors import (
 def node_refs(item: ChangeItem) -> list[NodeRef]:
     if isinstance(item, AddRelationship):
         return [ref for ref in (item.source, item.target, item.context) if ref is not None]
-    if isinstance(item, RenameNode):
+    if isinstance(item, (RenameNode, SetRole)):
         return [item.node]
     return []
 
@@ -118,9 +130,24 @@ async def inspect_references(
                 )
             if rel.version != item.version:
                 raise VersionConflict("A relationship in this proposal has changed.")
+    roles: list[Distribution] = []
+    for item in items:
+        if isinstance(item, SetRole):
+            node = nodes[item.node.id]
+            node_type = await fetch_node_type(session, ws, node.type.id)
+            prop = next((p for p in node_type.properties if p.key == "role"), None)
+            if prop is None or prop.datatype not in ("short_text", "long_text") or prop.is_temporal:
+                raise ValidationFailed(
+                    "This entity type needs a non-temporal text property with the key role."
+                )
+            roles.append(prop.distribution_default)
+            current = node.properties.get("role")
+            if current is not None:
+                roles.append(current.claim.effective_distribution)
     distribution = (
         "internal_only"
-        if any(
+        if "internal_only" in roles
+        or any(
             obj.claim.effective_distribution == "internal_only"
             for obj in [*nodes.values(), *relationships.values()]
         )
@@ -154,6 +181,48 @@ def _check_private_update(ctx: WorkspaceContext, record: Distribution) -> None:
         raise ValidationFailed(
             "Mark this record Internal only before applying this change.",
             code="distribution_below_source",
+        )
+
+
+async def _set_role_claim_type(
+    session: AsyncSession, ctx: WorkspaceContext, source: str, node: NodeOut, claim_type: ClaimType
+) -> int:
+    prop = node.properties["role"]
+    if prop.claim.claim_type == claim_type:
+        return node.version
+    result = await dispatch_reviewed(
+        session,
+        ctx,
+        UpdateClaim(
+            target=ClaimRef(kind="property_value", id=prop.id),
+            expected_version=node.version,
+            claim_type=claim_type,
+        ),
+        handle_update_claim,
+        source=source,
+    )
+    return result.value.owner_version
+
+
+async def _attach_capture_quote(
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    source: str,
+    item: ChangeItem,
+    target: ClaimRef,
+) -> None:
+    if ctx.claim_origin == "ai_extracted" and item.source_span:
+        await dispatch_reviewed(
+            session,
+            ctx,
+            AttachEvidence(
+                target=target,
+                source_type="meeting_record",
+                title="Meeting note excerpt",
+                body=item.source_span.quote,
+            ),
+            handle_attach_evidence,
+            source=source,
         )
 
 
@@ -191,6 +260,9 @@ async def apply_item(
         )
         rel: RelationshipOut = result.value
         _check_duplicates(rel, item.acknowledge_duplicates)
+        await _attach_capture_quote(
+            session, ctx, source, item, ClaimRef(kind="relationship", id=rel.id)
+        )
         return (
             Effect(kind="relationship", id=rel.id, version=rel.version),
             ArchiveEffect(kind="relationship", id=rel.id, version=rel.version),
@@ -218,6 +290,51 @@ async def apply_item(
             )
             if result.audit
             else None,
+        )
+
+    if isinstance(item, SetRole):
+        before = await fetch_node(session, ws, item.node.id)
+        previous = before.properties.get("role")
+        result = await dispatch_reviewed(
+            session,
+            ctx,
+            UpdateNode(
+                node_id=before.id,
+                expected_version=item.node.version,
+                properties={"role": ValueInput(state="value", value=item.role)},
+                mode="draft" if before.saved_as_draft else "active",
+            ),
+            handle_update_node,
+            source=source,
+        )
+        node = result.value
+        if not result.audit:
+            return Effect(kind="node", id=node.id, version=node.version), None
+        version = await _set_role_claim_type(session, ctx, source, node, "observation")
+        await _attach_capture_quote(
+            session,
+            ctx,
+            source,
+            item,
+            ClaimRef(kind="property_value", id=node.properties["role"].id),
+        )
+        prior_value = None
+        if previous is not None:
+            if previous.state == "value":
+                prior_value = ValueInput(state="value", value=previous.value)
+            else:
+                prior_value = (
+                    EmptyInput(state="empty")
+                    if previous.state == "empty"
+                    else NoneInput(state="none")
+                )
+        return Effect(kind="node", id=node.id, version=version), RestoreRole(
+            kind="node",
+            id=node.id,
+            version=version,
+            previous=prior_value,
+            claim_type=previous.claim.claim_type if previous else None,
+            saved_as_draft=before.saved_as_draft,
         )
 
     before_rel = await fetch_relationship(session, ws, item.relationship_id)
@@ -258,6 +375,26 @@ async def undo_item(
             handle_update_node,
             source=source,
         )
+    elif isinstance(item, RestoreRole):
+        result = await dispatch_reviewed(
+            session,
+            ctx,
+            UpdateNode(
+                node_id=item.id,
+                expected_version=item.version,
+                properties={"role": item.previous},
+                mode="draft" if item.saved_as_draft else "active",
+            ),
+            handle_update_node,
+            source=source,
+        )
+        node = result.value
+        version = (
+            await _set_role_claim_type(session, ctx, source, node, item.claim_type)
+            if item.claim_type
+            else node.version
+        )
+        return Effect(kind="node", id=item.id, version=version)
     elif isinstance(item, RestoreValidity):
         result = await dispatch_reviewed(
             session,

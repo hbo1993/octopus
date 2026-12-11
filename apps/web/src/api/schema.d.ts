@@ -1392,7 +1392,7 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
-        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetValidity"];
+        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["SetValidity"];
         /** ChangeRoleIn */
         ChangeRoleIn: {
             /**
@@ -1628,7 +1628,7 @@ export interface components {
              */
             target_id: string;
         };
-        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreValidity"];
+        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreRole"] | components["schemas"]["RestoreValidity"];
         /** ConnectionView */
         ConnectionView: {
             /**
@@ -3011,6 +3011,31 @@ export interface components {
             saved_as_draft: boolean;
             version: components["schemas"]["Version"];
         };
+        /** RestoreRole */
+        RestoreRole: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore_role";
+            /** Claim Type */
+            claim_type: ("fact" | "observation" | "assessment" | "assumption" | "proposal") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            /** Previous */
+            previous: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
+            /** Saved As Draft */
+            saved_as_draft: boolean;
+            version: components["schemas"]["Version"];
+        };
         /** RestoreValidity */
         RestoreValidity: {
             /**
@@ -3030,6 +3055,24 @@ export interface components {
             kind: "node" | "relationship";
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
+        };
+        /** SetRole */
+        SetRole: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "set_node_role";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            node: components["schemas"]["ExistingNode"];
+            rationale?: components["schemas"]["Rationale"] | null;
+            /** Role */
+            role: string;
+            source_span?: components["schemas"]["SourceSpan"] | null;
         };
         /** SetValidity */
         SetValidity: {

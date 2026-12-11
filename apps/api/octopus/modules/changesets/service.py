@@ -28,6 +28,7 @@ from octopus.modules.changesets.schemas import (
     Effect,
     ReferenceLabels,
     RenameNode,
+    SetRole,
     SetValidity,
     StageIn,
     Summary,
@@ -199,10 +200,10 @@ def _validate_items(items: list[ChangeItem]) -> None:
     _unique(
         [
             ("node", item.node.id)
-            if isinstance(item, RenameNode)
+            if isinstance(item, (RenameNode, SetRole))
             else ("relationship", item.relationship_id)
             for item in items
-            if isinstance(item, (RenameNode, SetValidity))
+            if isinstance(item, (RenameNode, SetRole, SetValidity))
         ],
         "duplicate_edit",
         "A change set can update each existing record once.",
