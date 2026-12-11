@@ -108,6 +108,7 @@ from octopus.modules.graph.schemas import (
     DisplayName,
     Distribution,
     Fingerprint,
+    GroupLabels,
     ParticipantIn,
     PropertyValidities,
     RelationshipTypeKeyStr,
@@ -147,6 +148,7 @@ class CreateNode(Command):
 
     name: ClassVar[str] = "graph.create_node"
     node_type_key: str
+    groups: GroupLabels = Field(default_factory=list)
     display_name: DisplayName | None = None
     participants: list[ParticipantIn] = Field(
         default_factory=lambda: list[ParticipantIn](), max_length=MAX_PARTICIPANTS
@@ -164,6 +166,7 @@ class UpdateNode(Command):
     """``None`` for a property clears it to unknown; ``display_name=None`` keeps the name."""
 
     name: ClassVar[str] = "graph.update_node"
+    groups: GroupLabels | None = None
     node_id: UUID
     expected_version: int
     display_name: DisplayName | None = None
@@ -472,12 +475,14 @@ async def handle_create_node(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, distribution, created_by, updated_by, asserted_by, claim_type, "
-            "verification, origin) "
+            "verification, origin, groups) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, CAST(:dist AS distribution), "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
-            "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin))"
+            "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin), "
+            "CAST(:groups AS text[]))"
         ),
         {
+            "groups": cmd.groups,
             "ws": ws,
             "id": node_id,
             "nt": nt["id"],
@@ -514,7 +519,8 @@ async def handle_create_node(
             *(["aliases"] if cmd.aliases else []),
             *(["participants"] if cmd.participants else []),
             *sorted(parsed),
-        ],
+        ]
+        + (["groups"] if cmd.groups else []),
     )
 
 
@@ -670,7 +676,7 @@ async def _locked_node(
             await session.execute(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
-                    "saved_as_draft, archive_batch_id, distribution::text AS distribution "
+                    "saved_as_draft, archive_batch_id, groups, distribution::text AS distribution "
                     "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
@@ -945,18 +951,30 @@ async def handle_update_node(
     draft = saved or not compiled.is_complete(active)
     redrafted = draft != node["is_draft"]
     intent = saved != node["saved_as_draft"]
-    if not (changed or renamed or redrafted or intent or aliases_changed or reclassified):
+    groups = node["groups"] if cmd.groups is None else cmd.groups
+    groups_changed = groups != node["groups"]
+    if not (
+        changed
+        or renamed
+        or redrafted
+        or intent
+        or aliases_changed
+        or reclassified
+        or groups_changed
+    ):
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
         )
     await session.execute(
         text(
             "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
-            "distribution = CAST(:dist AS distribution), version = version + 1, "
+            "groups = CAST(:groups AS text[]), distribution = CAST(:dist AS distribution), "
+            "version = version + 1, "
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
             "name": new_name,
+            "groups": groups,
             "draft": draft,
             "saved": saved,
             "dist": distribution,
@@ -980,6 +998,7 @@ async def handle_update_node(
         field_keys=(["display_name"] if renamed else [])
         + (["distribution"] if reclassified else [])
         + (["aliases"] if aliases_changed else [])
+        + (["groups"] if groups_changed else [])
         + changed
         + (["is_draft"] if redrafted else [])
         + (["saved_as_draft"] if intent else []),

@@ -29,6 +29,7 @@ import {
 } from "./api"
 import { FocusPicker } from "./FocusPicker"
 import { GraphInspector } from "./GraphInspector"
+import { GroupedGraph, type ColumnLayout } from "./GroupedGraph"
 import { GraphStart } from "./GraphStart"
 import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
@@ -94,6 +95,7 @@ export function GraphPage({
   const workspace = useWorkspace(workspaceId)
   const canUseAi = workspace.data?.data_flag === "synthetic"
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
+  const [columnLayout, setColumnLayout] = useState<ColumnLayout>()
   const [panelPreference, setPanelPreference] = useState<boolean | null>(() => assistant ?? null)
   const showAi = panelPreference ?? docked
   const aiToggle = useRef<HTMLButtonElement>(null)
@@ -135,7 +137,7 @@ export function GraphPage({
         <div className="@container flex min-w-0 flex-1 flex-col">
           {focus ? (
             <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={focus} depth={depth} path={path} asOf={asOf}
-              citation={citation} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
+              citation={citation} columnLayout={columnLayout} setColumnLayout={setColumnLayout} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
           ) : (
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
@@ -152,8 +154,10 @@ export function GraphPage({
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSelectForAi }: {
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, columnLayout, setColumnLayout, onSelectForAi }: {
   workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
+  columnLayout?: ColumnLayout
+  setColumnLayout: (layout?: ColumnLayout) => void
   onSelectForAi: (id: string) => void
 }) {
   const go = useGraphNavigate(workspaceId)
@@ -198,6 +202,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
     [view, iconByTypeId, collapseAssociations, focus],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
+  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false }) : elements,
+    [columnLayout, view, iconByTypeId, elements])
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
@@ -270,7 +276,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
 
   /** Back to the canvas when a panel closes (focus would otherwise fall to the page). */
   const returnToCanvas = () => {
-    const widget = canvasArea.current?.querySelector<HTMLElement>("[role='application']")
+    const widget = canvasArea.current?.querySelector<HTMLElement>("[role='application'], [data-grouped-graph]")
     if (!widget) return
     quietFocus.current = true
     widget.focus()
@@ -523,6 +529,20 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
         <Button size="sm" variant={path ? "default" : "outline"} className={toolbarButton} onClick={openPath} aria-keyshortcuts="P">
           <Route aria-hidden /> Path
         </Button>
+        <label className="flex items-center gap-1 text-xs font-medium">
+          <span className="sr-only">Graph layout</span>
+          <select className="h-8 rounded-md border bg-card px-2" value={columnLayout ?? "free"}
+            onChange={(event) => {
+              const value = event.target.value
+              if (value !== "free") setLayout((previous) => ({ ...previous, strategy: "incremental" }))
+              setColumnLayout(value === "group" || value === "type" ? value : undefined)
+            }}>
+            <option value="free">Free layout</option>
+            <option value="group">By group</option>
+            <option value="type">By node type</option>
+          </select>
+        </label>
+        {!columnLayout ? <>
         <Button size="sm" variant="outline" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
           <Maximize2 aria-hidden /> Fit
         </Button>
@@ -534,7 +554,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
         >
           <LayoutGrid aria-hidden /> Re-layout
         </Button>
-        {hasAssociations ? (
+        </> : null}
+        {!columnLayout && hasAssociations ? (
           <Button
             size="sm"
             variant={collapseAssociations ? "default" : "outline"}
@@ -610,16 +631,24 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
               </ul>
             </>
           ) : null}
-          {anyCollapsed ? <span className="mt-1">⬡ association drawn as an edge</span> : null}
+          {!columnLayout && anyCollapsed ? <span className="mt-1">⬡ association drawn as an edge</span> : null}
           {path ? <span className="mt-1">Highlighted: path; others dimmed</span> : null}
-          <span className="mt-2 text-muted-foreground">Dashed outline: incomplete. Dark ring: pinned (drag to pin).</span>
+          {!columnLayout ? <><span className="mt-2 text-muted-foreground">Dashed outline: incomplete. Dark ring: pinned (drag to pin).</span>
           <span className="mt-2 text-muted-foreground">
             Keys: arrows move · ] [ relationships · Enter details · E expand · ⇧E collapse · F focus · P path · 0 fit · ⌥L list
-          </span>
+          </span></> : null}
         </aside>
 
         <div ref={canvasArea} className="relative flex min-w-0 flex-1 flex-col">
-          <GraphCanvas
+          {columnLayout ? (
+            <GroupedGraph layout={columnLayout} view={view} elements={columnElements}
+              selection={selection} overlays={overlays}
+              onNode={(id, extend) => {
+                select(extend ? selection.includes(id) ? selection.filter((selected) => selected !== id) : [...selection, id] : [id])
+                if (!extend) openInspector("node", id)
+              }}
+              onEdge={(id) => select([id])} />
+          ) : <GraphCanvas
             ref={canvas}
             label={`Graph of ${focusName}. Arrow keys move between entities; press Enter for details.`}
             className="bg-background"
@@ -644,8 +673,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, onSel
                 else if (view.nodes.has(activeNodeId)) announce(describeNode(view, activeNodeId, selection.includes(activeNodeId)))
               },
             }}
-          />
-          {isolated ? (
+          />}
+          {isolated && !columnLayout ? (
             <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
               No relationships recorded for {focusName} yet.
             </p>

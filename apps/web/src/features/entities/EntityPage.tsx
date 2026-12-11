@@ -104,6 +104,8 @@ function EntityView({
   const [edits, setEdits] = useState<Record<string, Draft>>({})
   const [nameEdit, setNameEdit] = useState<string | null>(null)
   /** null = not edited; the list replaces the stored aliases when it differs. */
+  const [groupEdit, setGroupEdit] = useState<string | null>(null)
+  const groups = node.groups ?? []
   const [aliasEdit, setAliasEdit] = useState<string[] | null>(null)
   /** Edited validity of temporal properties, by key; compared with the stored validity on save. */
   const [validityEdits, setValidityEdits] = useState<Record<string, ValidityDraft>>({})
@@ -153,6 +155,7 @@ function EntityView({
     setEdits({})
     setNameEdit(null)
     setAliasEdit(null)
+    setGroupEdit(null)
     setValidityEdits({})
     setMarkInternal(false)
     setSubmitted(false)
@@ -177,6 +180,10 @@ function EntityView({
     const body: NodeUpdate = { mode }
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (aliasEdit !== null && !sameList(aliasEdit, node.aliases)) body.aliases = aliasEdit
+    if (groupEdit !== null) {
+      const labels = groupEdit.split("\n").map((label) => label.trim()).filter(Boolean)
+      if (!sameList(labels, groups)) body.groups = labels
+    }
     if (markInternal && node.distribution === "standard") body.distribution = "internal_only"
     if (changed.length) {
       const properties: Record<string, PropertyInput | null> = {}
@@ -195,6 +202,7 @@ function EntityView({
       body.properties === undefined &&
       body.property_validity === undefined &&
       body.aliases === undefined &&
+      body.groups === undefined &&
       body.distribution === undefined &&
       !modeChanges
     )
@@ -224,7 +232,7 @@ function EntityView({
     )
   }
 
-  const dirty = nameEdit !== null || aliasEdit !== null || markInternal || Object.keys(edits).length > 0 || Object.keys(validityEdits).length > 0
+  const dirty = nameEdit !== null || aliasEdit !== null || groupEdit !== null || markInternal || Object.keys(edits).length > 0 || Object.keys(validityEdits).length > 0
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
@@ -251,6 +259,9 @@ function EntityView({
             <ClaimDetailToggle label={node.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
+          {groups.length > 0 ? (
+            <p className="mt-1.5 text-sm text-muted-foreground"><span className="font-medium text-foreground">Groups</span> {groups.join(", ")}</p>
+          ) : null}
           {node.aliases.length > 0 ? (
             <p className="mt-1.5 text-sm text-muted-foreground">
               <span className="font-medium text-foreground">Also known as</span> <span>{node.aliases.join(", ")}</span>
@@ -371,6 +382,13 @@ function EntityView({
             }}
             errors={server.aliases}
           />
+
+          <label className="grid gap-1.5 text-sm font-medium">
+            Groups
+            <textarea className="min-h-16 rounded-md border bg-background p-2 font-normal" rows={3}
+              value={groupEdit ?? groups.join("\n")} onChange={(event) => setGroupEdit(event.target.value)} />
+            <span className="text-xs font-normal text-muted-foreground">Enter one group per line. The first group determines the graph column.</span>
+          </label>
 
           <InternalOnlyField internal={node.distribution === "internal_only"} checked={markInternal} onChange={setMarkInternal} />
 

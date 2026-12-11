@@ -1637,6 +1637,8 @@ export interface components {
              * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
              */
             distribution?: ("standard" | "internal_only") | null;
+            /** Groups */
+            groups?: string[];
             /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
@@ -2266,6 +2268,8 @@ export interface components {
             display_name: string;
             /** Expandable */
             expandable: boolean;
+            /** Groups */
+            groups?: string[];
             /**
              * Id
              * Format: uuid
@@ -2300,6 +2304,8 @@ export interface components {
              * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
              */
             distribution?: ("standard" | "internal_only") | null;
+            /** Groups */
+            groups?: string[];
             /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
@@ -2398,6 +2404,8 @@ export interface components {
              * @enum {string}
              */
             distribution: "standard" | "internal_only";
+            /** Groups */
+            groups?: string[];
             /**
              * Id
              * Format: uuid
@@ -2499,6 +2507,8 @@ export interface components {
              * @enum {string}
              */
             distribution: "standard" | "internal_only";
+            /** Groups */
+            groups?: string[];
             /**
              * Id
              * Format: uuid
@@ -3113,6 +3123,8 @@ export interface components {
              * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
              */
             distribution?: ("standard" | "internal_only") | null;
+            /** Groups */
+            groups?: string[] | null;
             /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.

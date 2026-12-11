@@ -99,6 +99,7 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
         id=row["id"],
         type=TypeRef(id=row["type_id"], key=row["type_key"], label=row["type_label"]),
         display_name=row["display_name"],
+        groups=row["groups"],
         is_draft=row["is_draft"],
         saved_as_draft=row["saved_as_draft"],
         lifecycle=row["lifecycle"],
@@ -113,7 +114,7 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
 # summary field.
 _NODE_COLS = (
     "n.id, n.display_name, n.is_draft, n.saved_as_draft, n.lifecycle, n.updated_at, n.version, "
-    "n.created_at, n.distribution, "
+    "n.created_at, n.distribution, n.groups, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
 )
 
@@ -986,7 +987,7 @@ async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUI
     rows = (
         await s.execute(
             text(
-                "SELECT n.id, n.display_name, n.is_draft, nt.id AS t_id, "
+                "SELECT n.id, n.display_name, n.is_draft, n.groups, nt.id AS t_id, "
                 "nt.key AS t_key, nt.label AS t_label, nt.color AS t_color "
                 "FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id "
                 "AND nt.id = n.node_type_id "
@@ -1010,6 +1011,7 @@ def _neighbourhood_node(
     return NeighbourhoodNode(
         id=i["id"],
         display_name=i["display_name"],
+        groups=i["groups"],
         type=StyledTypeRef(id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]),
         is_draft=i["is_draft"],
         depth=depth,

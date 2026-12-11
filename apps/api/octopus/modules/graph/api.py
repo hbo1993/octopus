@@ -162,6 +162,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         properties=body.properties,
         mode=body.mode,
         aliases=body.aliases,
+        groups=body.groups,
         distribution=body.distribution,
         claim=body.claim,
         property_validity=body.property_validity,
@@ -180,6 +181,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         properties=body.properties,
         mode=body.mode,
         aliases=body.aliases,
+        groups=body.groups,
         distribution=body.distribution,
         property_validity=body.property_validity,
     )

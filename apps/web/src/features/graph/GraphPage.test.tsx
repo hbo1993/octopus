@@ -228,6 +228,27 @@ describe("GraphPage", () => {
     expect(within(inspector).getByRole("link", { name: /open entity page/i })).toHaveAttribute("href", `/w/${WS}/entities/${FDE}`)
   })
 
+  it("stacks entities by group or type and opens details from the grouped graph", async () => {
+    setup({ hood: { ...focusHood, nodes: focusHood.nodes.map((node) =>
+      node.id === FDE ? { ...node, groups: ["Delivery Partner A", "Training"] } : node,
+    ) } })
+    await mount(PM)
+    await canvasWidget()
+    const layout = screen.getByRole("combobox", { name: "Graph layout" })
+    await userEvent.selectOptions(layout, "group")
+    const grouped = screen.getByRole("region", { name: "Graph grouped by membership" })
+    expect(within(grouped).getByText("Delivery Partner A")).toBeInTheDocument()
+    expect(within(grouped).getByText("Ungrouped")).toBeInTheDocument()
+    expect(within(grouped).queryByText("Training")).not.toBeInTheDocument()
+    await userEvent.click(within(grouped).getByRole("button", { name: /demo fde a/i }))
+    expect(screen.getByRole("complementary", { name: "Demo FDE A" })).toBeInTheDocument()
+
+    await userEvent.selectOptions(layout, "type")
+    expect(screen.getByRole("region", { name: "Graph grouped by node type" })).toBeInTheDocument()
+    await userEvent.selectOptions(layout, "free")
+    expect(await canvasWidget()).toBeInTheDocument()
+  })
+
   it("expand merges the neighbourhood without re-running layout", async () => {
     setup()
     await mount(PM)

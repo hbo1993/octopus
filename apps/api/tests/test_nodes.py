@@ -158,6 +158,29 @@ async def test_editor_creates_node_with_valid_properties(env: Env, stake: dict[s
     assert got == node
 
 
+async def test_node_groups_are_ordered_versioned_and_returned_on_the_graph(
+    env: Env, stake: dict[str, Any]
+) -> None:
+    node = (await env.create(stake["key"], "Grouped Synthetic")).json()
+    assert node["groups"] == []
+    response = await env.patch(
+        node["id"],
+        {"groups": [" Delivery Partner A ", "delivery partner a", "Demo Client"]},
+        node["version"],
+    )
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["groups"] == ["Delivery Partner A", "Demo Client"]
+    assert updated["version"] == node["version"] + 1
+    graph = await env.client.get(
+        f"{env.root}/graph/neighbourhood", params={"focus": node["id"]}, headers=env.admin.cookies
+    )
+    assert graph.status_code == 200, graph.text
+    assert graph.json()["nodes"][0]["groups"] == updated["groups"]
+    stale = await env.patch(node["id"], {"groups": []}, node["version"])
+    assert stale.status_code == 409
+
+
 async def test_invalid_property_422_with_field_loc(env: Env, stake: dict[str, Any]) -> None:
     r = await env.create(stake["key"], "X", {"budget": val("1e3"), "nope": val("x")})
     assert r.status_code == 422
@@ -412,6 +435,7 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
     first = (await env.list(type=stake["key"])).json()["items"][0]
     assert set(first) == {
         "id",
+        "groups",
         "type",
         "display_name",
         "is_draft",

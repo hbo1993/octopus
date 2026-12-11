@@ -32,6 +32,8 @@ Open **http://localhost:5173**. You are redirected to the mock identity provider
 
 Workspaces open on **Graph**. Search for entities by name or alias above the canvas, or use the graph controls to expand neighborhoods, inspect connections, or switch to the accessible list. Create or edit nodes and relationships on **Entities** and configure their types from the admin links.
 
+Use **By group** or **By node type** in the graph layout menu to stack the visible entities into columns. In **Entities → Edit**, enter one group per line. An entity can belong to several groups, and its first group determines its column. The free layout keeps its existing positions when you switch views.
+
 To try the sample engagement, create a synthetic workspace and click **Load DGE demo** on the empty graph. The app loads the bundled ontology and sample data and focuses Education Ontology. Search **Delivery Engineer** above the canvas to find Demo FDE A by alias.
 
 In a synthetic workspace, **Octopus AI** opens beside the graph on desktop and is available from the AI button on narrow screens. Ask **Who leads Education Ontology?** or **How are Demo FDE A and Service Operations connected?** Click a source to focus the graph and keep the answer open. The local fake retrieves and cites graph records for supported question patterns and works with `OCTOPUS_LLM=fake` without API credentials.

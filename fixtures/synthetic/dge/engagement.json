@@ -1,14 +1,14 @@
 {
   "focus": "education",
   "entities": [
-    {"key": "education", "node_type_key": "project", "display_name": "Education Ontology",
+    {"key": "education", "node_type_key": "project", "display_name": "Education Ontology", "groups": ["Demo Client"],
       "properties": {"budget_available_until": {"state": "value", "value": {"date": "2027-06-30", "precision": "day"}}}},
     {"key": "operations", "node_type_key": "project", "display_name": "Service Operations"},
-    {"key": "pm", "node_type_key": "person", "display_name": "Demo PM", "aliases": ["Programme Lead"]},
-    {"key": "fde", "node_type_key": "person", "display_name": "Demo FDE A", "aliases": ["Delivery Engineer"]},
-    {"key": "fde_b", "node_type_key": "person", "display_name": "Demo FDE B"},
-    {"key": "org", "node_type_key": "organization", "display_name": "Demo Delivery Office"},
-    {"key": "assistant", "node_type_key": "ai_use_case", "display_name": "Service Knowledge Assistant"},
+    {"key": "pm", "node_type_key": "person", "display_name": "Demo PM", "groups": ["Demo Client"], "aliases": ["Programme Lead"]},
+    {"key": "fde", "node_type_key": "person", "display_name": "Demo FDE A", "groups": ["Delivery Partner A"], "aliases": ["Delivery Engineer"]},
+    {"key": "fde_b", "node_type_key": "person", "display_name": "Demo FDE B", "groups": ["Delivery Partner B"]},
+    {"key": "org", "node_type_key": "organization", "display_name": "Demo Delivery Office", "groups": ["Demo Client"]},
+    {"key": "assistant", "node_type_key": "ai_use_case", "display_name": "Service Knowledge Assistant", "groups": ["Delivery Partner A"]},
     {"key": "assignment", "node_type_key": "assignment",
       "properties": {"role": {"state": "value", "value": "fde"}},
       "participants": [{"role_key": "assignee", "node": "fde"}, {"role_key": "project", "node": "education"}]}

@@ -129,6 +129,12 @@ export function GraphInspector({
         ) : null}
       </div>
 
+      {data?.groups?.length ? (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Groups">
+          {data.groups.map((group) => <Badge key={group} variant="outline">{group}</Badge>)}
+        </div>
+      ) : null}
+
       <PropertiesBlock
         defs={defs}
         values={data?.properties}
