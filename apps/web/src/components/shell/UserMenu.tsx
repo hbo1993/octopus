@@ -1,15 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { LogOut, Monitor, Moon, Sun } from "lucide-react"
+import { Link } from "@tanstack/react-router"
+import { ClipboardList, LogOut, Monitor, Moon, ScrollText, Sun, Users } from "lucide-react"
 import { toast } from "sonner"
 
 import { setCsrfToken } from "@/api/client"
 import { errorMessage } from "@/api/problem"
-import type { Me } from "@/api/types"
+import type { Me, Workspace } from "@/api/types"
 import { useTheme, type ThemePreference } from "@/app/theme"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -32,7 +34,7 @@ function initials(me: Me) {
     .join("")
 }
 
-export function UserMenu({ me }: { me: Me }) {
+export function UserMenu({ me, workspace }: { me: Me; workspace?: Pick<Workspace, "id" | "role"> }) {
   const queryClient = useQueryClient()
   const { preference, setPreference } = useTheme()
 
@@ -73,6 +75,33 @@ export function UserMenu({ me }: { me: Me }) {
           <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {workspace ? (
+          <>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Workspace</DropdownMenuLabel>
+            <DropdownMenuGroup aria-label="Workspace">
+              <DropdownMenuItem asChild>
+                <Link to="/w/$workspaceId/change-sets" params={{ workspaceId: workspace.id }}>
+                  <ClipboardList aria-hidden /> Change sets
+                </Link>
+              </DropdownMenuItem>
+              {workspace.role === "admin" ? (
+                <>
+                  <DropdownMenuItem asChild>
+                    <Link to="/w/$workspaceId/admin/members" params={{ workspaceId: workspace.id }}>
+                      <Users aria-hidden /> Members
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link to="/w/$workspaceId/admin/audit" params={{ workspaceId: workspace.id }}>
+                      <ScrollText aria-hidden /> Audit log
+                    </Link>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           Theme <DropdownMenuShortcut>⌘⇧L</DropdownMenuShortcut>
         </DropdownMenuLabel>

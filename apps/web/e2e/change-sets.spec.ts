@@ -28,7 +28,19 @@ test("stages, edits, applies and undoes a proposal from the workspace", async ({
   await read(await page.request.post(`${root}/node-types`, { headers, data: { label: "Person" } }))
 
   await page.goto(`/w/${workspace.id}/home`)
-  await page.getByRole("link", { name: "Change sets", exact: true }).click()
+  const account = page.getByRole("button", { name: /^Account:/ })
+  const workspaceNav = page.getByRole("navigation", { name: "Workspace" })
+  for (const name of ["Change sets", "Members", "Audit log"]) {
+    await expect(workspaceNav.getByRole("link", { name, exact: true })).toHaveCount(0)
+  }
+  await account.click()
+  await page.getByRole("menuitem", { name: "Members", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/w/${workspace.id}/admin/members$`))
+  await account.click()
+  await page.getByRole("menuitem", { name: "Audit log", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/w/${workspace.id}/admin/audit$`))
+  await account.click()
+  await page.getByRole("menuitem", { name: "Change sets", exact: true }).click()
   await page.getByRole("button", { name: "Propose an entity" }).click()
   await page.getByLabel("Entity type").selectOption({ label: "Person" })
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Proposed coordinator")

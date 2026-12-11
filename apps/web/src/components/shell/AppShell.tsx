@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Boxes, ClipboardList, Columns3, Link2, Network, ScrollText, Shapes, Target, Users, type LucideIcon } from "lucide-react"
+import { Boxes, Columns3, Link2, Network, Shapes, Target, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
+import type { Workspace } from "@/api/types"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { GraphSearch } from "@/features/graph/viewState"
@@ -20,7 +21,7 @@ import { TopBar, SkipLink } from "./TopBar"
 import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
-type WorkspaceNavPath = "/w/$workspaceId/entities" | "/w/$workspaceId/opportunities" | "/w/$workspaceId/graph" | "/w/$workspaceId/change-sets" | "/w/$workspaceId/admin/members" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/audit" | "/w/$workspaceId/admin/groups"
+type WorkspaceNavPath = "/w/$workspaceId/entities" | "/w/$workspaceId/opportunities" | "/w/$workspaceId/graph" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/groups"
 
 function NavItem({
   to,
@@ -50,12 +51,17 @@ function NavItem({
   )
 }
 
-function ShellFrame({ topCenter, children, nav }: { topCenter?: ReactNode; children: ReactNode; nav?: ReactNode }) {
+function ShellFrame({ topCenter, children, nav, workspace }: {
+  topCenter?: ReactNode
+  children: ReactNode
+  nav?: ReactNode
+  workspace?: Workspace
+}) {
   const me = useMe()
   return (
     <div className="flex h-svh flex-col">
       <SkipLink />
-      <TopBar center={topCenter} right={me.data ? <UserMenu me={me.data} /> : <Skeleton className="size-7 rounded-full" />} />
+      <TopBar center={topCenter} right={me.data ? <UserMenu me={me.data} workspace={workspace} /> : <Skeleton className="size-7 rounded-full" />} />
       {nav}
       <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none">
         {children}
@@ -129,18 +135,12 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
         <NavItem to="/w/$workspaceId/opportunities" workspaceId={workspaceId} icon={Target}>
           Opportunities
         </NavItem>
-        <NavItem to="/w/$workspaceId/change-sets" workspaceId={workspaceId} icon={ClipboardList}>
-          Change sets
-        </NavItem>
       </div>
       {isAdmin ? (
         <div className="flex shrink-0 items-center gap-0.5 border-l pl-3" role="group" aria-labelledby="nav-admin">
           <span id="nav-admin" className="px-2 eyebrow text-fg-faint">
             Admin
           </span>
-          <NavItem to="/w/$workspaceId/admin/members" workspaceId={workspaceId} icon={Users}>
-            Members
-          </NavItem>
           <NavItem to="/w/$workspaceId/admin/node-types" workspaceId={workspaceId} icon={Shapes}>
             Node types
           </NavItem>
@@ -149,9 +149,6 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
           </NavItem>
           <NavItem to="/w/$workspaceId/admin/groups" workspaceId={workspaceId} icon={Columns3}>
             Groups
-          </NavItem>
-          <NavItem to="/w/$workspaceId/admin/audit" workspaceId={workspaceId} icon={ScrollText}>
-            Audit log
           </NavItem>
         </div>
       ) : null}
@@ -164,7 +161,7 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
   else if (workspace.isPending) body = <PageSkeleton />
 
   return (
-    <ShellFrame topCenter={switcher} nav={nav}>
+    <ShellFrame topCenter={switcher} nav={nav} workspace={workspace.data}>
       {body}
     </ShellFrame>
   )

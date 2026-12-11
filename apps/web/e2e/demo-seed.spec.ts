@@ -30,6 +30,7 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await results.getByRole("button", { name: /Demo FDE A/ }).click()
   const graph = page.getByRole("application", { name: /Graph of Demo FDE A/ })
   await expect(graph).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Demo FDE A", exact: true })).toHaveCount(0)
   await expect(page.getByLabel("Question scope")).toContainText("Demo FDE A")
 
   const graphUrl = page.url()

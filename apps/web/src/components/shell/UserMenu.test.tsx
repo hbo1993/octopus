@@ -95,3 +95,18 @@ describe("UserMenu accessible name", () => {
     expect(name).toBe("Account: Alice, initials A")
   })
 })
+
+describe("UserMenu workspace links", () => {
+  it.each(["admin", "editor", "viewer"] as const)("shows the right links for a workspace %s", async (role) => {
+    const user = userEvent.setup()
+    const workspace = { id: "77777777-7777-4777-8777-777777777777", role }
+    await renderWithProviders(<UserMenu me={me} workspace={workspace} />)
+    await user.click(await screen.findByRole("button", { name: /account: alice/i }))
+    expect(screen.getByRole("menuitem", { name: "Change sets" })).toHaveAttribute("href", `/w/${workspace.id}/change-sets`)
+    for (const name of ["Members", "Audit log"]) {
+      const link = screen.queryByRole("menuitem", { name })
+      if (role === "admin") expect(link).toBeInTheDocument()
+      else expect(link).not.toBeInTheDocument()
+    }
+  })
+})
