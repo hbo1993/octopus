@@ -1139,6 +1139,121 @@
         "title": "ChangeSetOut",
         "type": "object"
       },
+      "ChatAnswer": {
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/AskOut"
+          },
+          "kind": {
+            "const": "answer",
+            "default": "answer",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "ChatAnswer",
+        "type": "object"
+      },
+      "ChatClarification": {
+        "properties": {
+          "kind": {
+            "const": "clarification",
+            "default": "clarification",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ChatClarification",
+        "type": "object"
+      },
+      "ChatDraft": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/ProposalReceipt"
+          },
+          "kind": {
+            "const": "draft",
+            "default": "draft",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "title": "ChatDraft",
+        "type": "object"
+      },
+      "ChatIn": {
+        "additionalProperties": false,
+        "properties": {
+          "focus_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Node Id"
+          },
+          "internal_only": {
+            "default": false,
+            "title": "Internal Only",
+            "type": "boolean"
+          },
+          "request": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Request",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "request_id"
+        ],
+        "title": "ChatIn",
+        "type": "object"
+      },
+      "ChatOut": {
+        "discriminator": {
+          "mapping": {
+            "answer": "#/components/schemas/ChatAnswer",
+            "clarification": "#/components/schemas/ChatClarification",
+            "draft": "#/components/schemas/ChatDraft"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ChatAnswer"
+          },
+          {
+            "$ref": "#/components/schemas/ChatDraft"
+          },
+          {
+            "$ref": "#/components/schemas/ChatClarification"
+          }
+        ]
+      },
       "Citation": {
         "properties": {
           "claim_type": {
@@ -6522,6 +6637,59 @@
           }
         },
         "summary": "Capture",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/chat": {
+      "post": {
+        "operationId": "chat_api_v1_workspaces__workspace_id__ai_chat_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat",
         "tags": [
           "ai"
         ]

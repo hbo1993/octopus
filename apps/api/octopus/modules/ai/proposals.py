@@ -33,6 +33,8 @@ from octopus.platform.text import has_invalid_characters
 _CREATE = re.compile(r"(?:create|add) (?:an? )?(.+?) named (.+)", re.IGNORECASE)
 _RENAME = re.compile(r"rename (.+?) to (.+)", re.IGNORECASE)
 _CONNECT = re.compile(r"connect (.+?) to (.+?) with (.+)", re.IGNORECASE)
+_SET_ROLE = re.compile(r"(?:change|set|update) (.+?)[\u2019']s role to (.+)", re.IGNORECASE)
+_CHAT_REQUEST = re.compile(r"(?:(?:can|could|would|will) you )?(?:please )?", re.IGNORECASE)
 _DECISION = re.compile(r"decision\s*:\s*", re.IGNORECASE)
 _ROLE_NOTE = re.compile(
     r"(.+?) (?:is now (?:the|an?)|has taken (?:on )?the role of|"
@@ -54,6 +56,19 @@ def _trim(text: str) -> str:
 
 def _key(text: str) -> str:
     return " ".join(text.split()).casefold()
+
+
+def explicit_chat_change(message: str) -> str | None:
+    if re.search(r"[\r\n]|[.!?]\s+\S", message):
+        return None
+    prefix = _CHAT_REQUEST.match(message)
+    assert prefix is not None
+    if message.endswith("?") and not prefix.group():
+        return None
+    command = message[prefix.end() :].rstrip(".!?")
+    if any(pattern.fullmatch(command) for pattern in (_CREATE, _RENAME, _CONNECT, _SET_ROLE)):
+        return command
+    return None
 
 
 async def _node(ctx: WorkspaceContext, name: str) -> ExistingNode:
@@ -115,6 +130,16 @@ async def _parse(
             source_span=span,
             node=await _node(ctx, rename[1]),
             display_name=_trim(rename[2]),
+        )
+
+    if role := _SET_ROLE.fullmatch(command):
+        return SetRole(
+            id=item_id,
+            action="set_node_role",
+            node=await _node(ctx, role[1]),
+            role=_trim(role[2]),
+            rationale=rationale,
+            source_span=span,
         )
 
     if connect := _CONNECT.fullmatch(command):

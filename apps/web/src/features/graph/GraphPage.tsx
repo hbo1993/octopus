@@ -145,7 +145,7 @@ export function GraphPage({
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
         </div>
-        {canUseAi ? <AiPanel workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi} /> : null}
+        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi} /> : null}
       </div>
     </div>
   )

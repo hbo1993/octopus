@@ -107,6 +107,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chat */
+        post: operations["chat_api_v1_workspaces__workspace_id__ai_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/ai/propose": {
         parameters: {
             query?: never;
@@ -1444,6 +1461,52 @@ export interface components {
             /** Undone By Id */
             undone_by_id: string | null;
         };
+        /** ChatAnswer */
+        ChatAnswer: {
+            answer: components["schemas"]["AskOut"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "answer";
+        };
+        /** ChatClarification */
+        ChatClarification: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "clarification";
+            /** Message */
+            message: string;
+        };
+        /** ChatDraft */
+        ChatDraft: {
+            draft: components["schemas"]["ProposalReceipt"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "draft";
+        };
+        /** ChatIn */
+        ChatIn: {
+            /** Focus Node Id */
+            focus_node_id?: string | null;
+            /**
+             * Internal Only
+             * @default false
+             */
+            internal_only: boolean;
+            /** Request */
+            request: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+        };
+        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"];
         /** Citation */
         Citation: {
             /**
@@ -3701,6 +3764,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProposalReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_api_v1_workspaces__workspace_id__ai_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatOut"];
                 };
             };
             /** @description Validation Error */

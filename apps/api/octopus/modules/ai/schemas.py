@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from octopus.modules.graph.schemas import ClaimType, Distribution, Verification
 from octopus.platform.text import NoControlMultiline
@@ -105,3 +105,25 @@ class ProposalReceipt(BaseModel):
     change_set_id: UUID
     distribution: Distribution
     ignored_lines: int = 0
+
+
+class ChatIn(DraftIn):
+    focus_node_id: UUID | None = None
+
+
+class ChatAnswer(BaseModel):
+    kind: Literal["answer"] = "answer"
+    answer: AskOut
+
+
+class ChatDraft(BaseModel):
+    kind: Literal["draft"] = "draft"
+    draft: ProposalReceipt
+
+
+class ChatClarification(BaseModel):
+    kind: Literal["clarification"] = "clarification"
+    message: str
+
+
+type ChatOut = Annotated[ChatAnswer | ChatDraft | ChatClarification, Field(discriminator="kind")]

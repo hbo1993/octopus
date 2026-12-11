@@ -29,17 +29,17 @@ test("advises from the graph and sends requests and notes through Change Set rev
     expect((await response.json()).items).toHaveLength(0)
   }
 
-  await page.getByRole("textbox", { name: "Your question" }).fill("What should we do next for Education Ontology?")
-  await page.getByRole("button", { name: "Ask the graph" }).click()
-  const answer = page.getByRole("region", { name: "Graph answer" })
+  await page.getByRole("textbox", { name: "Message" }).fill("What should we do next for Education Ontology?")
+  await page.getByRole("button", { name: "Send" }).click()
+  const answer = page.getByRole("region", { name: "Graph answer" }).last()
   await expect(answer.getByRole("heading", { name: "Graph advice" })).toBeVisible()
   await expect(answer.getByRole("heading", { name: "Recommended next steps" })).toBeVisible()
   await expect(answer.getByRole("link").first()).toHaveAttribute("href", /\/graph/)
 
-  await page.getByRole("button", { name: "Propose a change", exact: true }).click()
-  await page.getByRole("button", { name: "Create a Person named Delivery Lead", exact: true }).click()
-  await page.getByRole("button", { name: "Draft a proposal" }).click()
-  const result = page.getByRole("region", { name: "Draft result" })
+  await page.getByRole("textbox", { name: "Message" }).fill("Create a Person named Delivery Lead")
+  await page.getByRole("button", { name: "Send" }).click()
+  const result = page.getByRole("region", { name: "Draft result" }).last()
+  await expect(page.getByRole("log", { name: "Octopus AI conversation" })).toContainText("Graph advice")
   await result.getByRole("link", { name: "Review Change Set" }).click()
   const review = page.getByRole("region", { name: "Proposal review" })
   await expect(review.getByText("Delivery Lead", { exact: true })).toBeVisible()
@@ -51,12 +51,12 @@ test("advises from the graph and sends requests and notes through Change Set rev
   await expect(page.getByRole("heading", { name: "Delivery Lead", exact: true })).toBeVisible()
 
   await page.getByRole("link", { name: "Graph", exact: true }).click()
-  await page.getByRole("button", { name: "Capture notes", exact: true }).click()
-  await page.getByRole("textbox", { name: "Meeting notes" }).fill(
+  await page.getByRole("textbox", { name: "Message" }).fill(
     "Reviewed the current handoff.\nDemo PM is now the Delivery Coordinator. Demo FDE B contributes to Education Ontology.\nDemo FDE B contributes to Service Operations.",
   )
-  await page.getByRole("button", { name: "Draft from notes" }).click()
+  await page.getByRole("button", { name: "Send" }).click()
   await expect(result.getByText(/1 line was skipped/)).toBeVisible()
+  await expect(page.getByRole("log", { name: "Octopus AI conversation" })).toContainText("Create a Person named Delivery Lead")
   await result.getByRole("link", { name: "Review Change Set" }).click()
   await expect(review.getByText("Demo PM is now the Delivery Coordinator.", { exact: true })).toBeVisible()
   await expect(review.getByText("Demo FDE B contributes to Education Ontology.", { exact: true })).toBeVisible()

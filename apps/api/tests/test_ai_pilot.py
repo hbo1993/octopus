@@ -205,6 +205,69 @@ class RecordingProvider(FakeProvider):
         return await super().select_findings(question, findings)
 
 
+async def test_chat_routes_questions_commands_and_notes_without_sending_notes_to_provider(
+    app: FastAPI, client: AsyncClient
+) -> None:
+    root, admin = await _seed(client)
+    provider = RecordingProvider()
+    app.state.llm_mode = "anthropic"
+    app.state.llm_provider = provider
+
+    async def send(message: str) -> Response:
+        return await client.post(
+            f"{root}/ai/chat",
+            headers=admin.headers,
+            json={"request": message, "request_id": str(uuid4())},
+        )
+
+    response = await send("Who leads Education Ontology")
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "answer"
+    assert provider.prompts
+    provider.prompts.clear()
+
+    response = await send("Could you please create a Person named Delivery Lead?")
+    assert response.status_code == 200, response.text
+    draft_id = response.json()["draft"]["change_set_id"]
+    proposal = (await client.get(f"{root}/change-sets/{draft_id}", headers=admin.cookies)).json()
+    assert proposal["source"] == "ai_command"
+    assert proposal["items"][0]["node"]["display_name"] == "Delivery Lead"
+    missing = await client.get(
+        f"{root}/nodes", headers=admin.cookies, params={"q": "Delivery Lead"}
+    )
+    assert missing.json()["items"] == []
+
+    response = await send(
+        "Demo PM is now the Delivery Coordinator.\nDoes the team have any further questions?"
+    )
+    assert response.status_code == 200, response.text
+    draft_id = response.json()["draft"]["change_set_id"]
+    proposal = (await client.get(f"{root}/change-sets/{draft_id}", headers=admin.cookies)).json()
+    assert proposal["source"] == "capture_text"
+    assert (
+        proposal["items"][0]["source_span"]["quote"] == "Demo PM is now the Delivery Coordinator."
+    )
+
+    response = await send("We met this morning and discussed the handover.")
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "clarification"
+    assert provider.prompts == []
+
+    viewer = await create_test_session("chat-viewer@synthetic.test")
+    added = await client.post(
+        f"{root}/members",
+        headers=admin.headers,
+        json={"email": viewer.email, "role": "viewer", "reason": "Chat authorization test"},
+    )
+    assert added.status_code == 201, added.text
+    denied = await client.post(
+        f"{root}/ai/chat",
+        headers=viewer.headers,
+        json={"request": "Create a Person named Viewer Draft", "request_id": str(uuid4())},
+    )
+    assert denied.status_code == 403
+
+
 class FailingProvider(FakeProvider):
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
         raise ProviderUnavailable("untrusted provider response")

@@ -37,7 +37,7 @@ This is the single list of deferred functionality, known bugs, UX improvements a
 ## AI-readiness carries (must land with M2)
 
 - **Live evaluation:** provision the synthetic-only Anthropic account and Sonnet model ID, then run the full model-scored suites against the release targets in `evals/thresholds.yaml`. The small DGE smoke can run before that.
-- **Broader Q&A:** add durable workspace-and-user conversations, streaming progress, broader question coverage, and durable usage metering. The preview holds the current answer in the page and caps Anthropic calls per application process.
+- **Broader Q&A:** add durable workspace-and-user conversations, streaming progress, broader question coverage, and durable usage metering. The chat routes one message at a time to Q&A or a draft and keeps the conversation in the open workspace tab. The preview caps Anthropic calls per application process.
 - **AI writes:** support more typed commands and implement the direct-execution policy and cumulative bulk limits before enabling direct execution. The preview stages supported creation, renaming, and relationship requests for human review.
 - **Advice and capture:** extend the advisor beyond its cited follow-up template. The synthetic pilot stages explicit role statements and new relationships from meeting notes, matches entity names or aliases exactly, and links approved, unedited quotes as evidence for those two changes. Review shows the original role and links to existing relationships with overlapping dates. Broader model-assisted extraction, ambiguous matches, contradiction review, and retention of complete source notes remain open.
 - **AI tool schema:** omit the distribution downgrade and confirm fields. `ctx.origin` is required and fails closed.
