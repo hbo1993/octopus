@@ -1,4 +1,4 @@
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useGroups } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
-import { useNodeTypes } from "@/features/ontology/api"
+import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
 import { iconUrl } from "@/graph/cytoscape/elements"
 import { isKnownIcon } from "@/lib/iconLabels"
@@ -38,21 +38,16 @@ import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
 import { collapsible, describeNode, incidentEdges, mergeView, toCanvasElements } from "./view"
-import { parsePath, pathParam, type GraphSearch } from "./viewState"
+import { pathParam, type GraphSearch } from "./viewState"
 
 export type GraphDepth = 1 | 2
 
+const relationshipPalette = [
+  "#2563eb", "#bb4141", "#168068", "#a35715", "#8351ba",
+  "#087e9e", "#ae3f81", "#587a26", "#5a5cb2", "#a24927",
+]
+
 const layoutLabels = { free: "Free layout", group: "By group", type: "By node type" } as const
-
-const graphRouteApi = getRouteApi("/w/$workspaceId/graph")
-
-/** Route entry (lazy chunk): reads typed params/search and renders the page. */
-export function GraphRouteComponent() {
-  const { workspaceId } = graphRouteApi.useParams()
-  const { focus, depth, path, asOf, citation, assistant } = graphRouteApi.useSearch()
-  return <GraphPage key={workspaceId} workspaceId={workspaceId} focus={focus} depth={depth ?? 1}
-    path={parsePath(path)} asOf={asOf} citation={citation} assistant={assistant} />
-}
 
 /** Every view change navigates with the route's search object (viewState.ts), like a later AI action would. */
 function useGraphNavigate(workspaceId: string) {
@@ -85,6 +80,7 @@ export function GraphPage({
   asOf,
   citation,
   assistant,
+  active = true,
 }: {
   workspaceId: string
   focus?: string
@@ -94,6 +90,7 @@ export function GraphPage({
   asOf?: string
   citation?: string
   assistant?: true
+  active?: boolean
 }) {
   const go = useGraphNavigate(workspaceId)
   const workspace = useWorkspace(workspaceId)
@@ -106,7 +103,9 @@ export function GraphPage({
   const viewKey = `${focus ?? ""}:${depth}:${citation ?? ""}`
   const [selection, setSelection] = useState<{ view: string; id: string }>()
   const aiFocus = selection?.view === viewKey ? selection.id : focus
-  const start = useCallback((id: string, demo?: true) => go({ focus: id, depth: demo ? 2 : 1 }, !demo), [go])
+  const start = useCallback((id: string, demo?: true) => {
+    if (active) go({ focus: id, depth: demo ? 2 : 1 }, !demo)
+  }, [active, go])
 
   function closeAi() {
     setPanelPreference(false)
@@ -141,7 +140,7 @@ export function GraphPage({
         <div className="@container flex min-w-0 flex-1 flex-col">
           {focus ? (
             <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={focus} depth={depth} path={path} asOf={asOf}
-              citation={citation} columnLayout={columnLayout} setColumnLayout={setColumnLayout} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
+              citation={citation} active={active} columnLayout={columnLayout} setColumnLayout={setColumnLayout} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
           ) : (
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
@@ -158,8 +157,9 @@ export function GraphPage({
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, columnLayout, setColumnLayout, onSelectForAi }: {
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, active, columnLayout, setColumnLayout, onSelectForAi }: {
   workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
+  active: boolean
   columnLayout?: ColumnLayout
   setColumnLayout: (layout?: ColumnLayout) => void
   onSelectForAi: (id: string) => void
@@ -167,6 +167,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
   const go = useGraphNavigate(workspaceId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const groups = useGroups(workspaceId, columnLayout === "group")
+  const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
+  const relationshipColor = useMemo(() => {
+    const types = [...(relationshipTypes.data ?? [])].sort((a, b) => a.key.localeCompare(b.key))
+    const byKey = new Map(types.map((type, index) => [
+      type.key, type.color ?? relationshipPalette[index % relationshipPalette.length],
+    ]))
+    return (key: string) => byKey.get(key) ?? relationshipPalette[seedFromString(key) % relationshipPalette.length]
+  }, [relationshipTypes.data])
   const base = useNeighbourhood(workspaceId, focus, depth)
   const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
   const paths = usePaths(workspaceId, path, asOf)
@@ -203,12 +211,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
   const [collapseAssociations, setCollapseAssociations] = useState(!citation)
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus }),
-    [view, iconByTypeId, collapseAssociations, focus],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus, relationshipColor }),
+    [view, iconByTypeId, collapseAssociations, focus, relationshipColor],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
-  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false }) : elements,
-    [columnLayout, view, iconByTypeId, elements])
+  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor }) : elements,
+    [columnLayout, view, iconByTypeId, elements, relationshipColor])
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
@@ -271,9 +279,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
       event.preventDefault()
       setListOpen((open) => !open)
     }
+    if (!active) return
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  }, [active])
 
   const nodeName = (id: string) => view.nodes.get(id)?.display_name ?? "this entity"
   const selectedNodes = selection.filter((id) => view.nodes.has(id))
@@ -459,9 +468,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
   const focusName = focusNode?.display_name ?? "Entity"
   const legend = [...new Map([...view.nodes.values()].map((n) => [n.type.id, n.type])).values()].sort((a, b) => a.label.localeCompare(b.label))
   // Relationship types drawn (participant edges of a collapsed association are drawn as the association instead).
-  const drawnEdges = new Set(elements.edges.map((e) => e.id))
+  const edgeColors = new Map(columnElements.edges.map((e) => [e.id, e.color]))
   const relLegend = [
-    ...new Map([...view.edges.values()].filter((e) => drawnEdges.has(e.id)).map((e) => [e.type_key, { key: e.type_key, label: e.label, symmetric: e.is_symmetric }])).values(),
+    ...new Map([...view.edges.values()].filter((e) => edgeColors.has(e.id)).map((e) => [e.type_key, { key: e.type_key, label: e.label, symmetric: e.is_symmetric, color: edgeColors.get(e.id) }])).values(),
   ].sort((a, b) => a.label.localeCompare(b.label))
   const anyCollapsed = elements.nodes.some((n) => n.association)
 
@@ -638,7 +647,11 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
               <span className="eyebrow mt-2 text-fg-faint">Relationships</span>
               <ul className="flex flex-col gap-1">
                 {relLegend.map((r) => (
-                  <li key={r.key}>{r.symmetric ? `${r.label} ↔ symmetric` : `${r.label} → directed`}</li>
+                  <li key={r.key} className="flex items-baseline gap-1.5">
+                    <span aria-hidden className="h-0.5 w-3 shrink-0 self-center rounded-full bg-muted-foreground"
+                      style={{ backgroundColor: r.color }} />
+                    <span>{r.symmetric ? `${r.label} ↔ symmetric` : `${r.label} → directed`}</span>
+                  </li>
                 ))}
               </ul>
             </>

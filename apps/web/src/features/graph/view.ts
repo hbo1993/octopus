@@ -66,6 +66,7 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
 }
 
 export interface CanvasOptions {
+  relationshipColor?: (typeKey: string) => string
   /** Draw associations with a server collapse reference as one edge (default true). */
   collapseAssociations?: boolean
   /** The view's focus node: never collapsed, so the focus always stays a visible node. */
@@ -124,6 +125,7 @@ export function toCanvasElements(
         target: e.target_id,
         label: e.label,
         symmetric: e.is_symmetric,
+        ...(options.relationshipColor ? { color: options.relationshipColor(e.type_key) } : {}),
       })),
   }
 }

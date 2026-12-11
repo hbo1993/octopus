@@ -34,6 +34,7 @@ export interface CanvasNode {
 }
 
 export interface CanvasEdge {
+  color?: string
   id: string
   source: string
   target: string

@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from "react"
 import { isApiError } from "@/api/problem"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Skeleton } from "@/components/ui/skeleton"
+import type { GraphSearch } from "@/features/graph/viewState"
 import { useMe } from "@/features/session/api"
 import {
   isUuid,
@@ -25,17 +26,21 @@ function NavItem({
   to,
   workspaceId,
   icon: Icon,
+  search,
   children,
 }: {
   to: WorkspaceNavPath
   workspaceId: string
   icon: LucideIcon
+  search?: GraphSearch
   children: ReactNode
 }) {
   return (
     <Link
       to={to}
       params={{ workspaceId }}
+      search={search}
+      activeOptions={{ includeSearch: false }}
       className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       activeProps={{ className: "bg-surface-3 !text-foreground font-semibold", "aria-current": "page" }}
     >
@@ -68,7 +73,7 @@ export function PlainShell({ children }: { children: ReactNode }) {
  * Workspace shell: top bar with switcher + data flag, management links, route outlet.
  * Admin nav is hidden for non-admins; the server remains the authority.
  */
-export function AppShell({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
+export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: string; children: ReactNode; graphSearch?: GraphSearch }) {
   const queryClient = useQueryClient()
   const valid = isUuid(workspaceId)
   const me = useMe()
@@ -115,7 +120,7 @@ export function AppShell({ workspaceId, children }: { workspaceId: string; child
   const nav = (
     <nav aria-label="Workspace" className="flex shrink-0 items-center gap-3 overflow-x-auto border-b bg-sidebar px-3 py-1.5">
       <div className="flex shrink-0 items-center gap-0.5">
-        <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network}>
+        <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network} search={graphSearch}>
           Graph
         </NavItem>
         <NavItem to="/w/$workspaceId/entities" workspaceId={workspaceId} icon={Boxes}>

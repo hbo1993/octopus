@@ -188,7 +188,9 @@ describe("GraphPage", () => {
     // Adapter contract: display-only elements, organic layout on first open, node colour from the type with null fallback.
     expect(canvas.props!.elements.nodes.map((n) => n.label)).toEqual(["Demo PM", "Education Ontology", "Demo FDE A"])
     expect(canvas.props!.elements.nodes[1].color).toBeNull()
-    expect(canvas.props!.elements.edges[0]).toEqual({ id: "e1", source: PM, target: PROJECT, label: "leads", symmetric: false })
+    expect(canvas.props!.elements.edges[0]).toMatchObject({ id: "e1", source: PM, target: PROJECT, label: "leads", symmetric: false })
+    const legendEntry = within(screen.getByRole("complementary", { name: "Legend" })).getByText("leads → directed")
+    expect(legendEntry.previousElementSibling).toHaveStyle({ backgroundColor: canvas.props!.elements.edges[0].color })
     // Seeded from the focus id so the first layout is reproducible.
     expect(canvas.props!.layout).toEqual({ strategy: "organic", runToken: 1, seed: seedFromString(PM) })
 

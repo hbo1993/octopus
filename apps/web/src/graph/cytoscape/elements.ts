@@ -58,7 +58,7 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
 }
 
 export function edgeData(e: CanvasEdge): Record<string, unknown> {
-  return { id: e.id, source: e.source, target: e.target, label: e.label, symmetric: e.symmetric }
+  return { id: e.id, source: e.source, target: e.target, label: e.label, symmetric: e.symmetric, ...(e.color ? { color: e.color } : {}) }
 }
 
 /**

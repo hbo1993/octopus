@@ -31,6 +31,33 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await expect(graph).toBeVisible()
   await expect(page.getByLabel("Question scope")).toContainText("Demo FDE A")
 
+  const graphUrl = page.url()
+  const canvas = await page.getByTestId("graph-canvas-surface").elementHandle()
+  await page.getByRole("link", { name: "Entities", exact: true }).click()
+  await expect(graph).toBeHidden()
+  await page.getByRole("link", { name: "Graph", exact: true }).click()
+  await expect(page).toHaveURL(graphUrl)
+  await expect(graph).toBeVisible()
+  expect(await canvas!.evaluate((element) => element.isConnected)).toBe(true)
+
+  await page.getByRole("button", { name: /^Graph layout:/ }).click()
+  await page.getByRole("menuitemradio", { name: "By group" }).click()
+  const grouped = page.getByRole("region", { name: "Graph grouped by membership" })
+  await grouped.getByRole("button", { name: "Demo FDE A Person", exact: true }).click()
+  const inspector = page.getByRole("complementary", { name: "Demo FDE A" })
+  await expect(inspector).toBeVisible()
+
+  await page.getByRole("link", { name: "Relationship types", exact: true }).click()
+  await expect(grouped).toBeHidden()
+  await page.getByRole("link", { name: "Graph", exact: true }).click()
+  await expect(page).toHaveURL(graphUrl)
+  await expect(grouped).toBeVisible()
+  await expect(inspector).toBeVisible()
+
+  await page.getByRole("button", { name: /^Graph layout:/ }).click()
+  await page.getByRole("menuitemradio", { name: "Free layout" }).click()
+  await page.getByRole("button", { name: "Close inspector" }).click()
+
   await page.setViewportSize({ width: 390, height: 844 })
   const toggle = page.getByRole("button", { name: "Octopus AI", exact: true })
   const panel = page.getByRole("complementary", { name: "Octopus AI" })

@@ -118,9 +118,9 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
               : `M ${x1} ${from.y} C ${x1 + bend} ${from.y}, ${x2 + (from.x === to.x ? bend : -bend)} ${to.y}, ${x2} ${to.y}`
             const active = highlighted.has(edge.id) || selection.includes(edge.id)
             return (
-              <path key={edge.id} d={curve} fill="none" stroke="currentColor" strokeWidth={active ? 3 : 1.5}
+              <path key={edge.id} d={curve} fill="none" stroke={active ? "currentColor" : edge.color ?? "currentColor"} strokeWidth={active ? 3 : 1.5}
                 markerEnd={edge.symmetric ? undefined : `url(#${arrow})`}
-                className={cn("cursor-pointer", active ? "text-primary" : overlays?.dimOthers ? "opacity-25" : "opacity-60")}
+                className={cn("cursor-pointer", active ? "text-primary" : overlays?.dimOthers ? "opacity-25" : "opacity-85")}
                 style={{ pointerEvents: "stroke" }} onClick={() => onEdge(edge.id)}>
                 <title>{view.nodes.get(edge.source)?.display_name} {edge.label} {view.nodes.get(edge.target)?.display_name}</title>
               </path>

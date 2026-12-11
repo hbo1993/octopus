@@ -10,7 +10,8 @@ import {
 } from "@tanstack/react-router"
 
 import { isApiError } from "@/api/problem"
-import { AppShell, PlainShell } from "@/components/shell/AppShell"
+import { PlainShell } from "@/components/shell/AppShell"
+import { WorkspaceContent } from "@/components/shell/WorkspaceContent"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { AuditPage } from "@/features/admin/AuditPage"
 import { MembersPage } from "@/features/admin/MembersPage"
@@ -79,11 +80,7 @@ const workspaceRoute = createRoute({
   path: "/w/$workspaceId",
   component: function WorkspaceLayout() {
     const { workspaceId } = workspaceRoute.useParams()
-    return (
-      <AppShell workspaceId={workspaceId}>
-        <Outlet />
-      </AppShell>
-    )
+    return <WorkspaceContent key={workspaceId} workspaceId={workspaceId} />
   },
 })
 
@@ -126,7 +123,6 @@ const graphRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "graph",
   validateSearch: parseGraphSearch,
-  component: lazyRouteComponent(() => import("@/features/graph/GraphPage"), "GraphRouteComponent"),
 })
 
 const aiRoute = createRoute({
