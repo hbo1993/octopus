@@ -183,6 +183,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
 
   const [expanded, setExpanded] = useState<string[]>([])
   const expansions = useExpansions(workspaceId, expanded)
+  const expandedView = expanded.filter((_, index) => expansions[index]?.isSuccess).join(",")
   const neighbourhoods = [base, ...expansions]
   const dataKey = [pathKey, paths.dataUpdatedAt, ...neighbourhoods.map((q) => q.dataUpdatedAt)].join(",")
   const parts = useMemo(
@@ -662,6 +663,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           columnLayout === "group" && groups.isError ? <ErrorState error={groups.error} onRetry={() => void groups.refetch()} /> :
           columnLayout ? (
             <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
+              expandedView={expandedView}
               selection={selection} overlays={overlays}
               onNode={(id, extend) => {
                 select(extend ? selection.includes(id) ? selection.filter((selected) => selected !== id) : [...selection, id] : [id])

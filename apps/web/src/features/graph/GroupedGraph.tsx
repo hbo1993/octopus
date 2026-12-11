@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { useId, useLayoutEffect, useRef } from "react"
 
 import type { GroupDefinition } from "@/features/groups/api"
 import { iconUrl } from "@/graph/cytoscape/elements"
@@ -23,17 +23,19 @@ type Lane = {
   nodes: GraphElements["nodes"]
 }
 
-export function GroupedGraph({ elements, view, layout, groups, selection, overlays, onNode, onEdge }: {
+export function GroupedGraph({ elements, view, layout, groups, selection, overlays, expandedView, onNode, onEdge }: {
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
   groups?: GroupDefinition[]
   selection: string[]
   overlays?: GraphOverlays
+  expandedView: string
   onNode: (id: string, extend: boolean) => void
   onEdge: (id: string) => void
 }) {
   const arrow = useId()
+  const frame = useRef<HTMLElement>(null)
   const byGroup = new Map<string, Lane>()
   const definitions = new Map((groups ?? []).map((item) => [item.name.toLowerCase(), item]))
   for (const node of elements.nodes) {
@@ -67,6 +69,14 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
   )
   const rowSpace = headerHeight + rowHeight + 31
   const height = inset * 2 + verticalHeight + rows.length * rowSpace
+  useLayoutEffect(() => {
+    const viewport = frame.current
+    if (!viewport) return
+    // Auto margins center content that fits. Center the scroll position on axes that overflow.
+    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2
+    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2
+  }, [width, height, layout, expandedView])
+
   const points = new Map<string, Point>()
   const panels = columns.map((lane, index) => {
     const left = inset + index * (laneWidth + laneGap)
@@ -85,7 +95,7 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
   const highlighted = new Set(overlays?.paths?.flat())
 
   return (
-    <section aria-label={layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
+    <section ref={frame} aria-label={layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
       tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
       <div className="relative m-auto shrink-0" style={{ width, height }}>
         {panels.map((panel) => (
