@@ -12,6 +12,34 @@ export interface GraphView {
   total: number
 }
 
+export interface GraphFilters {
+  nodeTypes: ReadonlySet<string>
+  relationshipTypes: ReadonlySet<string>
+}
+
+export function toggleSet(values: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(values)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  return next
+}
+
+export function filterView(view: GraphView, filters: GraphFilters): GraphView {
+  if (!filters.nodeTypes.size && !filters.relationshipTypes.size) return view
+  const nodes = new Map([...view.nodes].filter(([, node]) => !filters.nodeTypes.has(node.type.id)))
+  const edges = new Map([...view.edges].filter(([, edge]) =>
+    nodes.has(edge.source_id) && nodes.has(edge.target_id) && !filters.relationshipTypes.has(edge.type_key),
+  ))
+  // A collapsed association represents its participant edges. Show the node itself
+  // if a filter removes one of those edges so the hidden relationship stays hidden.
+  for (const [id, node] of nodes) {
+    if (node.collapse?.edge_ids.some((edgeId) => view.edges.has(edgeId) && !edges.has(edgeId))) {
+      nodes.set(id, { ...node, collapse: null })
+    }
+  }
+  return { ...view, nodes, edges }
+}
+
 /**
  * One server neighbourhood merged into the view. "all": every node (focus, expansions).
  * "self": only the part's focus node — used to keep an entity that was connected from the
