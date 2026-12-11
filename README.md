@@ -36,6 +36,8 @@ Create and edit named groups under **Admin → Groups**. Choose a vertical colum
 
 Click the node and relationship pills in the graph legend to toggle types in either layout. Hiding a node type also hides its incident edges. **Clear filters** restores all types.
 
+Select an **Opportunity view** above the graph to group entities by MEDPICC. Editors can assign tags in a node's inspector. The first tag determines the column, and untagged entities stay visible with their existing relationships. Create entities with the `opportunity` node type to add choices to the selector. New DGE demos include two examples.
+
 To try the sample engagement, create a synthetic workspace and click **Load DGE demo** on the empty graph. The app loads the bundled ontology and sample data and focuses Education Ontology. Search **Delivery Engineer** above the canvas to find Demo FDE A by alias.
 
 In a synthetic workspace, **Octopus AI** opens beside the graph on desktop and is available from the AI button on narrow screens. Ask **Who leads Education Ontology?** or **How are Demo FDE A and Service Operations connected?** Click a source to focus the graph and keep the answer open. The local fake retrieves and cites graph records for supported question patterns and works with `OCTOPUS_LLM=fake` without API credentials.

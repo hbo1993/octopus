@@ -17,6 +17,7 @@ import { sortDefs } from "@/features/entities/defs"
 import { incompleteParticipantsText } from "@/features/entities/participants"
 import { PropertyValueView } from "@/features/entities/PropertyValueView"
 import { useNodeTypes } from "@/features/ontology/api"
+import { MedpiccTagsEditor } from "@/features/opportunities/OpportunityControls"
 import { TypeChip } from "@/features/relationships/TypeChip"
 import { ValidityText } from "@/features/relationships/ValidityText"
 
@@ -28,6 +29,7 @@ export function GraphInspector({
   workspaceId,
   view,
   nodeId,
+  opportunityId,
   focusToken,
   isFocus,
   onClose,
@@ -38,6 +40,7 @@ export function GraphInspector({
   workspaceId: string
   view: GraphView
   nodeId: string
+  opportunityId?: string
   /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
   focusToken: number
   isFocus: boolean
@@ -91,6 +94,8 @@ export function GraphInspector({
           <X aria-hidden />
         </Button>
       </div>
+
+      {opportunityId ? <MedpiccTagsEditor key={`${opportunityId}:${nodeId}`} workspaceId={workspaceId} opportunityId={opportunityId} nodeId={nodeId} /> : null}
 
       {data && claimDetail.open ? (
         <ClaimDetail

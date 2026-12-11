@@ -788,6 +788,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}/medpicc/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Medpicc */
+        get: operations["read_medpicc_api_v1_workspaces__workspace_id__opportunities__opportunity_id__medpicc__node_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set Medpicc */
+        patch: operations["set_medpicc_api_v1_workspaces__workspace_id__opportunities__opportunity_id__medpicc__node_id__patch"];
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/relationship-types": {
         parameters: {
             query?: never;
@@ -2331,6 +2349,22 @@ export interface components {
              */
             id: string;
         };
+        /** MedpiccAssignment */
+        MedpiccAssignment: {
+            /** Tags */
+            tags: components["schemas"]["MedpiccTag"][];
+            /** Version */
+            version: number;
+        };
+        /** @enum {string} */
+        MedpiccTag: "metrics" | "economic_buyer" | "decision_criteria" | "decision_process" | "paper_process" | "identify_pain" | "champion" | "competition";
+        /** MedpiccUpdate */
+        MedpiccUpdate: {
+            /** Expected Version */
+            expected_version: number;
+            /** Tags */
+            tags: components["schemas"]["MedpiccTag"][];
+        };
         /** MemberOut */
         MemberOut: {
             /**
@@ -2362,6 +2396,10 @@ export interface components {
              * Format: uuid
              */
             focus_id: string;
+            /** Medpicc */
+            medpicc?: {
+                [key: string]: components["schemas"]["MedpiccAssignment"];
+            };
             /** Nodes */
             nodes: components["schemas"]["NeighbourhoodNode"][];
             /** Total Nodes */
@@ -4309,6 +4347,7 @@ export interface operations {
                 depth?: number;
                 types?: string | null;
                 limit?: number;
+                opportunity_id?: string | null;
             };
             header?: never;
             path: {
@@ -5330,6 +5369,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_medpicc_api_v1_workspaces__workspace_id__opportunities__opportunity_id__medpicc__node_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                opportunity_id: string;
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MedpiccAssignment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_medpicc_api_v1_workspaces__workspace_id__opportunities__opportunity_id__medpicc__node_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                opportunity_id: string;
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MedpiccUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MedpiccAssignment"];
                 };
             };
             /** @description Validation Error */

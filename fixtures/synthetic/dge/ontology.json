@@ -1,6 +1,7 @@
 {
   "description": "Synthetic DGE reference ontology (W03, Appendix A). Labels only; no person names, no real data. Loaded through the normal ontology commands.",
   "node_types": [
+    { "key": "opportunity", "label": "Opportunity", "icon": "briefcase", "properties": [] },
     {
       "key": "person",
       "label": "Person",

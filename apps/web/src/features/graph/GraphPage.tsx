@@ -12,6 +12,7 @@ import { AiPanel } from "@/features/ai/AiPanel"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
 import { useWorkspace } from "@/features/workspaces/api"
+import { OpportunityPicker } from "@/features/opportunities/OpportunityControls"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
 import { clearOtherWorkspacePositions, loadPositions, savePositions, type Positions } from "@/graph/positions"
 import { seedFromString } from "@/graph/seed"
@@ -46,10 +47,10 @@ const relationshipPalette = [
   "#087e9e", "#ae3f81", "#587a26", "#5a5cb2", "#a24927",
 ]
 
-const layoutLabels = { free: "Free layout", group: "By group", type: "By node type" } as const
+const layoutLabels = { free: "Free layout", group: "By group", type: "By node type", medpicc: "By MEDPICC" } as const
 
 /** Every view change navigates with the route's search object (viewState.ts), like a later AI action would. */
-function useGraphNavigate(workspaceId: string) {
+function useGraphNavigate(workspaceId: string, opportunityId?: string) {
   const navigate = useNavigate()
   return useCallback(
     (search: GraphSearch, replace = false) =>
@@ -57,9 +58,9 @@ function useGraphNavigate(workspaceId: string) {
         to: "/w/$workspaceId/graph",
         params: { workspaceId },
         replace,
-        search: { ...search, ...(search.depth === 2 ? {} : { depth: undefined }), ...(search.path ? {} : { path: undefined }) },
+        search: { opportunity: opportunityId, ...search, ...(search.depth === 2 ? {} : { depth: undefined }), ...(search.path ? {} : { path: undefined }) },
       }),
-    [navigate, workspaceId],
+    [navigate, workspaceId, opportunityId],
   )
 }
 
@@ -73,6 +74,7 @@ function subscribeToPanelLayout(whenChanged: () => void) {
 
 export function GraphPage({
   workspaceId,
+  opportunityId,
   focus,
   depth,
   path,
@@ -82,6 +84,7 @@ export function GraphPage({
   active = true,
 }: {
   workspaceId: string
+  opportunityId?: string
   focus?: string
   depth: GraphDepth
   /** `[from, to]` from the URL `path` (parsed by viewState.ts). */
@@ -91,18 +94,22 @@ export function GraphPage({
   assistant?: true
   active?: boolean
 }) {
-  const go = useGraphNavigate(workspaceId)
+  const go = useGraphNavigate(workspaceId, opportunityId)
   const workspace = useWorkspace(workspaceId)
   const canUseAi = workspace.data?.data_flag === "synthetic"
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
   const [filters, setFilters] = useState<GraphFilters>(() => ({ nodeTypes: new Set(), relationshipTypes: new Set() }))
-  const [columnLayout, setColumnLayout] = useState<ColumnLayout>()
+  const [layoutChoice, setLayoutChoice] = useState<{ opportunityId?: string; layout?: ColumnLayout }>()
+  const columnLayout = layoutChoice && layoutChoice.opportunityId === opportunityId
+    ? layoutChoice.layout : opportunityId ? "medpicc" : undefined
+  const previousFocus = useRef<string | undefined>(undefined)
   const [panelPreference, setPanelPreference] = useState<boolean | null>(() => assistant ?? null)
   const showAi = panelPreference ?? docked
   const aiToggle = useRef<HTMLButtonElement>(null)
-  const viewKey = `${focus ?? ""}:${depth}:${citation ?? ""}`
+  const graphFocus = focus ?? opportunityId
+  const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
   const [selection, setSelection] = useState<{ view: string; id?: string }>()
-  const aiFocus = selection?.view === viewKey ? selection.id : focus
+  const aiFocus = selection?.view === viewKey ? selection.id : graphFocus
   const start = useCallback((id: string, demo?: true) => {
     if (active) go({ focus: id, depth: demo ? 2 : 1 }, !demo)
   }, [active, go])
@@ -122,6 +129,10 @@ export function GraphPage({
       <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
         <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
         <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} />
+        <OpportunityPicker key={workspaceId} workspaceId={workspaceId} opportunityId={opportunityId} onChange={(id) => {
+          if (id && !opportunityId) previousFocus.current = focus
+          go({ focus: id ?? previousFocus.current, depth, opportunity: id })
+        }} />
         {canUseAi ? (
           <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0"
             aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
@@ -138,9 +149,10 @@ export function GraphPage({
       </header>
       <div className="relative flex min-h-0 flex-1">
         <div className="@container flex min-w-0 flex-1 flex-col">
-          {focus ? (
-            <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={focus} depth={depth} path={path} asOf={asOf}
-              citation={citation} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout} setColumnLayout={setColumnLayout} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
+          {graphFocus ? (
+            <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
+              citation={citation} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
+              setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
           ) : (
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
@@ -157,16 +169,17 @@ export function GraphPage({
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi }: {
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId }: {
   workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
   active: boolean
+  opportunityId?: string
   columnLayout?: ColumnLayout
   setColumnLayout: (layout?: ColumnLayout) => void
   filters: GraphFilters
   setFilters: (filters: GraphFilters) => void
   onSelectForAi: (id?: string) => void
 }) {
-  const go = useGraphNavigate(workspaceId)
+  const go = useGraphNavigate(workspaceId, opportunityId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const groups = useGroups(workspaceId, columnLayout === "group")
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
@@ -177,7 +190,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     ]))
     return (key: string) => byKey.get(key) ?? relationshipPalette[seedFromString(key) % relationshipPalette.length]
   }, [relationshipTypes.data])
-  const base = useNeighbourhood(workspaceId, focus, depth)
+  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId)
   const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
   const paths = usePaths(workspaceId, path, asOf)
 
@@ -585,11 +598,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
               if (value !== "free") setLayout((previous) => ({ ...previous, strategy: "incremental" }))
               setFitGrouped(true)
-              setColumnLayout(value === "group" || value === "type" ? value : undefined)
+              setColumnLayout(value === "group" || value === "type" || value === "medpicc" ? value : undefined)
             }}>
               <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
+              {opportunityId ? <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem> : null}
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -669,12 +683,19 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
         ) : null}
       </GraphLegend>
 
+      {opportunityId && base.data && Object.keys(base.data.medpicc ?? {}).length === 0 ? (
+        <p className="border-b px-3 py-2 text-xs text-muted-foreground">
+          Find an entity with Search entities, then open its card to add MEDPICC tags for this opportunity.
+        </p>
+      ) : null}
+
       <div className="relative flex min-h-0 flex-1">
         <div ref={canvasArea} className="relative flex min-w-0 flex-1 flex-col">
           {columnLayout === "group" && groups.isPending ? <PageSkeleton /> :
           columnLayout === "group" && groups.isError ? <ErrorState error={groups.error} onRetry={() => void groups.refetch()} /> :
           columnLayout ? (
             <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
+              medpicc={opportunityId ? base.data?.medpicc : undefined}
               expandedView={expandedView}
               fit={fitGrouped}
               selection={selection} overlays={overlays}
@@ -753,6 +774,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
                 workspaceId={workspaceId}
                 view={view}
                 nodeId={inspecting.id}
+                opportunityId={opportunityId !== inspecting.id ? opportunityId : undefined}
                 focusToken={inspecting.focusToken}
                 isFocus={inspecting.id === focus}
                 onClose={closeInspector}

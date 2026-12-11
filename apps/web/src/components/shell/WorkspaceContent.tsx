@@ -23,7 +23,8 @@ export function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
           <div className={graphActive ? "absolute inset-0" : "invisible pointer-events-none absolute inset-0"}
             inert={!graphActive}>
             <Suspense fallback={<PageSkeleton />}>
-              <WorkspaceGraph workspaceId={workspaceId} focus={remembered.focus} depth={remembered.depth ?? 1}
+              <WorkspaceGraph key={workspaceId} workspaceId={workspaceId} focus={remembered.focus} depth={remembered.depth ?? 1}
+                opportunityId={remembered.opportunity}
                 path={parsePath(remembered.path)} asOf={remembered.asOf} citation={remembered.citation}
                 assistant={remembered.assistant} active={graphActive} />
             </Suspense>

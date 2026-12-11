@@ -194,6 +194,51 @@ async def test_graph_secondary_display_property_is_scoped_and_optional(env: Env)
     assert all(node["secondary_display"] is None for node in (await env.nb(entity)).json()["nodes"])
 
 
+async def test_medpicc_tags_follow_the_opportunity_and_do_not_create_edges(env: Env) -> None:
+    kind = await env.post("/node-types", {"label": "Opportunity"})
+    assert kind.status_code == 201, kind.text
+    one, two = [
+        (await env.post("/nodes", {"node_type_key": "opportunity", "display_name": name})).json()[
+            "id"
+        ]
+        for name in ("First opportunity", "Second opportunity")
+    ]
+    person, other = [await env.node(name) for name in ("Demo Champion A", "Demo Champion B")]
+    path = f"/opportunities/{one}/medpicc/{person}"
+    body = {"tags": ["champion", "economic_buyer"], "expected_version": 0}
+    first = await env.client.patch(env.root + path, json=body, headers=env.admin.headers)
+    assert first.status_code == 200, first.text
+    assert first.json() == {"tags": body["tags"], "version": 1}
+    stale = await env.client.patch(env.root + path, json=body, headers=env.admin.headers)
+    assert stale.status_code == 409
+    second = await env.client.patch(
+        f"{env.root}/opportunities/{two}/medpicc/{other}", json=body, headers=env.admin.headers
+    )
+    assert second.status_code == 200, second.text
+    graph = (await env.nb(one, opportunity_id=one)).json()
+    assert ids(graph) == {one, person}
+    assert graph["medpicc"] == {person: first.json()}
+    assert graph["edges"] == []
+    assert (await env.nb(two, opportunity_id=two)).json()["medpicc"] == {other: second.json()}
+    assert (await env.nb(one)).json()["medpicc"] == {}
+    assert (await env.nb(person, opportunity_id=person)).status_code == 404
+
+    viewer = await create_test_session("medpicc-viewer@synthetic.test")
+    assert (
+        await env.post("/members", {"email": viewer.email, "role": "viewer", "reason": "Read tags"})
+    ).status_code == 201
+    denied = await env.client.patch(env.root + path, json=body, headers=viewer.headers)
+    assert denied.status_code == 403
+    assert (await env.nb(one, who=viewer, opportunity_id=one)).json()["medpicc"] == {
+        person: first.json()
+    }
+    untagged = await env.client.patch(
+        env.root + path, json={"tags": [], "expected_version": 1}, headers=env.admin.headers
+    )
+    assert untagged.json() == {"tags": [], "version": 2}
+    assert (await env.nb(one, opportunity_id=one)).json()["medpicc"] == {}
+
+
 async def test_neighbour_counts_are_distinct_and_independent_of_graph_filters(env: Env) -> None:
     for group in ("Delivery", "Training", "Client"):
         response = await env.post("/groups", {"name": group})

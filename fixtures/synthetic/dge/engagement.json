@@ -7,6 +7,8 @@
     {"name": "Demo Initiatives", "orientation": "horizontal"}
   ],
   "entities": [
+    {"key": "education_extension", "node_type_key": "opportunity", "display_name": "Education Ontology Extension"},
+    {"key": "operations_extension", "node_type_key": "opportunity", "display_name": "Service Operations Expansion"},
     {"key": "education", "node_type_key": "project", "display_name": "Education Ontology", "groups": ["Demo Initiatives"],
       "properties": {"budget_available_until": {"state": "value", "value": {"date": "2027-06-30", "precision": "day"}}}},
     {"key": "operations", "node_type_key": "project", "display_name": "Service Operations"},
@@ -18,6 +20,10 @@
     {"key": "assignment", "node_type_key": "assignment",
       "properties": {"role": {"state": "value", "value": "fde"}},
       "participants": [{"role_key": "assignee", "node": "fde"}, {"role_key": "project", "node": "education"}]}
+  ],
+  "opportunity_tags": [
+    {"opportunity": "education_extension", "node": "pm", "tags": ["champion"]},
+    {"opportunity": "operations_extension", "node": "fde_b", "tags": ["champion"]}
   ],
   "relationships": [
     {"relationship_type_key": "leads", "source": "pm", "target": "education"},

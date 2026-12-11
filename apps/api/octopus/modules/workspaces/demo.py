@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, ClassVar, TypedDict, cast
+from typing import Any, ClassVar, NotRequired, TypedDict, cast
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -26,7 +26,12 @@ from octopus.modules.graph.commands import (
     handle_create_relationship,
 )
 from octopus.modules.graph.groups import GroupDefinitionIn, insert_group
-from octopus.modules.graph.schemas import NodeOut
+from octopus.modules.graph.opportunities import (
+    MedpiccUpdate,
+    SetMedpiccTags,
+    handle_set_medpicc_tags,
+)
+from octopus.modules.graph.schemas import MedpiccTag, NodeOut
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.ontology.commands import (
     AddParticipantDef,
@@ -52,11 +57,18 @@ class Ontology(TypedDict):
     relationship_types: list[dict[str, Any]]
 
 
+class DemoTag(TypedDict):
+    opportunity: str
+    node: str
+    tags: list[MedpiccTag]
+
+
 class Engagement(TypedDict):
     focus: str
     groups: list[dict[str, Any]]
     entities: list[dict[str, Any]]
     relationships: list[dict[str, Any]]
+    opportunity_tags: NotRequired[list[DemoTag]]
 
 
 class SeedDemo(Command):
@@ -143,6 +155,16 @@ async def _seed_graph(session: AsyncSession, ctx: WorkspaceContext, data: Engage
             }
         )
         await dispatch_reviewed(session, ctx, cmd_rel, handle_create_relationship, source=SOURCE)
+    for entry in data.get("opportunity_tags", []):
+        await handle_set_medpicc_tags(
+            session,
+            ctx,
+            SetMedpiccTags(
+                opportunity_id=node_ids[entry["opportunity"]],
+                node_id=node_ids[entry["node"]],
+                update=MedpiccUpdate(tags=entry["tags"], expected_version=0),
+            ),
+        )
     return node_ids[data["focus"]]
 
 

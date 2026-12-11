@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.claims import ClaimRef, claim_outs
 from octopus.modules.graph.evidence import node_evidence
+from octopus.modules.graph.opportunities import require_opportunity
 from octopus.modules.graph.schemas import (
     IMPACT_RELATIONSHIP_LIMIT,
     MAX_ALIASES,
@@ -36,6 +37,7 @@ from octopus.modules.graph.schemas import (
     GraphPath,
     GraphPaths,
     GraphSecondaryValue,
+    MedpiccAssignment,
     Neighbourhood,
     NeighbourhoodEdge,
     NeighbourhoodNode,
@@ -1096,6 +1098,7 @@ async def get_neighbourhood(
     depth: int,
     type_keys: list[str] | None,
     limit: int,
+    opportunity_id: UUID | None = None,
 ) -> Neighbourhood:
     # Bounds are enforced here too, not only by the HTTP layer: every caller shares them.
     if depth < 1 or depth > MAX_DEPTH:
@@ -1122,7 +1125,14 @@ async def get_neighbourhood(
             await _endpoint_lifecycle(s, ws, focus)
             types = await _resolve_type_keys(s, ws, type_keys)
             reached = await _traverse(s, ws, focus, depth, types)
-            ordered = sorted(reached, key=lambda n: (reached[n], str(n)))
+            medpicc = (
+                await _opportunity_view(s, ws, opportunity_id, reached, types, limit)
+                if opportunity_id
+                else {}
+            )
+            ordered = sorted(
+                reached, key=lambda n: (n != focus, n not in medpicc, reached[n], str(n))
+            )
             kept = ordered[:limit]
             truncated = len(ordered) > limit
             info = await _node_info(s, ws, kept)
@@ -1169,7 +1179,49 @@ async def get_neighbourhood(
         edges=[_edge(e) for e in edge_rows],
         truncated=truncated,
         total_nodes=min(len(ordered), TOTAL_NODES_BOUND),
+        medpicc={n: medpicc[n] for n in kept if n in medpicc},
     )
+
+
+async def _opportunity_view(
+    s: AsyncSession,
+    ws: UUID,
+    opportunity_id: UUID,
+    reached: dict[UUID, int],
+    types: list[UUID] | None,
+    limit: int,
+) -> dict[UUID, MedpiccAssignment]:
+    await require_opportunity(s, ws, opportunity_id)
+    rows = (
+        await s.execute(
+            text("""
+        SELECT t.node_id, t.tags, t.version
+        FROM opportunity_tag t JOIN node n ON n.workspace_id = t.workspace_id AND n.id = t.node_id
+        WHERE t.workspace_id = :ws AND t.opportunity_id = :op
+            AND n.lifecycle = 'active' AND cardinality(t.tags) > 0
+        ORDER BY t.node_id LIMIT :limit
+    """),
+            {"ws": ws, "op": opportunity_id, "limit": limit + 1},
+        )
+    ).all()
+    assignments = {
+        row.node_id: MedpiccAssignment(tags=row.tags, version=row.version) for row in rows
+    }
+    for node_id in assignments:
+        reached.setdefault(node_id, 1)
+    if assignments and len(reached) < limit:
+        neighbours = (
+            await s.execute(
+                text(
+                    f"SELECT DISTINCT e.o FROM ({_EDGES_OF}) e WHERE {_TYPE_FILTER} "  # noqa: S608
+                    "ORDER BY e.o LIMIT :limit"
+                ),
+                {"ws": ws, "ids": list(assignments), "types": types, "limit": limit + 1},
+            )
+        ).scalars()
+        for node_id in neighbours:
+            reached.setdefault(node_id, 2)
+    return assignments
 
 
 # The collapse projection (plan M1.4 decision 10): for association nodes, the shown (active, not

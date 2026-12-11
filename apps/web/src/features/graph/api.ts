@@ -16,13 +16,13 @@ export type GraphPath = components["schemas"]["GraphPath"]
 
 export { graphKeys, NODE_LIMIT, PATH_LIMIT, PATH_MAX_LENGTH } from "./keys"
 
-function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2) {
+function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string) {
   return {
-    queryKey: graphKeys.neighbourhood(workspaceId, focus, depth),
+    queryKey: graphKeys.neighbourhood(workspaceId, focus, depth, opportunityId),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/workspaces/{workspace_id}/graph/neighbourhood", {
-          params: { path: { workspace_id: workspaceId }, query: { focus, depth, limit: NODE_LIMIT } },
+          params: { path: { workspace_id: workspaceId }, query: { focus, depth, limit: NODE_LIMIT, opportunity_id: opportunityId } },
         }),
       ),
     staleTime: 15_000,
@@ -30,8 +30,8 @@ function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2) {
   }
 }
 
-export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 2) {
-  return useQuery(neighbourhoodQuery(workspaceId, focus, depth))
+export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string) {
+  return useQuery(neighbourhoodQuery(workspaceId, focus, depth, opportunityId))
 }
 
 /** Depth-1 neighbourhoods of expanded nodes, merged into the view by the page. */

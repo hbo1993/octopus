@@ -796,12 +796,30 @@ class GraphEdges(BaseModel):
     edges: list[NeighbourhoodEdge]
 
 
+type MedpiccTag = Literal[
+    "metrics",
+    "economic_buyer",
+    "decision_criteria",
+    "decision_process",
+    "paper_process",
+    "identify_pain",
+    "champion",
+    "competition",
+]
+
+
+class MedpiccAssignment(BaseModel):
+    tags: list[MedpiccTag]
+    version: int
+
+
 class Neighbourhood(BaseModel):
     focus_id: UUID
     nodes: list[NeighbourhoodNode]
     edges: list[NeighbourhoodEdge]
     truncated: bool
     total_nodes: int
+    medpicc: dict[UUID, MedpiccAssignment] = Field(default_factory=dict)
 
 
 class GraphPath(BaseModel):

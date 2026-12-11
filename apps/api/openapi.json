@@ -3091,6 +3091,63 @@
         "title": "MeOut",
         "type": "object"
       },
+      "MedpiccAssignment": {
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/MedpiccTag"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tags",
+          "version"
+        ],
+        "title": "MedpiccAssignment",
+        "type": "object"
+      },
+      "MedpiccTag": {
+        "enum": [
+          "metrics",
+          "economic_buyer",
+          "decision_criteria",
+          "decision_process",
+          "paper_process",
+          "identify_pain",
+          "champion",
+          "competition"
+        ],
+        "type": "string"
+      },
+      "MedpiccUpdate": {
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/MedpiccTag"
+            },
+            "maxItems": 8,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tags",
+          "expected_version"
+        ],
+        "title": "MedpiccUpdate",
+        "type": "object"
+      },
       "MemberOut": {
         "properties": {
           "added_at": {
@@ -3144,6 +3201,16 @@
             "format": "uuid",
             "title": "Focus Id",
             "type": "string"
+          },
+          "medpicc": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MedpiccAssignment"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Medpicc",
+            "type": "object"
           },
           "nodes": {
             "items": {
@@ -7616,6 +7683,23 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "opportunity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Opportunity Id"
+            }
           }
         ],
         "responses": {
@@ -9577,6 +9661,140 @@
           }
         },
         "summary": "Restore Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}/medpicc/{node_id}": {
+      "get": {
+        "operationId": "read_medpicc_api_v1_workspaces__workspace_id__opportunities__opportunity_id__medpicc__node_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "opportunity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Opportunity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedpiccAssignment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Medpicc",
+        "tags": [
+          "graph"
+        ]
+      },
+      "patch": {
+        "operationId": "set_medpicc_api_v1_workspaces__workspace_id__opportunities__opportunity_id__medpicc__node_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "opportunity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Opportunity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MedpiccUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedpiccAssignment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Medpicc",
         "tags": [
           "graph"
         ]

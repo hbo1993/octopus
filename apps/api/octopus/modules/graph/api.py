@@ -52,6 +52,12 @@ from octopus.modules.graph.groups import (
     update_group,
 )
 from octopus.modules.graph.history import claim_history
+from octopus.modules.graph.opportunities import (
+    MedpiccUpdate,
+    SetMedpiccTags,
+    get_medpicc_assignment,
+    handle_set_medpicc_tags,
+)
 from octopus.modules.graph.schemas import (
     AttachEvidenceIn,
     ClaimChangeOut,
@@ -71,6 +77,7 @@ from octopus.modules.graph.schemas import (
     EvidenceOut,
     GraphEdges,
     GraphPaths,
+    MedpiccAssignment,
     Neighbourhood,
     NodeImpact,
     NodeOut,
@@ -458,9 +465,25 @@ async def get_neighbourhood(
     depth: Annotated[int, Query(ge=1, le=2)] = 1,
     types: Annotated[str | None, Query(max_length=3200), NoControl] = None,
     limit: Annotated[int, Query(ge=1, le=300)] = 300,
+    opportunity_id: UUID | None = None,
 ) -> Neighbourhood:
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
-    return await queries.get_neighbourhood(ctx, focus, depth=depth, type_keys=keys, limit=limit)
+    return await queries.get_neighbourhood(
+        ctx, focus, depth=depth, type_keys=keys, limit=limit, opportunity_id=opportunity_id
+    )
+
+
+@router.get("/opportunities/{opportunity_id}/medpicc/{node_id}")
+async def read_medpicc(opportunity_id: UUID, node_id: UUID, ctx: Member) -> MedpiccAssignment:
+    return await get_medpicc_assignment(ctx, opportunity_id, node_id)
+
+
+@router.patch("/opportunities/{opportunity_id}/medpicc/{node_id}", dependencies=[CsrfProtected])
+async def set_medpicc(
+    opportunity_id: UUID, node_id: UUID, body: MedpiccUpdate, ctx: Member
+) -> MedpiccAssignment:
+    cmd = SetMedpiccTags(opportunity_id=opportunity_id, node_id=node_id, update=body)
+    return (await dispatch(ctx, cmd, handle_set_medpicc_tags)).value
 
 
 @router.get("/graph/paths")

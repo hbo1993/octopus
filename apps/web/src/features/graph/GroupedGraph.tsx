@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from "react"
 
+import { Badge } from "@/components/ui/badge"
 import type { GroupDefinition } from "@/features/groups/api"
+import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "@/features/opportunities/medpicc"
 import { iconUrl } from "@/graph/cytoscape/elements"
 import type { GraphElements, GraphOverlays } from "@/graph/types"
 import { cn } from "@/lib/utils"
@@ -8,13 +10,11 @@ import { cn } from "@/lib/utils"
 import type { NeighbourhoodNode } from "./api"
 import type { GraphView } from "./view"
 
-export type ColumnLayout = "group" | "type"
+export type ColumnLayout = "group" | "type" | "medpicc"
 const laneWidth = 248
 const laneGap = 88
-const rowHeight = 68
 const headerHeight = 48
 const inset = 12
-const cardHeight = 54
 
 type Point = { x: number; y: number }
 type Lane = {
@@ -28,11 +28,12 @@ function influence(node: NeighbourhoodNode | undefined) {
   return (node?.neighbour_count ?? 0) + (node?.cross_group_neighbour_count ?? 0)
 }
 
-export function GroupedGraph({ elements, view, layout, groups, selection, overlays, expandedView, fit, onNode, onEdge }: {
+export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, onNode, onEdge }: {
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
   groups?: GroupDefinition[]
+  medpicc?: Readonly<Record<string, MedpiccAssignment | undefined>>
   selection: string[]
   overlays?: GraphOverlays
   expandedView: string
@@ -41,6 +42,8 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
   onEdge: (id: string) => void
 }) {
   const arrow = useId()
+  const cardHeight = medpicc ? 88 : 54
+  const rowHeight = cardHeight + 14
   const frame = useRef<HTMLElement>(null)
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
@@ -63,20 +66,26 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
     const record = view.nodes.get(node.id)
     if (!record) continue
     const firstGroup = record.groups?.[0]
-    const key = layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
+    const firstTag = medpicc?.[node.id]?.tags[0]
+    const key = layout === "medpicc" ? firstTag ?? "" :
+      layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
     const definition = layout === "group" ? definitions.get(key) : undefined
     const lane = byGroup.get(key) ?? {
       key,
-      label: layout === "type" ? record.type.label : definition?.name ?? firstGroup ?? "Ungrouped",
+      label: layout === "medpicc" ? firstTag ? MEDPICC[firstTag] : "Untagged" :
+        layout === "type" ? record.type.label : definition?.name ?? firstGroup ?? "Ungrouped",
       orientation: definition?.orientation ?? "vertical",
       nodes: [],
     }
     lane.nodes.push(node)
     byGroup.set(key, lane)
   }
-  const lanes = [...byGroup.values()].sort((first, second) =>
-    first.key === "" ? 1 : second.key === "" ? -1 : first.label.localeCompare(second.label),
-  )
+  const lanes = [...byGroup.values()].sort((first, second) => {
+    if (first.key === "") return 1
+    if (second.key === "") return -1
+    if (layout === "medpicc") return MEDPICC_ORDER.indexOf(first.key as MedpiccTag) - MEDPICC_ORDER.indexOf(second.key as MedpiccTag)
+    return first.label.localeCompare(second.label)
+  })
   for (const lane of lanes) {
     lane.nodes.sort((a, b) => {
       const byInfluence = layout === "group" ? influence(view.nodes.get(b.id)) - influence(view.nodes.get(a.id)) : 0
@@ -122,7 +131,8 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
   const highlighted = new Set(overlays?.paths?.flat())
 
   return (
-    <section ref={frame} aria-label={layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
+    <section ref={frame} aria-label={layout === "medpicc" ? "Graph grouped by MEDPICC" :
+      layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
       tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
       <div className="relative m-auto shrink-0" style={{ width, height, zoom: scale }}>
         {panels.map((panel) => (
@@ -168,12 +178,13 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
           const point = points.get(node.id)!
           const record = view.nodes.get(node.id)
           const selected = selection.includes(node.id)
+          const tags = (medpicc?.[node.id]?.tags ?? []).map((tag) => MEDPICC[tag])
           const score = layout === "group" ? influence(record) : undefined
           const explanation = score === undefined ? undefined :
             `Influence score ${score}: ${record?.neighbour_count ?? 0} neighbours + ${record?.cross_group_neighbour_count ?? 0} from other groups`
           return (
             <button key={node.id} type="button" aria-pressed={selected} aria-description={explanation}
-              title={`${record?.display_name} · ${lane.label}${explanation ? ` · ${explanation}` : ""}`}
+              title={[record?.display_name, lane.label, ...tags, explanation].filter(Boolean).join(" · ")}
               className={cn("absolute flex items-center gap-2 rounded-lg border bg-card px-2 text-left shadow-xs hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
                 selected && "border-primary ring-1 ring-primary", overlays?.dimOthers && !highlighted.has(node.id) && !selected && "opacity-50")}
               style={{ left: point.x, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
@@ -184,6 +195,9 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{record?.display_name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{node.secondaryLabel ?? record?.type.label}</span>
+                {tags.length ? <span className="mt-1 flex max-h-9 flex-wrap gap-1 overflow-hidden">
+                  {tags.map((tag) => <Badge key={tag} variant="secondary" className="h-4 max-w-full px-1.5 text-[10px]">{tag}</Badge>)}
+                </span> : null}
               </span>
               {score !== undefined ? <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs tabular-nums text-muted-foreground" aria-hidden="true">
                 {score}
