@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Boxes, Columns3, Link2, Network, Shapes, Target, type LucideIcon } from "lucide-react"
+import { Boxes, Network, Target, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
@@ -21,7 +21,7 @@ import { TopBar, SkipLink } from "./TopBar"
 import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
-type WorkspaceNavPath = "/w/$workspaceId/entities" | "/w/$workspaceId/opportunities" | "/w/$workspaceId/graph" | "/w/$workspaceId/admin/node-types" | "/w/$workspaceId/admin/relationship-types" | "/w/$workspaceId/admin/groups"
+type WorkspaceNavPath = "/w/$workspaceId/entities" | "/w/$workspaceId/opportunities" | "/w/$workspaceId/graph"
 
 function NavItem({
   to,
@@ -77,7 +77,7 @@ export function PlainShell({ children }: { children: ReactNode }) {
 
 /**
  * Workspace shell: top bar with switcher + data flag, management links, route outlet.
- * Admin nav is hidden for non-admins; the server remains the authority.
+ * The account menu shows workspace tools based on the current role.
  */
 export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: string; children: ReactNode; graphSearch?: GraphSearch }) {
   const queryClient = useQueryClient()
@@ -111,7 +111,6 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
     )
   }
 
-  const isAdmin = workspace.data?.role === "admin"
   const switcher =
     workspace.data && workspaces.data ? (
       <WorkspaceSwitcher
@@ -124,34 +123,16 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
     )
 
   const nav = (
-    <nav aria-label="Workspace" className="flex shrink-0 items-center gap-3 overflow-x-auto border-b bg-sidebar px-3 py-1.5">
-      <div className="flex shrink-0 items-center gap-0.5">
-        <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network} search={graphSearch}>
-          Graph
-        </NavItem>
-        <NavItem to="/w/$workspaceId/entities" workspaceId={workspaceId} icon={Boxes}>
-          Entities
-        </NavItem>
-        <NavItem to="/w/$workspaceId/opportunities" workspaceId={workspaceId} icon={Target}>
-          Opportunities
-        </NavItem>
-      </div>
-      {isAdmin ? (
-        <div className="flex shrink-0 items-center gap-0.5 border-l pl-3" role="group" aria-labelledby="nav-admin">
-          <span id="nav-admin" className="px-2 eyebrow text-fg-faint">
-            Admin
-          </span>
-          <NavItem to="/w/$workspaceId/admin/node-types" workspaceId={workspaceId} icon={Shapes}>
-            Node types
-          </NavItem>
-          <NavItem to="/w/$workspaceId/admin/relationship-types" workspaceId={workspaceId} icon={Link2}>
-            Relationship types
-          </NavItem>
-          <NavItem to="/w/$workspaceId/admin/groups" workspaceId={workspaceId} icon={Columns3}>
-            Groups
-          </NavItem>
-        </div>
-      ) : null}
+    <nav aria-label="Workspace" className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b bg-sidebar px-3 py-1.5">
+      <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network} search={graphSearch}>
+        Graph
+      </NavItem>
+      <NavItem to="/w/$workspaceId/entities" workspaceId={workspaceId} icon={Boxes}>
+        Entities
+      </NavItem>
+      <NavItem to="/w/$workspaceId/opportunities" workspaceId={workspaceId} icon={Target}>
+        Opportunities
+      </NavItem>
     </nav>
   )
 

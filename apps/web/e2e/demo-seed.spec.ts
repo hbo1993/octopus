@@ -67,7 +67,8 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   const inspector = page.getByRole("complementary", { name: "Demo FDE A" })
   await expect(inspector).toBeVisible()
 
-  await page.getByRole("link", { name: "Relationship types", exact: true }).click()
+  await page.getByRole("button", { name: /^Account:/ }).click()
+  await page.getByRole("menuitem", { name: "Relationship types", exact: true }).click()
   await expect(grouped).toBeHidden()
   await page.getByRole("link", { name: "Graph", exact: true }).click()
   await expect(page).toHaveURL(graphUrl)

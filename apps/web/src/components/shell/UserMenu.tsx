@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ClipboardList, LogOut, Monitor, Moon, ScrollText, Sun, Users } from "lucide-react"
+import { ClipboardList, Columns3, Link2, LogOut, Monitor, Moon, ScrollText, Shapes, Sun, Users } from "lucide-react"
 import { toast } from "sonner"
 
 import { setCsrfToken } from "@/api/client"
@@ -23,6 +23,14 @@ import {
 import { logout } from "@/features/session/api"
 import { lastWorkspace } from "@/features/workspaces/api"
 import { clearGraphSession } from "@/graph/positions"
+
+const adminLinks = [
+  { label: "Node types", to: "/w/$workspaceId/admin/node-types", icon: Shapes },
+  { label: "Relationship types", to: "/w/$workspaceId/admin/relationship-types", icon: Link2 },
+  { label: "Groups", to: "/w/$workspaceId/admin/groups", icon: Columns3 },
+  { label: "Members", to: "/w/$workspaceId/admin/members", icon: Users },
+  { label: "Audit log", to: "/w/$workspaceId/admin/audit", icon: ScrollText },
+] as const
 
 function initials(me: Me) {
   const source = me.display_name || me.email
@@ -84,21 +92,22 @@ export function UserMenu({ me, workspace }: { me: Me; workspace?: Pick<Workspace
                   <ClipboardList aria-hidden /> Change sets
                 </Link>
               </DropdownMenuItem>
-              {workspace.role === "admin" ? (
-                <>
-                  <DropdownMenuItem asChild>
-                    <Link to="/w/$workspaceId/admin/members" params={{ workspaceId: workspace.id }}>
-                      <Users aria-hidden /> Members
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link to="/w/$workspaceId/admin/audit" params={{ workspaceId: workspace.id }}>
-                      <ScrollText aria-hidden /> Audit log
-                    </Link>
-                  </DropdownMenuItem>
-                </>
-              ) : null}
             </DropdownMenuGroup>
+            {workspace.role === "admin" ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Administration</DropdownMenuLabel>
+                <DropdownMenuGroup aria-label="Administration">
+                  {adminLinks.map(({ label, to, icon: Icon }) => (
+                    <DropdownMenuItem key={to} asChild>
+                      <Link to={to} params={{ workspaceId: workspace.id }}>
+                        <Icon aria-hidden /> {label}
+                      </Link>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </>
+            ) : null}
             <DropdownMenuSeparator />
           </>
         ) : null}

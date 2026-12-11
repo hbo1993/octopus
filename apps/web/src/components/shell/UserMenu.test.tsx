@@ -103,7 +103,7 @@ describe("UserMenu workspace links", () => {
     await renderWithProviders(<UserMenu me={me} workspace={workspace} />)
     await user.click(await screen.findByRole("button", { name: /account: alice/i }))
     expect(screen.getByRole("menuitem", { name: "Change sets" })).toHaveAttribute("href", `/w/${workspace.id}/change-sets`)
-    for (const name of ["Members", "Audit log"]) {
+    for (const name of ["Node types", "Relationship types", "Groups", "Members", "Audit log"]) {
       const link = screen.queryByRole("menuitem", { name })
       if (role === "admin") expect(link).toBeInTheDocument()
       else expect(link).not.toBeInTheDocument()
