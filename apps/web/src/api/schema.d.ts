@@ -372,6 +372,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Groups */
+        get: operations["get_groups_api_v1_workspaces__workspace_id__groups_get"];
+        put?: never;
+        /** Post Group */
+        post: operations["post_group_api_v1_workspaces__workspace_id__groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/members": {
         parameters: {
             query?: never;
@@ -2121,6 +2139,33 @@ export interface components {
              * @description True when the search was cut short (a well-connected entity was not searched through, or a bound was hit): a connection within max_length may exist that is not listed. An empty, truncated result means 'not found within the search limits', never 'not connected'.
              */
             truncated: boolean;
+        };
+        /** GroupDefinitionIn */
+        GroupDefinitionIn: {
+            /** Name */
+            name: string;
+            /**
+             * Orientation
+             * @default vertical
+             * @enum {string}
+             */
+            orientation: "vertical" | "horizontal";
+        };
+        /** GroupDefinitionOut */
+        GroupDefinitionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Orientation
+             * @default vertical
+             * @enum {string}
+             */
+            orientation: "vertical" | "horizontal";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4119,6 +4164,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphPaths"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_groups_api_v1_workspaces__workspace_id__groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDefinitionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_group_api_v1_workspaces__workspace_id__groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupDefinitionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDefinitionOut"];
                 };
             };
             /** @description Validation Error */

@@ -25,6 +25,7 @@ from octopus.modules.graph.commands import (
     handle_create_node,
     handle_create_relationship,
 )
+from octopus.modules.graph.groups import GroupDefinitionIn, insert_group
 from octopus.modules.graph.schemas import NodeOut
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.ontology.commands import (
@@ -53,6 +54,7 @@ class Ontology(TypedDict):
 
 class Engagement(TypedDict):
     focus: str
+    groups: list[dict[str, Any]]
     entities: list[dict[str, Any]]
     relationships: list[dict[str, Any]]
 
@@ -111,6 +113,10 @@ async def _seed_ontology(session: AsyncSession, ctx: WorkspaceContext, ontology:
 
 
 async def _seed_graph(session: AsyncSession, ctx: WorkspaceContext, data: Engagement) -> UUID:
+    if ctx.workspace_id is None:
+        raise NotFound()
+    for entry in data["groups"]:
+        await insert_group(session, ctx.workspace_id, GroupDefinitionIn.model_validate(entry))
     node_ids: dict[str, UUID] = {}
     for entry in data["entities"]:
         definition = {

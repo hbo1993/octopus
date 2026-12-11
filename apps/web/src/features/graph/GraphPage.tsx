@@ -1,11 +1,13 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { useGroups } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
 import { useNodeTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
@@ -39,6 +41,8 @@ import { collapsible, describeNode, incidentEdges, mergeView, toCanvasElements }
 import { parsePath, pathParam, type GraphSearch } from "./viewState"
 
 export type GraphDepth = 1 | 2
+
+const layoutLabels = { free: "Free layout", group: "By group", type: "By node type" } as const
 
 const graphRouteApi = getRouteApi("/w/$workspaceId/graph")
 
@@ -162,6 +166,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
 }) {
   const go = useGraphNavigate(workspaceId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
+  const groups = useGroups(workspaceId, columnLayout === "group")
   const base = useNeighbourhood(workspaceId, focus, depth)
   const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
   const paths = usePaths(workspaceId, path, asOf)
@@ -529,19 +534,26 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
         <Button size="sm" variant={path ? "default" : "outline"} className={toolbarButton} onClick={openPath} aria-keyshortcuts="P">
           <Route aria-hidden /> Path
         </Button>
-        <label className="flex items-center gap-1 text-xs font-medium">
-          <span className="sr-only">Graph layout</span>
-          <select className="h-8 rounded-md border bg-card px-2" value={columnLayout ?? "free"}
-            onChange={(event) => {
-              const value = event.target.value
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" size="sm" variant="outline" className={toolbarButton}
+              aria-label={`Graph layout: ${layoutLabels[columnLayout ?? "free"]}`}>
+              <LayoutGrid aria-hidden />
+              {layoutLabels[columnLayout ?? "free"]}
+              <ChevronDown aria-hidden className="size-3" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
               if (value !== "free") setLayout((previous) => ({ ...previous, strategy: "incremental" }))
               setColumnLayout(value === "group" || value === "type" ? value : undefined)
             }}>
-            <option value="free">Free layout</option>
-            <option value="group">By group</option>
-            <option value="type">By node type</option>
-          </select>
-        </label>
+              <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {!columnLayout ? <>
         <Button size="sm" variant="outline" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
           <Maximize2 aria-hidden /> Fit
@@ -640,8 +652,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, colum
         </aside>
 
         <div ref={canvasArea} className="relative flex min-w-0 flex-1 flex-col">
-          {columnLayout ? (
-            <GroupedGraph layout={columnLayout} view={view} elements={columnElements}
+          {columnLayout === "group" && groups.isPending ? <PageSkeleton /> :
+          columnLayout === "group" && groups.isError ? <ErrorState error={groups.error} onRetry={() => void groups.refetch()} /> :
+          columnLayout ? (
+            <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
               selection={selection} overlays={overlays}
               onNode={(id, extend) => {
                 select(extend ? selection.includes(id) ? selection.filter((selected) => selected !== id) : [...selection, id] : [id])

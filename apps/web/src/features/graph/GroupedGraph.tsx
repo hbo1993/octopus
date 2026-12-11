@@ -1,5 +1,6 @@
 import { useId } from "react"
 
+import type { GroupDefinition } from "@/features/groups/api"
 import { iconUrl } from "@/graph/cytoscape/elements"
 import type { GraphElements, GraphOverlays } from "@/graph/types"
 import { cn } from "@/lib/utils"
@@ -15,40 +16,71 @@ const inset = 12
 const cardHeight = 54
 
 type Point = { x: number; y: number }
-type Column = { key: string; label: string; nodes: GraphElements["nodes"] }
+type Lane = {
+  key: string
+  label: string
+  orientation: GroupDefinition["orientation"]
+  nodes: GraphElements["nodes"]
+}
 
-export function GroupedGraph({ elements, view, layout, selection, overlays, onNode, onEdge }: {
+export function GroupedGraph({ elements, view, layout, groups, selection, overlays, onNode, onEdge }: {
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
+  groups?: GroupDefinition[]
   selection: string[]
   overlays?: GraphOverlays
   onNode: (id: string, extend: boolean) => void
   onEdge: (id: string) => void
 }) {
   const arrow = useId()
-  const byColumn = new Map<string, Column>()
+  const byGroup = new Map<string, Lane>()
+  const definitions = new Map((groups ?? []).map((item) => [item.name.toLowerCase(), item]))
   for (const node of elements.nodes) {
     const record = view.nodes.get(node.id)
     if (!record) continue
-    const label = layout === "group" ? record.groups?.[0] ?? "Ungrouped" : record.type.label
-    const key = layout === "type" ? record.type.id : record.groups?.[0]?.toLocaleLowerCase() ?? ""
-    const column = byColumn.get(key) ?? { key, label, nodes: [] }
-    column.nodes.push(node)
-    byColumn.set(key, column)
+    const firstGroup = record.groups?.[0]
+    const key = layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
+    const definition = layout === "group" ? definitions.get(key) : undefined
+    const lane = byGroup.get(key) ?? {
+      key,
+      label: layout === "type" ? record.type.label : definition?.name ?? firstGroup ?? "Ungrouped",
+      orientation: definition?.orientation ?? "vertical",
+      nodes: [],
+    }
+    lane.nodes.push(node)
+    byGroup.set(key, lane)
   }
-  const columns = [...byColumn.entries()].sort(([a, first], [b, second]) =>
-    a === "" ? 1 : b === "" ? -1 : first.label.localeCompare(second.label),
-  ).map(([, column]) => column)
+  const lanes = [...byGroup.values()].sort((first, second) =>
+    first.key === "" ? 1 : second.key === "" ? -1 : first.label.localeCompare(second.label),
+  )
+  for (const lane of lanes) {
+    lane.nodes.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
+  }
+  const columns = lanes.filter((lane) => lane.orientation === "vertical")
+  const rows = lanes.filter((lane) => lane.orientation === "horizontal")
+  const horizontalStep = laneWidth + 34
+  const verticalHeight = columns.length ? headerHeight + Math.max(...columns.map((lane) => lane.nodes.length)) * rowHeight : 0
+  const rowWidth = (lane: Lane) => laneWidth + (lane.nodes.length - 1) * horizontalStep
+  const width = inset * 2 + Math.max(
+    laneWidth, columns.length * (laneWidth + laneGap) - laneGap, ...rows.map(rowWidth),
+  )
+  const rowSpace = headerHeight + rowHeight + 31
+  const height = inset * 2 + verticalHeight + rows.length * rowSpace
   const points = new Map<string, Point>()
-  const width = Math.max(1, columns.length) * (laneWidth + laneGap) - laneGap + inset * 2
-  const height = headerHeight + Math.max(1, ...columns.map((column) => column.nodes.length)) * rowHeight + inset
-  columns.forEach((column, index) => {
-    column.nodes.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
-    column.nodes.forEach((node, row) => points.set(node.id, {
-      x: inset + index * (laneWidth + laneGap),
-      y: headerHeight + row * rowHeight + cardHeight / 2,
+  const panels = columns.map((lane, index) => {
+    const left = inset + index * (laneWidth + laneGap)
+    lane.nodes.forEach((node, row) => points.set(node.id, {
+      x: left + inset, y: headerHeight + row * rowHeight + cardHeight / 2,
     }))
+    return { lane, left, top: inset, width: laneWidth, height: verticalHeight - inset }
+  })
+  rows.forEach((lane, index) => {
+    const top = inset + verticalHeight + index * rowSpace
+    lane.nodes.forEach((node, column) => points.set(node.id, {
+      x: inset * 2 + column * horizontalStep, y: top + 36 + cardHeight / 2,
+    }))
+    panels.push({ lane, left: inset, top, width: rowWidth(lane), height: 36 + rowHeight })
   })
   const highlighted = new Set(overlays?.paths?.flat())
 
@@ -56,10 +88,11 @@ export function GroupedGraph({ elements, view, layout, selection, overlays, onNo
     <section aria-label={layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
       tabIndex={0} data-grouped-graph className="min-h-0 flex-1 overflow-auto bg-background">
       <div className="relative" style={{ width, height }}>
-        {columns.map((column, index) => (
-          <div key={column.key} className="absolute top-3 bottom-3 rounded-xl border bg-muted/60 px-3 pt-2"
-            style={{ left: inset + index * (laneWidth + laneGap), width: laneWidth }}>
-            <span className="block truncate text-xs font-semibold tracking-wide uppercase" title={column.label}>{column.label}</span>
+        {panels.map((panel) => (
+          <div key={panel.lane.key} className="absolute rounded-xl border bg-muted/60 px-3 pt-2"
+            style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}>
+            <span className="block truncate text-xs font-semibold tracking-wide uppercase"
+              title={panel.lane.label}>{panel.lane.label}</span>
           </div>
         ))}
         <svg width={width} height={height} className="pointer-events-none absolute inset-0 overflow-visible text-muted-foreground" aria-hidden>
@@ -73,11 +106,14 @@ export function GroupedGraph({ elements, view, layout, selection, overlays, onNo
             const to = points.get(edge.target)
             if (!from || !to) return null
             const right = from.x <= to.x
-            const x1 = right ? from.x + laneWidth - inset : from.x + inset
-            const x2 = from.x === to.x ? x1 : right ? to.x + inset : to.x + laneWidth - inset
+            const x1 = right ? from.x + laneWidth - 2 * inset : from.x
+            const x2 = from.x === to.x ? x1 : right ? to.x : to.x + laneWidth - 2 * inset
             const bend = right ? 54 : -54
             const loop = edge.source === edge.target
-            const curve = loop
+            const sameRow = from.y === to.y && Math.abs(from.x - to.x) > horizontalStep
+            const curve = sameRow
+              ? `M ${x1} ${from.y} C ${x1 + bend} ${from.y + 66}, ${x2 - bend} ${to.y + 66}, ${x2} ${to.y}`
+              : loop
               ? `M ${x1} ${from.y - 10} C ${x1 + 56} ${from.y - 42}, ${x1 + 56} ${from.y + 42}, ${x2} ${to.y + 10}`
               : `M ${x1} ${from.y} C ${x1 + bend} ${from.y}, ${x2 + (from.x === to.x ? bend : -bend)} ${to.y}, ${x2} ${to.y}`
             const active = highlighted.has(edge.id) || selection.includes(edge.id)
@@ -91,15 +127,15 @@ export function GroupedGraph({ elements, view, layout, selection, overlays, onNo
             )
           })}
         </svg>
-        {columns.flatMap((column) => column.nodes.map((node) => {
+        {lanes.flatMap((lane) => lane.nodes.map((node) => {
           const point = points.get(node.id)!
           const record = view.nodes.get(node.id)
           const selected = selection.includes(node.id)
           return (
-            <button key={node.id} type="button" aria-pressed={selected} title={`${record?.display_name} · ${column.label}`}
+            <button key={node.id} type="button" aria-pressed={selected} title={`${record?.display_name} · ${lane.label}`}
               className={cn("absolute flex items-center gap-2 rounded-lg border bg-card px-2 text-left shadow-xs hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
                 selected && "border-primary ring-1 ring-primary", overlays?.dimOthers && !highlighted.has(node.id) && !selected && "opacity-50")}
-              style={{ left: point.x + inset, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
+              style={{ left: point.x, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
               onClick={(event) => onNode(node.id, event.shiftKey)}>
               <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={{ backgroundColor: node.color ?? "var(--ink)" }}>
                 {node.iconKey ? <img src={iconUrl(node.iconKey, node.color)} alt="" className="size-5" /> : null}

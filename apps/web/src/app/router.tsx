@@ -1,3 +1,4 @@
+import { GroupsPage } from "@/features/groups/GroupsPage"
 import type { QueryClient } from "@tanstack/react-query"
 import {
   createRootRouteWithContext,
@@ -192,6 +193,15 @@ const nodeTypesRoute = createRoute({
   },
 })
 
+const groupsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "groups",
+  component: function GroupsRouteComponent() {
+    const { workspaceId } = groupsRoute.useParams()
+    return <GroupsPage key={workspaceId} workspaceId={workspaceId} />
+  },
+})
+
 const relationshipTypesRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "relationship-types",
@@ -228,7 +238,7 @@ export const routeTree = rootRoute.addChildren([
     graphRoute,
     aiRoute,
     changeSetsRoute,
-    adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, relationshipTypesRoute, auditRoute]),
+    adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, groupsRoute, relationshipTypesRoute, auditRoute]),
   ]),
 ])
 

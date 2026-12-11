@@ -126,6 +126,7 @@ function setup({
       return jsonResponse({ edges })
     }
     if (path.endsWith("/relationship-types")) return jsonResponse([peers])
+    if (path.endsWith("/groups")) return jsonResponse([{ id: "partner", name: "Delivery Partner A", orientation: "horizontal" }])
     if (path.endsWith("/node-types")) return jsonResponse([PERSON_T, PROJECT_T])
     if (path.endsWith("/nodes") && request.method === "GET") return jsonResponse({ items: [], next_cursor: null })
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
@@ -234,18 +235,21 @@ describe("GraphPage", () => {
     ) } })
     await mount(PM)
     await canvasWidget()
-    const layout = screen.getByRole("combobox", { name: "Graph layout" })
-    await userEvent.selectOptions(layout, "group")
-    const grouped = screen.getByRole("region", { name: "Graph grouped by membership" })
+    const chooseLayout = async (label: string) => {
+      await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
+      await userEvent.click(await screen.findByRole("menuitemradio", { name: label }))
+    }
+    await chooseLayout("By group")
+    const grouped = await screen.findByRole("region", { name: "Graph grouped by membership" })
     expect(within(grouped).getByText("Delivery Partner A")).toBeInTheDocument()
     expect(within(grouped).getByText("Ungrouped")).toBeInTheDocument()
     expect(within(grouped).queryByText("Training")).not.toBeInTheDocument()
     await userEvent.click(within(grouped).getByRole("button", { name: /demo fde a/i }))
     expect(screen.getByRole("complementary", { name: "Demo FDE A" })).toBeInTheDocument()
 
-    await userEvent.selectOptions(layout, "type")
+    await chooseLayout("By node type")
     expect(screen.getByRole("region", { name: "Graph grouped by node type" })).toBeInTheDocument()
-    await userEvent.selectOptions(layout, "free")
+    await chooseLayout("Free layout")
     expect(await canvasWidget()).toBeInTheDocument()
   })
 

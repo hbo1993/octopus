@@ -42,6 +42,13 @@ from octopus.modules.graph.commands import (
     handle_update_relationship,
 )
 from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence, list_evidence
+from octopus.modules.graph.groups import (
+    CreateGroup,
+    GroupDefinitionIn,
+    GroupDefinitionOut,
+    create_group,
+    list_groups,
+)
 from octopus.modules.graph.history import claim_history
 from octopus.modules.graph.schemas import (
     AttachEvidenceIn,
@@ -151,6 +158,19 @@ async def get_possible_duplicates(
 @router.get("/nodes/{node_id}")
 async def get_node(node_id: UUID, ctx: Member) -> NodeOut:
     return await queries.get_node(ctx, node_id)
+
+
+@router.get("/groups")
+async def get_groups(ctx: Member) -> list[GroupDefinitionOut]:
+    return await list_groups(ctx)
+
+
+@router.post("/groups", status_code=201, dependencies=[CsrfProtected])
+async def post_group(body: GroupDefinitionIn, ctx: Member) -> GroupDefinitionOut:
+    out: GroupDefinitionOut = (
+        await dispatch(ctx, CreateGroup(definition=body), create_group)
+    ).value
+    return out
 
 
 @router.post("/nodes", status_code=201, dependencies=[CsrfProtected])

@@ -33,6 +33,7 @@ import { ClaimHistorySection } from "@/features/claims/HistoryList"
 import { EvidenceList } from "@/features/claims/EvidenceList"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useDisclosure } from "@/features/claims/useDisclosure"
+import { GroupPicker } from "@/features/groups/GroupPicker"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
@@ -104,7 +105,7 @@ function EntityView({
   const [edits, setEdits] = useState<Record<string, Draft>>({})
   const [nameEdit, setNameEdit] = useState<string | null>(null)
   /** null = not edited; the list replaces the stored aliases when it differs. */
-  const [groupEdit, setGroupEdit] = useState<string | null>(null)
+  const [groupEdit, setGroupEdit] = useState<string[] | null>(null)
   const groups = node.groups ?? []
   const [aliasEdit, setAliasEdit] = useState<string[] | null>(null)
   /** Edited validity of temporal properties, by key; compared with the stored validity on save. */
@@ -180,10 +181,7 @@ function EntityView({
     const body: NodeUpdate = { mode }
     if (trimmedName !== node.display_name) body.display_name = trimmedName
     if (aliasEdit !== null && !sameList(aliasEdit, node.aliases)) body.aliases = aliasEdit
-    if (groupEdit !== null) {
-      const labels = groupEdit.split("\n").map((label) => label.trim()).filter(Boolean)
-      if (!sameList(labels, groups)) body.groups = labels
-    }
+    if (groupEdit !== null && !sameList(groupEdit, groups)) body.groups = groupEdit
     if (markInternal && node.distribution === "standard") body.distribution = "internal_only"
     if (changed.length) {
       const properties: Record<string, PropertyInput | null> = {}
@@ -383,12 +381,7 @@ function EntityView({
             errors={server.aliases}
           />
 
-          <label className="grid gap-1.5 text-sm font-medium">
-            Groups
-            <textarea className="min-h-16 rounded-md border bg-background p-2 font-normal" rows={3}
-              value={groupEdit ?? groups.join("\n")} onChange={(event) => setGroupEdit(event.target.value)} />
-            <span className="text-xs font-normal text-muted-foreground">Enter one group per line. The first group determines the graph column.</span>
-          </label>
+          <GroupPicker workspaceId={workspaceId} value={groupEdit ?? groups} onChange={setGroupEdit} />
 
           <InternalOnlyField internal={node.distribution === "internal_only"} checked={markInternal} onChange={setMarkInternal} />
 

@@ -282,6 +282,10 @@ async def test_graph_role_matrix_api_cells(
             },
             headers=actor.headers,
         )
+    elif command == "graph.create_group":
+        r = await client.post(
+            f"{root}/groups", json={"name": "Fixture Group"}, headers=actor.headers
+        )
     elif command == "graph.create_node":
         r = await client.post(
             f"{root}/nodes",

@@ -110,6 +110,7 @@ function setup(role: Workspace["role"], handler?: (request: Request) => Response
     if (custom) return custom
     const path = new URL(request.url).pathname
     if (path.endsWith("/evidence") && request.method === "GET") return jsonResponse({ items: [], truncated: false })
+    if (path.endsWith("/groups")) return jsonResponse([])
     if (path.endsWith("/node-types")) return jsonResponse([nodeType])
     if (path.endsWith("/relationships")) return jsonResponse([])
     if (path.endsWith("/members")) return jsonResponse(MEMBERS)

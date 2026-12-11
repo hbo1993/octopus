@@ -163,6 +163,11 @@ async def test_node_groups_are_ordered_versioned_and_returned_on_the_graph(
 ) -> None:
     node = (await env.create(stake["key"], "Grouped Synthetic")).json()
     assert node["groups"] == []
+    for name in ("Delivery Partner A", "Demo Client"):
+        created = await env.admin_post("/groups", {"name": name})
+        assert created.status_code == 201, created.text
+    invalid = await env.patch(node["id"], {"groups": ["Unknown group"]}, node["version"])
+    assert invalid.status_code == 422
     response = await env.patch(
         node["id"],
         {"groups": [" Delivery Partner A ", "delivery partner a", "Demo Client"]},

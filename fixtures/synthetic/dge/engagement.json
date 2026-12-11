@@ -1,7 +1,13 @@
 {
   "focus": "education",
+  "groups": [
+    {"name": "Demo Client", "orientation": "vertical"},
+    {"name": "Delivery Partner A", "orientation": "vertical"},
+    {"name": "Delivery Partner B", "orientation": "vertical"},
+    {"name": "Demo Initiatives", "orientation": "horizontal"}
+  ],
   "entities": [
-    {"key": "education", "node_type_key": "project", "display_name": "Education Ontology", "groups": ["Demo Client"],
+    {"key": "education", "node_type_key": "project", "display_name": "Education Ontology", "groups": ["Demo Initiatives"],
       "properties": {"budget_available_until": {"state": "value", "value": {"date": "2027-06-30", "precision": "day"}}}},
     {"key": "operations", "node_type_key": "project", "display_name": "Service Operations"},
     {"key": "pm", "node_type_key": "person", "display_name": "Demo PM", "groups": ["Demo Client"], "aliases": ["Programme Lead"]},

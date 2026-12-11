@@ -80,6 +80,7 @@ from octopus.modules.graph.classification import (
     max_distribution,
 )
 from octopus.modules.graph.evidence import evidence_counts, node_evidence
+from octopus.modules.graph.groups import resolve_groups
 from octopus.modules.graph.history import change_kind, validity_json
 from octopus.modules.graph.queries import (
     context_uses,
@@ -482,7 +483,7 @@ async def handle_create_node(
             "CAST(:groups AS text[]))"
         ),
         {
-            "groups": cmd.groups,
+            "groups": await resolve_groups(session, ws, cmd.groups),
             "ws": ws,
             "id": node_id,
             "nt": nt["id"],
@@ -951,7 +952,7 @@ async def handle_update_node(
     draft = saved or not compiled.is_complete(active)
     redrafted = draft != node["is_draft"]
     intent = saved != node["saved_as_draft"]
-    groups = node["groups"] if cmd.groups is None else cmd.groups
+    groups = node["groups"] if cmd.groups is None else await resolve_groups(session, ws, cmd.groups)
     groups_changed = groups != node["groups"]
     if not (
         changed
