@@ -183,7 +183,7 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{record?.display_name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{record?.type.label}</span>
+                <span className="block truncate text-xs text-muted-foreground">{node.secondaryLabel ?? record?.type.label}</span>
               </span>
               {score !== undefined ? <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs tabular-nums text-muted-foreground" aria-hidden="true">
                 {score}

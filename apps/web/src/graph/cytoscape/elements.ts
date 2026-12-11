@@ -25,13 +25,17 @@ let segmenter: Intl.Segmenter | undefined
  * marks, is wrapped in a first-strong isolate so its direction never reorders the marks or the "…".
  * Short names without marks keep their plain label.
  */
+function compactLabel(label: string, isolate = false): string {
+  segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  const graphemes = [...segmenter.segment(label)].map((s) => s.segment)
+  const truncated = graphemes.length > MAX_LABEL_GRAPHEMES
+  if (!truncated && !isolate) return label
+  return `${FSI}${truncated ? `${graphemes.slice(0, MAX_LABEL_GRAPHEMES).join("").trimEnd()}…` : label}${PDI}`
+}
+
 export function nodeLabel(n: CanvasNode): string {
   const marks = [...(n.badges ?? []).slice(0, MAX_BADGES), ...(n.claim ? [CLAIM_TEXT[n.claim]] : [])]
-  segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" })
-  const graphemes = [...segmenter.segment(n.label)].map((s) => s.segment)
-  const truncated = graphemes.length > MAX_LABEL_GRAPHEMES
-  if (!truncated && !marks.length) return n.label
-  const name = `${FSI}${truncated ? `${graphemes.slice(0, MAX_LABEL_GRAPHEMES).join("").trimEnd()}…` : n.label}${PDI}`
+  const name = compactLabel(n.label, marks.length > 0)
   return marks.length ? `${marks.join(" ")} ${name}` : name
 }
 
@@ -47,7 +51,7 @@ export function iconUrl(key: string, color: string | null): string {
 export function nodeData(n: CanvasNode): Record<string, unknown> {
   return {
     id: n.id,
-    label: nodeLabel(n),
+    label: n.secondaryLabel ? `${nodeLabel(n)}\n${compactLabel(n.secondaryLabel)}` : nodeLabel(n),
     typeKey: n.typeKey,
     draft: n.isDraft,
     ...(n.color ? { color: n.color } : {}),

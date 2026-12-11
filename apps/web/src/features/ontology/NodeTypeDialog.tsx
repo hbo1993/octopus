@@ -89,6 +89,7 @@ function NodeTypeForm({
   const [customKey, setCustomKey] = useState<string | null>(null)
   const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? false)
   const [association, setAssociation] = useState(nodeType?.is_association ?? false)
+  const [secondaryProperty, setSecondaryProperty] = useState(nodeType?.secondary_display_property_id ?? "")
   const [errors, setErrors] = useState<{ label?: string; key?: string; distribution?: string; reason?: string }>({})
   const ids = {
     label: useId(),
@@ -97,6 +98,8 @@ function NodeTypeForm({
     keyHint: useId(),
     keyError: useId(),
     description: useId(),
+    secondary: useId(),
+    secondaryHint: useId(),
     icon: useId(),
     iconNotice: useId(),
     iconError: useId(),
@@ -154,6 +157,8 @@ function NodeTypeForm({
       if (distribution !== nodeType.distribution_default) body.distribution_default = distribution
       if (contextCapable !== nodeType.is_context_capable) body.is_context_capable = contextCapable
       if (association !== nodeType.is_association) body.is_association = association
+      if (secondaryProperty !== (nodeType.secondary_display_property_id ?? ""))
+        body.secondary_display_property_id = secondaryProperty || null
       if (downgrade) body.reason = reason.trim()
       update.mutate({ nodeType, body }, { onSuccess: done })
     } else {
@@ -247,6 +252,24 @@ function NodeTypeForm({
           onChange={(e) => setDescription(e.target.value)}
         />
       </div>
+
+      {nodeType ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={ids.secondary}>Secondary graph label</Label>
+          <select id={ids.secondary} value={secondaryProperty}
+            onChange={(event) => setSecondaryProperty(event.target.value)}
+            aria-describedby={ids.secondaryHint}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-ring">
+            <option value="">Node type (default)</option>
+            {nodeType.properties.map((property) => (
+              <option key={property.id} value={property.id}>{property.label}</option>
+            ))}
+          </select>
+          <p id={ids.secondaryHint} className="text-xs text-muted-foreground">
+            Show one attribute below the name. Nodes without a value show their type.
+          </p>
+        </div>
+      ) : null}
 
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Color</legend>

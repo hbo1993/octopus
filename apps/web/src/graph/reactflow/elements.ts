@@ -18,6 +18,7 @@ export type OverlayState = "highlight" | "path" | "dim" | null
 
 export interface OntologyNodeData extends Record<string, unknown> {
   label: string
+  secondaryLabel?: string
   typeKey: string
   color: string | null
   shape: CanvasNodeShape
@@ -91,6 +92,7 @@ export function toFlowNode(n: CanvasNode, s: NodeState, draggable: boolean): Ont
     draggable,
     data: {
       label: n.label,
+      ...(n.secondaryLabel ? { secondaryLabel: n.secondaryLabel } : {}),
       typeKey: n.typeKey,
       color: n.color,
       shape: n.shape ?? "ellipse",

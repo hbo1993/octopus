@@ -66,6 +66,7 @@ function OntologyNodeView({ id, data }: NodeProps<OntologyNodeType>) {
           </span>
         ) : null}
         <span className="on-name">{data.label}</span>
+        {data.secondaryLabel ? <span className="on-secondary" dir="auto">{data.secondaryLabel}</span> : null}
       </div>
       {/* Centred handles: edges run centre to centre; the target handle accepts drops anywhere near the node. */}
       <Handle id={SOURCE_HANDLE} type="source" position={Position.Top} isConnectable={false} className="on-handle-centre" />

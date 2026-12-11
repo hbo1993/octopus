@@ -148,6 +148,52 @@ async def test_type_filter(env: Env) -> None:
     assert [e["type_key"] for e in body["edges"]] == ["works"]
 
 
+async def test_graph_secondary_display_property_is_scoped_and_optional(env: Env) -> None:
+    type_path = f"/node-types/{env.person['id']}"
+    prop = await env.post(
+        f"{type_path}/properties", {"label": "Function", "datatype": "short_text"}
+    )
+    assert prop.status_code == 201, prop.text
+    assert prop.json()["key"] == "function"
+    created = await env.post(
+        "/nodes",
+        {
+            "node_type_key": "person",
+            "display_name": "Demo Engineer",
+            "properties": {"function": {"state": "value", "value": "Delivery Lead"}},
+        },
+    )
+    assert created.status_code == 201, created.text
+    entity = created.json()["id"]
+    without_value = await env.node("Demo Analyst")
+    rt = await env.rel_type("Knows")
+    await env.link(rt["key"], entity, without_value)
+
+    types = await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)
+    version = next(row["version"] for row in types.json() if row["id"] == env.person["id"])
+
+    async def set_secondary(prop_id: str | None, version: int):
+        return await env.client.patch(
+            f"{env.root}{type_path}",
+            headers={**env.admin.headers, "If-Match": f'"{version}"'},
+            json={"secondary_display_property_id": prop_id},
+        )
+
+    invalid = await set_secondary(str(uuid.uuid4()), version)
+    assert invalid.status_code == 422
+    configured = await set_secondary(prop.json()["id"], version)
+    assert configured.status_code == 200, configured.text
+    graph = (await env.nb(entity)).json()
+    titles = {node["id"]: node["secondary_display"] for node in graph["nodes"]}
+    assert titles == {
+        entity: {"property_id": prop.json()["id"], "value": "Delivery Lead"},
+        without_value: None,
+    }
+    cleared = await set_secondary(None, configured.json()["version"])
+    assert cleared.status_code == 200, cleared.text
+    assert all(node["secondary_display"] is None for node in (await env.nb(entity)).json()["nodes"])
+
+
 async def test_neighbour_counts_are_distinct_and_independent_of_graph_filters(env: Env) -> None:
     for group in ("Delivery", "Training", "Client"):
         response = await env.post("/groups", {"name": group})

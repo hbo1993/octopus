@@ -83,7 +83,7 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await expect(panel).toBeHidden()
   await toggle.click()
   await expect(panel).toBeVisible()
-  await expect(page.getByRole("textbox", { name: "Your question" })).toBeInViewport()
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeInViewport()
   await page.getByRole("button", { name: "Close Octopus AI" }).click()
   await expect(toggle).toBeFocused()
   await expect(graph).toBeVisible()
@@ -123,4 +123,18 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await page.getByRole("button", { name: "Expand", exact: true }).click()
   await expect(page.getByText(/Expanded Demo FDE B\./)).toBeAttached()
   await expect.poll(fits).toBe(true)
+
+  const workspace = new URL(graphUrl).pathname.split("/")[2]
+  await page.goto(`/w/${workspace}/admin/node-types`)
+  await page.getByRole("button", { name: "Edit Person", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Edit Person" })
+  await dialog.getByLabel("Secondary graph label").selectOption({ label: "Role" })
+  await dialog.getByRole("button", { name: "Save changes" }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.goto(graphUrl)
+  await page.getByRole("button", { name: /^Graph layout:/ }).click()
+  await page.getByRole("menuitemradio", { name: "By node type" }).click()
+  await expect(columns.getByRole("button", { name: "Demo PM Project Manager", exact: true })).toBeVisible()
+  await expect(columns.getByRole("button", { name: "Demo FDE A Person", exact: true })).toBeVisible()
 })

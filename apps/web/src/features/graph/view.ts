@@ -1,3 +1,5 @@
+import type { PropertyDef } from "@/api/types"
+import { propertyText } from "@/features/entities/propertyText"
 import type { GraphElements } from "@/graph/GraphCanvas"
 import { isKnownIcon } from "@/lib/iconLabels"
 
@@ -95,6 +97,7 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
 
 export interface CanvasOptions {
   relationshipColor?: (typeKey: string) => string
+  secondaryProperties?: ReadonlyMap<string, PropertyDef>
   /** Draw associations with a server collapse reference as one edge (default true). */
   collapseAssociations?: boolean
   /** The view's focus node: never collapsed, so the focus always stays a visible node. */
@@ -135,9 +138,13 @@ export function toCanvasElements(
     nodes: [...view.nodes.values()].map((n) => {
       const icon = iconByTypeId.get(n.type.id)
       const c = collapsed.get(n.id)
+      const secondary = n.secondary_display
+      const property = secondary && options.secondaryProperties?.get(secondary.property_id)
+      const secondaryLabel = property && secondary ? propertyText(property, secondary.value).replace(/\s+/g, " ").trim() : ""
       return {
         id: n.id,
         label: n.display_name,
+        secondaryLabel: secondaryLabel || n.type.label,
         typeKey: n.type.key,
         color: n.type.color ?? null,
         isDraft: n.is_draft,

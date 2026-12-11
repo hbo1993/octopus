@@ -748,10 +748,16 @@ class CollapseRef(BaseModel):
     edge_ids: list[UUID]
 
 
+class GraphSecondaryValue(BaseModel):
+    property_id: UUID
+    value: Any
+
+
 class NeighbourhoodNode(BaseModel):
     id: UUID
     groups: list[str] = Field(default_factory=list)
     display_name: str
+    secondary_display: GraphSecondaryValue | None = None
     type: StyledTypeRef
     is_draft: bool
     depth: int

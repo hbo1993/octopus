@@ -213,15 +213,20 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const endSummaries = useNodesById(workspaceId, unnamedEnds, { enabled: unnamedEnds.length > 0 })
   const endNames = useMemo(() => new Map((endSummaries.data ?? []).map((n) => [n.id, n.display_name])), [endSummaries.data])
   const iconByTypeId = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
+  const secondaryProperties = useMemo(() => new Map((nodeTypes.data ?? []).flatMap((type) => {
+    const property = type.secondary_display_property_id &&
+      type.properties.find((prop) => prop.id === type.secondary_display_property_id)
+    return property ? [[property.id, property] as const] : []
+  })), [nodeTypes.data])
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
   const [collapseAssociations, setCollapseAssociations] = useState(!citation)
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus, relationshipColor }),
-    [view, iconByTypeId, collapseAssociations, focus, relationshipColor],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus, relationshipColor, secondaryProperties }),
+    [view, iconByTypeId, collapseAssociations, focus, relationshipColor, secondaryProperties],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
-  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor }) : elements,
-    [columnLayout, view, iconByTypeId, elements, relationshipColor])
+  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties }) : elements,
+    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties])
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))

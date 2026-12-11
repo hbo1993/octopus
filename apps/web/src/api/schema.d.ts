@@ -2220,6 +2220,16 @@ export interface components {
              */
             truncated: boolean;
         };
+        /** GraphSecondaryValue */
+        GraphSecondaryValue: {
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Value */
+            value: unknown;
+        };
         /** GroupDefinitionIn */
         GroupDefinitionIn: {
             /** Name */
@@ -2416,6 +2426,7 @@ export interface components {
              * @default 0
              */
             neighbour_count: number;
+            secondary_display?: components["schemas"]["GraphSecondaryValue"] | null;
             type: components["schemas"]["StyledTypeRef"];
         };
         /** NodeDraft */
@@ -2715,6 +2726,8 @@ export interface components {
             participants: components["schemas"]["ParticipantDefOut"][];
             /** Properties */
             properties: components["schemas"]["PropertyDefOut"][];
+            /** Secondary Display Property Id */
+            secondary_display_property_id?: string | null;
             /** Version */
             version: number;
         };
@@ -3371,6 +3384,8 @@ export interface components {
             label?: string | null;
             /** Reason */
             reason?: string | null;
+            /** Secondary Display Property Id */
+            secondary_display_property_id?: string | null;
         };
         /**
          * UpdateParticipantDefIn

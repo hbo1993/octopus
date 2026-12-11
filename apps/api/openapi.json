@@ -2846,6 +2846,24 @@
         "title": "GraphPaths",
         "type": "object"
       },
+      "GraphSecondaryValue": {
+        "properties": {
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "property_id",
+          "value"
+        ],
+        "title": "GraphSecondaryValue",
+        "type": "object"
+      },
       "GroupDefinitionIn": {
         "properties": {
           "name": {
@@ -3251,6 +3269,16 @@
             "description": "Distinct neighbours across the workspace's active graph.",
             "title": "Neighbour Count",
             "type": "integer"
+          },
+          "secondary_display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphSecondaryValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "type": {
             "$ref": "#/components/schemas/StyledTypeRef"
@@ -3938,6 +3966,18 @@
             },
             "title": "Properties",
             "type": "array"
+          },
+          "secondary_display_property_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Display Property Id"
           },
           "version": {
             "title": "Version",
@@ -5733,6 +5773,18 @@
               }
             ],
             "title": "Reason"
+          },
+          "secondary_display_property_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Display Property Id"
           }
         },
         "title": "UpdateNodeTypeIn",

@@ -15,6 +15,7 @@ export type CanvasClaimMark = "pending" | "disputed" | "internal"
 export interface CanvasNode {
   id: string
   label: string
+  secondaryLabel?: string
   typeKey: string
   /** Node type colour from the ontology; null falls back to the Unit8 accent. */
   color: string | null

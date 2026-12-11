@@ -35,6 +35,7 @@ from octopus.modules.graph.schemas import (
     GraphEdges,
     GraphPath,
     GraphPaths,
+    GraphSecondaryValue,
     Neighbourhood,
     NeighbourhoodEdge,
     NeighbourhoodNode,
@@ -990,7 +991,8 @@ async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUI
                 f"""
                 WITH info AS MATERIALIZED (
                     SELECT n.id, n.display_name, n.is_draft, n.groups, nt.id AS t_id,
-                        nt.key AS t_key, nt.label AS t_label, nt.color AS t_color
+                        nt.key AS t_key, nt.label AS t_label, nt.color AS t_color,
+                        nt.secondary_display_property_id
                     FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id
                         AND nt.id = n.node_type_id
                     WHERE n.workspace_id = :ws AND n.id = ANY(CAST(:ids AS uuid[]))
@@ -1028,8 +1030,27 @@ async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUI
                 )
                 SELECT n.*,
                     coalesce(c.neighbour_count, 0) AS neighbour_count,
-                    coalesce(c.cross_group_neighbour_count, 0) AS cross_group_neighbour_count
+                    coalesce(c.cross_group_neighbour_count, 0) AS cross_group_neighbour_count,
+                    subtitle.value AS secondary_display_value
                 FROM info n LEFT JOIN counts c ON c.n = n.id
+                LEFT JOIN LATERAL (
+                    SELECT CASE
+                        WHEN pd.datatype = 'user_ref' THEN (
+                            SELECT to_jsonb(u.display_name)
+                            FROM membership m JOIN user_account u ON u.id = m.user_id
+                            WHERE m.workspace_id = :ws AND m.user_id::text = (pv.value #>> '{{}}')
+                        )
+                        WHEN jsonb_typeof(pv.value) = 'string'
+                            THEN to_jsonb(left(pv.value #>> '{{}}', 512))
+                        ELSE pv.value
+                    END AS value
+                    FROM property_value pv JOIN property_def pd
+                        ON pd.workspace_id = pv.workspace_id AND pd.id = pv.property_def_id
+                    WHERE pv.workspace_id = :ws AND pv.node_id = n.id AND pv.lifecycle = 'active'
+                        AND pv.property_def_id = n.secondary_display_property_id
+                        AND pv.value_state = 'value'
+                    LIMIT 1
+                ) subtitle ON n.secondary_display_property_id IS NOT NULL
                 """  # noqa: S608 - only the fixed, workspace-scoped traversal SQL is interpolated
             ),
             {"ws": ws, "ids": list(ids)},
@@ -1050,6 +1071,13 @@ def _neighbourhood_node(
     return NeighbourhoodNode(
         id=i["id"],
         display_name=i["display_name"],
+        secondary_display=(
+            GraphSecondaryValue(
+                property_id=i["secondary_display_property_id"], value=i["secondary_display_value"]
+            )
+            if i["secondary_display_value"] is not None
+            else None
+        ),
         groups=i["groups"],
         type=StyledTypeRef(id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]),
         is_draft=i["is_draft"],
