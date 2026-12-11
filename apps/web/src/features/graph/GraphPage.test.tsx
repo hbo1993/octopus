@@ -339,6 +339,44 @@ describe("GraphPage", () => {
     expect(window.localStorage.getItem(`octopus.graph.positions:${WS}:${PM}`)).toBeNull()
   })
 
+  it("undoes the last view actions without intercepting undo in search", async () => {
+    const user = userEvent.setup()
+    setup()
+    await mount(PM)
+    const graph = await canvasWidget()
+    const undo = screen.getByRole("button", { name: /^Undo$/ })
+    const visible = () => canvas.props!.elements.nodes.map(({ id }) => id)
+    expect(undo).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: /^Isolate$/ }))
+    expect(visible()).toEqual([PM])
+
+    const search = screen.getByRole("searchbox", { name: "Search entities" })
+    expect(fireEvent.keyDown(search, { key: "z", metaKey: true })).toBe(true)
+    expect(visible()).toEqual([PM])
+
+    await user.click(screen.getByRole("button", { name: "Show all nodes" }))
+    expect(visible()).toEqual([PM, PROJECT, FDE])
+    expect(fireEvent.keyDown(graph, { key: "z", metaKey: true })).toBe(false)
+    expect(visible()).toEqual([PM])
+    await user.click(undo)
+    expect(visible()).toEqual([PM, PROJECT, FDE])
+    expect(undo).toBeDisabled()
+  })
+
+  it("records manual moves and leaves automatic placement out of undo", async () => {
+    setup()
+    await mount(PM)
+    const graph = await canvasWidget()
+    const undo = screen.getByRole("button", { name: /^Undo$/ })
+    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 5, y: 6 } }))
+    expect(undo).toBeDisabled()
+    act(() => canvas.props!.on.nodesMoved?.({ [PM]: { x: 50, y: 60, pinned: true } }))
+    expect(canvas.props!.positions[PM]).toEqual({ x: 50, y: 60, pinned: true })
+    expect(fireEvent.keyDown(graph, { key: "z", ctrlKey: true })).toBe(false)
+    expect(canvas.props!.positions[PM]).toEqual({ x: 5, y: 6 })
+    expect(undo).toBeDisabled()
+  })
+
   it("restores session positions without re-running layout", async () => {
     window.sessionStorage.setItem(`octopus.graph.positions:${WS}:${PM}`, JSON.stringify({ [PM]: { x: 5, y: 6 } }))
     setup()

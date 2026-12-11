@@ -187,7 +187,7 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
     await page.getByRole("button", { name: "Isolate", exact: true }).click()
     await expect(cards.getByRole("button")).toHaveCount(1)
     await expect(delivery).toBeVisible()
-    await page.getByRole("button", { name: "Show all nodes" }).click()
+    await page.getByRole("button", { name: "Undo", exact: true }).click()
     await expect(cards.getByRole("button")).toHaveCount(originalCount)
 
     await delivery.click()
@@ -201,6 +201,8 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
     await manager.click({ button: "right" })
     await menu.getByRole("menuitem", { name: "Expand" }).click()
     await expect.poll(() => cards.getByRole("button").count()).toBeGreaterThan(2)
+    await cards.press("Meta+z")
+    await expect(cards.getByRole("button")).toHaveCount(2)
     await delivery.click({ button: "right" })
     await menu.getByRole("menuitem", { name: "Hide" }).click()
     await expect(delivery).toHaveCount(0)
@@ -236,7 +238,19 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
     await menu.getByRole("menuitem", { name: "Hide" }).click()
     await expect.poll(async () => (await snapshot())?.nodeIds).not.toContain(focusId)
     await expect.poll(async () => (await snapshot())?.nodeIds).not.toContain(otherId)
-    await page.getByRole("button", { name: "Show all nodes" }).click()
+    await graph.press("Control+z")
     await expect.poll(async () => (await snapshot())?.nodeIds).toEqual(expect.arrayContaining([focusId, otherId]))
+
+    const position = () => page.evaluate((id) => window.__octopusCanvas?.nodePositions()[id], focusId)
+    const previousPosition = (await position())!
+    const dragStart = (await pointFor(focusId))!
+    await page.mouse.move(dragStart.x, dragStart.y)
+    await page.mouse.down()
+    await page.mouse.move(dragStart.x + 45, dragStart.y + 20, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(async () => (await position())?.x).not.toBeCloseTo(previousPosition.x, 0)
+    await page.getByRole("button", { name: "Undo", exact: true }).click()
+    await expect.poll(async () => (await position())?.x).toBeCloseTo(previousPosition.x, 0)
+    await expect.poll(async () => (await position())?.y).toBeCloseTo(previousPosition.y, 0)
   })
 })

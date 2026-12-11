@@ -360,7 +360,9 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
                 const p = model.get(n.id) ?? n.position
                 delta[n.id] = { x: round(p.x), y: round(p.y), pinned: true }
               }
-              latest.current.on.positionsChanged(delta)
+              const { on } = latest.current
+              const commitMove = on.nodesMoved ?? on.positionsChanged
+              commitMove(delta)
             }}
             onSelectionStart={() => {
               box.current = new Set()

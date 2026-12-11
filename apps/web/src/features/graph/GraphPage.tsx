@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route, Scan } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route, Scan, Undo2 } from "lucide-react"
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
@@ -49,6 +49,23 @@ const relationshipPalette = [
 ]
 
 const layoutLabels = { free: "Free layout", group: "By group", type: "By node type", medpicc: "By MEDPICC" } as const
+
+type Isolation = { ids: string[]; expanded: string[] }
+type GraphUndoEntry = { label: string } & (
+  | { kind: "positions"; positions: Positions }
+  | {
+    kind: "view"
+    expanded: string[]
+    isolated: Isolation | null
+    hidden: ReadonlySet<string>
+    filters: GraphFilters
+    columnLayout?: ColumnLayout
+    collapseAssociations: boolean
+    selection: string[]
+    activeNodeId: string
+    activeEdgeId: string | null
+  }
+)
 
 /** Every view change navigates with the route's search object (viewState.ts), like a later AI action would. */
 function useGraphNavigate(workspaceId: string, opportunityId?: string) {
@@ -210,7 +227,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const paths = usePaths(workspaceId, path, asOf)
 
   const [expanded, setExpanded] = useState<string[]>([])
-  const [isolated, setIsolated] = useState<{ ids: string[]; expanded: string[] } | null>(null)
+  const [isolated, setIsolated] = useState<Isolation | null>(null)
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const [visibilityRevision, setVisibilityRevision] = useState(0)
   const [nodeMenu, setNodeMenu] = useState<{ ids: string[]; x: number; y: number } | null>(null)
@@ -274,6 +291,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
+  const [undoHistory, setUndoHistory] = useState<GraphUndoEntry[]>([])
+  const [canvasRevision, setCanvasRevision] = useState(0)
   const [layout, setLayout] = useState<GraphLayout>(() =>
     Object.keys(positions).length > 0
       ? { strategy: "incremental", seed: seedFromString(focus) }
@@ -357,7 +376,19 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     setMessage(`${visible.nodes.size} entities, ${visible.edges.size} relationships in view.`)
   }
 
+  const remember = (entry: GraphUndoEntry) => {
+    setUndoHistory((previous) => [...previous.slice(-49), entry])
+  }
+
+  const rememberView = (label: string) => {
+    remember({
+      kind: "view", label, expanded, isolated, hidden, filters, columnLayout, collapseAssociations,
+      selection, activeNodeId, activeEdgeId,
+    })
+  }
+
   const applyFilters = (next: GraphFilters) => {
+    rememberView("graph filters")
     setFilters(next)
     syncVisibleSelection(filterView(fullView, next, visibility))
   }
@@ -368,6 +399,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   }
 
   const restrictNodes = (ids: string[], action: "isolate" | "hide") => {
+    rememberView(action === "isolate" ? "node isolation" : "hiding nodes")
     if (action === "isolate") {
       setIsolated({ ids, expanded: [] })
       syncVisibleSelection(filterView(fullView, filters, { hidden, allowed: new Set(ids) }))
@@ -380,6 +412,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   }
 
   const showAllNodes = () => {
+    rememberView("showing all nodes")
     const next = new Set<string>()
     setIsolated(null)
     setHidden(next)
@@ -401,6 +434,52 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   useEffect(() => {
     if (canvasRefocus) returnToCanvas()
   }, [canvasRefocus])
+
+  const undoGraphChange = () => {
+    const previous = undoHistory.at(-1)
+    if (!previous) return
+    setUndoHistory((history) => history.slice(0, -1))
+    if (previous.kind === "positions") {
+      setPositions(previous.positions)
+      setLayout((current) => ({ ...current, strategy: "incremental" }))
+      // Rebuild the canvas from the restored coordinates rather than starting another layout.
+      setCanvasRevision((revision) => revision + 1)
+    } else {
+      setExpanded(previous.expanded)
+      setIsolated(previous.isolated)
+      setHidden(previous.hidden)
+      setFilters(previous.filters)
+      if (columnLayout !== previous.columnLayout) setColumnLayout(previous.columnLayout)
+      setCollapseAssociations(previous.collapseAssociations)
+      setSelection(previous.selection)
+      setActiveNodeId(previous.activeNodeId)
+      setActiveEdgeId(previous.activeEdgeId)
+      setInspecting(null)
+      onSelectForAi(previous.activeNodeId)
+    }
+    setNodeMenu(null)
+    setCanvasRefocus((revision) => revision + 1)
+    fitVisibilityChange()
+    setMessage(`Undid ${previous.label}.`)
+  }
+
+  const handleUndoShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (!undoHistory.length || event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
+        !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return
+    const target = event.target
+    if (target instanceof HTMLElement && (
+      target.isContentEditable || target.closest("input, textarea, select, [role='textbox']")
+    )) return
+    event.preventDefault()
+    undoGraphChange()
+  })
+
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => handleUndoShortcut(event)
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [active])
 
   const closeInspector = () => {
     setInspecting(null)
@@ -454,6 +533,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
       setMessage(ids.length === 1 ? `${nodeName(ids[0])}: neighbours already shown` : "Selected neighbours already shown")
       return
     }
+    rememberView("expanding nodes")
     if (isolated) setIsolated({ ...isolated, expanded: [...isolated.expanded, ...pending] })
     setExpandTargets(pending)
     setMessage("")
@@ -472,6 +552,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
       setMessage(`${nodeName(id)} has no expansion to collapse`)
       return
     }
+    rememberView("collapsing nodes")
     setCollapsedName(nodeName(id))
     setMessage("")
     setLiveSource("collapse")
@@ -643,6 +724,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
         <h2 className="mr-1 min-w-0 truncate text-sm font-semibold" title={focusName}>{focusName}</h2>
+        <Button size="sm" variant="outline" className={toolbarButton} disabled={!undoHistory.length}
+          onClick={undoGraphChange} aria-keyshortcuts="Meta+Z Control+Z" title="Undo (⌘Z / Ctrl+Z)">
+          <Undo2 aria-hidden /> Undo
+        </Button>
         <div role="group" aria-label="Depth" className="flex rounded-full border p-0.5">
           {([1, 2] as const).map((d) => (
             <button
@@ -685,9 +770,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
-              if (value !== "free") setLayout((previous) => ({ ...previous, strategy: "incremental" }))
+              const next = value === "group" || value === "type" || value === "medpicc" ? value : undefined
+              if (next === columnLayout) return
+              rememberView("changing the layout")
+              if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
               setFitGrouped(true)
-              setColumnLayout(value === "group" || value === "type" || value === "medpicc" ? value : undefined)
+              setColumnLayout(next)
             }}>
               <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
@@ -708,7 +796,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           size="sm"
           variant="outline"
           className={toolbarButton}
-          onClick={() => setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1, seed: l.seed }))}
+          onClick={() => {
+            if (view.nodes.size && Object.keys(positions).length) remember({ kind: "positions", label: "re-layout", positions })
+            setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1, seed: l.seed }))
+          }}
         >
           <LayoutGrid aria-hidden /> Re-layout
         </Button>
@@ -719,7 +810,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             variant={collapseAssociations ? "default" : "outline"}
             className={toolbarButton}
             aria-pressed={collapseAssociations}
-            onClick={() => setCollapseAssociations((on) => !on)}
+            onClick={() => {
+              rememberView("changing association display")
+              setCollapseAssociations((on) => !on)
+            }}
           >
             <Hexagon aria-hidden /> Collapse associations
           </Button>
@@ -754,7 +848,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
                 Couldn't expand {nodeName(f.id)}: {graphErrorCopy(f.error)}
               </span>
             ))}
-            <Button size="sm" variant="outline" onClick={() => setExpanded((prev) => prev.filter((id) => !failed.some((f) => f.id === id)))}>
+            <Button size="sm" variant="outline" onClick={() => {
+              rememberView("clearing failed expansions")
+              const keep = (id: string) => !failed.some((entry) => entry.id === id)
+              setExpanded((previous) => previous.filter(keep))
+              if (isolated) setIsolated({ ...isolated, expanded: isolated.expanded.filter(keep) })
+            }}>
               Dismiss
             </Button>
           </AlertDescription>
@@ -795,6 +894,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
               onNodeMenu={openNodeMenu}
               onEdge={(id) => select([id])} />
           ) : <GraphCanvas
+            key={canvasRevision}
             ref={canvas}
             label={`Graph of ${focusName}. Arrow keys move between entities; press Enter for details.`}
             className="bg-background"
@@ -811,6 +911,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
               activate: (id) => openInspector(view.nodes.has(id) ? "node" : "relationship", id),
               connectRequest: () => {},
               positionsChanged: (delta) => setPositions((prev) => ({ ...prev, ...delta })),
+              nodesMoved: (delta) => {
+                if (!Object.entries(delta).some(([id, current]) => {
+                  const previous = positions[id]
+                  return !previous || previous.x !== current.x || previous.y !== current.y || previous.pinned !== current.pinned
+                })) return
+                remember({ kind: "positions", label: "moving nodes", positions })
+                setPositions((previous) => ({ ...previous, ...delta }))
+              },
               expandRequest: expand,
               keyCommand: onKeyCommand,
               // Tab into the canvas: say where the user is (one live region, so nothing is announced twice).

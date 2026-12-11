@@ -72,6 +72,8 @@ export interface GraphCanvasCallbacks {
   activate(id: string): void
   connectRequest(sourceId: string, targetId: string): void
   positionsChanged(delta: Record<string, StoredPosition>): void
+  /** Positions committed by a deliberate drag, separate from automatic placement. */
+  nodesMoved?(delta: Record<string, StoredPosition>): void
   expandRequest(id: string): void
   nodeMenu?(id: string, client: { x: number; y: number }): void
   keyCommand(command: KeyCommand): void

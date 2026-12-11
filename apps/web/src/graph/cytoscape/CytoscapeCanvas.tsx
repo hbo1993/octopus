@@ -127,7 +127,9 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       const node = event.target as NodeSingular
       if (!latest.current.interaction.dragPin) return
       node.addClass("pinned")
-      latest.current.on.positionsChanged({ [node.id()]: { ...roundPos(node.position()), pinned: true } })
+      const { on } = latest.current
+      const commitMove = on.nodesMoved ?? on.positionsChanged
+      commitMove({ [node.id()]: { ...roundPos(node.position()), pinned: true } })
     })
     // Lasso (⇧-drag box): Cytoscape emits `boxend`, then `box` on each enclosed element, synchronously.
     // Element selection stays off (autounselectify), so collect ids and report them once.
