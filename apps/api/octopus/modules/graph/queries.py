@@ -983,15 +983,54 @@ async def _resolve_type_keys(
 
 
 async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUID, Any]:
-    """Display fields (name, draft flag, styled type) per node ID."""
+    """Display fields and distinct active neighbours, excluding map navigation links."""
     rows = (
         await s.execute(
             text(
-                "SELECT n.id, n.display_name, n.is_draft, n.groups, nt.id AS t_id, "
-                "nt.key AS t_key, nt.label AS t_label, nt.color AS t_color "
-                "FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id "
-                "AND nt.id = n.node_type_id "
-                "WHERE n.workspace_id = :ws AND n.id = ANY(:ids)"
+                f"""
+                WITH info AS MATERIALIZED (
+                    SELECT n.id, n.display_name, n.is_draft, n.groups, nt.id AS t_id,
+                        nt.key AS t_key, nt.label AS t_label, nt.color AS t_color
+                    FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id
+                        AND nt.id = n.node_type_id
+                    WHERE n.workspace_id = :ws AND n.id = ANY(CAST(:ids AS uuid[]))
+                ), incident AS (
+                    SELECT r.source_id AS n, r.target_id AS o, r.relationship_type_id AS t
+                    FROM relationship r WHERE r.workspace_id = :ws AND {_SHOWN}
+                        AND r.source_id = ANY(CAST(:ids AS uuid[]))
+                    UNION ALL
+                    SELECT r.target_id, r.source_id, r.relationship_type_id
+                    FROM relationship r WHERE r.workspace_id = :ws AND {_SHOWN}
+                        AND r.target_id = ANY(CAST(:ids AS uuid[]))
+                ), connections AS MATERIALIZED (
+                    SELECT DISTINCT e.n, e.o FROM incident e
+                    WHERE e.o <> e.n AND e.t IS DISTINCT FROM (
+                        SELECT id FROM relationship_type WHERE workspace_id = :ws
+                            AND key = 'present_on_map'
+                    )
+                ), neighbours AS MATERIALIZED (
+                    SELECT id, groups FROM node WHERE workspace_id = :ws AND lifecycle = 'active'
+                        AND id = ANY(ARRAY(SELECT DISTINCT o FROM connections))
+                ), counts AS (
+                    SELECT e.n, count(*) AS neighbour_count,
+                        count(*) FILTER (
+                            WHERE cardinality(n.groups) > 0 AND cardinality(o.groups) > 0
+                            AND NOT EXISTS (
+                                SELECT 1 FROM unnest(n.groups) AS own(name)
+                                JOIN unnest(o.groups) AS other(name)
+                                    ON lower(own.name) = lower(other.name)
+                            )
+                        ) AS cross_group_neighbour_count
+                    FROM connections e
+                    JOIN info n ON n.id = e.n
+                    JOIN neighbours o ON o.id = e.o
+                    GROUP BY e.n
+                )
+                SELECT n.*,
+                    coalesce(c.neighbour_count, 0) AS neighbour_count,
+                    coalesce(c.cross_group_neighbour_count, 0) AS cross_group_neighbour_count
+                FROM info n LEFT JOIN counts c ON c.n = n.id
+                """  # noqa: S608 - only the fixed, workspace-scoped traversal SQL is interpolated
             ),
             {"ws": ws, "ids": list(ids)},
         )
@@ -1016,6 +1055,8 @@ def _neighbourhood_node(
         is_draft=i["is_draft"],
         depth=depth,
         expandable=outside > 0 or (hub_counts and degree > HUB_LIMIT),
+        neighbour_count=i["neighbour_count"],
+        cross_group_neighbour_count=i["cross_group_neighbour_count"],
         collapse=collapse,
     )
 

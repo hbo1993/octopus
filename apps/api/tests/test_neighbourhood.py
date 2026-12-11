@@ -27,8 +27,11 @@ class Env:
             h["If-Match"] = f'"{version}"'
         return await self.client.post(f"{self.root}{path}", json=body, headers=h)
 
-    async def node(self, name: str) -> str:
-        r = await self.post("/nodes", {"node_type_key": self.person["key"], "display_name": name})
+    async def node(self, name: str, *groups: str) -> str:
+        r = await self.post(
+            "/nodes",
+            {"node_type_key": self.person["key"], "display_name": name, "groups": list(groups)},
+        )
         assert r.status_code == 201, r.text
         return r.json()["id"]
 
@@ -145,11 +148,42 @@ async def test_type_filter(env: Env) -> None:
     assert [e["type_key"] for e in body["edges"]] == ["works"]
 
 
+async def test_neighbour_counts_are_distinct_and_independent_of_graph_filters(env: Env) -> None:
+    for group in ("Delivery", "Training", "Client"):
+        response = await env.post("/groups", {"name": group})
+        assert response.status_code == 201
+    knows = await env.rel_type("Knows")
+    works = await env.rel_type("Works")
+    navigation = await env.rel_type("Present on map")
+    focus = await env.node("Focus", "Delivery", "Training")
+    shared = await env.node("Shared", "Training")
+    external = await env.node("External", "Client")
+    ungrouped = await env.node("Ungrouped")
+    map_entry = await env.node("Map entry", "Client")
+
+    await env.link(knows["key"], focus, shared)
+    await env.link(works["key"], shared, focus)  # Same neighbour, different type and direction.
+    await env.link(works["key"], external, focus)
+    await env.link(works["key"], focus, ungrouped)
+    await env.link(navigation["key"], map_entry, focus)
+
+    response = await env.nb(focus, types=knows["key"], limit=2)
+    assert response.status_code == 200, response.text
+    nodes = {node["id"]: node for node in response.json()["nodes"]}
+    assert set(nodes) == {focus, shared}
+    assert nodes[focus]["neighbour_count"] == 3
+    assert nodes[focus]["cross_group_neighbour_count"] == 1
+    assert nodes[shared]["neighbour_count"] == 1
+    assert nodes[shared]["cross_group_neighbour_count"] == 0
+
+
 async def test_neighbourhood_caps_and_hub_guard(env: Env) -> None:
     rt = await env.rel_type("Knows")
     focus = await env.node("Focus")
     await env.bulk(rt["id"], focus, 350, "N")
-    body = (await env.nb(focus)).json()
+    response = await env.nb(focus)
+    assert response.status_code == 200, response.text
+    body = response.json()
     assert len(body["nodes"]) == 300 and body["truncated"] is True
     assert body["total_nodes"] == 351
     assert body["nodes"][0]["id"] == focus

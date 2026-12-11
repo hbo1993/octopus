@@ -3089,6 +3089,12 @@
             ],
             "description": "Set on an association node with exactly one shown (active, not ended) participant in each display slot; null otherwise (it shows as a node). The canvas collapses it only when both endpoints are in view."
           },
+          "cross_group_neighbour_count": {
+            "default": 0,
+            "description": "Neighbours with group membership and no group shared with this node.",
+            "title": "Cross Group Neighbour Count",
+            "type": "integer"
+          },
           "depth": {
             "title": "Depth",
             "type": "integer"
@@ -3116,6 +3122,12 @@
           "is_draft": {
             "title": "Is Draft",
             "type": "boolean"
+          },
+          "neighbour_count": {
+            "default": 0,
+            "description": "Distinct neighbours across the workspace's active graph.",
+            "title": "Neighbour Count",
+            "type": "integer"
           },
           "type": {
             "$ref": "#/components/schemas/StyledTypeRef"

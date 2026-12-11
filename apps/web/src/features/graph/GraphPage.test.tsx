@@ -42,7 +42,10 @@ const STRANGER = "99999999-9999-4999-8999-999999999999"
 const PERSON_T = { id: "66666666-6666-4666-8666-666666666661", key: "person", label: "Person", color: "#2a9d8f" }
 const PROJECT_T = { id: "66666666-6666-4666-8666-666666666662", key: "project", label: "Project", color: null }
 
-const node = (id: string, name: string, type: NeighbourhoodNode["type"] = PERSON_T, depth = 1): NeighbourhoodNode => ({ id, display_name: name, type, is_draft: false, depth, expandable: true })
+const node = (id: string, name: string, type: NeighbourhoodNode["type"] = PERSON_T, depth = 1): NeighbourhoodNode => ({
+  id, display_name: name, type, is_draft: false, depth, expandable: true,
+  neighbour_count: 0, cross_group_neighbour_count: 0,
+})
 
 const focusHood: Neighbourhood = {
   focus_id: PM,
@@ -232,9 +235,11 @@ describe("GraphPage", () => {
   })
 
   it("stacks entities by group or type and opens details from the grouped graph", async () => {
-    setup({ hood: { ...focusHood, nodes: focusHood.nodes.map((node) =>
-      node.id === FDE ? { ...node, groups: ["Delivery Partner A", "Training"] } : node,
-    ) } })
+    setup({ hood: { ...focusHood, nodes: focusHood.nodes.map((node) => {
+      if (node.id === FDE) return { ...node, groups: ["Delivery Partner A", "Training"], neighbour_count: 1 }
+      if (node.id === PM) return { ...node, groups: ["Delivery Partner A"], neighbour_count: 2, cross_group_neighbour_count: 1 }
+      return node
+    }) } })
     await mount(PM)
     await canvasWidget()
     const chooseLayout = async (label: string) => {
@@ -246,6 +251,10 @@ describe("GraphPage", () => {
     expect(within(grouped).getByText("Delivery Partner A")).toBeInTheDocument()
     expect(within(grouped).getByText("Ungrouped")).toBeInTheDocument()
     expect(within(grouped).queryByText("Training")).not.toBeInTheDocument()
+    const pm = within(grouped).getByRole("button", { name: /demo pm/i })
+    const fde = within(grouped).getByRole("button", { name: /demo fde a/i })
+    expect(pm.compareDocumentPosition(fde) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(pm).toHaveAccessibleDescription(/influence score 3/i)
     await userEvent.click(within(grouped).getByRole("button", { name: /demo fde a/i }))
     expect(screen.getByRole("complementary", { name: "Demo FDE A" })).toBeInTheDocument()
 

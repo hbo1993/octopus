@@ -7,7 +7,11 @@ const INITIATIVE = "61616161-6161-4161-8161-616161616161"
 const PERSON = "62626262-6262-4262-8262-626262626262"
 
 function n(id: string, typeId: string, key: string): NeighbourhoodNode {
-  return { id, display_name: `Synthetic ${key}`, depth: 0, expandable: false, is_draft: false, type: { id: typeId, key, label: key, color: null } }
+  return {
+    id, display_name: `Synthetic ${key}`, depth: 0, expandable: false, is_draft: false,
+    neighbour_count: 0, cross_group_neighbour_count: 0,
+    type: { id: typeId, key, label: key, color: null },
+  }
 }
 
 describe("toCanvasElements", () => {

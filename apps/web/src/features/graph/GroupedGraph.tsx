@@ -5,6 +5,7 @@ import { iconUrl } from "@/graph/cytoscape/elements"
 import type { GraphElements, GraphOverlays } from "@/graph/types"
 import { cn } from "@/lib/utils"
 
+import type { NeighbourhoodNode } from "./api"
 import type { GraphView } from "./view"
 
 export type ColumnLayout = "group" | "type"
@@ -21,6 +22,10 @@ type Lane = {
   label: string
   orientation: GroupDefinition["orientation"]
   nodes: GraphElements["nodes"]
+}
+
+function influence(node: NeighbourhoodNode | undefined) {
+  return (node?.neighbour_count ?? 0) + (node?.cross_group_neighbour_count ?? 0)
 }
 
 export function GroupedGraph({ elements, view, layout, groups, selection, overlays, expandedView, fit, onNode, onEdge }: {
@@ -73,7 +78,10 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
     first.key === "" ? 1 : second.key === "" ? -1 : first.label.localeCompare(second.label),
   )
   for (const lane of lanes) {
-    lane.nodes.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
+    lane.nodes.sort((a, b) => {
+      const byInfluence = layout === "group" ? influence(view.nodes.get(b.id)) - influence(view.nodes.get(a.id)) : 0
+      return byInfluence || a.label.localeCompare(b.label) || a.id.localeCompare(b.id)
+    })
   }
   const columns = lanes.filter((lane) => lane.orientation === "vertical")
   const rows = lanes.filter((lane) => lane.orientation === "horizontal")
@@ -160,8 +168,12 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
           const point = points.get(node.id)!
           const record = view.nodes.get(node.id)
           const selected = selection.includes(node.id)
+          const score = layout === "group" ? influence(record) : undefined
+          const explanation = score === undefined ? undefined :
+            `Influence score ${score}: ${record?.neighbour_count ?? 0} neighbours + ${record?.cross_group_neighbour_count ?? 0} from other groups`
           return (
-            <button key={node.id} type="button" aria-pressed={selected} title={`${record?.display_name} · ${lane.label}`}
+            <button key={node.id} type="button" aria-pressed={selected} aria-description={explanation}
+              title={`${record?.display_name} · ${lane.label}${explanation ? ` · ${explanation}` : ""}`}
               className={cn("absolute flex items-center gap-2 rounded-lg border bg-card px-2 text-left shadow-xs hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
                 selected && "border-primary ring-1 ring-primary", overlays?.dimOthers && !highlighted.has(node.id) && !selected && "opacity-50")}
               style={{ left: point.x, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
@@ -169,10 +181,13 @@ export function GroupedGraph({ elements, view, layout, groups, selection, overla
               <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={{ backgroundColor: node.color ?? "var(--ink)" }}>
                 {node.iconKey ? <img src={iconUrl(node.iconKey, node.color)} alt="" className="size-5" /> : null}
               </span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{record?.display_name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{record?.type.label}</span>
               </span>
+              {score !== undefined ? <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs tabular-nums text-muted-foreground" aria-hidden="true">
+                {score}
+              </span> : null}
             </button>
           )
         }))}

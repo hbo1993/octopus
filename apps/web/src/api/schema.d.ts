@@ -2326,6 +2326,12 @@ export interface components {
         NeighbourhoodNode: {
             /** @description Set on an association node with exactly one shown (active, not ended) participant in each display slot; null otherwise (it shows as a node). The canvas collapses it only when both endpoints are in view. */
             collapse?: components["schemas"]["CollapseRef"] | null;
+            /**
+             * Cross Group Neighbour Count
+             * @description Neighbours with group membership and no group shared with this node.
+             * @default 0
+             */
+            cross_group_neighbour_count: number;
             /** Depth */
             depth: number;
             /** Display Name */
@@ -2341,6 +2347,12 @@ export interface components {
             id: string;
             /** Is Draft */
             is_draft: boolean;
+            /**
+             * Neighbour Count
+             * @description Distinct neighbours across the workspace's active graph.
+             * @default 0
+             */
+            neighbour_count: number;
             type: components["schemas"]["StyledTypeRef"];
         };
         /** NodeDraft */

@@ -756,6 +756,13 @@ class NeighbourhoodNode(BaseModel):
     is_draft: bool
     depth: int
     expandable: bool
+    neighbour_count: int = Field(
+        default=0, description="Distinct neighbours across the workspace's active graph."
+    )
+    cross_group_neighbour_count: int = Field(
+        default=0,
+        description="Neighbours with group membership and no group shared with this node.",
+    )
     collapse: CollapseRef | None = Field(
         default=None,
         description=(
