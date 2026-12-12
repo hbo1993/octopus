@@ -205,6 +205,10 @@ CLAIM_IN_DOC = "Claim dimensions; omitted = `fact` / `unverified`."
 
 
 class CreateNodeIn(_In):
+    starts_on: date | None = Field(
+        default=None,
+        description="Optional graph timeline start. Defaults to the creation timestamp.",
+    )
     groups: GroupLabels = Field(default_factory=list)
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
@@ -483,6 +487,7 @@ class PropertyValueOut(BaseModel):
 class _NodeFields(BaseModel):
     """Fields shared by list summaries and full nodes (``properties`` differs between them)."""
 
+    starts_on: date | None = None
     id: UUID
     groups: list[str] = Field(default_factory=list)
     type: TypeRef

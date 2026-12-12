@@ -347,11 +347,13 @@ def _stage_replay(ctx: WorkspaceContext, cmd: Stage, row: RowMapping) -> Command
 
 
 def _item_fingerprint(item: ChangeItem) -> str:
-    return _hash(
-        item.model_dump(
-            mode="json", exclude={"source_span", "supporting_spans", "rationale", "suggestion"}
-        )
+    data = item.model_dump(
+        mode="json", exclude={"source_span", "supporting_spans", "rationale", "suggestion"}
     )
+    if isinstance(item, AddNode) and item.node.starts_on is None:
+        # Preserve evidence fingerprints stamped before the optional start date was added.
+        data["node"].pop("starts_on", None)
+    return _hash(data)
 
 
 def _provenance(item: ChangeItem) -> tuple[object, ...]:

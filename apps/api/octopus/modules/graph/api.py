@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -67,6 +67,12 @@ from octopus.modules.graph.opportunity_details import (
     get_opportunity,
     handle_create_opportunity,
     handle_update_opportunity,
+)
+from octopus.modules.graph.replay import (
+    ReplaySnapshot,
+    ReplayTimeline,
+    get_replay_snapshot,
+    get_replay_timeline,
 )
 from octopus.modules.graph.schemas import (
     AttachEvidenceIn,
@@ -207,6 +213,7 @@ async def patch_group(
 async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
     cmd = CreateNode(
         node_type_key=body.node_type_key,
+        starts_on=body.starts_on,
         display_name=body.display_name,
         participants=body.participants,
         properties=body.properties,
@@ -555,3 +562,13 @@ async def get_graph_edges(
             errors=[{"loc": ["query", "ids"], "code": "invalid_format"}]
         ) from None
     return await queries.get_graph_edges(ctx, node_ids)
+
+
+@router.get("/graph/replay/timeline")
+async def replay_timeline(ctx: Member, before: datetime | None = None) -> ReplayTimeline:
+    return await get_replay_timeline(ctx, before)
+
+
+@router.get("/graph/replay/snapshot")
+async def replay_snapshot(at: datetime, ctx: Member) -> ReplaySnapshot:
+    return await get_replay_snapshot(ctx, at)
