@@ -3,23 +3,23 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import { api, unwrap } from "@/api/client"
-import type { components } from "@/api/schema"
 import { ErrorState, PageSkeleton } from "@/components/states/States"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { GraphCanvas } from "@/graph/GraphCanvas"
 import type { Positions } from "@/graph/positions"
 import { seedFromString } from "@/graph/seed"
 
 import { graphKeys } from "./keys"
-import { ReplayHistogram } from "./ReplayHistogram"
+import { ReplayHistogram, type ReplayHover } from "./ReplayHistogram"
+import { compareSnapshots, emptySnapshot, endOfPreviousDay, summarizeChanges } from "./replayChanges"
 import { replayDemoSnapshot, replayDemoSteps } from "./replayDemo"
 import { relationshipColorFor, toCanvasElements } from "./view"
 
-type Snapshot = components["schemas"]["ReplaySnapshot"]
 const formatStep = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" })
-const empty: Snapshot = { nodes: [], edges: [], attributes: {}, truncated: false }
+const formatDay = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" })
 
 function useSnapshot(workspaceId: string, at: string | undefined, demo: boolean, retain = false) {
   return useQuery({
@@ -33,36 +33,49 @@ function useSnapshot(workspaceId: string, at: string | undefined, demo: boolean,
   })
 }
 
-function snapshotEntries(snapshot: Snapshot) {
-  const nodeNames = new Map(snapshot.nodes.map((node) => [node.id, node.display_name]))
-  return [
-    ...snapshot.nodes.map((node) => [
-      node.id,
-      { label: node.display_name, value: JSON.stringify([node, snapshot.attributes[node.id]]) },
-    ] as const),
-    ...snapshot.edges.map((edge) => [
-      edge.id,
-      {
-        label: [nodeNames.get(edge.source_id), edge.label, nodeNames.get(edge.target_id)].join(" · "),
-        value: JSON.stringify(edge),
-      },
-    ] as const),
-  ]
-}
-
-function compare(before: Snapshot, after: Snapshot) {
-  const old = new Map(snapshotEntries(before))
-  const changes: { id: string; label: string; action: "Added" | "Updated" | "Removed" }[] = []
-  for (const [id, next] of snapshotEntries(after)) {
-    const prior = old.get(id)
-    if (prior?.value !== next.value) {
-      const label = prior && prior.label !== next.label ? `${prior.label} → ${next.label}` : next.label
-      changes.push({ id, label, action: prior ? "Updated" : "Added" })
-    }
-    old.delete(id)
-  }
-  for (const [id, item] of old) changes.push({ id, label: item.label, action: "Removed" })
-  return changes
+function ReplayDayDetails({ workspaceId, demo, inspect, summary = false }: {
+  workspaceId: string
+  demo: boolean
+  inspect: ReplayHover
+  summary?: boolean
+}) {
+  const before = useSnapshot(workspaceId, endOfPreviousDay(inspect.day), demo)
+  const after = useSnapshot(workspaceId, `${inspect.day}T23:59:59.999999Z`, demo)
+  const pending = before.isPending || after.isPending
+  const failed = before.isError || after.isError
+  const changes = useMemo(() => before.data && after.data
+    ? compareSnapshots(before.data, after.data).filter((change) => !inspect.category || change.category === inspect.category ||
+      (inspect.category === "attributes" && change.medpicc))
+    : [], [before.data, after.data, inspect.category])
+  const sentences = summary ? summarizeChanges(changes) : []
+  const date = formatDay.format(new Date(inspect.day))
+  return (
+    <section aria-label={summary ? "Octopus AI timeline summary" : "Day highlights"}
+      className="grid gap-1 rounded-md border bg-background p-2 text-xs wrap-anywhere">
+      <h2 className="font-semibold">
+        {summary ? "Octopus AI summary" : inspect.category ? `${inspect.category[0].toUpperCase()}${inspect.category.slice(1)} highlights` : "Day highlights"} · {date}
+      </h2>
+      {pending ? <p>Loading changes…</p> : failed ? (
+        <Button size="sm" variant="ghost" className="w-fit" onClick={() => { void before.refetch(); void after.refetch() }}>
+          Retry loading changes
+        </Button>
+      ) : changes.length ? (
+        <ul className="grid max-h-28 gap-1 overflow-auto" aria-label={summary ? "Summary findings" : "Highlights"}>
+          {summary ? sentences.map((sentence) => <li key={sentence}>{sentence}</li>) :
+            changes.slice(0, 5).map(({ id, category, action, label, detail }) => (
+              <li key={`${id}:${category}:${detail ?? ""}`}>
+                <span className="font-medium">{action} · {label}</span>{detail ? <span> · {detail}</span> : null}
+              </li>
+            ))}
+          {!summary && changes.length > 5 ? <li>+{changes.length - 5} more</li> : null}
+        </ul>
+      ) : <p>No lasting {inspect.category === "attributes" ? "attribute" : inspect.category === "entities" ? "entity" :
+        inspect.category === "relationships" ? "relationship" : "graph"} changes visible in these snapshots.</p>}
+      {!pending && !failed ? <p className="text-muted-foreground">
+        Compares the graph before and after {date}.{before.data?.truncated || after.data?.truncated ? " The snapshots are limited to the records displayed." : ""}
+      </p> : null}
+    </section>
+  )
 }
 
 export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onExit: () => void }) {
@@ -92,6 +105,10 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
   const [active, setActive] = useState<string>()
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
+  const [hover, setHover] = useState<ReplayHover>()
+  const [focusedDay, setFocusedDay] = useState<string>()
+  const [pinnedDay, setPinnedDay] = useState<string>()
+  const [summaryDay, setSummaryDay] = useState<string>()
   const [selection, setSelection] = useState<string[]>([])
   const [positions, setPositions] = useState<Positions>({})
   const at = active ?? (demo ? steps[0]?.at :
@@ -107,10 +124,10 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
   const previous = useSnapshot(workspaceId, previousAt, demo)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
-  const historical = current.data ?? empty
+  const historical = current.data ?? emptySnapshot
   const changes = useMemo(
     () => current.data && !current.isPlaceholderData && (previous.data || !previousAt)
-      ? compare(previous.data ?? empty, current.data) : [],
+      ? compareSnapshots(previous.data ?? emptySnapshot, current.data) : [],
     [current.data, current.isPlaceholderData, previous.data, previousAt],
   )
   const view = useMemo(() => ({
@@ -139,9 +156,14 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
 
   const go = (when: string | undefined) => {
     setPlaying(false)
+    setPinnedDay(undefined)
+    setSummaryDay(undefined)
     if (when) setActive(when)
   }
 
+  const previewDay = focusedDay ?? pinnedDay
+  const inspected = hover ?? (previewDay ? { day: previewDay } : undefined)
+  const summaryTarget = inspected?.day ?? at?.slice(0, 10)
   return (
     <section aria-label="Graph time travel" className="flex h-full min-h-0 flex-col">
       <header className="grid shrink-0 gap-2 border-b bg-card px-3 py-2">
@@ -160,6 +182,8 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
                 return
               }
               if (!active || !nextAt) setActive(steps[0]?.at)
+              setPinnedDay(undefined)
+              setSummaryDay(undefined)
               setPlaying(true)
             }}>
             {playing && nextAt ? <Pause aria-hidden /> : <Play aria-hidden />}
@@ -186,7 +210,23 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
           </label>
         </div>
         {demo ? <p className="text-xs font-medium">Demo · Project Atlas</p> : null}
-        <ReplayHistogram steps={steps} day={at?.slice(0, 10)} onPick={go} />
+        <ReplayHistogram steps={steps} day={at?.slice(0, 10)} onInspect={setHover} onFocusDay={setFocusedDay}
+          onPick={(step) => {
+            go(step.at)
+            setPinnedDay(step.day)
+          }}
+          preview={inspected ? (
+            <ReplayDayDetails workspaceId={workspaceId} demo={demo} inspect={inspected} />
+          ) : undefined}
+          actions={summaryTarget ? (
+            <Button size="sm" variant="outline" className="w-fit" aria-label="Octopus AI — summarize day"
+              aria-expanded={summaryDay === summaryTarget} onClick={() => {
+                setPlaying(false)
+                setSummaryDay((prior) => prior === summaryTarget ? undefined : summaryTarget)
+              }}>
+              <OctopusAiIcon className="size-4" /> Summarize with Octopus AI
+            </Button>
+          ) : null} />
         {steps.length > 1 ? <input aria-label="Graph timeline" type="range" min={0} max={steps.length - 1}
           value={index >= 0 ? index : Math.max(0, steps.findIndex((step) => step.at === previousAt))}
           aria-valuetext={at ? `${formatStep.format(new Date(at))} UTC` : undefined}
@@ -199,6 +239,7 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
           {!demo && timeline.hasNextPage ? <Button variant="ghost" size="sm" disabled={timeline.isFetchingNextPage}
             onClick={() => void timeline.fetchNextPage()}>Load earlier changes</Button> : null}
         </div>
+        {summaryDay ? <ReplayDayDetails workspaceId={workspaceId} demo={demo} inspect={{ day: summaryDay }} summary /> : null}
       </header>
       {!demo && timeline.isError ? <ErrorState error={timeline.error} onRetry={() => void timeline.refetch()} /> :
         current.isError ? <ErrorState error={current.error} onRetry={() => void current.refetch()} /> :
@@ -232,11 +273,11 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
             {changes.length ? <details className="shrink-0 border-t bg-card p-2 text-xs">
               <summary className="cursor-pointer font-medium">{changes.length} {changes.length === 1 ? "change" : "changes"} from previous step</summary>
               <ul className="my-1 max-h-32 overflow-auto">
-                {changes.map(({ id, action, label }) => <li key={id} className="flex items-baseline gap-1.5 py-0.5">
+                {changes.map(({ id, category, action, label, detail }) => <li key={`${id}:${category}:${detail ?? ""}`} className="flex items-baseline gap-1.5 py-0.5">
                   <span className={action === "Added" ? "font-medium text-emerald-700 dark:text-emerald-300" :
                     action === "Removed" ? "font-medium text-red-700 dark:text-red-300" :
                     "font-medium text-amber-800 dark:text-amber-300"}>{action}</span>
-                  <span>{label}</span>
+                  <span>{label}{detail ? ` · ${detail}` : ""}</span>
                 </li>)}
               </ul>
             </details> : null}
