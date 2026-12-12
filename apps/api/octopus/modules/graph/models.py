@@ -58,6 +58,7 @@ node = Table(
     metadata,
     *_shared(),
     Column("node_type_id", UUID(as_uuid=True), nullable=False),
+    Column("starts_on", Date),
     Column("display_name", Text, nullable=False),
     Column("is_draft", Boolean, nullable=False),
     Column("saved_as_draft", Boolean, nullable=False),

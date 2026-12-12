@@ -40,6 +40,8 @@ Select an **Opportunity view** above the graph to group entities by MEDPICC. Edi
 
 To try the sample engagement, create a synthetic workspace and click **Load DGE demo** on the empty graph. The app loads the bundled ontology and sample data and focuses Education Ontology. Search **Delivery Engineer** above the canvas to find Demo FDE A by alias.
 
+Use **Time travel** above the graph to scrub, step through changes, play the timeline, or jump to a date. Click a historical entity to inspect its attributes. The replay uses explicit start dates when available and creation timestamps otherwise. Older snapshots use the history Octopus had already saved. Permanently deleted records are erased from replay.
+
 In a synthetic workspace, **Octopus AI** opens beside the graph on desktop and is available from the AI button on narrow screens. Ask **Who leads Education Ontology?** or **How are Demo FDE A and Service Operations connected?** Click a source to focus the graph and keep the answer open. The local fake retrieves and cites graph records for supported question patterns and works with `OCTOPUS_LLM=fake` without API credentials.
 
 Try **What should we do next for Education Ontology?** for a cited recommendation. In the same chat, draft a task with **Create a task named Confirm buying process assigned to Demo FDE A**, then say **Assign that task to Demo PM instead**. Review the updated Change Set before applying it. If meeting notes produce a suggested opportunity, ask **Show me why you proposed that opportunity** to see the original quotes and graph sources.

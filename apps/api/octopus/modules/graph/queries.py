@@ -103,6 +103,7 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
         type=TypeRef(id=row["type_id"], key=row["type_key"], label=row["type_label"]),
         display_name=row["display_name"],
         groups=row["groups"],
+        starts_on=row["starts_on"],
         is_draft=row["is_draft"],
         saved_as_draft=row["saved_as_draft"],
         lifecycle=row["lifecycle"],
@@ -117,7 +118,7 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
 # summary field.
 _NODE_COLS = (
     "n.id, n.display_name, n.is_draft, n.saved_as_draft, n.lifecycle, n.updated_at, n.version, "
-    "n.created_at, n.distribution, n.groups, "
+    "n.created_at, n.distribution, n.groups, n.starts_on, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
 )
 
