@@ -11,7 +11,14 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from octopus.modules.ai.fake import FakeProvider
-from octopus.modules.ai.provider import EntityRead, LLMProvider, NoRead, PathRead
+from octopus.modules.ai.provider import (
+    EntityRead,
+    LeadConnectionRead,
+    LLMProvider,
+    NoRead,
+    OpportunityRead,
+    PathRead,
+)
 from octopus.modules.ai.schemas import (
     Advice,
     AdviceAction,
@@ -26,6 +33,7 @@ from octopus.modules.ai.schemas import (
 )
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph import queries
+from octopus.modules.graph.opportunity_details import get_opportunity
 from octopus.modules.graph.schemas import (
     ClaimOut,
     Distribution,
@@ -131,15 +139,15 @@ async def _entity_read(
     evidence: Retrieved,
     focus: ResolvedNode | None,
     today: date,
-) -> None:
+) -> UUID | None:
     if plan.relationship_label is not None and (
         len(plan.relationship_label) > 200 or has_invalid_characters(plan.relationship_label)
     ):
-        return
+        return None
     entity = await _resolve(ctx, evidence, plan.name, focus)
     if entity is None:
         evidence.summary = UNKNOWN_ENTITY
-        return
+        return None
     if plan.relationship_label is None:
         evidence.findings.append(
             Finding(
@@ -160,7 +168,8 @@ async def _entity_read(
             include_archived=False,
             as_of=today,
             current_limit=available + 1,
-            label_from_other=plan.relationship_label,
+            relationship_label=plan.relationship_label,
+            label_from_self=plan.outgoing_label,
         )
     for rel in relationships:
         evidence.observe(rel.claim)
@@ -182,23 +191,34 @@ async def _entity_read(
         if evidence.findings
         else "The workspace graph has no matching relationship in this view. The answer is unknown."
     )
+    if plan.relationship_label is None:
+        return entity.id
+    matches = {rel.other.id for rel in relationships}
+    return next(iter(matches)) if len(matches) == 1 and not evidence.truncated else None
 
 
 async def _path_read(
     ctx: WorkspaceContext,
     plan: PathRead,
     evidence: Retrieved,
+    focus: ResolvedNode | None,
     today: date,
 ) -> None:
-    first = await _resolve(ctx, evidence, plan.from_name, None)
+    first = await _resolve(ctx, evidence, plan.from_name, focus)
     second = await _resolve(ctx, evidence, plan.to_name, None)
     if first is None or second is None or first.id == second.id:
         evidence.summary = (
             "I couldn't identify two distinct active entities. Try their full names or aliases."
         )
         return
-    result = await queries.find_paths(ctx, first.id, second.id, limit=1, as_of=today)
-    evidence.truncated = result.truncated
+    await _connection(ctx, first.id, second.id, evidence, today)
+
+
+async def _connection(
+    ctx: WorkspaceContext, first: UUID, second: UUID, evidence: Retrieved, today: date
+) -> None:
+    result = await queries.find_paths(ctx, first, second, limit=1, as_of=today)
+    evidence.truncated |= result.truncated
     if not result.paths:
         evidence.summary = (
             "I couldn't find a connection within four relationships. The connection is unknown."
@@ -230,12 +250,84 @@ async def _path_read(
                 citations=[_relationship_citation(rel.id, current_id, sentence, rel.claim)],
             )
         )
-    evidence.connection = ConnectionView(from_id=first.id, to_id=second.id, as_of=today)
+    evidence.connection = ConnectionView(from_id=first, to_id=second, as_of=today)
     evidence.summary = (
         "The workspace graph records a possible connection. Some validity dates are uncertain."
         if "possible" in certainty
         else "The workspace graph records this connection."
     )
+
+
+async def _lead_connection(
+    ctx: WorkspaceContext,
+    plan: LeadConnectionRead,
+    evidence: Retrieved,
+    focus: ResolvedNode | None,
+    today: date,
+) -> None:
+    lead = await _entity_read(ctx, EntityRead(plan.project, "leads"), evidence, focus, today)
+    if lead is None:
+        if evidence.findings:
+            evidence.summary = (
+                "I found more than one recorded lead. Name a lead to check a connection."
+            )
+        return
+    destination = await _resolve(ctx, evidence, plan.destination, None)
+    if destination is None:
+        evidence.summary = "The lead is recorded below. I couldn't identify the connection target."
+    elif destination.id == lead:
+        evidence.summary = "The named connection target is the recorded lead."
+    elif len(evidence.findings) + 4 <= MAX_FINDINGS:
+        await _connection(ctx, lead, destination.id, evidence, today)
+    else:
+        evidence.summary = (
+            "The lead is recorded below. Ask about the connection in a separate question."
+        )
+
+
+async def _opportunity_read(
+    ctx: WorkspaceContext, plan: OpportunityRead, evidence: Retrieved, focus: ResolvedNode | None
+) -> UUID | None:
+    entity = await _resolve(ctx, evidence, plan.name, focus)
+    if entity is None or entity.type.key != "opportunity":
+        evidence.summary = (
+            "I couldn't identify an active opportunity. Select one or use its full name."
+        )
+        return None
+    opportunity = await get_opportunity(ctx, entity.id)
+    label = "pain" if plan.field == "identify_pain" else plan.field.replace("_", " ")
+    evidence.summary = f"No {label} is recorded for {entity.display_name}."
+    citation = _node_citation(entity)
+    if plan.field in ("champion", "economic_buyer"):
+        stakeholders = (
+            opportunity.champion if plan.field == "champion" else opportunity.economic_buyer
+        )
+        evidence.truncated = len(stakeholders) > MAX_FINDINGS
+        for stakeholder in stakeholders[:MAX_FINDINGS]:
+            node = await queries.get_node(ctx, stakeholder.id, stable_snapshot=True)
+            if node.lifecycle != "active":
+                continue
+            evidence.observe(node.claim)
+            evidence.findings.append(
+                Finding(
+                    statement=(
+                        f"{node.display_name} is a recorded {label} for {entity.display_name}."
+                    ),
+                    citations=[citation, _node_citation(node)],
+                )
+            )
+        if len(stakeholders) == 1 and evidence.findings:
+            return stakeholders[0].id
+    else:
+        note = getattr(opportunity.notes, plan.field)
+        if note:
+            evidence.findings.append(
+                Finding(
+                    statement=f"{label.capitalize()} for {entity.display_name}: {note}",
+                    citations=[citation],
+                )
+            )
+    return entity.id
 
 
 def _path_step(rel: RelationshipOut, start: UUID) -> str:
@@ -342,14 +434,26 @@ async def _answer(
     else:
         plan = await provider.plan(request.question, has_focus=focus is not None)
     today = datetime.now(UTC).date()
+    follow_up_node_id = None
     if isinstance(plan, EntityRead):
-        await _entity_read(ctx, plan, evidence, focus, today)
+        follow_up_node_id = await _entity_read(ctx, plan, evidence, focus, today)
     elif isinstance(plan, PathRead):
-        await _path_read(ctx, plan, evidence, today)
+        await _path_read(ctx, plan, evidence, focus, today)
+    elif isinstance(plan, LeadConnectionRead):
+        await _lead_connection(ctx, plan, evidence, focus, today)
+    elif isinstance(plan, OpportunityRead):
+        follow_up_node_id = await _opportunity_read(ctx, plan, evidence, focus)
+        if evidence.findings:
+            evidence.summary = "These details are recorded on the opportunity."
 
     findings: list[Finding] = []
     summary = evidence.summary
-    if mode == "anthropic" and (evidence.distribution == "internal_only" or not evidence.findings):
+    # Opportunity notes are free text. Render them locally rather than sending them for selection.
+    if mode == "anthropic" and (
+        evidence.distribution == "internal_only"
+        or not evidence.findings
+        or isinstance(plan, OpportunityRead)
+    ):
         provider, mode = _LOCAL, "fake"
     if evidence.findings:
         question = request.question
@@ -357,7 +461,7 @@ async def _answer(
             await _require_synthetic(ctx)
             question = (
                 "Select the steps of the connection in their original order."
-                if isinstance(plan, PathRead)
+                if evidence.connection
                 else "Select the recorded claims that help answer the selected graph question."
             )
         indexes = await provider.select_findings(
@@ -395,6 +499,7 @@ async def _answer(
         connection=evidence.connection if findings else None,
         advice=advice,
         provider=mode,
+        follow_up_node_id=follow_up_node_id if findings else None,
     )
 
 

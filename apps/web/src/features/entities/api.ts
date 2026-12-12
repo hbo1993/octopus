@@ -90,10 +90,10 @@ export function useNodesById(workspaceId: string, ids: string[], { enabled }: { 
   return useQueries({
     queries: ids.map((id) => ({ ...nodeQuery(workspaceId, id), enabled })),
     combine: (results) => {
-      const loaded = results.flatMap((r) => (r.data ? [r.data] : []))
+      const loaded = results.flatMap((r) => (r.data && !r.isError ? [r.data] : []))
       const error = results.some((r) => r.isError)
       const pending = results.some((r) => r.isPending)
-      return { data: pending || (error && loaded.length === 0) ? undefined : loaded, error }
+      return { data: pending || (error && loaded.length === 0) ? undefined : loaded, error, pending }
     },
   })
 }

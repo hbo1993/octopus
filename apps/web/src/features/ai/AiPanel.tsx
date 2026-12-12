@@ -10,11 +10,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { useNodesById } from "@/features/entities/api"
-import { pathParam } from "@/features/graph/viewState"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
 import { OctopusAiIcon } from "./OctopusAiIcon"
+import type { AnswerCitation } from "./AnswerEvidenceGraph"
 
 type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
@@ -40,6 +40,9 @@ function readPanelWidth() {
 
 type ChatRequest = components["schemas"]["ChatIn"]
 type ChatResult = components["schemas"]["ChatOut"]
+type ShowEvidence = (citations: AnswerCitation[], trigger: HTMLButtonElement) => void
+
+const followUp = /^(?:and\s+)?(?:how (?:are they|is (?:he|she|it|that person)) connected to\b|(?:what (?:do we know )?about|tell me about|describe) (?:them|it|that person)[?!.]?$|(?:who|what) does (?:he|she|it|that person)\b)/i
 
 const examples = [
   "Who leads Education Ontology?",
@@ -152,10 +155,16 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
   )
 }
 
-function AnswerCard({ workspaceId, answer, configuredProvider }: {
+function AnswerCard({ workspaceId, answer, configuredProvider, onShowEvidence }: {
   workspaceId: string; answer: Answer; configuredProvider: keyof typeof providerLabel
+  onShowEvidence: ShowEvidence
 }) {
   const headings = { unknown: "Unknown", decline: "Outside this preview", answer: "Graph answer", advice: "Graph advice" }
+  const citations = [...new Map(
+    [...answer.findings, ...(answer.advice?.actions ?? [])].flatMap((item) =>
+      item.citations.map((citation) => [`${citation.kind}:${citation.id}`, citation] as const),
+    ),
+  ).values()]
 
   return (
     <section aria-label="Graph answer" className="grid gap-3 rounded-lg border bg-background p-3">
@@ -177,12 +186,10 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
         </ul>
       ) : null}
       {answer.truncated ? <p className="text-xs text-muted-foreground">The search reached its limit. The graph may contain more matches.</p> : null}
-      {answer.connection ? (
-        <Button variant="outline" size="sm" asChild className="justify-self-start">
-          <Link to="/w/$workspaceId/graph" params={{ workspaceId }}
-            search={{ focus: answer.connection.from_id, path: pathParam(answer.connection.from_id, answer.connection.to_id), asOf: answer.connection.as_of }}>
-            <Network aria-hidden /> Show connection on graph
-          </Link>
+      {citations.length > 0 ? (
+        <Button variant="outline" size="sm" className="justify-self-start"
+          onClick={(event) => onShowEvidence(citations, event.currentTarget)}>
+          <Network aria-hidden /> Show on graph
         </Button>
       ) : null}
     </section>
@@ -209,11 +216,13 @@ function DraftCard({ workspaceId, draft }: { workspaceId: string; draft: compone
   )
 }
 
-export function AiPanel({ workspaceId, selection, open, onClose }: {
+export function AiPanel({ workspaceId, selection, open, concealed, onClose, onShowEvidence }: {
   workspaceId: string
   selection?: string
   open: boolean
+  concealed?: boolean
   onClose: () => void
+  onShowEvidence: ShowEvidence
 }) {
   const workspace = useWorkspace(workspaceId)
   const queryClient = useQueryClient()
@@ -221,7 +230,7 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   const focus = clearedFor === selection ? undefined : selection
   const ids = focus ? [focus] : []
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
-  const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult }[]>([])
+  const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult; selection?: string }[]>([])
   const [input, setInput] = useState("")
   const panel = useRef<HTMLElement>(null)
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
@@ -263,14 +272,15 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   })
   const chat = useMutation({
     mutationFn: (body: ChatRequest) => unwrap(api.POST("/api/v1/workspaces/{workspace_id}/ai/chat", { params: scope, body })),
-    onSuccess: (result, body) => {
-      setTurns((previous) => [...previous, { id: body.request_id, message: body.request, result }])
+    onSuccess: (result, body, submittedFocus) => {
+      setTurns((previous) => [...previous, { id: body.request_id, message: body.request, result, selection: submittedFocus }])
       setInput("")
       if (result.kind === "draft") {
         void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "change-sets"] })
       }
     },
     gcTime: 0,
+    onMutate: () => focus,
   })
 
   const messages = useRef<HTMLDivElement>(null)
@@ -295,23 +305,27 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!canSubmit) return
+    const last = turns.at(-1)
+    const previousAnswer = last?.result.kind === "answer" ? last.result.answer : undefined
+    const followUpFocus = last?.selection === focus ? previousAnswer?.follow_up_node_id : undefined
+    const requestFocus = followUp.test(value) ? followUpFocus ?? undefined : focus
     const previous = chat.variables
     const retryId = chat.isError && previous?.request === value &&
-      previous.focus_node_id === focus
+      previous.focus_node_id === requestFocus
       ? previous.request_id : undefined
     chat.mutate({
       request: value,
       request_id: retryId ?? crypto.randomUUID(),
       internal_only: false,
-      focus_node_id: focus,
+      focus_node_id: requestFocus,
     })
   }
 
   return (
-    <aside ref={panel} id="octopus-ai" aria-labelledby="octopus-ai-title" hidden={!open}
+    <aside ref={panel} id="octopus-ai" aria-labelledby="octopus-ai-title" hidden={!open || concealed}
       style={{ "--ai-panel-width": `${width}px` } as CSSProperties}
       className={cn("absolute inset-y-0 right-0 z-20 min-h-0 min-w-0 w-full max-w-96 shrink-0 flex-col border-l bg-card wrap-anywhere shadow-lg lg:relative lg:w-(--ai-panel-width) lg:max-w-[60%] lg:shadow-none",
-        open ? "flex" : "hidden")}
+        open && !concealed ? "flex" : "hidden")}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.stopPropagation()
@@ -400,7 +414,8 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
               <div key={id} className="grid gap-2">
                 <p className="max-w-[90%] justify-self-end whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{message}</p>
                 {result.kind === "answer" ? (
-                  <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
+                  <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider}
+                    onShowEvidence={onShowEvidence} />
                 ) : result.kind === "draft" ? (
                   <DraftCard workspaceId={workspaceId} draft={result.draft} />
                 ) : (

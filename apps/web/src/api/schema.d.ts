@@ -1371,6 +1371,8 @@ export interface components {
             distribution: "standard" | "internal_only";
             /** Findings */
             findings: components["schemas"]["Finding"][];
+            /** Follow Up Node Id */
+            follow_up_node_id?: string | null;
             /**
              * Kind
              * @enum {string}

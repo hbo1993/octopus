@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useGroups } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
+import { AnswerEvidenceGraph, type AnswerCitation } from "@/features/ai/AnswerEvidenceGraph"
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
@@ -126,6 +127,11 @@ export function GraphPage({
   const aiToggle = useRef<HTMLButtonElement>(null)
   const graphFocus = focus ?? opportunityId
   const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
+  const evidenceContext = JSON.stringify([workspaceId, viewKey, path, asOf])
+  const [evidenceView, setEvidenceView] = useState<{ context: string; citations: AnswerCitation[] }>()
+  const evidence = canUseAi && evidenceView?.context === evidenceContext ? evidenceView : undefined
+  const evidenceTrigger = useRef<HTMLButtonElement>(null)
+  const concealAi = Boolean(evidence && !docked)
   const [selection, setSelection] = useState<{ view: string; id?: string }>()
   const aiFocus = selection?.view === viewKey ? selection.id : graphFocus
   const start = useCallback((id: string, demo?: true) => {
@@ -135,6 +141,14 @@ export function GraphPage({
   function closeAi() {
     setPanelPreference(false)
     aiToggle.current?.focus()
+  }
+
+  function closeEvidence() {
+    setEvidenceView(undefined)
+    window.requestAnimationFrame(() => {
+      if (showAi && evidenceTrigger.current?.isConnected) evidenceTrigger.current.focus()
+      else aiToggle.current?.focus()
+    })
   }
   // Layout and recents belong to one workspace: drop other workspaces' session entries on entry/switch.
   useEffect(() => {
@@ -168,9 +182,10 @@ export function GraphPage({
         {!graphFocus ? opportunityPicker : null}
         {canUseAi ? (
           <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
-            aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
+            aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi && !concealAi}
             onClick={() => {
-              if (showAi) closeAi()
+              if (concealAi) closeEvidence()
+              else if (showAi) closeAi()
               else {
                 setPanelPreference(true)
                 window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
@@ -182,17 +197,27 @@ export function GraphPage({
         ) : null}
       </header>
       <div className="relative flex min-h-0 flex-1">
-        <div className="@container flex min-w-0 flex-1 flex-col">
-          {graphFocus ? (
-            <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
-              citation={citation} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
-              opportunityPicker={opportunityPicker}
-              setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
-          ) : (
-            <GraphStart workspaceId={workspaceId} onStart={start} />
-          )}
+        <div className="@container relative flex min-w-0 flex-1 flex-col">
+          <div inert={Boolean(evidence)} className="flex min-h-0 flex-1 flex-col">
+            {graphFocus ? (
+              <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
+                citation={citation} active={active && !evidence} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
+                opportunityPicker={opportunityPicker}
+                setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
+            ) : (
+              <GraphStart workspaceId={workspaceId} onStart={start} />
+            )}
+          </div>
+          {evidence ? (
+            <AnswerEvidenceGraph key={evidence.citations.map((citation) => citation.id).join(":")} workspaceId={workspaceId}
+              citations={evidence.citations} active={active} onClose={closeEvidence} />
+          ) : null}
         </div>
-        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi} /> : null}
+        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} concealed={concealAi} onClose={closeAi}
+          onShowEvidence={(citations, trigger) => {
+            evidenceTrigger.current = trigger
+            setEvidenceView({ context: evidenceContext, citations })
+          }} /> : null}
       </div>
     </div>
   )
@@ -888,6 +913,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           ) : <GraphCanvas
             key={canvasRevision}
             ref={canvas}
+            publishTestHook={active}
             label={`Graph of ${focusName}. Arrow keys move between entities; press Enter for details.`}
             className="bg-background"
             elements={elements}

@@ -79,6 +79,32 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
     return typeof id === "string" && canvas?.snapshot().highlighted.includes(id)
   }, citationId)
 
+  const currentGraph = await page.evaluate(() => window.__octopusCanvas!.snapshot())
+  const graphUrl = page.url()
+  const evidenceButton = answer.getByRole("button", { name: "Show on graph" })
+  await evidenceButton.click()
+  await expect(page.getByRole("application", { name: "Graph of answer evidence" })).toBeVisible()
+  await page.waitForFunction((id) => {
+    const graph = window.__octopusCanvas?.snapshot()
+    return graph?.nodeIds.length === 2 && graph.edgeIds.length === 1 && graph.highlighted.includes(id!)
+  }, citationId)
+  await page.getByRole("button", { name: "Back to graph" }).click()
+  await expect(page).toHaveURL(graphUrl)
+  await expect(evidenceButton).toBeFocused()
+  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot())).toEqual(currentGraph)
+
+  await panel.getByRole("textbox", { name: "Message" }).fill("And how are they connected to Demo FDE B?")
+  await panel.getByRole("button", { name: "Send" }).click()
+  await expect(answer.getByText("Asked about Demo PM")).toBeVisible()
+  await expect(answer.getByText(/Demo PM .* Demo FDE A/).first()).toBeVisible()
+  await expect(answer.getByText(/Demo FDE A .* Demo FDE B/).first()).toBeVisible()
+  await answer.getByRole("button", { name: "Show on graph" }).click()
+  await page.waitForFunction(() => {
+    const graph = window.__octopusCanvas?.snapshot()
+    return graph?.nodeIds.length === 3 && graph.edgeIds.length === 2 && graph.highlighted.length === 5
+  })
+  await page.getByRole("button", { name: "Back to graph" }).click()
+
   await expect(page.getByRole("log").getByText("Who leads this project?", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Close Octopus AI" }).click()
   await expect(answer).toBeHidden()
@@ -110,4 +136,10 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await expect(handle).toBeHidden()
   await expect(answer.getByRole("link", { name: longText })).toBeVisible()
   await assertContentFits()
+  await answer.getByRole("button", { name: "Show on graph" }).click()
+  await expect(panel).toBeHidden()
+  await expect(page.getByRole("application", { name: "Graph of answer evidence" })).toBeVisible()
+  await page.getByRole("button", { name: "Back to graph" }).click()
+  await expect(panel).toBeVisible()
+  await expect(answer.getByRole("link", { name: longText })).toBeVisible()
 })

@@ -35,6 +35,7 @@ export function GraphCanvas({
   ref,
   label,
   className,
+  publishTestHook = true,
   implementation = "cytoscape",
   reactFlowCullOffscreen,
   ...props
@@ -42,6 +43,8 @@ export function GraphCanvas({
   ref?: Ref<GraphCanvasHandle>
   label: string
   className?: string
+  /** Publish the dev test hook for the visible canvas when several views are mounted. */
+  publishTestHook?: boolean
   /** Dev/bench only (M1.1 spike): ignored in the app build, where only Cytoscape exists. */
   implementation?: GraphCanvasImplementation
   /** Dev/bench only (bench `&cull=0|1`): force React Flow viewport culling; not part of the shared contract. */
@@ -68,7 +71,7 @@ export function GraphCanvas({
   // the app build, so the minifier drops the body and the name from dist (guarded by
   // bench/productionBuild.test.ts, `pnpm test:build`).
   useEffect(() => {
-    if (!import.meta.env.DEV) return
+    if (!import.meta.env.DEV || !publishTestHook) return
     const hook = {
       snapshot: () => impl.current?.snapshot?.() ?? EMPTY_SNAPSHOT,
       screenPositionOf: (id: string) => {
@@ -82,7 +85,7 @@ export function GraphCanvas({
     return () => {
       if (window.__octopusCanvas === hook) delete window.__octopusCanvas
     }
-  }, [])
+  }, [publishTestHook])
 
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) props.on.focusIn?.()

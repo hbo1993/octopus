@@ -733,6 +733,18 @@
             "title": "Findings",
             "type": "array"
           },
+          "follow_up_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Node Id"
+          },
           "kind": {
             "enum": [
               "answer",

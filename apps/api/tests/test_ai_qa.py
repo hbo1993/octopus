@@ -124,6 +124,57 @@ async def test_qa_scope_and_internal_only(client: AsyncClient, owner_db: OwnerDB
     assert answer.json()["distribution"] == "internal_only"
 
 
+async def test_lead_connection_follow_up_and_opportunity_scope(client: AsyncClient) -> None:
+    root, admin, focus_id = await _seeded(client)
+    lead = (
+        await _ask(client, root, admin, "Who leads this project?", focus_node_id=focus_id)
+    ).json()
+    lead_id = lead["follow_up_node_id"]
+    assert lead_id and lead_id != focus_id
+
+    path = await _ask(
+        client, root, admin, "And how are they connected to Demo FDE B?", focus_node_id=lead_id
+    )
+    assert path.status_code == 200, path.text
+    assert path.json()["connection"]["from_id"] == lead_id
+
+    combined = await _ask(
+        client,
+        root,
+        admin,
+        "Who leads Education Ontology, and how are they connected to Demo FDE B?",
+    )
+    assert combined.status_code == 200, combined.text
+    body = combined.json()
+    assert body["connection"] == path.json()["connection"]
+    assert body["findings"] == [*lead["findings"], *path.json()["findings"]]
+    unresolved = await _ask(
+        client,
+        root,
+        admin,
+        "Who leads Education Ontology and how are they connected to Missing Team?",
+    )
+    assert unresolved.json()["connection"] is None
+    assert unresolved.json()["findings"] == lead["findings"]
+    assert "couldn't identify the connection target" in unresolved.json()["summary"]
+
+    manager = await _ask(client, root, admin, "Who does Demo FDE A report to?")
+    assert manager.json()["follow_up_node_id"] == lead_id
+    assert "Demo FDE A reports to Demo PM" in manager.json()["findings"][0]["statement"]
+
+    opportunity = await client.get(
+        f"{root}/nodes", params={"q": "Education Ontology Extension"}, headers=admin.cookies
+    )
+    op_id = opportunity.json()["items"][0]["id"]
+    champion = await _ask(client, root, admin, "Who is the champion?", focus_node_id=op_id)
+    assert champion.status_code == 200, champion.text
+    assert champion.json()["findings"][0]["statement"] == (
+        "Demo PM is a recorded champion for Education Ontology Extension."
+    )
+    assert champion.json()["follow_up_node_id"] == lead_id
+    assert {item["id"] for item in champion.json()["findings"][0]["citations"]} == {op_id, lead_id}
+
+
 async def test_future_relationship_is_not_presented_as_current(client: AsyncClient) -> None:
     root, admin, focus_id = await _seeded(client)
     nodes = await client.get(f"{root}/nodes", params={"q": "Demo FDE B"}, headers=admin.cookies)
