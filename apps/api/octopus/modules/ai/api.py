@@ -120,7 +120,7 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
     try:
         receipt = await _draft(
             DraftIn(
-                request=command or message,
+                request=command or body.request,
                 request_id=body.request_id,
                 internal_only=body.internal_only,
             ),
@@ -130,6 +130,11 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
             capture=command is None,
         )
     except ValidationFailed as error:
+        if command is None and error.extra.get("code") == "capture_conflict":
+            response.headers["Cache-Control"] = "no-store"
+            return ChatClarification(
+                message=error.detail or "Confirm the conflicting note details."
+            )
         if command is not None or error.extra.get("code") != "unsupported_request":
             raise
         response.headers["Cache-Control"] = "no-store"

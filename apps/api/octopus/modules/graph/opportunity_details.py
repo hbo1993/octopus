@@ -21,7 +21,7 @@ from octopus.modules.graph.opportunities import (
     require_opportunity,
 )
 from octopus.modules.graph.queries import fetch_node
-from octopus.modules.graph.schemas import DisplayName, MedpiccTag
+from octopus.modules.graph.schemas import ClaimIn, DisplayName, MedpiccTag
 from octopus.modules.ontology.commands import CreateNodeType, handle_create_node_type
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import VersionConflict
@@ -82,6 +82,7 @@ class OpportunityDetails(BaseModel):
 class CreateOpportunity(Command):
     name: ClassVar[str] = "graph.create_opportunity"
     body: OpportunityCreateIn
+    claim: ClaimIn | None = None
 
 
 class UpdateOpportunity(Command):
@@ -220,6 +221,7 @@ async def handle_create_opportunity(
             node_type_key="opportunity",
             display_name=cmd.body.display_name,
             acknowledge_duplicates=cmd.body.acknowledge_duplicates,
+            claim=cmd.claim,
         ),
     )
     opportunity_id = created.target_ids[0]

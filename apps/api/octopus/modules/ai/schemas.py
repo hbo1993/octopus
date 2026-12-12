@@ -106,6 +106,7 @@ class ProposalReceipt(BaseModel):
     change_set_id: UUID
     distribution: Distribution
     ignored_lines: int = 0
+    evidence_node_ids: list[UUID] = Field(default_factory=list)
 
 
 class ChatIn(DraftIn):

@@ -160,6 +160,7 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await assertContentFits()
   await expect(panel).toBeVisible()
   await expect(answer.getByRole("link", { name: longText })).toBeVisible()
+  await page.unrouteAll({ behavior: "wait" })
   await page.reload()
   await page.getByRole("button", { name: "Octopus AI", exact: true }).click()
   await expect(follow).not.toBeChecked()

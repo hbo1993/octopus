@@ -3,6 +3,7 @@
 import json
 import re
 from bisect import bisect_right
+from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from typing import Any, Literal
@@ -16,12 +17,15 @@ from octopus.modules.changesets.schemas import (
     AddOpportunity,
     AddRelationship,
     AddTask,
+    CaptureConflict,
     ChangeItem,
+    ChangeSetOut,
     EditNodeFields,
     EditOpportunity,
     EditTaskStatus,
     ExistingNode,
     NodeDraft,
+    OpportunitySuggestion,
     RenameNode,
     SetRole,
     SourceSpan,
@@ -31,7 +35,7 @@ from octopus.modules.changesets.schemas import (
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.groups import list_groups
-from octopus.modules.graph.opportunity_details import get_opportunity
+from octopus.modules.graph.opportunity_details import OpportunityNotes, get_opportunity
 from octopus.modules.graph.queries import get_node, list_nodes
 from octopus.modules.graph.schemas import ClaimIn, NodeOut, NodeSummary
 from octopus.modules.ontology.compiler import PropertyInput, ValueInput
@@ -109,7 +113,14 @@ _ACTIONS = (
     _TASK_STATUS,
     _NEW_OPPORTUNITY_FIELD,
 )
-_DECISION = re.compile(r"decision\s*:\s*", re.IGNORECASE)
+_DECISION = re.compile(r"(?:decision|action(?: item)?)\s*:\s*", re.IGNORECASE)
+_MEETING_TASK = re.compile(r"(.+?) to (.+?)(?: for (.+?))?(?: by (.+))?", re.IGNORECASE)
+_MEDPICC_NOTE = re.compile(
+    r"(.+?)[\u2019']s (pain|identify pain|metrics|decision criteria|decision process|"
+    r"paper process|competition|champion|economic buyer|description) (?:is|are) (.+)",
+    re.IGNORECASE,
+)
+_SIGNAL = re.compile(r"(.+?) (pain|potential sponsor|upcoming decision)\s*:\s*(.+)", re.IGNORECASE)
 _ROLE_NOTE = re.compile(
     r"(.+?) (?:is now (?:the|an?)|has taken (?:on )?the role of|"
     r"prend le rôle de|occupe désormais le poste de) (.+)",
@@ -674,11 +685,16 @@ def _note_spans(note: str) -> tuple[list[tuple[str, SourceSpan, bool]], list[int
             nonempty_lines.append(mark)
         if stripped and not has_invalid_characters(stripped):
             offset = mark + len(line) - len(line.lstrip())
-            if _DECISION.match(stripped):
-                segments = [(0, stripped)]
+            bullet = _BULLET.match(stripped)
+            skip = bullet.end() if bullet else 0
+            content = stripped[skip:]
+            if (
+                _DECISION.match(content)
+                or _SIGNAL.fullmatch(content)
+                or _MEDPICC_NOTE.fullmatch(content)
+            ):
+                segments = [(skip, content)]
             else:
-                bullet = _BULLET.match(stripped)
-                skip = bullet.end() if bullet else 0
                 segments = [
                     (skip + part.start(), part[0]) for part in _SENTENCE.finditer(stripped[skip:])
                 ]
@@ -694,13 +710,266 @@ def _note_spans(note: str) -> tuple[list[tuple[str, SourceSpan, bool]], list[int
     return items, nonempty_lines
 
 
-def _ignored_lines(items: list[ChangeItem], nonempty_lines: list[int]) -> int:
-    represented = {
-        bisect_right(nonempty_lines, item.source_span.start)
-        for item in items
-        if item.source_span is not None
-    }
+def _ignored_lines(
+    items: list[ChangeItem], conflicts: list[CaptureConflict], nonempty_lines: list[int]
+) -> int:
+    spans = [
+        span for item in items for span in [item.source_span, *item.supporting_spans] if span
+    ] + [span for conflict in conflicts for span in conflict.quotes]
+    represented = {bisect_right(nonempty_lines, span.start) for span in spans}
     return len(nonempty_lines) - len(represented)
+
+
+def _receipt(change_set: ChangeSetOut, nonempty_lines: list[int]) -> ProposalReceipt:
+    evidence: dict[UUID, None] = {}
+    for item in change_set.items:
+        if isinstance(item, AddOpportunity) and item.suggestion:
+            evidence[item.suggestion.topic.id] = None
+            if item.suggestion.sponsor:
+                evidence[item.suggestion.sponsor.id] = None
+    return ProposalReceipt(
+        change_set_id=change_set.id,
+        distribution=change_set.distribution,
+        ignored_lines=_ignored_lines(
+            change_set.items, change_set.labels.capture_conflicts, nonempty_lines
+        ),
+        evidence_node_ids=list(evidence),
+    )
+
+
+def _with_quote(item: ChangeItem, span: SourceSpan) -> ChangeItem:
+    if item.source_span is None:
+        return item.model_copy(update={"source_span": span})
+    if span == item.source_span or span in item.supporting_spans:
+        return item
+    return item.model_copy(update={"supporting_spans": [*item.supporting_spans, span][:10]})
+
+
+def _note_conflict(message: str, first: SourceSpan, second: SourceSpan) -> CaptureConflict:
+    return CaptureConflict(message=message, quotes=[first, second])
+
+
+async def _explicit_note(
+    ctx: WorkspaceContext, command: str, item_id: UUID, span: SourceSpan
+) -> list[ChangeItem]:
+    if len(_action_parts(command)) == 1 and not (
+        _CREATE_OPPORTUNITY.fullmatch(command.rstrip(".!"))
+        or _CREATE_TASK.fullmatch(command.rstrip(".!"))
+    ):
+        item = await _parse(ctx, command.rstrip(".!"), item_id, span)
+        if item is not None:
+            return [item]
+    if (
+        span.quote.casefold().startswith("action")
+        and not explicit_chat_change(command)
+        and (task := _MEETING_TASK.fullmatch(command.rstrip(".!")))
+    ):
+        person, title, related, due = task.groups()
+        return [
+            AddTask(
+                action="create_task",
+                id=item_id,
+                title=_trim(title),
+                assignee=await _node(ctx, person),
+                related=await _node(ctx, related) if related else None,
+                due_on=_task_due_on(due),
+                source_span=span,
+            )
+        ]
+    if explicit_chat_change(command) is None:
+        return []
+    return [_with_quote(item, span) for item in await _parse_actions(ctx, command, item_id)]
+
+
+type Signal = tuple[str, SourceSpan]
+
+
+async def _suggest_opportunity(
+    ctx: WorkspaceContext, topic: NodeSummary, signals: dict[str, Signal], proposal_id: UUID
+) -> AddOpportunity | None:
+    pain = signals.get("pain")
+    decision = signals.get("upcoming decision")
+    sponsor_signal = signals.get("potential sponsor")
+    sponsor = None
+    if sponsor_signal:
+        with suppress(ValidationFailed):
+            sponsor = await _node(ctx, sponsor_signal[0])
+    if pain is None or (sponsor is None and decision is None):
+        return None
+    title = f"{topic.display_name[:180]} follow-up"
+    existing = await list_nodes(
+        ctx,
+        type_key="opportunity",
+        q=title,
+        include_archived=False,
+        limit=1,
+        cursor=None,
+        match_exact=True,
+    )
+    if existing.items:
+        return None
+    supporting = ([sponsor_signal[1]] if sponsor_signal and sponsor else []) + (
+        [decision[1]] if decision else []
+    )
+    questions = ["Confirm this is a distinct opportunity and agree on the next step."]
+    if sponsor is None:
+        questions.append("Confirm who will sponsor the opportunity.")
+    else:
+        questions.append("Confirm the named potential sponsor's role.")
+    if decision is None:
+        questions.append("Confirm when and how a buying decision will be made.")
+    return AddOpportunity(
+        id=uuid5(proposal_id, f"suggestion/{topic.id}"),
+        action="create_opportunity",
+        display_name=title,
+        source_span=pain[1],
+        supporting_spans=supporting,
+        notes=OpportunityNotes(
+            identify_pain=pain[0], decision_process=decision[0] if decision else ""
+        ),
+        suggestion=OpportunitySuggestion(
+            topic=_existing(topic),
+            sponsor=sponsor,
+            open_questions=questions,
+        ),
+    )
+
+
+async def _capture_items(
+    ctx: WorkspaceContext,
+    notes: list[tuple[str, SourceSpan, bool]],
+    proposal_id: UUID,
+) -> tuple[list[ChangeItem], list[CaptureConflict]]:
+    types = await list_relationship_types(ctx, False)
+    items: list[ChangeItem] = []
+    opportunity_edits: list[ChangeItem] = []
+    conflicts: list[CaptureConflict] = []
+    medpicc: dict[tuple[UUID, str], Signal] = {}
+    topics: dict[UUID, NodeSummary] = {}
+    signals: dict[UUID, dict[str, Signal]] = {}
+    blocked_topics: set[UUID] = set()
+    blocked_opportunities: set[UUID] = set()
+    for index, (command, span, explicit) in enumerate(notes):
+        item_id = uuid5(proposal_id, str(index))
+        try:
+            if explicit:
+                items.extend(await _explicit_note(ctx, command, item_id, span))
+            elif signal := _SIGNAL.fullmatch(command.rstrip(".!")):
+                topic = await _resolve_node(ctx, signal[1])
+                if topic.type.key == "opportunity":
+                    continue
+                topics[topic.id] = topic
+                observed = signals.setdefault(topic.id, {})
+                key, value = _key(signal[2]), _trim(signal[3])
+                if (prior := observed.get(key)) is not None and _key(prior[0]) != _key(value):
+                    if topic.id not in blocked_topics:
+                        conflicts.append(
+                            _note_conflict(
+                                f"The notes give different {key} signals for the same entity.",
+                                prior[1],
+                                span,
+                            )
+                        )
+                    blocked_topics.add(topic.id)
+                else:
+                    observed.setdefault(key, (value, span))
+            elif update := _MEDPICC_NOTE.fullmatch(command.rstrip(".!")):
+                opportunity = await _resolve_node(ctx, update[1])
+                if opportunity.type.key != "opportunity":
+                    continue
+                key, value = _key(update[2]), _trim(update[3])
+                key = _OPPORTUNITY_NOTES.get(key, key)
+                previous = medpicc.get((opportunity.id, key))
+                if previous and _key(previous[0]) != _key(value):
+                    if opportunity.id not in blocked_opportunities:
+                        conflicts.append(
+                            _note_conflict(
+                                "The notes give different values for the same MEDPICC field.",
+                                previous[1],
+                                span,
+                            )
+                        )
+                    blocked_opportunities.add(opportunity.id)
+                    continue
+                if await _edit_opportunity(
+                    ctx, opportunity_edits, item_id, update[1], update[2], value
+                ):
+                    medpicc[(opportunity.id, key)] = (value, span)
+                    for position, item in enumerate(opportunity_edits):
+                        if isinstance(item, EditOpportunity) and item.node.id == opportunity.id:
+                            opportunity_edits[position] = _with_quote(item, span)
+            elif statement := await _parse_note_statement(ctx, command, item_id, span, types):
+                items.append(statement)
+        except ValidationError:
+            if explicit:
+                raise ValidationFailed("A proposed name or type is invalid.") from None
+        except ValidationFailed:
+            if explicit:
+                raise
+        if len(items) + len(opportunity_edits) > _MAX_NOTE_ITEMS:
+            raise ValidationFailed(f"Use up to {_MAX_NOTE_ITEMS} supported changes in one note.")
+
+    items.extend(
+        item
+        for item in opportunity_edits
+        if isinstance(item, EditOpportunity) and item.node.id not in blocked_opportunities
+    )
+    planned = {_key(item.display_name) for item in items if isinstance(item, AddOpportunity)}
+    for key, topic in topics.items():
+        if key in blocked_topics:
+            continue
+        suggestion = await _suggest_opportunity(ctx, topic, signals[key], proposal_id)
+        if suggestion is not None and _key(suggestion.display_name) not in planned:
+            items.append(suggestion)
+            planned.add(_key(suggestion.display_name))
+    items, competing = _resolve_note_conflicts(items)
+    if len(items) > _MAX_NOTE_ITEMS:
+        raise ValidationFailed(f"Use up to {_MAX_NOTE_ITEMS} supported changes in one note.")
+    return items, [*conflicts, *competing][:10]
+
+
+def _write_target(item: ChangeItem) -> tuple[str, UUID] | None:
+    if isinstance(item, RenameNode | SetRole | EditNodeFields | EditOpportunity):
+        return "entity", item.node.id
+    if isinstance(item, EditTaskStatus):
+        return "task", item.task_id
+    return None
+
+
+def _resolve_note_conflicts(
+    items: list[ChangeItem],
+) -> tuple[list[ChangeItem], list[CaptureConflict]]:
+    unique: list[ChangeItem] = []
+    indexed: dict[tuple[str, UUID], int] = {}
+    blocked: set[UUID] = set()
+    conflicts: list[CaptureConflict] = []
+    metadata = {"id", "source_span", "supporting_spans", "rationale"}
+    for item in items:
+        target = _write_target(item)
+        if target is None or target not in indexed:
+            if target is not None:
+                indexed[target] = len(unique)
+            unique.append(item)
+            continue
+        position = indexed[target]
+        prior = unique[position]
+        if prior.id in blocked:
+            continue
+        if prior.model_dump(exclude=metadata) == item.model_dump(exclude=metadata):
+            for span in [item.source_span, *item.supporting_spans]:
+                if span:
+                    prior = _with_quote(prior, span)
+            unique[position] = prior
+        elif prior.source_span and item.source_span:
+            conflicts.append(
+                _note_conflict(
+                    f"The notes contain competing changes for the same {target[0]}.",
+                    prior.source_span,
+                    item.source_span,
+                )
+            )
+            blocked.add(prior.id)
+    return [item for item in unique if item.id not in blocked], conflicts
 
 
 async def stage_request(
@@ -729,46 +998,26 @@ async def stage_request(
     else:
         if existing.proposed_by != ctx.user_id or existing.source != source:
             raise NotFound()
-        return ProposalReceipt(
-            change_set_id=existing.id,
-            distribution=existing.distribution,
-            ignored_lines=_ignored_lines(existing.items, nonempty_lines),
-        )
-
-    types = (
-        await list_relationship_types(ctx, False)
-        if any(not explicit for _, _, explicit in notes)
-        else []
-    )
+        return _receipt(existing, nonempty_lines)
     try:
-        items = [] if capture else await _parse_actions(ctx, body.request, proposal_id)
+        items, conflicts = (
+            await _capture_items(ctx, notes, proposal_id)
+            if capture
+            else (await _parse_actions(ctx, body.request, proposal_id), [])
+        )
     except ValidationError:
         raise ValidationFailed("A proposed name, group, or attribute is invalid.") from None
-    for index, (command, span, explicit) in enumerate(notes):
-        item_id = uuid5(proposal_id, str(index))
-        try:
-            if explicit:
-                item = await _parse(ctx, command, item_id, span)
-            else:
-                item = await _parse_note_statement(ctx, command, item_id, span, types)
-        except ValidationError:
-            if not explicit:
-                continue
-            raise ValidationFailed("A proposed name or type is invalid.") from None
-        except ValidationFailed:
-            if not explicit:
-                continue
-            raise
-        if item is not None:
-            items.append(item)
-            if len(items) > _MAX_NOTE_ITEMS:
-                raise ValidationFailed(
-                    f"Use up to {_MAX_NOTE_ITEMS} supported changes in one note."
-                )
     if not items:
+        if conflicts:
+            first = conflicts[0]
+            sources = "\n".join(f"“{span.quote}”" for span in first.quotes)
+            raise ValidationFailed(
+                f"{first.message}\n{sources}\nWhich version should I keep?",
+                code="capture_conflict",
+            )
         message = (
-            "No supported changes were found. Name existing entities and state a new role "
-            "or a relationship using its label in the graph."
+            "No supported changes were found. Name the entities and state the role, "
+            "relationship, task, or MEDPICC update."
             if capture
             else _REQUEST_HELP
         )
@@ -781,10 +1030,7 @@ async def stage_request(
         ),
         source=source,
         proposal_id=proposal_id,
+        capture_conflicts=conflicts,
     )
     result = await dispatch(ctx.model_copy(update={"origin": "ai"}), command, handle_stage)
-    return ProposalReceipt(
-        change_set_id=result.value.id,
-        distribution=result.value.distribution,
-        ignored_lines=_ignored_lines(items, nonempty_lines),
-    )
+    return _receipt(result.value, nonempty_lines)

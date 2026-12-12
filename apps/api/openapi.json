@@ -70,6 +70,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -137,6 +145,24 @@
                 "type": "null"
               }
             ]
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpportunitySuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -419,6 +445,14 @@
               }
             ]
           },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
+          },
           "target": {
             "$ref": "#/components/schemas/NodeRef"
           },
@@ -507,6 +541,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           },
           "title": {
             "$ref": "#/components/schemas/TaskTitle"
@@ -1114,6 +1156,29 @@
           "next_cursor"
         ],
         "title": "AuditPage",
+        "type": "object"
+      },
+      "CaptureConflict": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/Rationale"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "minItems": 2,
+            "title": "Quotes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "message",
+          "quotes"
+        ],
+        "title": "CaptureConflict",
         "type": "object"
       },
       "ChangeItem": {
@@ -2655,6 +2720,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -2746,6 +2819,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -2795,6 +2876,14 @@
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           },
           "task_id": {
             "format": "uuid",
@@ -4771,6 +4860,39 @@
         "title": "OpportunityNotes",
         "type": "object"
       },
+      "OpportunitySuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "open_questions": {
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExistingNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "$ref": "#/components/schemas/ExistingNode"
+          }
+        },
+        "required": [
+          "topic",
+          "open_questions"
+        ],
+        "title": "OpportunitySuggestion",
+        "type": "object"
+      },
       "OpportunityUpdateIn": {
         "additionalProperties": false,
         "properties": {
@@ -5245,6 +5367,14 @@
             "title": "Distribution",
             "type": "string"
           },
+          "evidence_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Evidence Node Ids",
+            "type": "array"
+          },
           "ignored_lines": {
             "default": 0,
             "title": "Ignored Lines",
@@ -5274,6 +5404,13 @@
       "ReferenceLabels": {
         "additionalProperties": false,
         "properties": {
+          "capture_conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureConflict"
+            },
+            "title": "Capture Conflicts",
+            "type": "array"
+          },
           "node_fields": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NodeFields"
@@ -5758,6 +5895,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -6165,6 +6310,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -6213,6 +6366,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           },
           "validity": {
             "$ref": "#/components/schemas/Validity"

@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test"
+
+test("shows note evidence and lets the user leave a suggested opportunity out of approval", async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto("/")
+  await page.waitForURL((url) => url.pathname === "/default/authorize")
+  await page.locator('input[name="username"]').fill(`ai-notes-${Date.now()}`)
+  await page.locator('input[type="submit"]').click()
+  await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
+  await page.getByLabel(/name/i).fill("Synthetic meeting notes")
+  await page.getByRole("button", { name: /^create/i }).last().click()
+  await page.getByRole("button", { name: "Load DGE demo" }).click()
+  await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
+  const workspaceId = new URL(page.url()).pathname.split("/")[2]
+
+  const pain = "Education Ontology pain: Manual reviews."
+  const sponsor = "Education Ontology potential sponsor: Demo PM."
+  const conflictingRole = "Demo PM is now the Procurement Lead."
+  await page.getByRole("textbox", { name: "Message" }).fill([
+    "Demo PM is now the Delivery Coordinator.",
+    conflictingRole,
+    "Action: Demo FDE A to Confirm buying process for Education Ontology Extension by 2027-01-15.",
+    pain,
+    sponsor,
+  ].join("\n"))
+  await page.getByRole("button", { name: "Send" }).click()
+
+  const result = page.getByRole("region", { name: "Draft result" }).last()
+  await expect(result.getByRole("region", { name: "Conflicting notes" }).getByText(conflictingRole)).toBeVisible()
+  await expect(result.getByRole("heading", { name: "Suggested opportunity" })).toBeVisible()
+  await expect(result.locator("blockquote").filter({ hasText: pain })).toBeVisible()
+  await expect(result.locator("blockquote").filter({ hasText: sponsor })).toBeVisible()
+  await expect(page.locator("[data-ai-graph-frame]")).toBeAttached()
+  const include = result.getByRole("checkbox", { name: "Include in approval" })
+  await expect(include).not.toBeChecked()
+  await include.check()
+  await expect(result.getByRole("button", { name: "Apply 2 changes", exact: true })).toBeEnabled()
+  await include.uncheck()
+  await result.getByRole("button", { name: "Apply 1 change", exact: true }).click()
+  await expect(result.getByText("Changes applied")).toBeVisible()
+  const opportunities = await page.request.get(`/api/v1/workspaces/${workspaceId}/nodes`, {
+    params: { q: "Education Ontology follow-up" },
+  })
+  expect(opportunities.ok()).toBeTruthy()
+  expect((await opportunities.json()).items).toHaveLength(0)
+  await result.getByRole("link", { name: "Open Tasks" }).click()
+  await expect(page.getByRole("listitem").filter({ hasText: "Confirm buying process" }).getByText("Demo FDE A")).toBeVisible()
+})
