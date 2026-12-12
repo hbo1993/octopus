@@ -1067,6 +1067,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tasks */
+        get: operations["get_tasks_api_v1_workspaces__workspace_id__tasks_get"];
+        put?: never;
+        /** Create Task */
+        post: operations["create_task_api_v1_workspaces__workspace_id__tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Task */
+        patch: operations["update_task_api_v1_workspaces__workspace_id__tasks__task_id__patch"];
+        trace?: never;
+    };
     "/auth/callback": {
         parameters: {
             query?: never;
@@ -1147,6 +1182,28 @@ export interface components {
              */
             id: string;
             node: components["schemas"]["NodeDraft"];
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+        };
+        /** AddOpportunity */
+        AddOpportunity: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create_opportunity";
+            /** Champion */
+            champion?: components["schemas"]["NodeRef"][];
+            /** Display Name */
+            display_name: string;
+            /** Economic Buyer */
+            economic_buyer?: components["schemas"]["NodeRef"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            notes?: components["schemas"]["OpportunityNotes"];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
         };
@@ -1253,6 +1310,26 @@ export interface components {
             target: components["schemas"]["NodeRef"];
             validity?: components["schemas"]["Validity"] | null;
         };
+        /** AddTask */
+        AddTask: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create_task";
+            assignee?: components["schemas"]["NodeRef"] | null;
+            /** Due On */
+            due_on?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            rationale?: components["schemas"]["Rationale"] | null;
+            related?: components["schemas"]["NodeRef"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+            title: components["schemas"]["TaskTitle"];
+        };
         /** Advice */
         Advice: {
             /** Actions */
@@ -1345,7 +1422,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship";
+            kind: "node" | "relationship" | "task";
             version: components["schemas"]["Version"];
         };
         /** AskIn */
@@ -1464,7 +1541,7 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
-        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"];
+        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"] | components["schemas"]["AddOpportunity"] | components["schemas"]["EditOpportunity"] | components["schemas"]["AddTask"] | components["schemas"]["EditTaskStatus"];
         /** ChangeRoleIn */
         ChangeRoleIn: {
             /**
@@ -1746,7 +1823,7 @@ export interface components {
              */
             target_id: string;
         };
-        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreRole"] | components["schemas"]["RestoreValidity"] | components["schemas"]["RestoreNodeFields"];
+        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreRole"] | components["schemas"]["RestoreValidity"] | components["schemas"]["RestoreNodeFields"] | components["schemas"]["RestoreOpportunity"] | components["schemas"]["RestoreTask"];
         /** ConnectionView */
         ConnectionView: {
             /**
@@ -2077,6 +2154,57 @@ export interface components {
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
         };
+        /** EditOpportunity */
+        EditOpportunity: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "update_opportunity";
+            /** Champion */
+            champion?: components["schemas"]["NodeRef"][];
+            /** Display Name */
+            display_name: string;
+            /** Economic Buyer */
+            economic_buyer?: components["schemas"]["NodeRef"][];
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            node: components["schemas"]["ExistingNode"];
+            notes?: components["schemas"]["OpportunityNotes"];
+            /** Previous Champion */
+            previous_champion: string[];
+            /** Previous Economic Buyer */
+            previous_economic_buyer: string[];
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+        };
+        /** EditTaskStatus */
+        EditTaskStatus: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "update_task_status";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+            status: components["schemas"]["TaskStatus"];
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            version: components["schemas"]["Version"];
+        };
         /** Effect */
         Effect: {
             /**
@@ -2088,7 +2216,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship";
+            kind: "node" | "relationship" | "task";
             version: components["schemas"]["Version"];
         };
         /** EmptyInput */
@@ -3127,6 +3255,10 @@ export interface components {
             nodes: {
                 [key: string]: string;
             };
+            /** Opportunities */
+            opportunities?: {
+                [key: string]: components["schemas"]["OpportunityDetails"];
+            };
             /** Overlapping Relationships */
             overlapping_relationships?: {
                 [key: string]: string[];
@@ -3142,6 +3274,10 @@ export interface components {
             /** Role Values */
             role_values?: {
                 [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
+            };
+            /** Tasks */
+            tasks?: {
+                [key: string]: components["schemas"]["TaskOut"];
             };
         };
         /** RelationshipOut */
@@ -3300,7 +3436,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship";
+            kind: "node" | "relationship" | "task";
             /** Saved As Draft */
             saved_as_draft: boolean;
             version: components["schemas"]["Version"];
@@ -3325,13 +3461,33 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship";
+            kind: "node" | "relationship" | "task";
             /** Properties */
             properties?: {
                 [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };
             /** Saved As Draft */
             saved_as_draft: boolean;
+            version: components["schemas"]["Version"];
+        };
+        /** RestoreOpportunity */
+        RestoreOpportunity: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore_opportunity";
+            body: components["schemas"]["OpportunityUpdateIn"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship" | "task";
             version: components["schemas"]["Version"];
         };
         /** RestoreRole */
@@ -3352,11 +3508,31 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship";
+            kind: "node" | "relationship" | "task";
             /** Previous */
             previous: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Saved As Draft */
             saved_as_draft: boolean;
+            version: components["schemas"]["Version"];
+        };
+        /** RestoreTask */
+        RestoreTask: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore_task";
+            body: components["schemas"]["TaskUpdateIn"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship" | "task";
             version: components["schemas"]["Version"];
         };
         /** RestoreValidity */
@@ -3375,7 +3551,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship";
+            kind: "node" | "relationship" | "task";
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
         };
@@ -3492,6 +3668,58 @@ export interface components {
              */
             status: "draft" | "applied" | "rejected" | "undone";
             title: components["schemas"]["Title"];
+        };
+        /** TaskInput */
+        TaskInput: {
+            /** Assignee Id */
+            assignee_id?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Related Node Id */
+            related_node_id?: string | null;
+            /** @default open */
+            status: components["schemas"]["TaskStatus"];
+            title: components["schemas"]["TaskTitle"];
+        };
+        /** TaskOut */
+        TaskOut: {
+            /** Assignee Id */
+            assignee_id?: string | null;
+            /** Assignee Name */
+            assignee_name: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Related Node Id */
+            related_node_id?: string | null;
+            /** Related Node Name */
+            related_node_name: string | null;
+            /** @default open */
+            status: components["schemas"]["TaskStatus"];
+            title: components["schemas"]["TaskTitle"];
+            /** Version */
+            version: number;
+        };
+        /** @enum {string} */
+        TaskStatus: "open" | "in_progress" | "done" | "archived";
+        TaskTitle: string;
+        /** TaskUpdateIn */
+        TaskUpdateIn: {
+            /** Assignee Id */
+            assignee_id?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Expected Version */
+            expected_version: number;
+            /** Related Node Id */
+            related_node_id?: string | null;
+            /** @default open */
+            status: components["schemas"]["TaskStatus"];
+            title: components["schemas"]["TaskTitle"];
         };
         /** TemporaryNode */
         TemporaryNode: {
@@ -6222,6 +6450,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationshipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tasks_api_v1_workspaces__workspace_id__tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_task_api_v1_workspaces__workspace_id__tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_task_api_v1_workspaces__workspace_id__tasks__task_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
                 };
             };
             /** @description Validation Error */

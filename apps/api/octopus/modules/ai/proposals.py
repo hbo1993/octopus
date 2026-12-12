@@ -3,6 +3,7 @@
 import json
 import re
 from bisect import bisect_right
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from typing import Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -12,9 +13,13 @@ from pydantic import ValidationError
 from octopus.modules.ai.schemas import DraftIn, ProposalReceipt
 from octopus.modules.changesets.schemas import (
     AddNode,
+    AddOpportunity,
     AddRelationship,
+    AddTask,
     ChangeItem,
     EditNodeFields,
+    EditOpportunity,
+    EditTaskStatus,
     ExistingNode,
     NodeDraft,
     RenameNode,
@@ -26,11 +31,13 @@ from octopus.modules.changesets.schemas import (
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.groups import list_groups
-from octopus.modules.graph.queries import list_nodes
-from octopus.modules.graph.schemas import ClaimIn, NodeSummary
+from octopus.modules.graph.opportunity_details import get_opportunity
+from octopus.modules.graph.queries import get_node, list_nodes
+from octopus.modules.graph.schemas import ClaimIn, NodeOut, NodeSummary
 from octopus.modules.ontology.compiler import PropertyInput, ValueInput
 from octopus.modules.ontology.queries import list_node_types, list_relationship_types
 from octopus.modules.ontology.schemas import PropertyDefOut, RelationshipTypeOut
+from octopus.modules.tasks.service import TaskStatus, list_tasks
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed, VersionConflict
 from octopus.platform.text import has_invalid_characters
@@ -40,6 +47,30 @@ _CREATE_FR = re.compile(r"cr(?:ée|éer|éez) (?:une? )?(.+?) nomm(?:é|ée) (.+
 _DELIVERY_LEAD = re.compile(
     r"(?:cr(?:ée|éer|éez) un responsable de livraison|create a delivery lead)", re.IGNORECASE
 )
+_CREATE_OPPORTUNITY = re.compile(r"(?:create|add) (?:an? )?opportunity named (.+)", re.IGNORECASE)
+_CREATE_TASK = re.compile(
+    r"(?:create|add) (?:a )?task named (?P<title>.+?)"
+    r"(?: for (?P<related>.+?))?(?: assigned to (?P<person>.+?))?(?: due (?:on )?(?P<due>.+))?",
+    re.IGNORECASE,
+)
+_TASK_STATUS = re.compile(r"mark task (.+?) (open|in progress|done|archived)", re.IGNORECASE)
+_NEW_OPPORTUNITY_FIELD = re.compile(r"(?:set|change|update) its (.+?) to (.+)", re.IGNORECASE)
+_OPPORTUNITY_NOTES = {
+    "description": "description",
+    "pain": "identify_pain",
+    "identify pain": "identify_pain",
+    "metrics": "metrics",
+    "decision criteria": "decision_criteria",
+    "decision process": "decision_process",
+    "paper process": "paper_process",
+    "competition": "competition",
+}
+_TASK_STATUSES: dict[str, TaskStatus] = {
+    "open": "open",
+    "in progress": "in_progress",
+    "done": "done",
+    "archived": "archived",
+}
 _RENAME = re.compile(r"rename (.+?) to (.+)", re.IGNORECASE)
 _CONNECT = re.compile(r"connect (.+?) to (.+?) with (.+)", re.IGNORECASE)
 _SET_ROLE = re.compile(r"(?:change|set|update) (.+?)[\u2019']s role to (.+)", re.IGNORECASE)
@@ -61,11 +92,23 @@ _CHAT_REQUEST = re.compile(
 )
 _ACTION_SEPARATOR = re.compile(
     r'"[^"]*"|“[^”]*”|;\s*|(?:,\s*(?:(?:and|then|puis)\s+)?|\s+(?:and then|and|then|et|puis)\s+)'
-    r"(?=(?:create|add|rename|connect|link|set|change|update|remove|delete|archive|"
+    r"(?=(?:create|add|rename|connect|link|set|change|update|mark|remove|delete|archive|"
     r"crée|créer|créez|ajoute|relie|modifie|renseigne|supprime)\b)",
     re.IGNORECASE,
 )
-_ACTIONS = (_GROUP, _CREATE, _CREATE_FR, _DELIVERY_LEAD, _RENAME, _LINK, _ATTRIBUTE)
+_ACTIONS = (
+    _GROUP,
+    _CREATE,
+    _CREATE_FR,
+    _DELIVERY_LEAD,
+    _RENAME,
+    _LINK,
+    _ATTRIBUTE,
+    _CREATE_OPPORTUNITY,
+    _CREATE_TASK,
+    _TASK_STATUS,
+    _NEW_OPPORTUNITY_FIELD,
+)
 _DECISION = re.compile(r"decision\s*:\s*", re.IGNORECASE)
 _ROLE_NOTE = re.compile(
     r"(.+?) (?:is now (?:the|an?)|has taken (?:on )?the role of|"
@@ -136,7 +179,7 @@ async def _resolve_node(ctx: WorkspaceContext, name: str) -> NodeSummary:
     return result.items[0]
 
 
-def _existing(node: NodeSummary) -> ExistingNode:
+def _existing(node: NodeSummary | NodeOut) -> ExistingNode:
     return ExistingNode(kind="node", id=node.id, version=node.version)
 
 
@@ -234,6 +277,16 @@ def _new_entity(items: list[ChangeItem], name: str) -> AddNode | None:
 async def _target(
     ctx: WorkspaceContext, items: list[ChangeItem], name: str
 ) -> tuple[ExistingNode | TemporaryNode, str]:
+    opportunities = [item for item in items if isinstance(item, AddOpportunity)]
+    if _key(name) == "the opportunity" or (_key(name) == "it" and opportunities):
+        if len(opportunities) != 1 or (
+            _key(name) == "it" and any(isinstance(item, AddNode) for item in items)
+        ):
+            raise ValidationFailed("Name the entity or opportunity you want to link.")
+        return TemporaryNode(kind="temporary", id=opportunities[0].id), "opportunity"
+    for opportunity in opportunities:
+        if _key(opportunity.display_name) == _key(_trim(name)):
+            return TemporaryNode(kind="temporary", id=opportunity.id), "opportunity"
     if new := _new_entity(items, name):
         return TemporaryNode(kind="temporary", id=new.id), new.node.node_type_key
     node = await _resolve_node(ctx, name)
@@ -412,7 +465,48 @@ async def _parse_actions(
     items: list[ChangeItem] = []
     for index, part in enumerate(parts):
         item_id = uuid5(proposal_id, str(index))
-        if group := _GROUP.fullmatch(part):
+        if opportunity := _CREATE_OPPORTUNITY.fullmatch(part):
+            name = _trim(opportunity[1])
+            if any(
+                isinstance(item, AddOpportunity) and _key(item.display_name) == _key(name)
+                for item in items
+            ):
+                raise ValidationFailed("Give each new opportunity a distinct name.")
+            items.append(AddOpportunity(id=item_id, action="create_opportunity", display_name=name))
+        elif task := _CREATE_TASK.fullmatch(part):
+            person, related = task["person"], task["related"]
+            assignee = (await _target(ctx, items, person))[0] if person is not None else None
+            items.append(
+                AddTask(
+                    id=item_id,
+                    action="create_task",
+                    title=_trim(task["title"]),
+                    assignee=assignee,
+                    related=(await _target(ctx, items, related))[0]
+                    if related is not None
+                    else None,
+                    due_on=_task_due_on(task["due"]),
+                )
+            )
+        elif status := _TASK_STATUS.fullmatch(part):
+            matches = [
+                task for task in await list_tasks(ctx) if _key(task.title) == _key(_trim(status[1]))
+            ]
+            if len(matches) != 1:
+                raise ValidationFailed("Specify one active task by its exact title.")
+            items.append(
+                EditTaskStatus(
+                    id=item_id,
+                    action="update_task_status",
+                    task_id=matches[0].id,
+                    version=matches[0].version,
+                    status=_TASK_STATUSES[_key(status[2])],
+                )
+            )
+        elif new_field := _NEW_OPPORTUNITY_FIELD.fullmatch(part):
+            if not await _edit_opportunity(ctx, items, item_id, None, new_field[1], new_field[2]):
+                raise ValidationFailed("Choose a MEDPICC field or stakeholder role.")
+        elif group := _GROUP.fullmatch(part):
             name, label = (group[1], group[2]) if group[1] is not None else (group[3], group[4])
             await _edit_fields(ctx, items, item_id, name, group=label)
         elif relation := _LINK.fullmatch(part):
@@ -428,7 +522,8 @@ async def _parse_actions(
                 if attribute[1] is not None
                 else (attribute[5], attribute[4], attribute[6])
             )
-            await _edit_fields(ctx, items, item_id, name, attribute=(key, value))
+            if not await _edit_opportunity(ctx, items, item_id, name, key, value):
+                await _edit_fields(ctx, items, item_id, name, attribute=(key, value))
         elif len(parts) > 1 and (rename := _RENAME.fullmatch(part)):
             await _edit_fields(ctx, items, item_id, rename[1], display_name=_trim(rename[2]))
         else:
@@ -446,6 +541,87 @@ async def _parse_actions(
                 raise ValidationFailed(_REQUEST_HELP, code="unsupported_request")
             items.append(item)
     return items
+
+
+def _task_due_on(raw: str | None) -> date | None:
+    if raw is None:
+        return None
+    try:
+        return date.fromisoformat(_trim(raw))
+    except ValueError:
+        weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        if _key(raw) not in weekdays:
+            raise ValidationFailed("Use a weekday or a date in YYYY-MM-DD format.") from None
+        today = datetime.now(UTC).date()
+        return today + timedelta(days=(weekdays.index(_key(raw)) - today.weekday()) % 7 or 7)
+
+
+async def _edit_opportunity(
+    ctx: WorkspaceContext,
+    items: list[ChangeItem],
+    item_id: UUID,
+    name: str | None,
+    field: str,
+    value: str,
+) -> bool:
+    key = _key(_trim(field)).replace("_", " ")
+    if key not in {*_OPPORTUNITY_NOTES, "champion", "economic buyer"}:
+        return False
+    matching = [
+        item
+        for item in items
+        if isinstance(item, AddOpportunity)
+        and (name is None or _key(item.display_name) == _key(_trim(name)))
+    ]
+    if len(matching) > 1 or (name is None and not matching):
+        raise ValidationFailed("Name the opportunity you want to update.")
+    prior: AddOpportunity | EditOpportunity
+    if matching:
+        prior = matching[0]
+    else:
+        assert name is not None
+        node = await _resolve_node(ctx, name)
+        if node.type.key != "opportunity":
+            return False
+        existing = next(
+            (
+                item
+                for item in items
+                if isinstance(item, EditOpportunity) and item.node.id == node.id
+            ),
+            None,
+        )
+        if existing is not None:
+            prior = existing
+        else:
+            current = await get_opportunity(ctx, node.id)
+            people = {
+                entry.id: _existing(await get_node(ctx, entry.id))
+                for entry in [*current.champion, *current.economic_buyer]
+            }
+            prior = EditOpportunity(
+                id=item_id,
+                action="update_opportunity",
+                node=_existing(node),
+                expected_version=current.version,
+                display_name=current.display_name,
+                notes=current.notes,
+                champion=[people[entry.id] for entry in current.champion],
+                economic_buyer=[people[entry.id] for entry in current.economic_buyer],
+                previous_champion=[entry.id for entry in current.champion],
+                previous_economic_buyer=[entry.id for entry in current.economic_buyer],
+            )
+            items.append(prior)
+    index = items.index(prior)
+    if key in _OPPORTUNITY_NOTES:
+        notes = type(prior.notes).model_validate(
+            prior.notes.model_dump() | {_OPPORTUNITY_NOTES[key]: _trim(value)}
+        )
+        items[index] = prior.model_copy(update={"notes": notes})
+    else:
+        person, _ = await _target(ctx, items, value)
+        items[index] = prior.model_copy(update={key.replace(" ", "_"): [person]})
+    return True
 
 
 async def _parse_note_statement(

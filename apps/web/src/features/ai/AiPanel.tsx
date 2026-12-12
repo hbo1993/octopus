@@ -460,8 +460,10 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                   ) : result.kind === "draft" ? (
                     <DraftCard workspaceId={workspaceId} draft={result.draft} canApply={canDraft}
                       onApplied={(proposal) => {
-                        const effects = proposal.application?.effects ?? []
-                        if (followGraphRef.current && effects.length) onAnswerEvidence({ id: proposal.id, citations: effects })
+                        const citations = (proposal.application?.effects ?? []).flatMap(({ kind, id }) =>
+                          kind === "task" ? [] : [{ kind, id }],
+                        )
+                        if (followGraphRef.current && citations.length) onAnswerEvidence({ id: proposal.id, citations })
                       }} />
                   ) : (
                     <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>

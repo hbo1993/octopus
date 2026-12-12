@@ -301,6 +301,21 @@ async def test_graph_role_matrix_api_cells(
         r = await _relationship_cell(client, command, root, nt["key"], node["id"], admin, actor)
     elif command.endswith("_opportunity") or command == "graph.set_medpicc_tags":
         r = await _opportunity_cell(client, command, root, node["id"], admin, actor)
+    elif command == "graph.create_task":
+        r = await client.post(
+            f"{root}/tasks", json={"title": "Fixture task"}, headers=actor.headers
+        )
+    elif command == "graph.update_task":
+        created = await client.post(
+            f"{root}/tasks", json={"title": "Fixture task"}, headers=admin.headers
+        )
+        assert created.status_code == 201, created.text
+        task = created.json()
+        r = await client.patch(
+            f"{root}/tasks/{task['id']}",
+            json={"title": task["title"], "status": "done", "expected_version": task["version"]},
+            headers=actor.headers,
+        )
     elif command == "graph.update_claim":
         r = await client.patch(
             f"{root}/claims/node/{node['id']}",
