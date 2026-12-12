@@ -23,6 +23,7 @@ const actions = {
   create_relationship: "Create relationship",
   rename_node: "Rename entity",
   set_node_role: "Change role",
+  edit_node_fields: "Update entity",
   set_relationship_validity: "Change relationship dates",
 }
 
@@ -71,15 +72,33 @@ function valueChange(label: string, before: string | undefined, after: string) {
   ))
 }
 
-function ItemDetails({ workspaceId, proposal, item }: {
+function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[string] | undefined) {
+  if (value === undefined) return undefined
+  if (value === null) return "Unknown"
+  if (value.state === "value") return typeof value.value === "string" ? value.value : JSON.stringify(value.value)
+  return value.state === "empty" ? "Empty" : "None"
+}
+
+export function ProposalItemHeading({ item }: { item: ChangeItem }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ActionBadge kind={item.action === "create_node" || item.action === "create_relationship" ? "new" : "change"} />
+      <h3 className="font-medium">{actions[item.action]}</h3>
+    </div>
+  )
+}
+
+export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
   workspaceId: string
   proposal: ChangeSet
   item: ChangeItem
+  compact?: boolean
 }) {
   const data: ReactNode[] = []
   if (item.action === "create_node") {
     data.push(field("Name", item.node.display_name || "Unnamed"), field("Type", item.node.node_type_key))
-    data.push(field("Save as", item.node.mode), field("Duplicates", item.node.acknowledge_duplicates ? "Acknowledged" : "Check"))
+    if (!compact) data.push(field("Save as", item.node.mode), field("Duplicates", item.node.acknowledge_duplicates ? "Acknowledged" : "Check"))
+    if (item.node.groups?.length) data.push(field("Groups", item.node.groups.join(", ")))
     if (item.node.aliases?.length) data.push(field("Aliases", item.node.aliases.join(", ")))
     for (const [key, value] of Object.entries(item.node.properties ?? {})) {
       data.push(field(key, "value" in value ? JSON.stringify(value.value) : value.state))
@@ -91,7 +110,7 @@ function ItemDetails({ workspaceId, proposal, item }: {
     data.push(field("From", refLabel(proposal, item.source)), field("To", refLabel(proposal, item.target)))
     data.push(field("Type", item.relationship_type_key))
     if (item.context) data.push(field("Context", refLabel(proposal, item.context)))
-    data.push(field("Dates", <ValidityText validity={toValidity(draftOf(item.validity))} />))
+    if (!compact || item.validity) data.push(field("Dates", <ValidityText validity={toValidity(draftOf(item.validity))} />))
     const overlaps = proposal.labels.overlapping_relationships?.[item.id] ?? []
     if (overlaps.length && item.source.kind === "node") {
       data.push(field("Possible duplicates",
@@ -117,10 +136,15 @@ function ItemDetails({ workspaceId, proposal, item }: {
   } else if (item.action === "set_node_role") {
     data.push(field("Entity", refLabel(proposal, item.node)))
     const current = proposal.labels.role_values?.[item.node.id]
-    const previous = current?.state === "value" ? String(current.value) :
-      current?.state === "empty" ? "Empty" : current?.state === "none" ? "None" :
-        current === null ? "Unknown" : undefined
-    data.push(valueChange("Role", previous, item.role))
+    data.push(valueChange("Role", propertyValue(current), item.role))
+  } else if (item.action === "edit_node_fields") {
+    const previous = proposal.labels.node_fields?.[item.node.id]
+    data.push(field("Entity", refLabel(proposal, item.node)))
+    if (item.display_name != null) data.push(valueChange("Name", previous?.display_name ?? undefined, item.display_name))
+    if (item.groups != null) data.push(valueChange("Groups", previous?.groups?.join(", ") || "No groups", item.groups.join(", ") || "No groups"))
+    for (const [key, value] of Object.entries(item.properties ?? {})) {
+      data.push(valueChange(key, propertyValue(previous?.properties?.[key]), propertyValue(value) ?? "Unknown"))
+    }
   } else {
     data.push(field("Relationship", proposal.labels.relationships[item.relationship_id] ?? item.relationship_id))
     const previous = proposal.labels.relationship_validities?.[item.relationship_id]
@@ -130,7 +154,7 @@ function ItemDetails({ workspaceId, proposal, item }: {
 }
 
 function ItemEditor({ item, pending, onSave, onCancel }: {
-  item: ChangeItem
+  item: Exclude<ChangeItem, { action: "edit_node_fields" }>
   pending: boolean
   onSave: (item: ChangeItem) => void
   onCancel: () => void
@@ -294,10 +318,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
           return (
             <li key={item.id} className="grid gap-3 rounded-md border bg-card p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <ActionBadge kind={item.action === "create_node" || item.action === "create_relationship" ? "new" : "change"} />
-                  <h3 className="font-medium">{actions[item.action]}</h3>
-                </div>
+                <ProposalItemHeading item={item} />
                 {outcomes ? <Badge variant="outline">{outcome}</Badge> : null}
               </div>
               {item.rationale ? <p className="text-sm">{item.rationale}</p> : null}
@@ -314,15 +335,15 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                       onChange={(event) => toggle(item.id, event.target.checked)} />
                     Approve item {index + 1}
                   </label>
-                  <Button type="button" variant="ghost" size="sm" disabled={pending}
+                  {item.action !== "edit_node_fields" ? <Button type="button" variant="ghost" size="sm" disabled={pending}
                     onClick={() => {
                       edit.reset()
                       apply.reset()
                       setEditing(item.id)
-                    }}>Edit item</Button>
+                    }}>Edit item</Button> : null}
                 </div>
               ) : null}
-              {canReview && editing === item.id ? (
+              {canReview && editing === item.id && item.action !== "edit_node_fields" ? (
                 <ItemEditor key={item.id} item={item} pending={pending} onSave={saveItem} onCancel={() => setEditing(undefined)} />
               ) : null}
             </li>
@@ -349,7 +370,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
         confirmUndo ? (
           <div className="grid gap-2 rounded-md border p-3 text-sm">
             {outcomes?.compensation.some((item) => item.action === "archive") ? <ActionBadge kind="archive" /> : null}
-            <p>Undo will archive newly created records and restore prior names, roles or dates. Later edits can prevent undo.</p>
+            <p>Undo will archive newly created records and restore prior values. Later edits can prevent undo.</p>
             <div className="flex gap-2">
               <Button type="button" disabled={pending} onClick={() => {
                 if (proposal.undo_fingerprint) {

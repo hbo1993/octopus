@@ -976,6 +976,7 @@
           "mapping": {
             "create_node": "#/components/schemas/AddNode",
             "create_relationship": "#/components/schemas/AddRelationship",
+            "edit_node_fields": "#/components/schemas/EditNodeFields",
             "rename_node": "#/components/schemas/RenameNode",
             "set_node_role": "#/components/schemas/SetRole",
             "set_relationship_validity": "#/components/schemas/SetValidity"
@@ -994,6 +995,9 @@
           },
           {
             "$ref": "#/components/schemas/SetRole"
+          },
+          {
+            "$ref": "#/components/schemas/EditNodeFields"
           },
           {
             "$ref": "#/components/schemas/SetValidity"
@@ -1595,6 +1599,7 @@
           "mapping": {
             "archive": "#/components/schemas/ArchiveEffect",
             "restore_name": "#/components/schemas/RestoreName",
+            "restore_node_fields": "#/components/schemas/RestoreNodeFields",
             "restore_role": "#/components/schemas/RestoreRole",
             "restore_validity": "#/components/schemas/RestoreValidity"
           },
@@ -1612,6 +1617,9 @@
           },
           {
             "$ref": "#/components/schemas/RestoreValidity"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreNodeFields"
           }
         ]
       },
@@ -2379,6 +2387,113 @@
           "items"
         ],
         "title": "EditIn",
+        "type": "object"
+      },
+      "EditNodeFields": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "edit_node_fields",
+            "title": "Action",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/ExistingNode"
+          },
+          "properties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "empty": "#/components/schemas/EmptyInput",
+                      "none": "#/components/schemas/NoneInput",
+                      "value": "#/components/schemas/ValueInput"
+                    },
+                    "propertyName": "state"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValueInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmptyInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoneInput"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "node"
+        ],
+        "title": "EditNodeFields",
         "type": "object"
       },
       "Effect": {
@@ -3524,6 +3639,75 @@
           "node_type_key"
         ],
         "title": "NodeDraft",
+        "type": "object"
+      },
+      "NodeFields": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
+          "properties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "empty": "#/components/schemas/EmptyInput",
+                      "none": "#/components/schemas/NoneInput",
+                      "value": "#/components/schemas/ValueInput"
+                    },
+                    "propertyName": "state"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValueInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmptyInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoneInput"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Properties",
+            "type": "object"
+          }
+        },
+        "title": "NodeFields",
         "type": "object"
       },
       "NodeImpact": {
@@ -4770,6 +4954,16 @@
       "ReferenceLabels": {
         "additionalProperties": false,
         "properties": {
+          "node_fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NodeFields"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Node Fields",
+            "type": "object"
+          },
           "nodes": {
             "additionalProperties": {
               "type": "string"
@@ -5279,6 +5473,107 @@
           "saved_as_draft"
         ],
         "title": "RestoreName",
+        "type": "object"
+      },
+      "RestoreNodeFields": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "restore_node_fields",
+            "default": "restore_node_fields",
+            "title": "Action",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "empty": "#/components/schemas/EmptyInput",
+                      "none": "#/components/schemas/NoneInput",
+                      "value": "#/components/schemas/ValueInput"
+                    },
+                    "propertyName": "state"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValueInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmptyInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoneInput"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "saved_as_draft": {
+            "title": "Saved As Draft",
+            "type": "boolean"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "saved_as_draft"
+        ],
+        "title": "RestoreNodeFields",
         "type": "object"
       },
       "RestoreRole": {

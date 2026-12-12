@@ -11,12 +11,15 @@ from octopus.modules.changesets.schemas import (
     ArchiveEffect,
     ChangeItem,
     Compensation,
+    EditNodeFields,
     Effect,
     ExistingNode,
+    NodeFields,
     NodeRef,
     ReferenceLabels,
     RenameNode,
     RestoreName,
+    RestoreNodeFields,
     RestoreRole,
     RestoreValidity,
     SetRole,
@@ -39,6 +42,7 @@ from octopus.modules.graph.commands import (
     handle_update_relationship,
 )
 from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence
+from octopus.modules.graph.groups import resolve_groups
 from octopus.modules.graph.queries import fetch_node, fetch_relationship
 from octopus.modules.graph.rules import (
     Candidate,
@@ -55,7 +59,13 @@ from octopus.modules.graph.schemas import (
     RelationshipOut,
 )
 from octopus.modules.graph.validity import to_columns
-from octopus.modules.ontology.compiler import EmptyInput, NoneInput, PropertyInput, ValueInput
+from octopus.modules.ontology.compiler import (
+    EmptyInput,
+    NoneInput,
+    PropertyInput,
+    ValueInput,
+    get_compiled,
+)
 from octopus.modules.ontology.queries import fetch_node_type
 from octopus.platform.errors import (
     ConfirmationRequired,
@@ -68,7 +78,7 @@ from octopus.platform.errors import (
 def node_refs(item: ChangeItem) -> list[NodeRef]:
     if isinstance(item, AddRelationship):
         return [ref for ref in (item.source, item.target, item.context) if ref is not None]
-    if isinstance(item, (RenameNode, SetRole)):
+    if isinstance(item, (RenameNode, SetRole, EditNodeFields)):
         return [item.node]
     return []
 
@@ -82,6 +92,7 @@ async def proposed_distribution(
     distribution: Distribution = "standard"
     for item in items:
         if isinstance(item, AddNode):
+            await resolve_groups(session, ws, item.node.groups)
             default = (
                 await session.execute(
                     text("""
@@ -141,7 +152,8 @@ async def inspect_references(
                 )
             if rel.version != item.version:
                 raise VersionConflict("A relationship in this proposal has changed.")
-    roles: list[Distribution] = []
+    properties: list[Distribution] = []
+    node_fields: dict[UUID, NodeFields] = {}
     for item in items:
         if isinstance(item, SetRole):
             node = nodes[item.node.id]
@@ -151,10 +163,14 @@ async def inspect_references(
                 raise ValidationFailed(
                     "This entity type needs a non-temporal text property with the key role."
                 )
-            roles.append(prop.distribution_default)
+            properties.append(prop.distribution_default)
             current = node.properties.get("role")
             if current is not None:
-                roles.append(current.claim.effective_distribution)
+                properties.append(current.claim.effective_distribution)
+        elif isinstance(item, EditNodeFields):
+            node = nodes[item.node.id]
+            properties.extend(await _validate_node_fields(session, ws, node, item))
+            node_fields[node.id] = _previous_node_fields(node, item)
     labels = ReferenceLabels(
         nodes={key: node.display_name for key, node in nodes.items()},
         relationships={
@@ -167,6 +183,7 @@ async def inspect_references(
             for item in items
             if isinstance(item, SetRole)
         },
+        node_fields=node_fields,
     )
     overlap_distribution: Distribution = "standard"
     if preview:
@@ -176,7 +193,7 @@ async def inspect_references(
     distribution = (
         "internal_only"
         if overlap_distribution == "internal_only"
-        or "internal_only" in roles
+        or "internal_only" in properties
         or any(
             obj.claim.effective_distribution == "internal_only"
             for obj in [*nodes.values(), *relationships.values()]
@@ -194,6 +211,46 @@ def _property_input(value: PropertyValueOut | None) -> PropertyInput | None:
     if value.state == "none":
         return NoneInput(state="none")
     return ValueInput(state="value", value=value.value)
+
+
+def _previous_node_fields(node: NodeOut, item: EditNodeFields) -> NodeFields:
+    return NodeFields(
+        display_name=node.display_name if item.display_name is not None else None,
+        groups=node.groups if item.groups is not None else None,
+        properties={key: _property_input(node.properties.get(key)) for key in item.properties},
+    )
+
+
+async def _validate_node_fields(
+    session: AsyncSession, ws: UUID, node: NodeOut, item: EditNodeFields
+) -> list[Distribution]:
+    if node.lifecycle != "active":
+        raise ValidationFailed("Choose an active entity.", code="node_archived")
+    if item.groups is not None:
+        await resolve_groups(session, ws, item.groups)
+    if not item.properties:
+        return []
+    node_type = await fetch_node_type(session, ws, node.type.id)
+    by_key = {prop.key: prop for prop in node_type.properties}
+    floors: list[Distribution] = []
+    for key in item.properties:
+        prop = by_key.get(key)
+        if prop is None or prop.is_temporal or prop.datatype == "user_ref":
+            raise ValidationFailed(
+                "Choose a non-temporal attribute that does not reference a user."
+            )
+        floors.append(prop.distribution_default)
+        if (current := node.properties.get(key)) is not None:
+            floors.append(current.claim.effective_distribution)
+    compiled = await get_compiled(session, ws, node.type.id)
+    compiled.validate_inputs(
+        {
+            key: value.model_dump() if value is not None else None
+            for key, value in item.properties.items()
+        },
+        existing={key: value.value for key, value in node.properties.items()},
+    )
+    return floors
 
 
 async def _preview_overlaps(
@@ -393,6 +450,37 @@ async def apply_item(
             saved_as_draft=before.saved_as_draft,
         )
 
+    if isinstance(item, EditNodeFields):
+        before = await fetch_node(session, ws, item.node.id)
+        if item.groups is not None or item.display_name is not None:
+            _check_private_update(ctx, before.claim.distribution)
+        result = await dispatch_reviewed(
+            session,
+            ctx,
+            UpdateNode(
+                node_id=before.id,
+                expected_version=item.node.version,
+                display_name=item.display_name,
+                groups=item.groups,
+                properties=item.properties,
+                mode="draft" if before.saved_as_draft else "active",
+            ),
+            handle_update_node,
+            source=source,
+        )
+        node = result.value
+        return Effect(kind="node", id=node.id, version=node.version), (
+            RestoreNodeFields(
+                kind="node",
+                id=node.id,
+                version=node.version,
+                saved_as_draft=before.saved_as_draft,
+                **_previous_node_fields(before, item).model_dump(),
+            )
+            if result.audit
+            else None
+        )
+
     before_rel = await fetch_relationship(session, ws, item.relationship_id)
     _check_private_update(ctx, before_rel.claim.distribution)
     cmd = UpdateRelationship(
@@ -426,6 +514,21 @@ async def undo_item(
                 node_id=item.id,
                 expected_version=item.version,
                 display_name=item.display_name,
+                mode="draft" if item.saved_as_draft else "active",
+            ),
+            handle_update_node,
+            source=source,
+        )
+    elif isinstance(item, RestoreNodeFields):
+        result = await dispatch_reviewed(
+            session,
+            ctx,
+            UpdateNode(
+                node_id=item.id,
+                expected_version=item.version,
+                display_name=item.display_name,
+                groups=item.groups,
+                properties=item.properties,
                 mode="draft" if item.saved_as_draft else "active",
             ),
             handle_update_node,

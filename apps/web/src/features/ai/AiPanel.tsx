@@ -9,10 +9,12 @@ import type { components } from "@/api/schema"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import type { ChangeSet } from "@/features/changesets/api"
 import { useNodesById } from "@/features/entities/api"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
+import { InlineChangeSet } from "./InlineChangeSet"
 import { OctopusAiIcon } from "./OctopusAiIcon"
 import { answerCitations, type AnswerEvidence } from "./answerEvidence"
 
@@ -55,7 +57,7 @@ const followUp = /^(?:and\s+)?(?:how (?:are they|is (?:he|she|it|that person)) c
 const examples = [
   "Who leads Education Ontology?",
   "What should we do next for Education Ontology?",
-  "Create a Person named Delivery Lead",
+  "Create a Person named Delivery Lead, add it to group Delivery Partner A, and connect it to Education Ontology with Contributes to",
   "Demo PM is now the Delivery Coordinator. Demo FDE B contributes to Education Ontology.",
 ]
 
@@ -211,22 +213,23 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
   )
 }
 
-function DraftCard({ workspaceId, draft }: { workspaceId: string; draft: components["schemas"]["ProposalReceipt"] }) {
+function DraftCard({ workspaceId, draft, canApply, onApplied }: {
+  workspaceId: string
+  draft: components["schemas"]["ProposalReceipt"]
+  canApply: boolean
+  onApplied: (proposal: ChangeSet) => void
+}) {
   return (
     <section aria-label="Draft result" className="grid gap-3 rounded-lg border bg-background p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">Change Set ready for review</h3>
       </div>
-      <p className="text-sm">Review the draft and approve the changes you want to apply to the graph.</p>
       {draft.ignored_lines > 0 ? (
         <p className="text-sm text-muted-foreground">
           {draft.ignored_lines} {draft.ignored_lines === 1 ? "line was" : "lines were"} skipped. Check the original notes for anything else you want to capture.
         </p>
       ) : null}
-      <Button asChild size="sm" className="justify-self-start">
-        <Link to="/w/$workspaceId/change-sets" params={{ workspaceId }}
-          search={{ proposal: draft.change_set_id }}>Review Change Set</Link>
-      </Button>
+      <InlineChangeSet workspaceId={workspaceId} changeSetId={draft.change_set_id} canApply={canApply} onApplied={onApplied} />
     </section>
   )
 }
@@ -455,7 +458,11 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                   {result.kind === "answer" ? (
                     <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
                   ) : result.kind === "draft" ? (
-                    <DraftCard workspaceId={workspaceId} draft={result.draft} />
+                    <DraftCard workspaceId={workspaceId} draft={result.draft} canApply={canDraft}
+                      onApplied={(proposal) => {
+                        const effects = proposal.application?.effects ?? []
+                        if (followGraphRef.current && effects.length) onAnswerEvidence({ id: proposal.id, citations: effects })
+                      }} />
                   ) : (
                     <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>
                   )}

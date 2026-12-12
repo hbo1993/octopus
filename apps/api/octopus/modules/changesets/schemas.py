@@ -12,12 +12,13 @@ from octopus.modules.graph.schemas import (
     CreateNodeIn,
     DisplayName,
     Distribution,
+    GroupLabels,
     ParticipantIn,
     Participants,
     RelationshipTypeKeyStr,
     Validity,
 )
-from octopus.modules.ontology.compiler import PropertyInput
+from octopus.modules.ontology.compiler import PropertyInput, PropertyPatches
 from octopus.platform.text import NoControl
 
 type Version = Annotated[int, Field(ge=1)]
@@ -105,6 +106,23 @@ class SetRole(Item):
     ]
 
 
+class NodeFields(Input):
+    display_name: DisplayName | None = None
+    groups: GroupLabels | None = None
+    properties: PropertyPatches = Field(default_factory=dict)
+
+
+class EditNodeFields(Item, NodeFields):
+    action: Literal["edit_node_fields"]
+    node: ExistingNode
+
+    @model_validator(mode="after")
+    def has_changes(self) -> "EditNodeFields":
+        if self.display_name is None and self.groups is None and not self.properties:
+            raise ValueError("Select at least one field to change.")
+        return self
+
+
 class SetValidity(Item):
     action: Literal["set_relationship_validity"]
     relationship_id: UUID
@@ -113,7 +131,8 @@ class SetValidity(Item):
 
 
 type ChangeItem = Annotated[
-    AddNode | AddRelationship | RenameNode | SetRole | SetValidity, Field(discriminator="action")
+    AddNode | AddRelationship | RenameNode | SetRole | EditNodeFields | SetValidity,
+    Field(discriminator="action"),
 ]
 type Items = Annotated[list[ChangeItem], Field(min_length=1, max_length=20)]
 
@@ -166,8 +185,14 @@ class RestoreRole(Effect):
     saved_as_draft: bool
 
 
+class RestoreNodeFields(Effect, NodeFields):
+    action: Literal["restore_node_fields"] = "restore_node_fields"
+    saved_as_draft: bool
+
+
 type Compensation = Annotated[
-    ArchiveEffect | RestoreName | RestoreRole | RestoreValidity, Field(discriminator="action")
+    ArchiveEffect | RestoreName | RestoreRole | RestoreValidity | RestoreNodeFields,
+    Field(discriminator="action"),
 ]
 
 
@@ -184,6 +209,7 @@ class ReferenceLabels(Input):
     nodes: dict[UUID, str]
     relationships: dict[UUID, str]
     role_values: dict[UUID, PropertyInput | None] = Field(default_factory=dict)
+    node_fields: dict[UUID, NodeFields] = Field(default_factory=dict)
     relationship_validities: dict[UUID, Validity] = Field(default_factory=dict)
     overlapping_relationships: dict[UUID, list[UUID]] = Field(default_factory=dict)
 
