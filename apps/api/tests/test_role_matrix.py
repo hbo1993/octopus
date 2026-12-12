@@ -408,6 +408,33 @@ async def test_change_set_role_matrix_api_cells(
     admin = await create_test_session("admin@synthetic.test")
     ws, actor = await _setup(client, role)
     root = f"/api/v1/workspaces/{ws}"
+    if command == "change_set.revise_task_draft":
+        proposer = actor if outcome == "allow" else admin
+        staged = await client.post(
+            f"{root}/ai/chat",
+            headers=proposer.headers,
+            json={"request": "Create a task named Fixture Task", "request_id": str(uuid4())},
+        )
+        assert staged.status_code == 200, staged.text
+        draft = staged.json()["draft"]
+        revised = await client.post(
+            f"{root}/ai/chat",
+            headers=actor.headers,
+            json={
+                "request": "Make that task due on 2027-01-15",
+                "request_id": str(uuid4()),
+                "draft_context": {
+                    "change_set_id": draft["change_set_id"],
+                    "fingerprint": draft["fingerprint"],
+                },
+            },
+        )
+        if outcome == "allow":
+            assert revised.status_code == 200, revised.text
+            assert revised.json()["kind"] == "draft"
+        else:
+            assert revised.status_code == 403, revised.text
+        return
     node_type = await client.post(
         f"{root}/node-types", json={"label": "Fixture Type"}, headers=admin.headers
     )

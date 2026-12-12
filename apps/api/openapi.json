@@ -1436,6 +1436,51 @@
         "title": "ChatDraft",
         "type": "object"
       },
+      "ChatDraftExplanation": {
+        "properties": {
+          "kind": {
+            "const": "draft_explanation",
+            "default": "draft_explanation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "open_questions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "passages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Passages",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/DraftGraphSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message"
+        ],
+        "title": "ChatDraftExplanation",
+        "type": "object"
+      },
       "ChatIn": {
         "additionalProperties": false,
         "properties": {
@@ -1443,6 +1488,16 @@
             "default": false,
             "title": "Allow Model Capture",
             "type": "boolean"
+          },
+          "draft_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "focus_node_id": {
             "anyOf": [
@@ -1485,7 +1540,8 @@
           "mapping": {
             "answer": "#/components/schemas/ChatAnswer",
             "clarification": "#/components/schemas/ChatClarification",
-            "draft": "#/components/schemas/ChatDraft"
+            "draft": "#/components/schemas/ChatDraft",
+            "draft_explanation": "#/components/schemas/ChatDraftExplanation"
           },
           "propertyName": "kind"
         },
@@ -1498,6 +1554,9 @@
           },
           {
             "$ref": "#/components/schemas/ChatClarification"
+          },
+          {
+            "$ref": "#/components/schemas/ChatDraftExplanation"
           }
         ]
       },
@@ -2526,6 +2585,44 @@
           "focus_node_id"
         ],
         "title": "DemoSeedOut",
+        "type": "object"
+      },
+      "DraftContext": {
+        "additionalProperties": false,
+        "properties": {
+          "change_set_id": {
+            "format": "uuid",
+            "title": "Change Set Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          }
+        },
+        "required": [
+          "change_set_id",
+          "fingerprint"
+        ],
+        "title": "DraftContext",
+        "type": "object"
+      },
+      "DraftGraphSource": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "DraftGraphSource",
         "type": "object"
       },
       "DraftIn": {
@@ -5385,6 +5482,9 @@
             "title": "Evidence Node Ids",
             "type": "array"
           },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          },
           "ignored_lines": {
             "default": 0,
             "title": "Ignored Lines",
@@ -5393,6 +5493,7 @@
         },
         "required": [
           "change_set_id",
+          "fingerprint",
           "distribution"
         ],
         "title": "ProposalReceipt",

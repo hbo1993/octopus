@@ -31,6 +31,9 @@ class Policy:
 POLICY: Final[dict[str, Policy]] = {
     "change_set.stage": Policy(required_role="editor", ai_exposure="manual_only", lock="share"),
     "change_set.edit": Policy(required_role="editor", ai_exposure="manual_only", lock="share"),
+    "change_set.revise_task_draft": Policy(
+        required_role="editor", ai_exposure="changeset_only", lock="share"
+    ),
     "change_set.apply": Policy(required_role="editor", ai_exposure="manual_only", lock="update"),
     "change_set.undo": Policy(required_role="editor", ai_exposure="manual_only", lock="update"),
     "workspace.create": Policy(required_role="org_creator", ai_exposure="manual_only"),

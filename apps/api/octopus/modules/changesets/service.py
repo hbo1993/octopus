@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Hashable, Sequence
+from datetime import date
 from hashlib import sha256
 from typing import ClassVar, Literal
 from uuid import UUID
@@ -20,6 +21,7 @@ from octopus.modules.changesets.graph import (
 from octopus.modules.changesets.schemas import (
     AddNode,
     AddOpportunity,
+    AddTask,
     Application,
     ApplyIn,
     CaptureConflict,
@@ -31,6 +33,8 @@ from octopus.modules.changesets.schemas import (
     EditOpportunity,
     EditTaskStatus,
     Effect,
+    ExistingNode,
+    Fingerprint,
     RenameNode,
     SetRole,
     SetValidity,
@@ -83,6 +87,15 @@ class Edit(Command):
     name: ClassVar[str] = "change_set.edit"
     id: UUID
     body: EditIn
+
+
+class ReviseTaskDraft(Command):
+    name: ClassVar[str] = "change_set.revise_task_draft"
+    id: UUID
+    fingerprint: Fingerprint
+    task_item_id: UUID
+    assignee: ExistingNode | None = None
+    due_on: date | None = None
 
 
 class Apply(Command):
@@ -378,11 +391,49 @@ async def handle_edit(session: AsyncSession, ctx: WorkspaceContext, cmd: Edit) -
         _provenance(item) != prior_spans.get(item.id, (None, [], None)) for item in cmd.body.items
     ):
         raise ValidationFailed("Source quotes are preserved during review.")
+    return await _save_revision(session, ws, previous, cmd.body.items)
+
+
+async def handle_revise_task_draft(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ReviseTaskDraft
+) -> CommandResult:
+    if ctx.origin != "ai":
+        raise ForbiddenAction()
+    ws = _ws(ctx)
+    row = await _fetch(session, ws, cmd.id, lock=True)
+    previous = _out(row)
+    if previous.proposed_by != ctx.user_id or previous.source not in _AI_SOURCES:
+        raise NotFound()
+    if previous.status != "draft":
+        raise VersionConflict("This Change Set has already been reviewed.")
+    item = next((item for item in previous.items if item.id == cmd.task_item_id), None)
+    if not isinstance(item, AddTask):
+        raise VersionConflict("The task is no longer in the draft. Review the Change Set.")
+    if (cmd.assignee is None or item.assignee == cmd.assignee) and (
+        cmd.due_on is None or item.due_on == cmd.due_on
+    ):
+        return CommandResult(value=previous, audit=False)
+
+    _check_draft(row, cmd.fingerprint)
+    updated = item.model_copy(
+        update={
+            "assignee": cmd.assignee or item.assignee,
+            "due_on": cmd.due_on or item.due_on,
+            "rationale": "Task details revised in chat.",
+        }
+    )
+    items = [updated if prior.id == item.id else prior for prior in previous.items]
+    return await _save_revision(session, ws, previous, items)
+
+
+async def _save_revision(
+    session: AsyncSession, ws: UUID, previous: ChangeSetOut, items: list[ChangeItem]
+) -> CommandResult:
     distribution, labels = await _proposal(
         session,
         ws,
-        cmd.body.items,
-        row["distribution"],
+        items,
+        previous.distribution,
         capture_conflicts=previous.labels.capture_conflicts,
     )
     await session.execute(
@@ -394,16 +445,16 @@ async def handle_edit(session: AsyncSession, ctx: WorkspaceContext, cmd: Edit) -
         """),
         {
             "ws": ws,
-            "id": cmd.id,
-            "items": _serialize_items(cmd.body.items),
+            "id": previous.id,
+            "items": _serialize_items(items),
             "ont": await _ontology_revision(session, ws),
             "dist": distribution,
             "labels": labels,
         },
     )
     return CommandResult(
-        value=_out(await _fetch(session, ws, cmd.id)),
-        target_ids=[cmd.id],
+        value=_out(await _fetch(session, ws, previous.id)),
+        target_ids=[previous.id],
         field_keys=["items"],
     )
 
