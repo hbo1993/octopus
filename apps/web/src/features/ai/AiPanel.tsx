@@ -308,6 +308,10 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       if (result.kind === "draft") {
         void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "change-sets"] })
       }
+      if (result.kind === "draft" && followGraphRef.current) {
+        const citations = result.draft.evidence_node_ids?.map((id) => ({ kind: "node" as const, id })) ?? []
+        if (citations.length) onAnswerEvidence({ id: body.request_id, citations })
+      }
       if (result.kind === "answer" && followGraphRef.current) {
         const citations = answerCitations(result.answer)
         if (citations.length) onAnswerEvidence({ id: body.request_id, citations })

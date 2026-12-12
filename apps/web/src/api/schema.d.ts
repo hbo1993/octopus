@@ -1184,6 +1184,8 @@ export interface components {
             node: components["schemas"]["NodeDraft"];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** AddOpportunity */
         AddOpportunity: {
@@ -1206,6 +1208,9 @@ export interface components {
             notes?: components["schemas"]["OpportunityNotes"];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            suggestion?: components["schemas"]["OpportunitySuggestion"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /**
          * AddParticipantDefIn
@@ -1307,6 +1312,8 @@ export interface components {
             relationship_type_key: string;
             source: components["schemas"]["NodeRef"];
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             target: components["schemas"]["NodeRef"];
             validity?: components["schemas"]["Validity"] | null;
         };
@@ -1328,6 +1335,8 @@ export interface components {
             rationale?: components["schemas"]["Rationale"] | null;
             related?: components["schemas"]["NodeRef"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             title: components["schemas"]["TaskTitle"];
         };
         /** Advice */
@@ -1540,6 +1549,12 @@ export interface components {
             items: components["schemas"]["AuditItem"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** CaptureConflict */
+        CaptureConflict: {
+            message: components["schemas"]["Rationale"];
+            /** Quotes */
+            quotes: components["schemas"]["SourceSpan"][];
         };
         ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"] | components["schemas"]["AddOpportunity"] | components["schemas"]["EditOpportunity"] | components["schemas"]["AddTask"] | components["schemas"]["EditTaskStatus"];
         /** ChangeRoleIn */
@@ -2153,6 +2168,8 @@ export interface components {
             };
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** EditOpportunity */
         EditOpportunity: {
@@ -2182,6 +2199,8 @@ export interface components {
             previous_economic_buyer: string[];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** EditTaskStatus */
         EditTaskStatus: {
@@ -2198,6 +2217,8 @@ export interface components {
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
             status: components["schemas"]["TaskStatus"];
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             /**
              * Task Id
              * Format: uuid
@@ -3059,6 +3080,13 @@ export interface components {
              */
             paper_process: string;
         };
+        /** OpportunitySuggestion */
+        OpportunitySuggestion: {
+            /** Open Questions */
+            open_questions: components["schemas"]["Title"][];
+            sponsor?: components["schemas"]["ExistingNode"] | null;
+            topic: components["schemas"]["ExistingNode"];
+        };
         /** OpportunityUpdateIn */
         OpportunityUpdateIn: {
             /** Champion */
@@ -3236,6 +3264,8 @@ export interface components {
              * @enum {string}
              */
             distribution: "standard" | "internal_only";
+            /** Evidence Node Ids */
+            evidence_node_ids?: string[];
             /**
              * Ignored Lines
              * @default 0
@@ -3247,6 +3277,8 @@ export interface components {
         Rationale: string;
         /** ReferenceLabels */
         ReferenceLabels: {
+            /** Capture Conflicts */
+            capture_conflicts?: components["schemas"]["CaptureConflict"][];
             /** Node Fields */
             node_fields?: {
                 [key: string]: components["schemas"]["NodeFields"];
@@ -3417,6 +3449,8 @@ export interface components {
             node: components["schemas"]["ExistingNode"];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** RestoreName */
         RestoreName: {
@@ -3572,6 +3606,8 @@ export interface components {
             /** Role */
             role: string;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** SetValidity */
         SetValidity: {
@@ -3592,6 +3628,8 @@ export interface components {
              */
             relationship_id: string;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
         };

@@ -19,6 +19,8 @@ import { formatDate } from "@/lib/format"
 
 import { useChangeSet, useChangeSetActions, useChangeSets, type ChangeItem, type ChangeSet } from "./api"
 
+import { differsFromGraph } from "./captureReview"
+
 const statuses = { draft: "Awaiting review", applied: "Applied", rejected: "Rejected", undone: "Undone" }
 const actions = {
   create_node: "Create entity",
@@ -90,8 +92,61 @@ export function ProposalItemHeading({ item }: { item: ChangeItem }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ActionBadge kind={item.action.startsWith("create_") ? "new" : "change"} />
-      <h3 className="font-medium">{actions[item.action]}</h3>
+      <h3 className="font-medium">{item.action === "create_opportunity" && item.suggestion ? "Suggested opportunity" : actions[item.action]}</h3>
     </div>
+  )
+}
+
+function SourcePassages({ passages }: { passages: string[] }) {
+  if (!passages.length) return null
+  return (
+    <div aria-label="Source passages" className="grid gap-1">
+      {passages.map((quote) => (
+        <blockquote key={quote} className="wrap-anywhere whitespace-pre-wrap border-l-2 pl-2 text-xs text-muted-foreground">
+          {quote}
+        </blockquote>
+      ))}
+    </div>
+  )
+}
+
+export function ProposalItemNotes({ proposal, item }: { proposal: ChangeSet; item: ChangeItem }) {
+  const suggestion = item.action === "create_opportunity" ? item.suggestion : undefined
+  const passages = [item.source_span?.quote, ...(item.supporting_spans ?? []).map((span) => span.quote)]
+    .filter((quote): quote is string => !!quote)
+  return (
+    <>
+      {differsFromGraph(proposal, item) ? <p className="text-xs font-semibold">Differs from the current graph</p> : null}
+      {suggestion ? (
+        <div className="grid gap-1 text-xs wrap-anywhere">
+          <dl className="grid gap-1">
+            {field("Related entity", refLabel(proposal, suggestion.topic))}
+            {suggestion.sponsor ? field("Potential sponsor", refLabel(proposal, suggestion.sponsor)) : null}
+          </dl>
+          <p className="font-medium">Open questions</p>
+          <ul className="list-disc pl-4">
+            {suggestion.open_questions.map((question) => <li key={question}>{question}</li>)}
+          </ul>
+        </div>
+      ) : null}
+      <SourcePassages passages={[...new Set(passages)]} />
+    </>
+  )
+}
+
+export function ProposalConflicts({ proposal }: { proposal: ChangeSet }) {
+  const conflicts = proposal.labels.capture_conflicts
+  if (!conflicts?.length) return null
+  return (
+    <section aria-label="Conflicting notes" className="grid gap-2 rounded-md border p-2 text-sm wrap-anywhere">
+      <h3 className="font-medium">Conflicting notes</h3>
+      {conflicts.map(({ message, quotes }, index) => (
+        <div key={index} className="grid gap-1">
+          <p>{message}</p>
+          <SourcePassages passages={[...new Set(quotes.map((span) => span.quote))]} />
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -345,6 +400,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
         reload()
       } : undefined} />
       {canReview ? <p className="text-sm text-muted-foreground">Select each change to approve. Unselected changes will be rejected.</p> : null}
+      <ProposalConflicts proposal={proposal} />
       <ul className="grid gap-3">
         {proposal.items.map((item, index) => {
           const outcome = outcomes?.applied.includes(item.id) ? "Applied" : outcomes?.blocked.includes(item.id) ? "Blocked by a rejected dependency" : "Rejected"
@@ -355,12 +411,8 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                 {outcomes ? <Badge variant="outline">{outcome}</Badge> : null}
               </div>
               {item.rationale ? <p className="text-sm">{item.rationale}</p> : null}
-              {item.source_span ? (
-                <blockquote className="break-words border-l-2 pl-3 text-sm text-muted-foreground">
-                  {item.source_span.quote}
-                </blockquote>
-              ) : null}
               <ItemDetails workspaceId={workspaceId} proposal={proposal} item={item} />
+              <ProposalItemNotes proposal={proposal} item={item} />
               {canReview ? (
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-2 text-sm">

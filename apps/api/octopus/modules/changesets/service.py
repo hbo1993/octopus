@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import ClassVar, Literal
 from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ from octopus.modules.changesets.schemas import (
     AddOpportunity,
     Application,
     ApplyIn,
+    CaptureConflict,
     ChangeItem,
     ChangeSetOut,
     Compensation,
@@ -75,6 +76,7 @@ class Stage(Command):
         "manual", "ai_command", "ai_inference", "capture_text", "import_csv", "schema_migration"
     ] = "manual"
     proposal_id: UUID | None = None
+    capture_conflicts: list[CaptureConflict] = Field(default_factory=list, max_length=10)
 
 
 class Edit(Command):
@@ -246,9 +248,12 @@ async def _proposal(
     ws: UUID,
     items: list[ChangeItem],
     floor: Distribution,
+    *,
+    capture_conflicts: list[CaptureConflict],
 ) -> tuple[Distribution, str]:
     _validate_items(items)
     refs, labels = await inspect_references(session, ws, items, preview=True)
+    labels.capture_conflicts = capture_conflicts
     return _floor(
         floor, refs, await proposed_distribution(session, ws, items)
     ), labels.model_dump_json()
@@ -256,7 +261,15 @@ async def _proposal(
 
 async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage) -> CommandResult:
     ws = _ws(ctx)
-    if cmd.source != "capture_text" and any(item.source_span for item in cmd.body.items):
+    if cmd.source != "capture_text" and (
+        cmd.capture_conflicts
+        or any(
+            item.source_span
+            or item.supporting_spans
+            or (isinstance(item, AddOpportunity) and item.suggestion)
+            for item in cmd.body.items
+        )
+    ):
         raise ValidationFailed("Source quotes can be added by note capture.")
     if cmd.source in _AI_SOURCES:
         flag = (
@@ -277,7 +290,9 @@ async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage)
     if cmd.source == "capture_text":
         items = [_stamp_provenance(item) for item in items]
     floor = _floor(cmd.body.distribution, ctx.derived_from)
-    distribution, labels = await _proposal(session, ws, items, floor)
+    distribution, labels = await _proposal(
+        session, ws, items, floor, capture_conflicts=cmd.capture_conflicts
+    )
     change_set_id = (
         await session.execute(
             text("""
@@ -319,7 +334,19 @@ def _stage_replay(ctx: WorkspaceContext, cmd: Stage, row: RowMapping) -> Command
 
 
 def _item_fingerprint(item: ChangeItem) -> str:
-    return _hash(item.model_dump(mode="json", exclude={"source_span", "rationale"}))
+    return _hash(
+        item.model_dump(
+            mode="json", exclude={"source_span", "supporting_spans", "rationale", "suggestion"}
+        )
+    )
+
+
+def _provenance(item: ChangeItem) -> tuple[object, ...]:
+    return (
+        item.source_span,
+        item.supporting_spans,
+        item.suggestion if isinstance(item, AddOpportunity) else None,
+    )
 
 
 def _stamp_provenance(item: ChangeItem) -> ChangeItem:
@@ -345,10 +372,19 @@ async def handle_edit(session: AsyncSession, ctx: WorkspaceContext, cmd: Edit) -
     ws = _ws(ctx)
     row = await _fetch(session, ws, cmd.id, lock=True)
     _check_draft(row, cmd.body.fingerprint)
-    prior_spans = {item.id: item.source_span for item in _out(row).items}
-    if any(item.source_span != prior_spans.get(item.id) for item in cmd.body.items):
+    previous = _out(row)
+    prior_spans = {item.id: _provenance(item) for item in previous.items}
+    if any(
+        _provenance(item) != prior_spans.get(item.id, (None, [], None)) for item in cmd.body.items
+    ):
         raise ValidationFailed("Source quotes are preserved during review.")
-    distribution, labels = await _proposal(session, ws, cmd.body.items, row["distribution"])
+    distribution, labels = await _proposal(
+        session,
+        ws,
+        cmd.body.items,
+        row["distribution"],
+        capture_conflicts=previous.labels.capture_conflicts,
+    )
     await session.execute(
         text("""
             UPDATE change_set SET items = CAST(:items AS jsonb), labels = CAST(:labels AS jsonb),
@@ -442,7 +478,11 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
             and span
             and span.original_item_fingerprint == _item_fingerprint(item)
         ):
-            claim_origin = "ai_extracted"
+            claim_origin = (
+                "ai_inferred"
+                if isinstance(item, AddOpportunity) and item.suggestion
+                else "ai_extracted"
+            )
         item_context = effective.model_copy(update={"claim_origin": claim_origin})
         try:
             effect, inverse = await apply_item(session, item_context, out.source, item, temporary)
