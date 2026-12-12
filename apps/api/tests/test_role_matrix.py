@@ -2,14 +2,15 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import yaml
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 
 from octopus.modules.commands.policy import POLICY, ROLES, role_allows
 from tests.conftest import SignedInUser, create_test_session
-from tests.test_workspaces import create_ws
+from tests.test_workspaces import create_ws, workspace_role_cells
 
 FIXTURE = Path(__file__).parent / "fixtures" / "role_matrix.yaml"
 
@@ -238,6 +239,42 @@ async def _relationship_cell(
 GRAPH_COMMANDS = sorted(c for c in load_matrix() if c.startswith("graph."))
 
 
+async def _opportunity_cell(
+    client: AsyncClient,
+    command: str,
+    root: str,
+    node_id: str,
+    admin: SignedInUser,
+    actor: SignedInUser,
+) -> Response:
+    url = f"{root}/opportunities"
+    body = {"display_name": "Fixture Opportunity"}
+    if command == "graph.create_opportunity":
+        return await client.post(url, json=body, headers=actor.headers)
+    created = await client.post(url, json=body, headers=admin.headers)
+    assert created.status_code == 201, created.text
+    opportunity = created.json()
+    detail = f"{url}/{opportunity['id']}"
+    if command == "graph.set_medpicc_tags":
+        return await client.patch(
+            f"{detail}/medpicc/{node_id}",
+            json={"tags": ["champion"], "expected_version": 0},
+            headers=actor.headers,
+        )
+    assert command == "graph.update_opportunity"
+    return await client.patch(
+        detail,
+        json={
+            "display_name": "Renamed Fixture Opportunity",
+            "expected_version": opportunity["version"],
+            "expected_node_version": opportunity["node_version"],
+            "previous_champion": [],
+            "previous_economic_buyer": [],
+        },
+        headers=actor.headers,
+    )
+
+
 def _graph_cells() -> list[tuple[str, str, str]]:
     return [(c, r, load_matrix()[c][r]) for c in GRAPH_COMMANDS for r in ROLES]
 
@@ -262,6 +299,8 @@ async def test_graph_role_matrix_api_cells(
     if_match = {"If-Match": '"1"'}
     if command.endswith("_relationship"):
         r = await _relationship_cell(client, command, root, nt["key"], node["id"], admin, actor)
+    elif command.endswith("_opportunity") or command == "graph.set_medpicc_tags":
+        r = await _opportunity_cell(client, command, root, node["id"], admin, actor)
     elif command == "graph.update_claim":
         r = await client.patch(
             f"{root}/claims/node/{node['id']}",
@@ -338,10 +377,69 @@ async def test_graph_role_matrix_api_cells(
         assert r.json()["type"] == "forbidden_action"
 
 
-def test_every_matrix_command_has_an_http_cell_test() -> None:
-    covered = {
-        c
-        for c in load_matrix()
-        if c.startswith(("ontology.", "membership.", "workspace.", "graph."))
+def _change_set_cells() -> list[tuple[str, str, str]]:
+    return [
+        (command, role, row[role])
+        for command, row in load_matrix().items()
+        if command.startswith("change_set.")
+        for role in ROLES
+    ]
+
+
+@pytest.mark.parametrize(("command", "role", "outcome"), _change_set_cells())
+async def test_change_set_role_matrix_api_cells(
+    client: AsyncClient, command: str, role: str, outcome: str
+) -> None:
+    admin = await create_test_session("admin@synthetic.test")
+    ws, actor = await _setup(client, role)
+    root = f"/api/v1/workspaces/{ws}"
+    node_type = await client.post(
+        f"{root}/node-types", json={"label": "Fixture Type"}, headers=admin.headers
+    )
+    assert node_type.status_code == 201, node_type.text
+    node = {"node_type_key": node_type.json()["key"], "display_name": "Fixture Node"}
+    item = {
+        "id": str(uuid4()),
+        "action": "create_node",
+        "node": node,
     }
+    url = f"{root}/change-sets"
+    proposal = {"title": "Fixture Change Set", "items": [item]}
+    if command == "change_set.stage":
+        response = await client.post(url, json=proposal, headers=actor.headers)
+    else:
+        staged = await client.post(url, json=proposal, headers=admin.headers)
+        assert staged.status_code == 201, staged.text
+        draft = staged.json()
+        detail = f"{url}/{draft['id']}"
+        approval = {"fingerprint": draft["fingerprint"], "approve": [item["id"]]}
+        if command == "change_set.edit":
+            edited_item = {**item, "node": {**node, "display_name": "Renamed Fixture Node"}}
+            response = await client.patch(
+                detail,
+                json={"fingerprint": draft["fingerprint"], "items": [edited_item]},
+                headers=actor.headers,
+            )
+        elif command == "change_set.apply":
+            response = await client.post(f"{detail}/apply", json=approval, headers=actor.headers)
+        else:
+            assert command == "change_set.undo"
+            applied = await client.post(f"{detail}/apply", json=approval, headers=admin.headers)
+            assert applied.status_code == 200, applied.text
+            response = await client.post(
+                f"{detail}/undo",
+                json={"fingerprint": applied.json()["undo_fingerprint"]},
+                headers=actor.headers,
+            )
+    if outcome == "allow":
+        expected_status = 201 if command == "change_set.stage" else 200
+        assert response.status_code == expected_status, response.text
+    else:
+        assert response.status_code == 403, response.text
+        assert response.json()["type"] == "forbidden_action"
+
+
+def test_every_matrix_command_has_an_http_cell_test() -> None:
+    cells = _ontology_cells() + workspace_role_cells() + _graph_cells() + _change_set_cells()
+    covered = {command for command, _, _ in cells}
     assert covered == set(load_matrix()), "add an HTTP cell test for every new matrix command"

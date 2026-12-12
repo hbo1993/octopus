@@ -176,16 +176,16 @@ async def test_non_member_gets_404_for_all_workspace_routes(client: AsyncClient)
         assert "secret" not in str(body)
 
 
-def _cells() -> list[tuple[str, str, str]]:
+def workspace_role_cells() -> list[tuple[str, str, str]]:
     return [
         (command, role, MATRIX[command][role])
         for command in MATRIX
-        if not command.startswith(("ontology.", "graph."))  # see test_role_matrix.py
+        if command.startswith(("workspace.", "membership."))
         for role in ("viewer", "editor", "admin")
     ]
 
 
-@pytest.mark.parametrize(("command", "role", "outcome"), _cells())
+@pytest.mark.parametrize(("command", "role", "outcome"), workspace_role_cells())
 async def test_role_matrix_api_cells(
     client: AsyncClient, command: str, role: str, outcome: str
 ) -> None:
@@ -211,6 +211,8 @@ async def test_role_matrix_api_cells(
             json={"name": "Synthetic 2", "data_flag": "synthetic"},
             headers=actor.headers,
         )
+    elif command == "workspace.seed_demo":
+        r = await client.post(f"/api/v1/workspaces/{ws}/demo-seed", headers=actor.headers)
     elif command == "membership.add":
         r = await client.post(
             base,

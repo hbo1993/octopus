@@ -38,6 +38,24 @@ commands:
     viewer: deny
     editor: deny
     admin: allow
+  graph.create_opportunity:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.update_opportunity:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.set_medpicc_tags:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: allow
+    admin: allow
   change_set.stage:
     requires: workspace_role
     ai: manual_only
