@@ -304,11 +304,12 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
     await expect(live).toHaveText("Expanded Demo PM. 3 entities in view.")
     await expect.poll(async () => (await snapshot(page)).nodeIds).toContain(eduId)
 
-    await page.keyboard.press("+")
-    await expect.poll(async () => (await snapshot(page)).zoom).toBeGreaterThan(0)
+    const zoomBefore = (await snapshot(page)).zoom
+    for (let step = 0; step < 4; step += 1) await page.keyboard.press("-")
+    await expect.poll(async () => (await snapshot(page)).zoom).toBeLessThan(zoomBefore)
     const zoomed = (await snapshot(page)).zoom
     await page.keyboard.press("0")
-    await expect.poll(async () => (await snapshot(page)).zoom).not.toBeCloseTo(zoomed, 3)
+    await expect.poll(async () => (await snapshot(page)).zoom).toBeGreaterThan(zoomed)
 
     // Arrows move the active entity (spatial order depends on the layout, so try each direction).
     const start = (await live.textContent()) ?? ""

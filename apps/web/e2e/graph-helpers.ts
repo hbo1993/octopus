@@ -1,10 +1,18 @@
 import { expect, type Page } from "@playwright/test"
 
 export async function clickGraphNode(page: Page, id: string) {
-  const pointFor = () => page.evaluate((nodeId) => window.__octopusCanvas?.screenPositionOf(nodeId), id)
-  await expect.poll(pointFor).toBeTruthy()
-  const point = (await pointFor())!
-  await page.mouse.click(point.x, point.y)
+  const inspector = page.getByRole("button", { name: "Close inspector" })
+  await expect(async () => {
+    // Read coordinates again if the canvas is still finishing its layout.
+    const point = await page.evaluate((nodeId) => window.__octopusCanvas?.screenPositionOf(nodeId), id)
+    expect(point).toBeTruthy()
+    if (!point) return
+    await page.mouse.click(point.x, point.y)
+    const selection = await page.evaluate(() => window.__octopusCanvas?.snapshot().selection)
+    if (!selection?.includes(id) && await inspector.isVisible()) await inspector.click()
+    expect(selection).toContain(id)
+    expect(await inspector.isVisible()).toBe(true)
+  }).toPass({ timeout: 5000 })
 }
 
 export async function openGraphRelationship(page: Page, announcement: string) {
