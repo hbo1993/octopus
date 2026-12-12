@@ -14,6 +14,8 @@ import { pathParam } from "@/features/graph/viewState"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
+import { OctopusAiIcon } from "./OctopusAiIcon"
+
 type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
 type Advice = NonNullable<Answer["advice"]>
@@ -357,7 +359,10 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
       </div>
       <header className="grid shrink-0 gap-2 border-b px-3 py-2.5">
         <div className="flex items-center gap-2">
-          <h2 id="octopus-ai-title" tabIndex={-1} className="mr-auto text-base font-semibold">Octopus AI</h2>
+          <h2 id="octopus-ai-title" tabIndex={-1} className="mr-auto flex min-w-0 items-center gap-2 text-base font-semibold">
+            <OctopusAiIcon />
+            <span>Octopus AI</span>
+          </h2>
           {provider && provider !== "disabled" ? <Badge variant="outline">{providerLabel[provider]}</Badge> : null}
           <Button size="icon-sm" variant="ghost" aria-label="Close Octopus AI" onClick={onClose}>
             <PanelRightClose aria-hidden />

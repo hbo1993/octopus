@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, Maximize2, PanelRight, Route, Scan, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useGroups } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
+import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
 import { useWorkspace } from "@/features/workspaces/api"
@@ -166,7 +167,7 @@ export function GraphPage({
         <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} />
         {!graphFocus ? opportunityPicker : null}
         {canUseAi ? (
-          <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0"
+          <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
             aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
             onClick={() => {
               if (showAi) closeAi()
@@ -175,7 +176,8 @@ export function GraphPage({
                 window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
               }
             }}>
-            <PanelRight aria-hidden /> <span className="hidden sm:inline">Octopus</span> AI
+            <OctopusAiIcon className="size-[1.375rem]" />
+            <span><span className="hidden sm:inline">Octopus </span>AI</span>
           </Button>
         ) : null}
       </header>
