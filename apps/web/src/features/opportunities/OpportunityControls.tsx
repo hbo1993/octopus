@@ -1,11 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useId, useState } from "react"
+import { ChevronDown } from "lucide-react"
+import { useState } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage } from "@/api/problem"
 import { TypeIcon } from "@/components/TypeIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useNodes } from "@/features/entities/api"
 import { graphKeys } from "@/features/graph/keys"
 import { useNodeTypes } from "@/features/ontology/api"
@@ -24,40 +34,71 @@ export function OpportunityPicker({ workspaceId, opportunityId, overview, onOver
   onOverview: (focus: string) => void
   onChange: (id?: string) => void
 }) {
-  const label = useId()
   const types = useNodeTypes(workspaceId)
   const hasType = types.data?.some((type) => type.key === OPPORTUNITY_KEY) === true
   const list = useNodes(workspaceId, { type: OPPORTUNITY_KEY, q: "", includeArchived: false }, { enabled: hasType })
   const opportunities = list.data?.pages.flatMap((page) => page.items) ?? []
+  const selected = opportunities.find((node) => node.id === opportunityId)
+  const firstOpportunity = opportunities[0]
+  const value = opportunityId ?? (overview ? "all" : "none")
+  const label = opportunityId ? selected?.display_name ?? "Selected opportunity" :
+    overview ? "All opportunities" : "Opportunity view"
+  const loading = types.isPending || (hasType && list.isPending)
+
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      <label htmlFor={label} className="sr-only">Opportunity view</label>
-      <div className="relative min-w-0">
-        <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center" style={{ color: OPPORTUNITY_COLOR }}>
-          <TypeIcon iconKey={OPPORTUNITY_ICON} />
-        </span>
-        <select id={label} value={opportunityId ?? (overview ? "all" : "")}
-          className="h-8 min-w-0 max-w-40 rounded-lg border border-input bg-background pl-8 pr-2 text-xs font-medium sm:max-w-48"
-          onChange={(event) => {
-            const value = event.target.value
-            if (value === "all" && opportunities[0]) onOverview(opportunities[0].id)
-            else onChange(value || undefined)
-          }}>
-          <option value="">Opportunity view</option>
-          {overview || opportunities.length ? <option value="all" disabled={!opportunities.length}>All opportunities</option> : null}
-          {opportunities.map((node) => <option value={node.id} key={node.id}>{node.display_name}</option>)}
-          {opportunityId && !opportunities.some((node) => node.id === opportunityId) ?
-            <option value={opportunityId}>Selected opportunity</option> : null}
-          {opportunities.length === 0 ? (
-            <option disabled>{types.isPending || (hasType && list.isPending) ? "Loading opportunities…" :
-              "Create an opportunity in Opportunities"}</option>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" size="sm" variant="outline" className="h-8"
+          aria-label={value === "none" ? label : `Opportunity view: ${label}`}>
+          <span className="shrink-0" style={{ color: OPPORTUNITY_COLOR }}>
+            <TypeIcon iconKey={OPPORTUNITY_ICON} className="size-3.5" />
+          </span>
+          <span className="max-w-32 truncate sm:max-w-44">{label}</span>
+          <ChevronDown aria-hidden className="size-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-max max-w-[min(22rem,calc(100vw-1rem))]">
+        <DropdownMenuRadioGroup value={value} onValueChange={(next) => {
+          if (next === value) return
+          if (next === "all") {
+            if (firstOpportunity) onOverview(firstOpportunity.id)
+          } else {
+            onChange(next === "none" ? undefined : next)
+          }
+        }}>
+          <DropdownMenuRadioItem value="none">No opportunity</DropdownMenuRadioItem>
+          {overview || firstOpportunity ? (
+            <DropdownMenuRadioItem value="all" disabled={!firstOpportunity}>All opportunities</DropdownMenuRadioItem>
           ) : null}
-        </select>
-      </div>
-      {list.hasNextPage ? <Button type="button" variant="ghost" size="sm" disabled={list.isFetchingNextPage}
-        onClick={() => void list.fetchNextPage()}>More</Button> : null}
-      {list.isError ? <Button type="button" variant="ghost" size="sm" onClick={() => void list.refetch()}>Retry</Button> : null}
-    </div>
+          {opportunities.map((node) => (
+            <DropdownMenuRadioItem value={node.id} key={node.id}>
+              <span className="min-w-0 break-words">{node.display_name}</span>
+            </DropdownMenuRadioItem>
+          ))}
+          {opportunityId && !selected ? (
+            <DropdownMenuRadioItem value={opportunityId}>Selected opportunity</DropdownMenuRadioItem>
+          ) : null}
+        </DropdownMenuRadioGroup>
+        {!firstOpportunity && !list.isError ? (
+          <DropdownMenuItem disabled>{loading ? "Loading opportunities…" : "Create an opportunity in Opportunities"}</DropdownMenuItem>
+        ) : null}
+        {list.hasNextPage || list.isError ? <DropdownMenuSeparator /> : null}
+        {list.hasNextPage ? (
+          <DropdownMenuItem disabled={list.isFetchingNextPage} onSelect={(event) => {
+            event.preventDefault()
+            void list.fetchNextPage()
+          }}>
+            {list.isFetchingNextPage ? "Loading…" : "More opportunities"}
+          </DropdownMenuItem>
+        ) : null}
+        {list.isError ? (
+          <DropdownMenuItem onSelect={(event) => {
+            event.preventDefault()
+            void list.refetch()
+          }}>Retry</DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

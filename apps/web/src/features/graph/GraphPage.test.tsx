@@ -202,7 +202,7 @@ describe("GraphPage", () => {
     expect(screen.queryByRole("list", { name: "Entities in view" })).not.toBeInTheDocument()
     const controls = within(screen.getByRole("group", { name: "Graph layout and opportunity view" }))
     expect(controls.getByRole("button", { name: "Graph layout: Free layout" })).toBeInTheDocument()
-    expect(controls.getByRole("combobox", { name: "Opportunity view" })).toBeInTheDocument()
+    expect(controls.getByRole("button", { name: "Opportunity view" })).toBeInTheDocument()
   })
 
   it("keyboard: arrows move spatially, ] cycles relationships, Enter opens the inspector", async () => {

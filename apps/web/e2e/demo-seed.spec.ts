@@ -141,13 +141,24 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await expect(columns.getByRole("button", { name: "Demo FDE A Person", exact: true })).toBeVisible()
 
   const graphControls = page.getByRole("group", { name: "Graph layout and opportunity view" })
-  const opportunityPicker = graphControls.getByRole("combobox", { name: "Opportunity view" })
+  const opportunityPicker = graphControls.getByRole("button", { name: /^Opportunity view/ })
+  const layoutPicker = graphControls.getByRole("button", { name: /^Graph layout:/ })
+  const formatting = (element: HTMLElement) => {
+    const style = window.getComputedStyle(element)
+    return [style.fontFamily, style.fontSize, style.fontWeight, style.textTransform,
+      style.letterSpacing, style.height, style.borderRadius, style.paddingInlineStart, style.paddingInlineEnd]
+  }
+  expect(await opportunityPicker.evaluate(formatting)).toEqual(await layoutPicker.evaluate(formatting))
+  const pickOpportunity = async (name: string) => {
+    await opportunityPicker.click()
+    await page.getByRole("menuitemradio", { name, exact: true }).click()
+  }
   await expect(graphControls.locator('[data-icon="target"]')).toBeVisible()
   await expect(page.getByRole("button", { name: "List", exact: true })).toHaveCount(0)
   const medpicc = page.getByRole("region", { name: "Graph grouped by MEDPICC" })
   await page.getByRole("button", { name: /^Graph layout:/ }).click()
   await page.getByRole("menuitemradio", { name: "By MEDPICC" }).click()
-  await expect(opportunityPicker).toHaveValue("all")
+  await expect(opportunityPicker).toHaveText("All opportunities")
   const firstDeal = medpicc.getByRole("button", { name: /^Education Ontology Extension/ })
   const secondDeal = medpicc.getByRole("button", { name: /^Service Operations Expansion/ })
   await expect(firstDeal).toBeVisible()
@@ -161,10 +172,10 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   expect(Math.abs(first.x + first.width / 2 - (frame.x + frame.width / 2))).toBeLessThan(2)
   expect(second.x).toBeCloseTo(first.x)
 
-  await opportunityPicker.selectOption({ label: "Education Ontology Extension" })
+  await pickOpportunity("Education Ontology Extension")
   await expect(medpicc.getByRole("button", { name: /Demo PM .*Champion/ })).toBeVisible()
   await expect(medpicc.getByText("Untagged", { exact: true })).toBeVisible()
-  await opportunityPicker.selectOption({ label: "Service Operations Expansion" })
+  await pickOpportunity("Service Operations Expansion")
   await expect(medpicc.getByRole("button", { name: /Demo FDE B .*Champion/ })).toBeVisible()
   await expect(medpicc.getByRole("button", { name: /Demo PM .*Champion/ })).toHaveCount(0)
   await medpicc.getByRole("button", { name: "Demo FDE A Person", exact: true }).click()
@@ -174,7 +185,7 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await expect(medpicc.getByRole("button", { name: /Demo FDE A .*Competition/ })).toBeVisible()
   await page.reload()
   await expect(medpicc.getByRole("button", { name: /Demo FDE A .*Competition/ })).toBeVisible()
-  await opportunityPicker.selectOption({ label: "Education Ontology Extension" })
+  await pickOpportunity("Education Ontology Extension")
   await expect(medpicc.getByRole("button", { name: /Demo PM .*Champion/ })).toBeVisible()
   await expect(medpicc.getByRole("button", { name: /Demo FDE A .*Competition/ })).toHaveCount(0)
 
