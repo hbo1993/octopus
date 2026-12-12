@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
 import { isApiError } from "@/api/problem"
@@ -48,10 +48,8 @@ export function useNodeRelationships(workspaceId: string, nodeId: string, includ
   })
 }
 
-/** One relationship (GET …/relationships/{id}), e.g. for the graph's relationship inspector. Members read; 404 when missing or foreign. */
-export function useRelationship(workspaceId: string, relationshipId: string, options: { enabled?: boolean } = {}) {
-  return useQuery({
-    enabled: options.enabled ?? true,
+function relationshipQuery(workspaceId: string, relationshipId: string) {
+  return queryOptions({
     queryKey: relationshipKeys.detail(workspaceId, relationshipId),
     queryFn: () =>
       unwrap(
@@ -61,6 +59,21 @@ export function useRelationship(workspaceId: string, relationshipId: string, opt
       ),
     staleTime: 15_000,
     retry: (count, error) => !isApiError(error) && count < 1,
+  })
+}
+
+/** One relationship (GET …/relationships/{id}), e.g. for the graph's relationship inspector. Members read; 404 when missing or foreign. */
+export function useRelationship(workspaceId: string, relationshipId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({ ...relationshipQuery(workspaceId, relationshipId), ...options })
+}
+
+export function useRelationshipsById(workspaceId: string, ids: string[]) {
+  return useQueries({
+    queries: ids.map((id) => relationshipQuery(workspaceId, id)),
+    combine: (results) => ({
+      pending: results.some((result) => result.isPending),
+      data: results.flatMap(({ data, isError }) => data && !isError ? [data] : []),
+    }),
   })
 }
 

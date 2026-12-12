@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useGroups } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
+import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvidence"
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
@@ -126,6 +127,9 @@ export function GraphPage({
   const aiToggle = useRef<HTMLButtonElement>(null)
   const graphFocus = focus ?? opportunityId
   const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
+  const evidenceContext = JSON.stringify([workspaceId, viewKey, path, asOf])
+  const [evidenceView, setEvidenceView] = useState<{ context: string; answer: AnswerEvidence }>()
+  const evidence = canUseAi && evidenceView?.context === evidenceContext ? evidenceView : undefined
   const [selection, setSelection] = useState<{ view: string; id?: string }>()
   const aiFocus = selection?.view === viewKey ? selection.id : graphFocus
   const start = useCallback((id: string, demo?: true) => {
@@ -136,6 +140,7 @@ export function GraphPage({
     setPanelPreference(false)
     aiToggle.current?.focus()
   }
+
   // Layout and recents belong to one workspace: drop other workspaces' session entries on entry/switch.
   useEffect(() => {
     clearOtherWorkspacePositions(workspaceId)
@@ -185,14 +190,15 @@ export function GraphPage({
         <div className="@container flex min-w-0 flex-1 flex-col">
           {graphFocus ? (
             <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
-              citation={citation} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
+              citation={citation} answerEvidence={evidence?.answer} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
               opportunityPicker={opportunityPicker}
               setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
           ) : (
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
         </div>
-        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi} /> : null}
+        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi}
+          onAnswerEvidence={(answer) => setEvidenceView({ context: evidenceContext, answer })} /> : null}
       </div>
     </div>
   )
@@ -204,9 +210,10 @@ export function GraphPage({
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker }: {
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answerEvidence, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker }: {
   workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
   active: boolean
+  answerEvidence?: AnswerEvidence
   opportunityId?: string
   opportunityPicker: ReactNode
   columnLayout?: ColumnLayout
@@ -217,6 +224,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
 }) {
   const go = useGraphNavigate(workspaceId, opportunityId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
+  const answerRecords = useAnswerEvidence(workspaceId, answerEvidence, nodeTypes.data)
   const groups = useGroups(workspaceId, columnLayout === "group")
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
   const relationshipColor = useMemo(() => {
@@ -261,8 +269,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
       ? edgeSet.data.edges
       : [...parts.flatMap((p) => p.data?.edges ?? []), ...(edgeSet.data?.edges ?? [])]
     const scoped = opportunityId ? edges.filter((edge) => !edge.stakeholder_role || edge.source_id === opportunityId) : edges
-    return mergeView(parts, undefined, { edges: scoped })
-  }, [parts, edgeSet.data, edgeSet.isPlaceholderData, opportunityId])
+    return mergeView(parts, answerRecords, { edges: scoped })
+  }, [parts, edgeSet.data, edgeSet.isPlaceholderData, opportunityId, answerRecords])
   const visibility = useMemo(() => {
     const allowed = isolated ? new Set(isolated.ids) : null
     if (allowed && isolated) {
@@ -275,6 +283,22 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks the expansion results
   }, [isolated, hidden, dataKey])
   const view = useMemo(() => filterView(fullView, filters, visibility), [fullView, filters, visibility])
+  const answerHighlights = useMemo(() => {
+    const highlighted = new Set<string>()
+    if (!answerRecords) return highlighted
+    for (const citation of answerEvidence?.citations ?? []) {
+      if (citation.kind === "node" && view.nodes.has(citation.id)) highlighted.add(citation.id)
+      if (citation.kind === "relationship") {
+        const edge = view.edges.get(citation.id)
+        if (edge) {
+          highlighted.add(edge.id)
+          highlighted.add(edge.source_id)
+          highlighted.add(edge.target_id)
+        }
+      }
+    }
+    return highlighted
+  }, [answerEvidence, answerRecords, view])
   // Path ends neither in view nor on a found path (nothing found, or an error): read their summaries so
   // the path panel and the live region still name them.
   const unnamedEnds = path && !base.isPending && !paths.isPending ? path.filter((id) => !view.nodes.has(id) && !paths.data?.nodes.some((n) => n.id === id)) : []
@@ -289,8 +313,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
   const [collapseAssociations, setCollapseAssociations] = useState(!citation)
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties }),
-    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
   const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties }) : elements,
@@ -642,16 +666,18 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
 
   // Keyed by the path string: the parsed tuple is a new array on every render.
   const overlays = useMemo(() => {
+    const highlight = answerHighlights.size ? [...answerHighlights] : undefined
     if (!pathKey) {
       const edge = citation && inspecting?.kind === "relationship" && inspecting.id === citation
         ? view.edges.get(citation) : undefined
-      return edge ? { paths: [[edge.source_id, edge.id, edge.target_id]] } : undefined
+      if (edge) return { paths: [[edge.source_id, edge.id, edge.target_id]], highlight }
+      return highlight ? { highlight } : undefined
     }
     const found = paths.data?.paths ?? []
-    if (found.length === 0) return { paths: [] }
+    if (found.length === 0) return { paths: [], highlight }
     const shown = only !== null && found[only] ? [found[only]] : found
-    return { paths: shown.map(pathElementIds), dimOthers: true }
-  }, [pathKey, paths.data, only, citation, inspecting, view.edges])
+    return { paths: shown.map(pathElementIds), dimOthers: true, highlight }
+  }, [pathKey, paths.data, only, citation, inspecting, view.edges, answerHighlights])
 
   if (base.isPending) return <PageSkeleton />
   if (base.isError) return (
@@ -719,7 +745,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
         : null
 
   const toolbarButton = "h-8"
-  const fitRevision = visibilityRevision ? `${expandedView}:${visibilityRevision}` : expandedView
+  const viewRevision = visibilityRevision ? `${expandedView}:${visibilityRevision}` : expandedView
+  const fitRevision = answerHighlights.size ? `${viewRevision}:${answerEvidence?.id}` : viewRevision
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
@@ -929,6 +956,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
               {fullView.edges.size ? "No relationships match the current filters." : `No relationships recorded for ${focusName} yet.`}
             </p>
+          ) : null}
+          {answerEvidence && answerHighlights.size ? (
+            <div key={answerEvidence.id} aria-hidden="true" data-ai-graph-frame
+              className="ai-graph-frame pointer-events-none absolute inset-0 z-[1]" />
           ) : null}
         </div>
 

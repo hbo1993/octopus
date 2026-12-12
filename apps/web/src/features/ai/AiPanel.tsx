@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowUpRight, Network, PanelRightClose, Send } from "lucide-react"
+import { ArrowUpRight, PanelRightClose, Send } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
@@ -10,11 +10,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { useNodesById } from "@/features/entities/api"
-import { pathParam } from "@/features/graph/viewState"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
 import { OctopusAiIcon } from "./OctopusAiIcon"
+import { answerCitations, type AnswerEvidence } from "./answerEvidence"
 
 type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
@@ -23,6 +23,7 @@ type Advice = NonNullable<Answer["advice"]>
 const providerLabel = { fake: "Local fake provider", anthropic: "Claude", disabled: "AI disabled" }
 
 const panelWidthKey = "octopus.ai.panel-width"
+const followGraphKey = "octopus.ai.follow-graph"
 const defaultWidth = 352
 const minWidth = 280
 const maxWidth = 720
@@ -38,8 +39,18 @@ function readPanelWidth() {
   return defaultWidth
 }
 
+function readFollowGraph() {
+  try {
+    return localStorage.getItem(followGraphKey) !== "false"
+  } catch {
+    return true
+  }
+}
+
 type ChatRequest = components["schemas"]["ChatIn"]
 type ChatResult = components["schemas"]["ChatOut"]
+
+const followUp = /^(?:and\s+)?(?:how (?:are they|is (?:he|she|it|that person)) connected to\b|(?:what (?:do we know )?about|tell me about|describe) (?:them|it|that person)[?!.]?$|(?:who|what) does (?:he|she|it|that person)\b)/i
 
 const examples = [
   "Who leads Education Ontology?",
@@ -52,7 +63,7 @@ function requestError(error: unknown) {
   return isApiError(error) ? error.detail || errorMessage(error) : errorMessage(error)
 }
 
-function SourceLink({ workspaceId, citation }: { workspaceId: string; citation: Citation }) {
+function SourceLink({ workspaceId, citation, inline = false }: { workspaceId: string; citation: Citation; inline?: boolean }) {
   return (
     <Link
       to="/w/$workspaceId/graph"
@@ -61,11 +72,34 @@ function SourceLink({ workspaceId, citation }: { workspaceId: string; citation: 
         focus: citation.focus_node_id,
         citation: citation.kind === "relationship" ? citation.id : undefined,
       }}
-      className="inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent"
+      className={cn(
+        inline
+          ? "text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-primary"
+          : "inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent",
+      )}
     >
       <span className="min-w-0">{citation.label}</span>
-      <ArrowUpRight aria-hidden className="size-3 shrink-0" />
+      {inline ? null : <ArrowUpRight aria-hidden className="size-3 shrink-0" />}
     </Link>
+  )
+}
+
+function AnswerFindings({ workspaceId, findings }: { workspaceId: string; findings: Answer["findings"] }) {
+  return (
+    <ul className="grid gap-2">
+      {findings.map((finding) => {
+        const source = finding.citations.find((citation) => citation.label === finding.statement)
+        const others = finding.citations.filter((citation) => citation !== source)
+        return (
+          <li key={finding.citations.map((citation) => citation.id).join(":") || finding.statement} className="grid gap-1.5">
+            <p className="whitespace-pre-wrap text-sm font-medium">
+              {source ? <SourceLink workspaceId={workspaceId} citation={source} inline /> : finding.statement}
+            </p>
+            {others.length ? <Sources workspaceId={workspaceId} citations={others} /> : null}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -81,73 +115,80 @@ function Sources({ workspaceId, citations }: { workspaceId: string; citations: C
   )
 }
 
-function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: Advice }) {
+function AdviceDetails({ workspaceId, advice, findings }: {
+  workspaceId: string
+  advice: Advice
+  findings: Answer["findings"]
+}) {
+  const moreFindings = findings.filter((finding) => !advice.actions.some((action) => action.rationale === finding.statement))
+
   return (
     <>
-      <div className="grid gap-3">
-        <h3 className="text-sm font-semibold">Recommended next steps</h3>
-        <ol className="grid list-decimal gap-3 pl-5">
-          {advice.actions.map((action) => (
-            <li key={action.action} className="space-y-2 border-t pt-3 text-sm">
-              <p className="font-medium">{action.action}</p>
-              <p>{action.rationale}</p>
-              {action.preconditions.length > 0 ? (
-                <div className="space-y-1 text-muted-foreground">
-                  <p>Preconditions</p>
-                  <ul className="list-disc space-y-1 pl-4">
-                    {action.preconditions.map((precondition) => <li key={precondition}>{precondition}</li>)}
-                  </ul>
-                </div>
-              ) : null}
-              {action.citations.length > 0 ? <Sources workspaceId={workspaceId} citations={action.citations} /> : null}
-            </li>
+      <h3 className="sr-only">Recommended next steps</h3>
+      <ol className="grid gap-3">
+        {advice.actions.map((action) => (
+          <li key={action.action} className="space-y-2 text-sm">
+            <p className="font-medium">{action.action}</p>
+            <AnswerFindings workspaceId={workspaceId} findings={[{ statement: action.rationale, citations: action.citations }]} />
+          </li>
+        ))}
+      </ol>
+      <details>
+        <summary className="w-fit cursor-pointer rounded text-xs text-muted-foreground hover:text-foreground">Recommendation details</summary>
+        <div className="mt-3 grid gap-3 text-sm">
+          {advice.actions.filter((action) => action.preconditions.length > 0).map((action) => (
+            <div key={action.action} className="space-y-1">
+              <h3 className="font-semibold">Preconditions</h3>
+              <ul className="list-disc space-y-1 pl-4">
+                {action.preconditions.map((precondition) => <li key={precondition}>{precondition}</li>)}
+              </ul>
+            </div>
           ))}
-        </ol>
-      </div>
-      {advice.unknowns.length > 0 ? (
-        <div className="grid gap-2">
-          <h3 className="text-sm font-semibold">Unknowns</h3>
-          <dl className="grid gap-2 text-sm">
-            {advice.unknowns.map((unknown) => (
-              <div key={unknown.question}>
-                <dt>{unknown.question}</dt>
-                <dd className="text-muted-foreground">{unknown.resolution}</dd>
-              </div>
-            ))}
-          </dl>
+          {advice.unknowns.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">Unknowns</h3>
+              <dl className="grid gap-2">
+                {advice.unknowns.map((unknown) => (
+                  <div key={unknown.question}>
+                    <dt>{unknown.question}</dt>
+                    <dd className="text-muted-foreground">{unknown.resolution}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
+          {advice.assumptions.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">Assumptions</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                {advice.assumptions.map((assumption) => <li key={assumption}>{assumption}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {advice.alternatives.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">Alternatives</h3>
+              <dl className="grid gap-2">
+                {advice.alternatives.map((alternative) => (
+                  <div key={alternative.option}>
+                    <dt>{alternative.option}</dt>
+                    <dd className="text-muted-foreground">{alternative.tradeoff}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
+          {advice.would_change_if.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">What would change this advice</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                {advice.would_change_if.map((condition) => <li key={condition}>{condition}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {moreFindings.length ? <AnswerFindings workspaceId={workspaceId} findings={moreFindings} /> : null}
         </div>
-      ) : null}
-      <div className="grid gap-3 text-sm">
-        {advice.assumptions.length > 0 ? (
-          <div className="grid gap-2">
-            <h3 className="font-semibold">Assumptions</h3>
-            <ul className="list-disc space-y-1 pl-5">
-              {advice.assumptions.map((assumption) => <li key={assumption}>{assumption}</li>)}
-            </ul>
-          </div>
-        ) : null}
-        {advice.alternatives.length > 0 ? (
-          <div className="grid gap-2">
-            <h3 className="font-semibold">Alternatives</h3>
-            <dl className="grid gap-2">
-              {advice.alternatives.map((alternative) => (
-                <div key={alternative.option}>
-                  <dt>{alternative.option}</dt>
-                  <dd className="text-muted-foreground">{alternative.tradeoff}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ) : null}
-        {advice.would_change_if.length > 0 ? (
-          <div className="grid gap-2">
-            <h3 className="font-semibold">What would change this advice</h3>
-            <ul className="list-disc space-y-1 pl-5">
-              {advice.would_change_if.map((condition) => <li key={condition}>{condition}</li>)}
-            </ul>
-          </div>
-        ) : null}
-      </div>
+      </details>
     </>
   )
 }
@@ -159,32 +200,13 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
 
   return (
     <section aria-label="Graph answer" className="grid gap-3 rounded-lg border bg-background p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold">{headings[answer.kind]}</h2>
-        {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
-      </div>
-      {answer.scope.focus_name ? <p className="text-xs text-muted-foreground">Asked about {answer.scope.focus_name}</p> : null}
-      <p className="whitespace-pre-wrap text-sm">{answer.summary}</p>
-      {answer.advice ? <AdviceDetails workspaceId={workspaceId} advice={answer.advice} /> : null}
-      {answer.findings.length > 0 ? (
-        <ul className="grid gap-3">
-          {answer.findings.map((finding) => (
-            <li key={finding.citations[0]?.id ?? finding.statement} className="grid gap-2 border-t pt-3">
-              <p className="whitespace-pre-wrap text-sm font-medium">{finding.statement}</p>
-              <Sources workspaceId={workspaceId} citations={finding.citations} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <h2 className={answer.findings.length ? "sr-only" : "text-sm font-semibold"}>{headings[answer.kind]}</h2>
+      {answer.advice ? <AdviceDetails workspaceId={workspaceId} advice={answer.advice} findings={answer.findings} /> : null}
+      {answer.findings.length > 0 && !answer.advice ? <AnswerFindings workspaceId={workspaceId} findings={answer.findings} /> : null}
+      {answer.summary ? <p className="whitespace-pre-wrap text-sm">{answer.summary}</p> : null}
       {answer.truncated ? <p className="text-xs text-muted-foreground">The search reached its limit. The graph may contain more matches.</p> : null}
-      {answer.connection ? (
-        <Button variant="outline" size="sm" asChild className="justify-self-start">
-          <Link to="/w/$workspaceId/graph" params={{ workspaceId }}
-            search={{ focus: answer.connection.from_id, path: pathParam(answer.connection.from_id, answer.connection.to_id), asOf: answer.connection.as_of }}>
-            <Network aria-hidden /> Show connection on graph
-          </Link>
-        </Button>
-      ) : null}
+      {answer.scope.focus_name ? <p className="sr-only">Asked about {answer.scope.focus_name}</p> : null}
+      {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
     </section>
   )
 }
@@ -209,11 +231,12 @@ function DraftCard({ workspaceId, draft }: { workspaceId: string; draft: compone
   )
 }
 
-export function AiPanel({ workspaceId, selection, open, onClose }: {
+export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidence }: {
   workspaceId: string
   selection?: string
   open: boolean
   onClose: () => void
+  onAnswerEvidence: (evidence: AnswerEvidence) => void
 }) {
   const workspace = useWorkspace(workspaceId)
   const queryClient = useQueryClient()
@@ -221,8 +244,21 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   const focus = clearedFor === selection ? undefined : selection
   const ids = focus ? [focus] : []
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
-  const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult }[]>([])
+  const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult; selection?: string }[]>([])
   const [input, setInput] = useState("")
+  const [followGraph, setFollowGraph] = useState(readFollowGraph)
+  const followGraphRef = useRef(followGraph)
+
+  function toggleFollowGraph() {
+    const next = !followGraphRef.current
+    followGraphRef.current = next
+    setFollowGraph(next)
+    try {
+      localStorage.setItem(followGraphKey, String(next))
+    } catch {
+      // The switch still applies for the open panel.
+    }
+  }
   const panel = useRef<HTMLElement>(null)
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const [preferredWidth, setPreferredWidth] = useState(readPanelWidth)
@@ -263,21 +299,26 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   })
   const chat = useMutation({
     mutationFn: (body: ChatRequest) => unwrap(api.POST("/api/v1/workspaces/{workspace_id}/ai/chat", { params: scope, body })),
-    onSuccess: (result, body) => {
-      setTurns((previous) => [...previous, { id: body.request_id, message: body.request, result }])
+    onSuccess: (result, body, submittedFocus) => {
+      setTurns((previous) => [...previous, { id: body.request_id, message: body.request, result, selection: submittedFocus }])
       setInput("")
       if (result.kind === "draft") {
         void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "change-sets"] })
       }
+      if (result.kind === "answer" && followGraphRef.current) {
+        const citations = answerCitations(result.answer)
+        if (citations.length) onAnswerEvidence({ id: body.request_id, citations })
+      }
     },
     gcTime: 0,
+    onMutate: () => focus,
   })
 
   const messages = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open || turns.length === 0) return
     const viewport = messages.current
-    const latest = viewport?.querySelector("[role=log]")?.lastElementChild
+    const latest = viewport?.querySelector("[role=log]")?.lastElementChild?.querySelector("[data-ai-reply]")
     if (viewport && latest) {
       viewport.scrollTo?.({ top: viewport.scrollTop + latest.getBoundingClientRect().top - viewport.getBoundingClientRect().top })
     }
@@ -295,15 +336,19 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!canSubmit) return
+    const last = turns.at(-1)
+    const previousAnswer = last?.result.kind === "answer" ? last.result.answer : undefined
+    const followUpFocus = last?.selection === focus ? previousAnswer?.follow_up_node_id : undefined
+    const requestFocus = followUp.test(value) ? followUpFocus ?? undefined : focus
     const previous = chat.variables
     const retryId = chat.isError && previous?.request === value &&
-      previous.focus_node_id === focus
+      previous.focus_node_id === requestFocus
       ? previous.request_id : undefined
     chat.mutate({
       request: value,
       request_id: retryId ?? crypto.randomUUID(),
       internal_only: false,
-      focus_node_id: focus,
+      focus_node_id: requestFocus,
     })
   }
 
@@ -368,6 +413,13 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
             <PanelRightClose aria-hidden />
           </Button>
         </div>
+        <button type="button" role="switch" aria-checked={followGraph} onClick={toggleFollowGraph}
+          className="flex w-fit items-center gap-2 rounded-md text-left text-xs font-medium">
+          <span aria-hidden="true" className={cn("flex h-4 w-7 shrink-0 items-center rounded-full px-0.5", followGraph ? "bg-primary" : "bg-muted-foreground")}>
+            <span className={cn("size-3 rounded-full bg-white transition-transform motion-reduce:transition-none", followGraph && "translate-x-3")} />
+          </span>
+          Follow answers on graph
+        </button>
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs" aria-label="Question scope">
           <Badge variant="secondary" className="h-auto min-h-5 min-w-0 max-w-full whitespace-normal">
             {focus ? focusName ?? "Selected entity" : "Whole workspace"}
@@ -399,13 +451,15 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
             {turns.map(({ id, message, result }) => (
               <div key={id} className="grid gap-2">
                 <p className="max-w-[90%] justify-self-end whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{message}</p>
-                {result.kind === "answer" ? (
-                  <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
-                ) : result.kind === "draft" ? (
-                  <DraftCard workspaceId={workspaceId} draft={result.draft} />
-                ) : (
-                  <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>
-                )}
+                <div data-ai-reply>
+                  {result.kind === "answer" ? (
+                    <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
+                  ) : result.kind === "draft" ? (
+                    <DraftCard workspaceId={workspaceId} draft={result.draft} />
+                  ) : (
+                    <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>
+                  )}
+                </div>
               </div>
             ))}
           </div>

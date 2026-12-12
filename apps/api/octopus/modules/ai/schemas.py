@@ -91,6 +91,7 @@ class AskOut(BaseModel):
     connection: ConnectionView | None
     advice: Advice | None
     provider: Literal["fake", "anthropic"]
+    follow_up_node_id: UUID | None = None
 
 
 class DraftIn(BaseModel):

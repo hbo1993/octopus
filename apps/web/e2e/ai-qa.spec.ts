@@ -23,6 +23,8 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await expect(panel).toBeVisible()
   await expect(page.getByLabel("Question scope")).toContainText("Education Ontology")
   await expect(page.getByText("Local fake provider")).toBeVisible()
+  const follow = panel.getByRole("switch", { name: "Follow answers on graph" })
+  await expect(follow).toBeChecked()
 
   const handle = panel.getByRole("separator", { name: "Resize Octopus AI panel" })
   const panelWidth = () => panel.evaluate((element) => element.getBoundingClientRect().width)
@@ -68,8 +70,15 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   const answer = page.getByRole("region", { name: "Graph answer" }).last()
   await expect(answer.getByText(/Education Ontology led by Demo PM/).first()).toBeVisible()
   const citation = answer.getByRole("link", { name: /Education Ontology led by Demo PM/ })
+  await expect(answer.getByText(/Education Ontology led by Demo PM/)).toHaveCount(1)
+  await expect(answer).not.toContainText("The workspace graph records")
+  const evidenceFrame = page.locator("[data-ai-graph-frame]")
+  await expect(evidenceFrame).toBeVisible()
+  await expect(evidenceFrame).toHaveCSS("background-image", /linear-gradient/)
+  await expect(evidenceFrame).toHaveCSS("pointer-events", "none")
   const citationId = new URL((await citation.getAttribute("href"))!, baseURL).searchParams.get("citation")
   expect(citationId).toBeTruthy()
+  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().highlighted)).toContain(citationId)
   await citation.click()
   await expect(page).toHaveURL(/\/graph\?.*citation=/)
   await page.waitForFunction((id) => {
@@ -78,6 +87,45 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
     }).__octopusCanvas
     return typeof id === "string" && canvas?.snapshot().highlighted.includes(id)
   }, citationId)
+
+  const graphUrl = page.url()
+  await panel.getByRole("textbox", { name: "Message" }).fill("And how are they connected to Demo FDE B?")
+  await panel.getByRole("button", { name: "Send" }).click()
+  await expect(answer.getByText("Asked about Demo PM")).toBeVisible()
+  await expect(answer.getByText(/Demo PM .* Demo FDE A/).first()).toBeVisible()
+  await expect(answer.getByText(/Demo FDE A .* Demo FDE B/).first()).toBeVisible()
+  await expect(page).toHaveURL(graphUrl)
+  await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
+  await expect(evidenceFrame).toBeVisible()
+  await expect(answer).not.toContainText("possible connection")
+  await expect(answer.getByRole("button", { name: "Show on graph" })).toHaveCount(0)
+  const connection = answer.getByRole("link", { name: /Demo FDE A .* Demo FDE B/ })
+  const edgeId = new URL((await connection.getAttribute("href"))!, baseURL).searchParams.get("citation")
+  await page.waitForFunction(() => {
+    const graph = window.__octopusCanvas?.snapshot()
+    return graph && graph.nodeIds.length > 3 && graph.edgeIds.length > 2
+  })
+  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().highlighted)).toContain(edgeId)
+
+  await follow.click()
+  await expect(follow).not.toBeChecked()
+  const frozenGraph = await page.evaluate(() => window.__octopusCanvas!.snapshot())
+  await panel.getByRole("textbox", { name: "Message" }).fill("Who leads Service Knowledge Assistant?")
+  await panel.getByRole("button", { name: "Send" }).click()
+  await expect(answer.getByText(/Service Knowledge Assistant led by Demo PM/).first()).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot())).toEqual(frozenGraph)
+  await expect(page).toHaveURL(graphUrl)
+
+  await page.getByRole("button", { name: "Graph layout: Free layout" }).click()
+  await page.getByRole("menuitemradio", { name: "By group" }).click()
+  const grouped = page.getByRole("region", { name: "Graph grouped by membership" })
+  const citedNode = grouped.getByRole("button", { name: "Demo FDE A Person", exact: true })
+  await expect(citedNode).toHaveClass(/ring-primary/)
+  await citedNode.click()
+  const inspector = page.getByRole("complementary", { name: "Demo FDE A" })
+  await expect(inspector).toBeVisible()
+  await inspector.getByRole("button", { name: "Expand", exact: true }).click()
+  await expect(page.getByText(/Expanded Demo FDE A/)).toBeAttached()
 
   await expect(page.getByRole("log").getByText("Who leads this project?", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Close Octopus AI" }).click()
@@ -92,7 +140,7 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
 
   const longText = "LongUnbrokenGraphReference".repeat(20)
   const result = await (await firstReply).json()
-  result.answer.summary = longText
+  result.answer.summary = ""
   result.answer.findings[0].statement = longText
   result.answer.findings[0].citations[0].label = longText
   await page.route("**/ai/chat", (route) => route.fulfill({ json: result }))
@@ -110,4 +158,9 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await expect(handle).toBeHidden()
   await expect(answer.getByRole("link", { name: longText })).toBeVisible()
   await assertContentFits()
+  await expect(panel).toBeVisible()
+  await expect(answer.getByRole("link", { name: longText })).toBeVisible()
+  await page.reload()
+  await page.getByRole("button", { name: "Octopus AI", exact: true }).click()
+  await expect(follow).not.toBeChecked()
 })

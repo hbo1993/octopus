@@ -6,7 +6,7 @@ The application owns authorization, citation identity, classification and render
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from octopus.modules.ai.schemas import Finding
 
@@ -15,12 +15,37 @@ from octopus.modules.ai.schemas import Finding
 class EntityRead:
     name: str | None
     relationship_label: str | None = None
+    outgoing_label: bool = False
 
 
 @dataclass(frozen=True)
 class PathRead:
-    from_name: str
+    from_name: str | None
     to_name: str
+
+
+@dataclass(frozen=True)
+class LeadConnectionRead:
+    project: str | None
+    destination: str
+
+
+type OpportunityField = Literal[
+    "champion",
+    "economic_buyer",
+    "decision_criteria",
+    "decision_process",
+    "paper_process",
+    "metrics",
+    "identify_pain",
+    "competition",
+]
+
+
+@dataclass(frozen=True)
+class OpportunityRead:
+    name: str | None
+    field: OpportunityField
 
 
 @dataclass(frozen=True)
@@ -28,7 +53,7 @@ class NoRead:
     decline: bool = False
 
 
-type ReadPlan = EntityRead | PathRead | NoRead
+type ReadPlan = EntityRead | PathRead | LeadConnectionRead | OpportunityRead | NoRead
 
 
 class LLMProvider(Protocol):

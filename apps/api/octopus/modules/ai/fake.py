@@ -3,7 +3,15 @@
 import re
 from collections.abc import Sequence
 
-from octopus.modules.ai.provider import EntityRead, NoRead, PathRead, ReadPlan
+from octopus.modules.ai.provider import (
+    EntityRead,
+    LeadConnectionRead,
+    NoRead,
+    OpportunityField,
+    OpportunityRead,
+    PathRead,
+    ReadPlan,
+)
 from octopus.modules.ai.schemas import Finding
 
 _PATH = re.compile(
@@ -17,36 +25,114 @@ _RELATIONSHIP = re.compile(
     r"owns|supports|employs) (.+)",
     re.IGNORECASE,
 )
-_ABOUT = re.compile(r"(?:what do we know about|tell me about|describe) (.+)", re.IGNORECASE)
+_OUTGOING = re.compile(
+    r"(?:who|what) does (.+?) (lead|manage|report to|contribute to|collaborate with|"
+    r"approve|sponsor|own|support|employ)",
+    re.IGNORECASE,
+)
+_OUTGOING_LABELS = {
+    "lead": "leads",
+    "manage": "manages",
+    "report to": "reports to",
+    "contribute to": "contributes to",
+    "collaborate with": "collaborates with",
+    "approve": "approves",
+    "sponsor": "sponsors",
+    "own": "owns",
+    "support": "supports",
+    "employ": "employs",
+}
+_LEAD_CONNECTION = re.compile(
+    r"who leads (.+?)[,?]? and how (?:are they|is (?:he|she|that person)) connected to (.+)",
+    re.IGNORECASE,
+)
+_FOLLOW_UP_PATH = re.compile(
+    r"how (?:are they|is (?:he|she|it|that person|this entity|this project|this opportunity))"
+    r" connected to (.+)",
+    re.IGNORECASE,
+)
+_OPPORTUNITY_ROLE = re.compile(
+    r"who (?:is|are) (?:the )?(champions?|economic buyers?)(?: (?:for|of) (.+))?", re.IGNORECASE
+)
+_OPPORTUNITY_FIELD = re.compile(
+    r"what (?:is|are) (?:the )?(decision criteria|decision process|"
+    r"paper process|metrics|pain|competition)(?: (?:for|of) (.+))?",
+    re.IGNORECASE,
+)
+_OPPORTUNITY_FIELDS: dict[str, OpportunityField] = {
+    "decision criteria": "decision_criteria",
+    "decision process": "decision_process",
+    "paper process": "paper_process",
+    "metrics": "metrics",
+    "pain": "identify_pain",
+    "competition": "competition",
+}
+_ABOUT = re.compile(
+    r"(?:what do we know about|what about|tell me about|describe) (.+)", re.IGNORECASE
+)
 _PROFILE = re.compile(
     r"\b(?:psychological profile|private motives?|personality traits?|trustworthy)\b", re.IGNORECASE
 )
-_FOCUSED = frozenset({"this entity", "this project", "the selected entity", "the selection"})
+_FOCUSED = frozenset(
+    {
+        "this entity",
+        "this project",
+        "this opportunity",
+        "the selected entity",
+        "the selection",
+        "they",
+        "them",
+        "he",
+        "she",
+        "it",
+        "that person",
+    }
+)
 
 
 def _name(text: str) -> str:
     return text.strip().strip('"“”')
 
 
+def _subject(text: str | None) -> str | None:
+    if text is None:
+        return None
+    name = _name(text)
+    return None if name.casefold() in _FOCUSED else name
+
+
 class FakeProvider:
     async def plan(self, question: str, *, has_focus: bool) -> ReadPlan:
-        question = " ".join(question.split()).rstrip("?.!").strip()
+        question = re.sub(r"^and\s+", "", " ".join(question.split()), flags=re.IGNORECASE)
+        question = question.rstrip("?.!").strip()
         if _PROFILE.search(question):
             return NoRead(decline=True)
+        if lead_path := _LEAD_CONNECTION.fullmatch(question):
+            return LeadConnectionRead(_subject(lead_path[1]), _name(lead_path[2]))
+        if follow_up := _FOLLOW_UP_PATH.fullmatch(question):
+            return PathRead(None, _name(follow_up[1]))
+        if role := _OPPORTUNITY_ROLE.fullmatch(question):
+            return OpportunityRead(
+                _subject(role[2]),
+                "champion" if role[1].lower().startswith("champion") else "economic_buyer",
+            )
+        if field := _OPPORTUNITY_FIELD.fullmatch(question):
+            return OpportunityRead(_subject(field[2]), _OPPORTUNITY_FIELDS[field[1].lower()])
         if path := _PATH.fullmatch(question):
             first, second = (path[1], path[2]) if path[1] is not None else (path[3], path[4])
             return PathRead(_name(first), _name(second))
         if relationship := _RELATIONSHIP.fullmatch(question):
             label, target = relationship.groups()
             return EntityRead(
-                None if has_focus and target.casefold() in _FOCUSED else _name(target),
+                _subject(target),
                 relationship_label=label.casefold(),
             )
-        if entity := _ABOUT.fullmatch(question):
-            target = entity[1]
+        if outgoing := _OUTGOING.fullmatch(question):
             return EntityRead(
-                None if has_focus and target.casefold() in _FOCUSED else _name(target)
+                _subject(outgoing[1]), _OUTGOING_LABELS[outgoing[2].casefold()], outgoing_label=True
             )
+        if entity := _ABOUT.fullmatch(question):
+            return EntityRead(_subject(entity[1]))
         return NoRead()
 
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:

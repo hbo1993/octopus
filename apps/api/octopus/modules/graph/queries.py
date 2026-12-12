@@ -692,7 +692,8 @@ async def incident_relationships(
     include_archived: bool,
     as_of: date | None = None,
     current_limit: int | None = None,
-    label_from_other: str | None = None,
+    relationship_label: str | None = None,
+    label_from_self: bool = False,
 ) -> list[NodeRelationshipOut]:
     """The node's relationships from its point of view, sorted by label, other name, id.
 
@@ -727,7 +728,7 @@ async def incident_relationships(
                     "AND (CAST(:d AS date) IS NULL OR r.validity @> CAST(:d AS date)) "
                     f"AND (NOT :current OR NOT ({ENDED_SQL})) "
                     "AND (CAST(:label AS text) IS NULL OR lower("
-                    "CASE WHEN rt.is_symmetric OR r.source_id <> :n "
+                    "CASE WHEN rt.is_symmetric OR (r.source_id = :n) = :label_from_self "
                     "THEN rt.forward_label ELSE rt.inverse_label END) "
                     "= lower(CAST(:label AS text))) "
                     "ORDER BY r.id LIMIT :lim"
@@ -738,7 +739,8 @@ async def incident_relationships(
                     "inc": include_archived,
                     "d": as_of,
                     "current": current_limit is not None,
-                    "label": label_from_other,
+                    "label": relationship_label,
+                    "label_from_self": label_from_self,
                     "lim": current_limit,
                 },
             )
