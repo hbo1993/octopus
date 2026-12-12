@@ -66,11 +66,18 @@ async def _draft(
     *,
     capture: bool,
 ) -> ProposalReceipt:
-    if request.app.state.llm_mode == "disabled":
+    mode = request.app.state.llm_mode
+    if mode == "disabled":
         raise AiUnavailable()
+    model_capture = (
+        capture and body.allow_model_capture and not body.internal_only and mode == "anthropic"
+    )
+    provider = cast(LLMProvider | None, request.app.state.llm_provider) if model_capture else None
     try:
-        async with timeout(8):
-            result = await stage_request(ctx, body, capture=capture)
+        async with timeout(20 if provider else 8):
+            result = await stage_request(ctx, body, capture=capture, note_provider=provider)
+    except ProviderUnavailable:
+        raise AiUnavailable("Claude could not complete the note extraction.") from None
     except TimeoutError:
         raise AiUnavailable(
             "Octopus AI could not finish preparing this proposal in time."
@@ -115,14 +122,14 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
                 response,
             )
         )
-    # Treat unrecognised prose as possible notes. Send it only through the local draft
-    # parser; a failed extraction never falls through to the answer provider.
+    # Note capture has a dedicated provider contract and never routes into graph Q&A.
     try:
         receipt = await _draft(
             DraftIn(
                 request=command or body.request,
                 request_id=body.request_id,
                 internal_only=body.internal_only,
+                allow_model_capture=body.allow_model_capture,
             ),
             ctx,
             request,

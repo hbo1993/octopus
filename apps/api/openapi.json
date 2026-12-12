@@ -1439,6 +1439,11 @@
       "ChatIn": {
         "additionalProperties": false,
         "properties": {
+          "allow_model_capture": {
+            "default": false,
+            "title": "Allow Model Capture",
+            "type": "boolean"
+          },
           "focus_node_id": {
             "anyOf": [
               {
@@ -2526,6 +2531,11 @@
       "DraftIn": {
         "additionalProperties": false,
         "properties": {
+          "allow_model_capture": {
+            "default": false,
+            "title": "Allow Model Capture",
+            "type": "boolean"
+          },
           "internal_only": {
             "default": false,
             "title": "Internal Only",

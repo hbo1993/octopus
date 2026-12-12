@@ -1638,6 +1638,11 @@ export interface components {
         };
         /** ChatIn */
         ChatIn: {
+            /**
+             * Allow Model Capture
+             * @default false
+             */
+            allow_model_capture: boolean;
             /** Focus Node Id */
             focus_node_id?: string | null;
             /**
@@ -2095,6 +2100,11 @@ export interface components {
         };
         /** DraftIn */
         DraftIn: {
+            /**
+             * Allow Model Capture
+             * @default false
+             */
+            allow_model_capture: boolean;
             /**
              * Internal Only
              * @default false

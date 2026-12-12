@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from time import monotonic
 
+from octopus.modules.ai.note_provider import NoteCandidate
 from octopus.modules.ai.provider import LLMProvider, ReadPlan
 from octopus.modules.ai.schemas import Finding
 from octopus.platform.errors import DomainError
@@ -48,3 +49,7 @@ class PilotBudget:
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
         with self._slot():
             return await self._provider.select_findings(question, findings)
+
+    async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
+        with self._slot():
+            return await self._provider.extract_notes(excerpts)

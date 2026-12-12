@@ -249,6 +249,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
   const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult; selection?: string }[]>([])
   const [input, setInput] = useState("")
+  const [useClaudeForNotes, setUseClaudeForNotes] = useState(false)
   const [followGraph, setFollowGraph] = useState(readFollowGraph)
   const followGraphRef = useRef(followGraph)
 
@@ -347,14 +348,16 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     const previousAnswer = last?.result.kind === "answer" ? last.result.answer : undefined
     const followUpFocus = last?.selection === focus ? previousAnswer?.follow_up_node_id : undefined
     const requestFocus = followUp.test(value) ? followUpFocus ?? undefined : focus
+    const allowModelCapture = canDraft && provider === "anthropic" && useClaudeForNotes
     const previous = chat.variables
     const retryId = chat.isError && previous?.request === value &&
-      previous.focus_node_id === requestFocus
+      previous.focus_node_id === requestFocus && previous.allow_model_capture === allowModelCapture
       ? previous.request_id : undefined
     chat.mutate({
       request: value,
       request_id: retryId ?? crypto.randomUUID(),
       internal_only: false,
+      allow_model_capture: allowModelCapture,
       focus_node_id: requestFocus,
     })
   }
@@ -506,7 +509,14 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
               rows={3} maxLength={8000} required disabled={pending}
               className="max-h-[30svh] resize-y overflow-y-auto font-normal" />
           </label>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {canDraft && provider === "anthropic" ? (
+              <label className="mr-auto flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={useClaudeForNotes} disabled={pending}
+                  onChange={(event) => setUseClaudeForNotes(event.target.checked)} />
+                Send synthetic notes to Claude when local capture finds no changes
+              </label>
+            ) : null}
             <Button type="submit" size="sm" disabled={!canSubmit}>
               <Send aria-hidden /> Send
             </Button>

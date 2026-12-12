@@ -100,6 +100,7 @@ class DraftIn(BaseModel):
     request: Annotated[str, StringConstraints(min_length=1, max_length=8000), NoControlMultiline]
     request_id: UUID
     internal_only: bool = False
+    allow_model_capture: bool = False
 
 
 class ProposalReceipt(BaseModel):

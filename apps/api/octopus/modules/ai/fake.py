@@ -3,6 +3,7 @@
 import re
 from collections.abc import Sequence
 
+from octopus.modules.ai.note_provider import NoteCandidate
 from octopus.modules.ai.provider import (
     EntityRead,
     LeadConnectionRead,
@@ -137,3 +138,6 @@ class FakeProvider:
 
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
         return tuple(range(len(findings)))
+
+    async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
+        return []
