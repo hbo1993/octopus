@@ -275,7 +275,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
 
   // React Flow hard-codes role="application" on its wrapper (not overridable by props) and labels edges
   // with raw ids ("Edge from n1 to n2", role=img). The GraphCanvas widget is the one application region:
-  // it owns the keyboard model and live region, and the accessible list is the screen-reader path, so
+  // it owns the keyboard model and live region, so
   // the library's DOM is presentational and hidden from assistive tech (as Cytoscape's canvas is).
   // With disableKeyboardA11y React Flow renders no aria-live region; its hidden instruction texts are blanked
   // through ariaLabelConfig (ARIA_LABELS).

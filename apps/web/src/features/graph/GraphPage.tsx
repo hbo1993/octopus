@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, PanelRight, Route, Scan, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, Maximize2, PanelRight, Route, Scan, Undo2 } from "lucide-react"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -19,7 +19,6 @@ import { seedFromString } from "@/graph/seed"
 import type { GraphLayout } from "@/graph/types"
 import { cn } from "@/lib/utils"
 
-import { AccessibleList } from "./AccessibleList"
 import {
   classifyGraphError,
   recentFocus,
@@ -142,26 +141,30 @@ export function GraphPage({
     recentFocus.clearOthers(workspaceId)
   }, [workspaceId])
 
+  const opportunityPicker = (
+    <OpportunityPicker
+      key={workspaceId}
+      workspaceId={workspaceId}
+      opportunityId={opportunityId}
+      overview={columnLayout === "medpicc" && !opportunityId}
+      onOverview={(id) => {
+        setLayoutChoice({ layout: "medpicc" })
+        go({ focus: focus ?? id, depth, opportunity: undefined })
+      }}
+      onChange={(id) => {
+        if (!id) setLayoutChoice(undefined)
+        if (id && !opportunityId) previousFocus.current = focus
+        go({ focus: id ?? (opportunityId ? previousFocus.current : focus), depth, opportunity: id })
+      }}
+    />
+  )
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
         <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
         <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} />
-        <OpportunityPicker
-          key={workspaceId}
-          workspaceId={workspaceId}
-          opportunityId={opportunityId}
-          overview={columnLayout === "medpicc" && !opportunityId}
-          onOverview={(id) => {
-            setLayoutChoice({ layout: "medpicc" })
-            go({ focus: focus ?? id, depth, opportunity: undefined })
-          }}
-          onChange={(id) => {
-            if (!id) setLayoutChoice(undefined)
-            if (id && !opportunityId) previousFocus.current = focus
-            go({ focus: id ?? (opportunityId ? previousFocus.current : focus), depth, opportunity: id })
-          }}
-        />
+        {!graphFocus ? opportunityPicker : null}
         {canUseAi ? (
           <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0"
             aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
@@ -181,6 +184,7 @@ export function GraphPage({
           {graphFocus ? (
             <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
               citation={citation} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
+              opportunityPicker={opportunityPicker}
               setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
           ) : (
             <GraphStart workspaceId={workspaceId} onStart={start} />
@@ -198,10 +202,11 @@ export function GraphPage({
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId }: {
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker }: {
   workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
   active: boolean
   opportunityId?: string
+  opportunityPicker: ReactNode
   columnLayout?: ColumnLayout
   setColumnLayout: (layout?: ColumnLayout) => void
   filters: GraphFilters
@@ -308,7 +313,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   const [inspecting, setInspecting] = useState<Inspecting>(() =>
     citation ? { kind: "relationship", id: citation, focusToken: 0 } : null,
   )
-  const [listOpen, setListOpen] = useState(false)
   const [message, setMessageState] = useState("")
   const announceTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(announceTimer.current), [])
@@ -342,20 +346,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   useEffect(() => {
     if (base.isSuccess) recentFocus.push(workspaceId, focus)
   }, [base.isSuccess, workspaceId, focus])
-
-  // ⌥L toggles the accessible list anywhere on the page (not while typing).
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!event.altKey || event.metaKey || event.ctrlKey || event.code !== "KeyL") return
-      const el = event.target
-      if (el instanceof Element && el.closest("input, textarea, select, [contenteditable='true']")) return
-      event.preventDefault()
-      setListOpen((open) => !open)
-    }
-    if (!active) return
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [active])
 
   const nodeName = (id: string) => view.nodes.get(id)?.display_name ?? "this entity"
   const selectedNodes = selection.filter((id) => view.nodes.has(id))
@@ -605,6 +595,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
         return openPath()
       case "collapse":
         return target && collapse(target)
+      case "openRelationship":
+        if (activeEdgeId && view.edges.has(activeEdgeId)) select([activeEdgeId])
+        return
       case "open": {
         if (activeEdgeId) {
           const edge = view.edges.get(activeEdgeId)
@@ -659,7 +652,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
   }, [pathKey, paths.data, only, citation, inspecting, view.edges])
 
   if (base.isPending) return <PageSkeleton />
-  if (base.isError) return <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
+  if (base.isError) return (
+    <>
+      <div className="border-b bg-card px-4 py-2">{opportunityPicker}</div>
+      <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
+    </>
+  )
 
   const focusNode = fullView.nodes.get(focus)
   const focusName = focusNode?.display_name ?? "Entity"
@@ -758,31 +756,34 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
         <Button size="sm" variant={path ? "default" : "outline"} className={toolbarButton} disabled={!target} onClick={openPath} aria-keyshortcuts="P">
           <Route aria-hidden /> Path
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" size="sm" variant="outline" className={toolbarButton}
-              aria-label={`Graph layout: ${layoutLabels[columnLayout ?? "free"]}`}>
-              <LayoutGrid aria-hidden />
-              {layoutLabels[columnLayout ?? "free"]}
-              <ChevronDown aria-hidden className="size-3" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
-              const next = value === "group" || value === "type" || value === "medpicc" ? value : undefined
-              if (next === columnLayout) return
-              rememberView("changing the layout")
-              if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
-              setFitGrouped(true)
-              setColumnLayout(next)
-            }}>
-              <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div role="group" aria-label="Graph layout and opportunity view" className="flex min-w-0 items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="sm" variant="outline" className={toolbarButton}
+                aria-label={`Graph layout: ${layoutLabels[columnLayout ?? "free"]}`}>
+                <LayoutGrid aria-hidden />
+                {layoutLabels[columnLayout ?? "free"]}
+                <ChevronDown aria-hidden className="size-3" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
+                const next = value === "group" || value === "type" || value === "medpicc" ? value : undefined
+                if (next === columnLayout) return
+                rememberView("changing the layout")
+                if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
+                setFitGrouped(true)
+                setColumnLayout(next)
+              }}>
+                <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {opportunityPicker}
+        </div>
         {columnLayout ? (
           <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setFitGrouped(!fitGrouped)}>
             <Maximize2 aria-hidden /> {fitGrouped ? "Actual size" : "Fit"}
@@ -817,16 +818,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
             <Hexagon aria-hidden /> Collapse associations
           </Button>
         ) : null}
-        <Button
-          size="sm"
-          variant={listOpen ? "default" : "outline"}
-          className={cn(toolbarButton, "ml-auto")}
-          aria-pressed={listOpen}
-          aria-keyshortcuts="Alt+L"
-          onClick={() => setListOpen((open) => !open)}
-        >
-          <List aria-hidden /> List
-        </Button>
       </div>
 
       {truncation ? (
@@ -865,7 +856,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           path ? <span>Highlighted: path; others dimmed</span> : null}
         {!columnLayout ? (
           <span className="hidden sm:inline">
-            Keys: arrows move · ] [ relationships · Enter details · E expand · ⇧E collapse · F focus · P path · 0 fit · ⌥L list
+            Keys: arrows move · ] [ relationships · ⇧Enter relationship details · Enter details · E expand · ⇧E collapse · F focus · P path · 0 fit
           </span>
         ) : null}
       </GraphLegend>
@@ -988,20 +979,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, activ
           </div>
         ) : null}
       </div>
-
-      {listOpen ? (
-        <AccessibleList
-          view={view}
-          focusId={focus}
-          selection={selection}
-          onSelect={(id) => select([id])}
-          onOpen={(id) => {
-            select([id])
-            openInspector("node", id)
-          }}
-          onOpenRelationship={(id) => select([id])}
-        />
-      ) : null}
 
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="graph-live">
         {blank ? "" : live}

@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Browser, type Page } from "@playwright/test"
 
+import { clickGraphNode, openGraphRelationship } from "./graph-helpers"
+
 // M1.5 graph canvas: explore, expand, keyboard model, path view, entity-page editing, the relationship
 // inspector, viewer restrictions, isolation and axe. Synthetic users and names only (Appendix A labels).
 // The mock IdP accepts any username; email becomes <username>@synthetic.test.
@@ -190,7 +192,7 @@ async function setTheme(page: Page, theme: "Light" | "Dark") {
 
 async function expectNoSeriousAxeViolations(page: Page) {
   // Every rule runs. The Cytoscape surface is a <canvas> axe cannot see into; its DOM alternative is the accessible
-  // list (open during the scan), so nothing is excluded.
+  // DOM controls and inspector, so nothing is excluded.
   const results = await new AxeBuilder({ page }).analyze()
   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")
   expect(serious.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => `${n.target.join(" ")} ${n.html.slice(0, 300)} ${n.failureSummary ?? ""}`) }))).toEqual([])
@@ -232,8 +234,6 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
 
   const canvas = page.getByRole("application")
   const live = page.getByTestId("graph-live")
-  const list = page.getByRole("list", { name: "Entities in view" })
-  const listButton = page.getByRole("button", { name: "List", exact: true })
   const positionsKey = `octopus.graph.positions:${workspaceId}:${fdeId}`
   const stored = () =>
     page.evaluate((k) => JSON.parse(window.sessionStorage.getItem(k) ?? "{}") as Record<string, Point>, positionsKey)
@@ -255,25 +255,26 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
 
     await expect.poll(async () => Object.keys(await stored()).length).toBeGreaterThanOrEqual(2)
     const before = await stored()
-    await listButton.click()
-    await list.getByRole("button", { name: "Demo PM", exact: true }).first().click()
+    await clickGraphNode(page, pmId)
+    await page.getByRole("button", { name: "Close inspector" }).click()
     await page.getByRole("button", { name: "Expand", exact: true }).click()
-    await expect(list.getByRole("button", { name: "Education Ontology", exact: true }).first()).toBeVisible()
-    await expect(list.getByRole("button", { name: "Demo PM leads Education Ontology", exact: true })).toBeVisible()
+    await expect.poll(async () => (await snapshot(page)).nodeIds).toContain(eduId)
+    await expect.poll(async () => (await snapshot(page)).edgeIds).toContain(leadsId)
     await expect.poll(async () => Object.keys(await stored())).toContain(eduId)
     expectSamePositions(before, await stored(), [fdeId, pmId])
   })
 
   await test.step("keyboard model", async () => {
     // Make the live region say something else first, so the Tab-in announcement is observable.
-    await list.getByRole("button", { name: "Demo FDE A", exact: true }).first().click()
+    await clickGraphNode(page, fdeId)
+    await page.getByRole("button", { name: "Close inspector" }).click()
     await page.getByRole("button", { name: "Expand", exact: true }).click()
     await expect(live).toHaveText("Demo FDE A: neighbours already shown")
-    // The List toggle is the last toolbar control; the scrollable legend is the next tab stop, then the canvas.
-    await listButton.focus()
+    // The scrollable legend follows the toolbar, then the canvas.
+    await page.getByRole("button", { name: "Re-layout", exact: true }).focus()
     await page.keyboard.press("Tab")
     await expect(page.getByRole("complementary", { name: "Legend", exact: true })).toBeFocused()
-    await page.keyboard.press("Tab")
+    await tabUntil(page, (f) => f.name.startsWith("Graph of Demo FDE A."))
     await expect(canvas).toBeFocused()
     await expect(live).toHaveText("Demo FDE A, Person, 1 relationship in view, selected")
     // No stray tab stops inside the canvas: Tab leaves the widget, Shift+Tab comes back and announces again.
@@ -298,21 +299,16 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
 
     await page.keyboard.press("Shift+E")
     await expect(live).toHaveText("Collapsed Demo PM. 2 entities in view.")
-    await expect(list.getByRole("button", { name: "Education Ontology", exact: true })).toHaveCount(0)
+    await expect.poll(async () => (await snapshot(page)).nodeIds).not.toContain(eduId)
     await page.keyboard.press("e")
     await expect(live).toHaveText("Expanded Demo PM. 3 entities in view.")
-    await expect(list.getByRole("button", { name: "Education Ontology", exact: true }).first()).toBeVisible()
+    await expect.poll(async () => (await snapshot(page)).nodeIds).toContain(eduId)
 
     await page.keyboard.press("+")
     await expect.poll(async () => (await snapshot(page)).zoom).toBeGreaterThan(0)
     const zoomed = (await snapshot(page)).zoom
     await page.keyboard.press("0")
     await expect.poll(async () => (await snapshot(page)).zoom).not.toBeCloseTo(zoomed, 3)
-
-    await page.keyboard.press("Alt+L")
-    await expect(list).toHaveCount(0)
-    await page.keyboard.press("Alt+L")
-    await expect(list).toBeVisible()
 
     // Arrows move the active entity (spatial order depends on the layout, so try each direction).
     const start = (await live.textContent()) ?? ""
@@ -328,11 +324,11 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
     expect(moved).toBe(true)
 
     // F refocuses the graph on the active entity.
-    await list.getByRole("button", { name: "Education Ontology", exact: true }).first().click()
+    await clickGraphNode(page, eduId)
     await canvas.focus()
     await page.keyboard.press("f")
     await expect(page).toHaveURL(new RegExp(`focus=${eduId}`))
-    await expect(page.getByRole("heading", { name: "Education Ontology", exact: true })).toBeVisible()
+    await expect(canvas).toHaveAccessibleName(/Graph of Education Ontology/)
   })
 
   await test.step("connect by keyboard on the entity page", async () => {
@@ -358,8 +354,6 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
   await test.step("path view from the keyboard", async () => {
     await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}`)
     await expect(canvas).toBeVisible()
-    await page.keyboard.press("Alt+L")
-    await list.getByRole("button", { name: "Demo FDE A", exact: true }).first().click()
     await canvas.focus()
     await page.keyboard.press("p")
     const dialog = page.getByRole("dialog", { name: "Find a connection from Demo FDE A to…" })
@@ -421,21 +415,23 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
     expect(snap.dimmed).toBe(true)
   })
 
+  let directorEdge = ""
   await test.step("a relationship created on the entity page appears on the graph", async () => {
     await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}`)
     await expect(canvas).toBeVisible()
     await expect(page.getByRole("button", { name: "Drag to connect", exact: true })).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Connect…", exact: true })).toHaveCount(0)
     await connect(page, workspaceId, pmId, "Demo PM", "Demo Director", "Demo PM reports to Demo Director")
+    directorEdge = await relationshipId(page, workspaceId, pmId, "reports to")
     await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}`)
     await expect(canvas).toBeVisible()
-    await page.keyboard.press("Alt+L")
-    await expect(list.getByRole("button", { name: "Demo PM reports to Demo Director", exact: true })).toBeVisible()
+    await expect.poll(async () => (await snapshot(page)).edgeIds).toContain(directorEdge)
   })
 
   await test.step("relationship inspector links to entity management", async () => {
     const edgesBefore = (await snapshot(page)).edgeIds
-    await list.getByRole("button", { name: "Relationship details: Demo PM reports to Demo Director", exact: true }).click()
+    await clickGraphNode(page, pmId)
+    await openGraphRelationship(page, "reports to Demo Director")
     const panel = page.getByRole("complementary", { name: "Demo PM reports to Demo Director", exact: true })
     await expect(panel).toBeVisible()
     await expect(panel.getByText("Unknown → open", { exact: true })).toBeVisible()
@@ -454,22 +450,19 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
     await expect(endDialog).toBeHidden()
     await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}`)
     await expect(canvas).toBeVisible()
-    await page.keyboard.press("Alt+L")
-    await expect(list.getByRole("button", { name: "Demo PM reports to Demo Director", exact: true })).toHaveCount(0)
     await expect.poll(async () => (await snapshot(page)).edgeIds).not.toContain(endedEdge)
   })
 
-  await test.step("axe: graph page with list, inspector and path panel, light and dark", async () => {
+  await test.step("axe: graph page with inspector and path panel, light and dark", async () => {
     await page.goto(`/w/${workspaceId}/graph?focus=${fdeId}&path=${fdeId},${eduId}`)
     await expect(pathsRegion.getByText(mainSentence, { exact: true })).toBeVisible()
-    await page.keyboard.press("Alt+L")
-    await list.getByRole("button", { name: "Relationship details: Demo FDE A reports to Demo PM", exact: true }).click()
+    await openGraphRelationship(page, "reports to Demo PM")
     await expect(page.getByRole("complementary", { name: "Demo FDE A reports to Demo PM", exact: true }).getByText("Unknown → open", { exact: true })).toBeVisible()
     await setTheme(page, "Light")
     await expectNoSeriousAxeViolations(page)
     await setTheme(page, "Dark")
     await expect(pathsRegion).toBeVisible()
-    await expect(list).toBeVisible()
+    await expect(canvas).toBeVisible()
     await expectNoSeriousAxeViolations(page)
     await setTheme(page, "Light")
   })
@@ -482,13 +475,12 @@ test("M1.5: explore, expand, keyboard, path view, entity-page editing, inspector
     const connectButton = v.getByRole("button", { name: "Connect…", exact: true })
     await expect(connectButton).toHaveCount(0)
     await expect(v.getByRole("button", { name: "Drag to connect", exact: true })).toHaveCount(0)
-    await v.keyboard.press("Alt+L")
-    const vList = v.getByRole("list", { name: "Entities in view" })
-    await vList.getByRole("button", { name: "Relationship details: Demo FDE A reports to Demo PM", exact: true }).click()
+    await openGraphRelationship(v, "reports to Demo PM")
     const panel = v.getByRole("complementary", { name: "Demo FDE A reports to Demo PM", exact: true })
     await expect(panel.getByText("Unknown → open", { exact: true })).toBeVisible()
     for (const name of ["Edit", "End relationship", "Delete"]) await expect(panel.getByRole("button", { name, exact: true })).toHaveCount(0)
-    await vList.getByRole("button", { name: "Details for Demo PM", exact: true }).click()
+    await v.getByRole("button", { name: "Close inspector" }).click()
+    await clickGraphNode(v, pmId)
     const nodePanel = v.getByRole("complementary", { name: "Demo PM", exact: true })
     await expect(nodePanel).toBeVisible()
     await expect(nodePanel.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0)

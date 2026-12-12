@@ -9,7 +9,7 @@ const CLAIM_TEXT: Record<CanvasClaimMark, string> = {
   internal: "⊘",
 }
 
-/** Longest name drawn on the canvas; the full name stays in the accessible list, inspector and path panel. */
+/** Longest name drawn on the canvas; the full name stays in the inspector and path panel. */
 export const MAX_LABEL_GRAPHEMES = 32
 
 const FSI = "\u2068"

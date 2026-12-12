@@ -3,11 +3,12 @@ import { expect, test, type Browser, type Page } from "@playwright/test"
 // M1.4 relationships and time. Synthetic users and names only (Appendix A labels).
 // The mock IdP accepts any username; email becomes <username>@synthetic.test.
 async function signIn(page: Page, username: string) {
+  const appOrigin = new URL(process.env.OCTOPUS_WEB_URL ?? "http://localhost:5173").origin
   await page.goto("/")
-  await page.waitForURL(/localhost:8080\/default\/authorize/)
+  await page.waitForURL((url) => url.pathname === "/default/authorize")
   await page.locator('input[name="username"]').fill(username)
   await page.locator('input[type="submit"]').click()
-  await page.waitForURL(/localhost:5173/)
+  await page.waitForURL((url) => url.origin === appOrigin && !url.pathname.startsWith("/auth/"))
 }
 
 async function newUser(browser: Browser, username: string) {
@@ -330,10 +331,9 @@ test("M1.4: rules, validity and as-of, end vs delete, cardinality, associations 
   await expect(toggle).toHaveAttribute("aria-pressed", "true")
   await toggle.click()
   await expect(toggle).toHaveAttribute("aria-pressed", "false")
-  await page.keyboard.press("Alt+L")
-  const list = page.getByRole("list", { name: "Entities in view" })
-  await expect(list.getByRole("button", { name: assignmentName, exact: true }).first()).toBeVisible()
-  await expect(list.getByRole("button", { name: `${assignmentName} assignment of Demo FDE A`, exact: true })).toBeVisible()
+  await expect.poll(() => page.evaluate((id) => window.__octopusCanvas?.snapshot().nodeIds.includes(id), assignmentId)).toBe(true)
+  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().edgeIds))
+    .toEqual(expect.arrayContaining(collapse!.edge_ids))
 
   // Viewer: same knowledge, no Connect, End, Edit or Delete; a forced end is a 403 role check.
   const v = viewer.page

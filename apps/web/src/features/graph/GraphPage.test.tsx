@@ -179,7 +179,7 @@ describe("GraphPage", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
   })
 
-  it("loads neighbourhood and lists it in the accessible list", async () => {
+  it("loads the neighbourhood without the list control", async () => {
     const fetchMock = setup()
     await mount(PM)
     const widget = await canvasWidget()
@@ -197,16 +197,12 @@ describe("GraphPage", () => {
     // Seeded from the focus id so the first layout is reproducible.
     expect(canvas.props!.layout).toEqual({ strategy: "organic", runToken: 1, seed: seedFromString(PM), fitRevision: "" })
 
-    // ⌥L opens the list: focus → labels from its point of view → neighbours.
+    expect(screen.queryByRole("button", { name: /^List$/ })).not.toBeInTheDocument()
     fireEvent.keyDown(window, { key: "¬", code: "KeyL", altKey: true })
-    const list = await screen.findByRole("list", { name: "Entities in view" })
-    expect(within(list).getByRole("list", { name: "Demo PM leads" })).toHaveTextContent("Education Ontology")
-    expect(within(list).getByRole("list", { name: "Demo PM manages" })).toHaveTextContent("Demo FDE A")
-
-    // Same selection model: choosing in the list selects on the canvas and announces it.
-    await userEvent.click(within(list).getByRole("button", { name: "Demo PM leads Education Ontology" }))
-    expect(canvas.props!.selection).toEqual([PROJECT])
-    expect(screen.getByTestId("graph-live")).toHaveTextContent("Education Ontology, Project, 1 relationship in view, selected")
+    expect(screen.queryByRole("list", { name: "Entities in view" })).not.toBeInTheDocument()
+    const controls = within(screen.getByRole("group", { name: "Graph layout and opportunity view" }))
+    expect(controls.getByRole("button", { name: "Graph layout: Free layout" })).toBeInTheDocument()
+    expect(controls.getByRole("combobox", { name: "Opportunity view" })).toBeInTheDocument()
   })
 
   it("keyboard: arrows move spatially, ] cycles relationships, Enter opens the inspector", async () => {
@@ -714,8 +710,6 @@ describe("GraphPage path view", () => {
     expect(within(panel).getByText("One of these entities doesn't exist, or it isn't available to you.")).toBeInTheDocument()
     // The graph stays usable.
     expect(canvas.props!.elements.nodes).toHaveLength(3)
-    fireEvent.keyDown(window, { key: "¬", code: "KeyL", altKey: true })
-    expect(await screen.findByRole("list", { name: "Entities in view" })).toBeInTheDocument()
     expect(canvas.props!.overlays).toEqual({ paths: [] })
   })
 
@@ -835,13 +829,12 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(canvas.props!.layout.runToken).toBe(1)
   })
 
-  it("accessible list offers relationship details", async () => {
+  it("Shift+Enter opens the active relationship's details", async () => {
     setupRelationship()
     await mount(PM)
-    await canvasWidget()
-    fireEvent.keyDown(window, { key: "¬", code: "KeyL", altKey: true })
-    const list = await screen.findByRole("list", { name: "Entities in view" })
-    await userEvent.click(within(list).getByRole("button", { name: "Relationship details: Demo PM leads Education Ontology" }))
+    const widget = await canvasWidget()
+    fireEvent.keyDown(widget, { key: "]" })
+    fireEvent.keyDown(widget, { key: "Enter", shiftKey: true })
     const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
     expect(await within(panel).findByText("Mar 2026 → open")).toBeInTheDocument()
     // No possible duplicates → no tag.
@@ -976,8 +969,10 @@ describe("GraphPage inspector, legend and keyboard", () => {
     })
     await mount(PM)
     await canvasWidget()
-    fireEvent.keyDown(window, { key: "¬", code: "KeyL", altKey: true })
-    await userEvent.click(await screen.findByRole("button", { name: "Details for Demo Assignment" }))
+    act(() => {
+      canvas.props!.on.select([AS1])
+      canvas.props!.on.activate(AS1)
+    })
     const panel = await screen.findByRole("complementary", { name: "Demo Assignment" })
     const props = await within(panel).findByRole("region", { name: "Properties" })
     expect(within(props).getByRole("group", { name: "Role" })).toHaveTextContent("Synthetic lead role")

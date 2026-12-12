@@ -3,6 +3,7 @@ import { useId, useState } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage } from "@/api/problem"
+import { TypeIcon } from "@/components/TypeIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useNodes } from "@/features/entities/api"
@@ -11,7 +12,7 @@ import { useNodeTypes } from "@/features/ontology/api"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 
 import { opportunityKey } from "./api"
-import { OPPORTUNITY_KEY } from "./style"
+import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "./style"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "./medpicc"
 
 const tagPath = "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}/medpicc/{node_id}"
@@ -31,23 +32,28 @@ export function OpportunityPicker({ workspaceId, opportunityId, overview, onOver
   return (
     <div className="flex min-w-0 items-center gap-1">
       <label htmlFor={label} className="sr-only">Opportunity view</label>
-      <select id={label} value={opportunityId ?? (overview ? "all" : "")}
-        className="h-8 min-w-0 max-w-48 rounded-lg border border-input bg-background px-2 text-xs font-medium"
-        onChange={(event) => {
-          const value = event.target.value
-          if (value === "all" && opportunities[0]) onOverview(opportunities[0].id)
-          else onChange(value || undefined)
-        }}>
-        <option value="">Opportunity view</option>
-        {overview || opportunities.length ? <option value="all" disabled={!opportunities.length}>All opportunities</option> : null}
-        {opportunities.map((node) => <option value={node.id} key={node.id}>{node.display_name}</option>)}
-        {opportunityId && !opportunities.some((node) => node.id === opportunityId) ?
-          <option value={opportunityId}>Selected opportunity</option> : null}
-        {opportunities.length === 0 ? (
-          <option disabled>{types.isPending || (hasType && list.isPending) ? "Loading opportunities…" :
-            "Create an opportunity in Opportunities"}</option>
-        ) : null}
-      </select>
+      <div className="relative min-w-0">
+        <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center" style={{ color: OPPORTUNITY_COLOR }}>
+          <TypeIcon iconKey={OPPORTUNITY_ICON} />
+        </span>
+        <select id={label} value={opportunityId ?? (overview ? "all" : "")}
+          className="h-8 min-w-0 max-w-40 rounded-lg border border-input bg-background pl-8 pr-2 text-xs font-medium sm:max-w-48"
+          onChange={(event) => {
+            const value = event.target.value
+            if (value === "all" && opportunities[0]) onOverview(opportunities[0].id)
+            else onChange(value || undefined)
+          }}>
+          <option value="">Opportunity view</option>
+          {overview || opportunities.length ? <option value="all" disabled={!opportunities.length}>All opportunities</option> : null}
+          {opportunities.map((node) => <option value={node.id} key={node.id}>{node.display_name}</option>)}
+          {opportunityId && !opportunities.some((node) => node.id === opportunityId) ?
+            <option value={opportunityId}>Selected opportunity</option> : null}
+          {opportunities.length === 0 ? (
+            <option disabled>{types.isPending || (hasType && list.isPending) ? "Loading opportunities…" :
+              "Create an opportunity in Opportunities"}</option>
+          ) : null}
+        </select>
+      </div>
       {list.hasNextPage ? <Button type="button" variant="ghost" size="sm" disabled={list.isFetchingNextPage}
         onClick={() => void list.fetchNextPage()}>More</Button> : null}
       {list.isError ? <Button type="button" variant="ghost" size="sm" onClick={() => void list.refetch()}>Retry</Button> : null}

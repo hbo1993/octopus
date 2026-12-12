@@ -140,7 +140,10 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await expect(columns.getByRole("button", { name: "Demo PM Project Manager", exact: true })).toBeVisible()
   await expect(columns.getByRole("button", { name: "Demo FDE A Person", exact: true })).toBeVisible()
 
-  const opportunityPicker = page.getByRole("combobox", { name: "Opportunity view" })
+  const graphControls = page.getByRole("group", { name: "Graph layout and opportunity view" })
+  const opportunityPicker = graphControls.getByRole("combobox", { name: "Opportunity view" })
+  await expect(graphControls.locator('[data-icon="target"]')).toBeVisible()
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveCount(0)
   const medpicc = page.getByRole("region", { name: "Graph grouped by MEDPICC" })
   await page.getByRole("button", { name: /^Graph layout:/ }).click()
   await page.getByRole("menuitemradio", { name: "By MEDPICC" }).click()
