@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowUpRight, Network, PanelRightClose, Send } from "lucide-react"
+import { ArrowUpRight, PanelRightClose, Send } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
@@ -14,7 +14,7 @@ import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
 import { OctopusAiIcon } from "./OctopusAiIcon"
-import type { AnswerCitation } from "./AnswerEvidenceGraph"
+import { answerCitations, type AnswerEvidence } from "./answerEvidence"
 
 type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
@@ -23,6 +23,7 @@ type Advice = NonNullable<Answer["advice"]>
 const providerLabel = { fake: "Local fake provider", anthropic: "Claude", disabled: "AI disabled" }
 
 const panelWidthKey = "octopus.ai.panel-width"
+const followGraphKey = "octopus.ai.follow-graph"
 const defaultWidth = 352
 const minWidth = 280
 const maxWidth = 720
@@ -38,9 +39,16 @@ function readPanelWidth() {
   return defaultWidth
 }
 
+function readFollowGraph() {
+  try {
+    return localStorage.getItem(followGraphKey) !== "false"
+  } catch {
+    return true
+  }
+}
+
 type ChatRequest = components["schemas"]["ChatIn"]
 type ChatResult = components["schemas"]["ChatOut"]
-type ShowEvidence = (citations: AnswerCitation[], trigger: HTMLButtonElement) => void
 
 const followUp = /^(?:and\s+)?(?:how (?:are they|is (?:he|she|it|that person)) connected to\b|(?:what (?:do we know )?about|tell me about|describe) (?:them|it|that person)[?!.]?$|(?:who|what) does (?:he|she|it|that person)\b)/i
 
@@ -155,16 +163,10 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
   )
 }
 
-function AnswerCard({ workspaceId, answer, configuredProvider, onShowEvidence }: {
+function AnswerCard({ workspaceId, answer, configuredProvider }: {
   workspaceId: string; answer: Answer; configuredProvider: keyof typeof providerLabel
-  onShowEvidence: ShowEvidence
 }) {
   const headings = { unknown: "Unknown", decline: "Outside this preview", answer: "Graph answer", advice: "Graph advice" }
-  const citations = [...new Map(
-    [...answer.findings, ...(answer.advice?.actions ?? [])].flatMap((item) =>
-      item.citations.map((citation) => [`${citation.kind}:${citation.id}`, citation] as const),
-    ),
-  ).values()]
 
   return (
     <section aria-label="Graph answer" className="grid gap-3 rounded-lg border bg-background p-3">
@@ -186,12 +188,6 @@ function AnswerCard({ workspaceId, answer, configuredProvider, onShowEvidence }:
         </ul>
       ) : null}
       {answer.truncated ? <p className="text-xs text-muted-foreground">The search reached its limit. The graph may contain more matches.</p> : null}
-      {citations.length > 0 ? (
-        <Button variant="outline" size="sm" className="justify-self-start"
-          onClick={(event) => onShowEvidence(citations, event.currentTarget)}>
-          <Network aria-hidden /> Show on graph
-        </Button>
-      ) : null}
     </section>
   )
 }
@@ -216,13 +212,12 @@ function DraftCard({ workspaceId, draft }: { workspaceId: string; draft: compone
   )
 }
 
-export function AiPanel({ workspaceId, selection, open, concealed, onClose, onShowEvidence }: {
+export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidence }: {
   workspaceId: string
   selection?: string
   open: boolean
-  concealed?: boolean
   onClose: () => void
-  onShowEvidence: ShowEvidence
+  onAnswerEvidence: (evidence: AnswerEvidence) => void
 }) {
   const workspace = useWorkspace(workspaceId)
   const queryClient = useQueryClient()
@@ -232,6 +227,19 @@ export function AiPanel({ workspaceId, selection, open, concealed, onClose, onSh
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
   const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult; selection?: string }[]>([])
   const [input, setInput] = useState("")
+  const [followGraph, setFollowGraph] = useState(readFollowGraph)
+  const followGraphRef = useRef(followGraph)
+
+  function toggleFollowGraph() {
+    const next = !followGraphRef.current
+    followGraphRef.current = next
+    setFollowGraph(next)
+    try {
+      localStorage.setItem(followGraphKey, String(next))
+    } catch {
+      // The switch still applies for the open panel.
+    }
+  }
   const panel = useRef<HTMLElement>(null)
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const [preferredWidth, setPreferredWidth] = useState(readPanelWidth)
@@ -278,6 +286,10 @@ export function AiPanel({ workspaceId, selection, open, concealed, onClose, onSh
       if (result.kind === "draft") {
         void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "change-sets"] })
       }
+      if (result.kind === "answer" && followGraphRef.current) {
+        const citations = answerCitations(result.answer)
+        if (citations.length) onAnswerEvidence({ id: body.request_id, citations })
+      }
     },
     gcTime: 0,
     onMutate: () => focus,
@@ -322,10 +334,10 @@ export function AiPanel({ workspaceId, selection, open, concealed, onClose, onSh
   }
 
   return (
-    <aside ref={panel} id="octopus-ai" aria-labelledby="octopus-ai-title" hidden={!open || concealed}
+    <aside ref={panel} id="octopus-ai" aria-labelledby="octopus-ai-title" hidden={!open}
       style={{ "--ai-panel-width": `${width}px` } as CSSProperties}
       className={cn("absolute inset-y-0 right-0 z-20 min-h-0 min-w-0 w-full max-w-96 shrink-0 flex-col border-l bg-card wrap-anywhere shadow-lg lg:relative lg:w-(--ai-panel-width) lg:max-w-[60%] lg:shadow-none",
-        open && !concealed ? "flex" : "hidden")}
+        open ? "flex" : "hidden")}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.stopPropagation()
@@ -382,6 +394,13 @@ export function AiPanel({ workspaceId, selection, open, concealed, onClose, onSh
             <PanelRightClose aria-hidden />
           </Button>
         </div>
+        <button type="button" role="switch" aria-checked={followGraph} onClick={toggleFollowGraph}
+          className="flex w-fit items-center gap-2 rounded-md text-left text-xs font-medium">
+          <span aria-hidden="true" className={cn("flex h-4 w-7 shrink-0 items-center rounded-full px-0.5", followGraph ? "bg-primary" : "bg-muted-foreground")}>
+            <span className={cn("size-3 rounded-full bg-white transition-transform motion-reduce:transition-none", followGraph && "translate-x-3")} />
+          </span>
+          Follow answers on graph
+        </button>
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs" aria-label="Question scope">
           <Badge variant="secondary" className="h-auto min-h-5 min-w-0 max-w-full whitespace-normal">
             {focus ? focusName ?? "Selected entity" : "Whole workspace"}
@@ -414,8 +433,7 @@ export function AiPanel({ workspaceId, selection, open, concealed, onClose, onSh
               <div key={id} className="grid gap-2">
                 <p className="max-w-[90%] justify-self-end whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{message}</p>
                 {result.kind === "answer" ? (
-                  <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider}
-                    onShowEvidence={onShowEvidence} />
+                  <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
                 ) : result.kind === "draft" ? (
                   <DraftCard workspaceId={workspaceId} draft={result.draft} />
                 ) : (

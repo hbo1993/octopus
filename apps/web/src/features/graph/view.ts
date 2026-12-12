@@ -109,6 +109,8 @@ export interface CanvasOptions {
   collapseAssociations?: boolean
   /** The view's focus node: never collapsed, so the focus always stays a visible node. */
   focusId?: string
+  /** Keep cited nodes and relationship endpoints visible in their original form. */
+  keepVisible?: ReadonlySet<string>
 }
 
 /**
@@ -139,7 +141,15 @@ export function toCanvasElements(
   iconByTypeId: ReadonlyMap<string, string | null> = new Map(),
   options: CanvasOptions = {},
 ): GraphElements {
-  const collapsed = options.collapseAssociations === false ? new Map() : collapsible(view, options.focusId)
+  const collapsed = options.collapseAssociations === false ? new Map<string, NonNullable<NeighbourhoodNode["collapse"]>>() : collapsible(view, options.focusId)
+  const keepVisible = options.keepVisible
+  if (keepVisible?.size) {
+    for (const [id, association] of collapsed) {
+      if (keepVisible.has(id) || association.edge_ids.some((edge) => keepVisible.has(edge))) {
+        collapsed.delete(id)
+      }
+    }
+  }
   const dropped = new Set([...collapsed.values()].flatMap((c) => c.edge_ids))
   return {
     nodes: [...view.nodes.values()].map((n) => {

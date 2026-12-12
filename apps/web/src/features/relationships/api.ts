@@ -68,7 +68,13 @@ export function useRelationship(workspaceId: string, relationshipId: string, opt
 }
 
 export function useRelationshipsById(workspaceId: string, ids: string[]) {
-  return useQueries({ queries: ids.map((id) => relationshipQuery(workspaceId, id)) })
+  return useQueries({
+    queries: ids.map((id) => relationshipQuery(workspaceId, id)),
+    combine: (results) => ({
+      pending: results.some((result) => result.isPending),
+      data: results.flatMap(({ data, isError }) => data && !isError ? [data] : []),
+    }),
+  })
 }
 
 /** A relationship change affects both endpoints' lists, the relationship itself and every graph view. */
