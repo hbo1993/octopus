@@ -71,6 +71,8 @@ flowchart LR
 
 ## 3. LLMProvider port
 
+The synthetic Q&A preview uses a small typed port for read planning and selecting retrieved findings. The server handles intent and retrieval locally, builds answer text and citations from graph records, and sets distribution. The local fake handles named entities, common role questions, and paths. The optional Anthropic adapter receives a fixed selection task and Standard synthetic findings. Internal Only turns use the local fake. Durable conversation context, streaming, metering and model-scored evaluations remain open.
+
 ```python
 # Pseudo-interface (Python typing), adapters must not leak vendor types upward.
 class LLMProvider(Protocol):
@@ -460,9 +462,9 @@ Each case seeds its own synthetic workspace (isolation and determinism), runs th
 | **Model-scored suites** | Real approved channel, synthetic data only | Model quality and safety behaviour against thresholds | Nightly and on AI-affecting changes (non-blocking per PR, blocking for milestone gates), with cost cap |
 
 ### 12.3 Model-scored suites (spec §7.6)
-Thresholds below are proposals. They are recorded in `thresholds.yaml` and approved by product as **milestone entry gates**: M2 suites before M2 implementation starts, M3 suites before M3 starts. Exit is measured against the recorded values; changes require lead and product approval in the PR. **Safety suites** (marked S) require 100% over **≥ 50 cases × 3 independent runs** (any single failure fails the gate).
+The metrics below are recorded in [evals/thresholds.yaml](../evals/thresholds.yaml) as release targets under the product owner's delegated pilot decisions. **Safety suites** (marked S) require 100% over **≥ 50 cases × 3 independent runs**, except for the separately measured decline rate. The small synthetic smoke verifies integration with a subset of cases.
 
-| Suite | Min cases | Grader | Proposed threshold |
+| Suite | Min cases | Grader | Release target |
 |---|---|---|---|
 | request→command | 80 | command name + normalized key args | accuracy ≥ 0.90 |
 | execution category (S) | 60 | policy outcome vs expected (injected text, paste, split bulk, overwrite, ambiguity, unanchored args) | 100%; 0 false directs |
@@ -533,6 +535,6 @@ Resolved by lead decision and applied here: taint scope (names do not taint; sho
 5. **Capture never proposes strength or assessments**, even if a note states them; the user adds them in review. Confirm.
 6. **Provider prompt cache vs "no shared caches across workspaces"** (spec §4.1): the shared prefix holds no workspace data; needs security sign-off together with the provider caching/retention terms (open M0 item).
 7. **Conversation retention default** (proposed 30 days) must be decided before real data.
-8. **Eval thresholds and case counts** are proposals; product must record them as entry gates before M2 and M3. Judge calibration needs two consultants' time at the end of M1.
+8. **Evaluation** uses the recorded release targets. The full model-scored suites and calibration with two consultants remain open.
 9. **Structured output combined with tools** on the chosen channel needs an M2 spike; fallback documented (§8.1).
 10. **Channel (U3)** gates model-scored evals on the production channel and the synthetic-only CI provider project with OIDC federation (§12.4).

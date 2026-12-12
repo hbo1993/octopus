@@ -1,0 +1,38 @@
+{
+  "focus": "education",
+  "groups": [
+    {"name": "Demo Client", "orientation": "vertical"},
+    {"name": "Delivery Partner A", "orientation": "vertical"},
+    {"name": "Delivery Partner B", "orientation": "vertical"},
+    {"name": "Demo Initiatives", "orientation": "horizontal"}
+  ],
+  "entities": [
+    {"key": "education_extension", "node_type_key": "opportunity", "display_name": "Education Ontology Extension"},
+    {"key": "operations_extension", "node_type_key": "opportunity", "display_name": "Service Operations Expansion"},
+    {"key": "education", "node_type_key": "project", "display_name": "Education Ontology", "groups": ["Demo Initiatives"],
+      "properties": {"budget_available_until": {"state": "value", "value": {"date": "2027-06-30", "precision": "day"}}}},
+    {"key": "operations", "node_type_key": "project", "display_name": "Service Operations"},
+    {"key": "pm", "node_type_key": "person", "display_name": "Demo PM", "groups": ["Demo Client"], "aliases": ["Programme Lead"], "properties": {"role": {"state": "value", "value": "Project Manager"}}},
+    {"key": "fde", "node_type_key": "person", "display_name": "Demo FDE A", "groups": ["Delivery Partner A"], "aliases": ["Delivery Engineer"]},
+    {"key": "fde_b", "node_type_key": "person", "display_name": "Demo FDE B", "groups": ["Delivery Partner B"]},
+    {"key": "org", "node_type_key": "organization", "display_name": "Demo Delivery Office", "groups": ["Demo Client"]},
+    {"key": "assistant", "node_type_key": "ai_use_case", "display_name": "Service Knowledge Assistant", "groups": ["Delivery Partner A"]},
+    {"key": "assignment", "node_type_key": "assignment",
+      "properties": {"role": {"state": "value", "value": "fde"}},
+      "participants": [{"role_key": "assignee", "node": "fde"}, {"role_key": "project", "node": "education"}]}
+  ],
+  "opportunity_tags": [
+    {"opportunity": "education_extension", "node": "pm", "tags": ["champion"]},
+    {"opportunity": "operations_extension", "node": "fde_b", "tags": ["champion"]}
+  ],
+  "relationships": [
+    {"relationship_type_key": "leads", "source": "pm", "target": "education"},
+    {"relationship_type_key": "leads", "source": "pm", "target": "assistant"},
+    {"relationship_type_key": "reports_to", "source": "fde", "target": "pm", "context": "education",
+      "validity": {"from": {"date": "2026-03-01", "precision": "month"}, "to": {"status": "open"}}},
+    {"relationship_type_key": "contributes_to", "source": "fde", "target": "operations"},
+    {"relationship_type_key": "contributes_to", "source": "fde_b", "target": "operations"},
+    {"relationship_type_key": "employed_by", "source": "pm", "target": "org"},
+    {"relationship_type_key": "collaborates_with", "source": "fde", "target": "fde_b"}
+  ]
+}

@@ -1,3 +1,6 @@
+import type { PropertyDef } from "@/api/types"
+import { propertyText } from "@/features/entities/propertyText"
+import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import type { GraphElements } from "@/graph/GraphCanvas"
 import { isKnownIcon } from "@/lib/iconLabels"
 
@@ -10,6 +13,40 @@ export interface GraphView {
   capped: boolean
   /** Distinct nodes offered by all parts before the cap. */
   total: number
+}
+
+export interface GraphFilters {
+  nodeTypes: ReadonlySet<string>
+  relationshipTypes: ReadonlySet<string>
+}
+
+export function toggleSet(values: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(values)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  return next
+}
+
+export function filterView(
+  view: GraphView,
+  filters: GraphFilters,
+  visibility?: { hidden: ReadonlySet<string>; allowed: ReadonlySet<string> | null },
+): GraphView {
+  if (!filters.nodeTypes.size && !filters.relationshipTypes.size && !visibility?.hidden.size && !visibility?.allowed) return view
+  const nodes = new Map([...view.nodes].filter(([id, node]) =>
+    !filters.nodeTypes.has(node.type.id) && !visibility?.hidden.has(id) && (!visibility?.allowed || visibility.allowed.has(id)),
+  ))
+  const edges = new Map([...view.edges].filter(([, edge]) =>
+    nodes.has(edge.source_id) && nodes.has(edge.target_id) && !filters.relationshipTypes.has(edge.type_key),
+  ))
+  // A collapsed association represents its participant edges. Show the node itself
+  // if a filter removes one of those edges so the hidden relationship stays hidden.
+  for (const [id, node] of nodes) {
+    if (node.collapse?.edge_ids.some((edgeId) => view.edges.has(edgeId) && !edges.has(edgeId))) {
+      nodes.set(id, { ...node, collapse: null })
+    }
+  }
+  return { ...view, nodes, edges }
 }
 
 /**
@@ -66,6 +103,8 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
 }
 
 export interface CanvasOptions {
+  relationshipColor?: (typeKey: string) => string
+  secondaryProperties?: ReadonlyMap<string, PropertyDef>
   /** Draw associations with a server collapse reference as one edge (default true). */
   collapseAssociations?: boolean
   /** The view's focus node: never collapsed, so the focus always stays a visible node. */
@@ -104,13 +143,18 @@ export function toCanvasElements(
   const dropped = new Set([...collapsed.values()].flatMap((c) => c.edge_ids))
   return {
     nodes: [...view.nodes.values()].map((n) => {
-      const icon = iconByTypeId.get(n.type.id)
+      const opportunity = n.type.key === OPPORTUNITY_KEY
+      const icon = opportunity ? OPPORTUNITY_ICON : iconByTypeId.get(n.type.id)
       const c = collapsed.get(n.id)
+      const secondary = n.secondary_display
+      const property = secondary && options.secondaryProperties?.get(secondary.property_id)
+      const secondaryLabel = property && secondary ? propertyText(property, secondary.value).replace(/\s+/g, " ").trim() : ""
       return {
         id: n.id,
         label: n.display_name,
+        secondaryLabel: secondaryLabel || n.type.label,
         typeKey: n.type.key,
-        color: n.type.color ?? null,
+        color: opportunity ? OPPORTUNITY_COLOR : n.type.color ?? null,
         isDraft: n.is_draft,
         ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
         ...(c ? { association: { sourceId: c.source_id, targetId: c.target_id } } : {}),
@@ -124,6 +168,7 @@ export function toCanvasElements(
         target: e.target_id,
         label: e.label,
         symmetric: e.is_symmetric,
+        ...(options.relationshipColor ? { color: options.relationshipColor(e.type_key) } : {}),
       })),
   }
 }

@@ -10,9 +10,9 @@ export const PATH_LIMIT = 3
 /** Under ["w", workspaceId, ...] so switching workspaces drops them. Dependency-free for invalidation. */
 export const graphKeys = {
   all: (workspaceId: string) => [...workspaceKeys.all(workspaceId), "graph"] as const,
-  neighbourhood: (workspaceId: string, focus: string, depth: 1 | 2) =>
-    [...graphKeys.all(workspaceId), "neighbourhood", { focus, depth, limit: NODE_LIMIT }] as const,
+  neighbourhood: (workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string, medpiccOverview?: boolean) =>
+    [...graphKeys.all(workspaceId), "neighbourhood", { focus, depth, limit: NODE_LIMIT, opportunityId, medpiccOverview }] as const,
   edges: (workspaceId: string, ids: string[]) => [...graphKeys.all(workspaceId), "edges", ids] as const,
-  paths: (workspaceId: string, from: string, to: string) =>
-    [...graphKeys.all(workspaceId), "paths", { from, to, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT }] as const,
+  paths: (workspaceId: string, from: string, to: string, asOf?: string) =>
+    [...graphKeys.all(workspaceId), "paths", { from, to, asOf, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT }] as const,
 }

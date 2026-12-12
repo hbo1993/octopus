@@ -80,6 +80,7 @@ from octopus.modules.graph.classification import (
     max_distribution,
 )
 from octopus.modules.graph.evidence import evidence_counts, node_evidence
+from octopus.modules.graph.groups import resolve_groups
 from octopus.modules.graph.history import change_kind, validity_json
 from octopus.modules.graph.queries import (
     context_uses,
@@ -108,6 +109,7 @@ from octopus.modules.graph.schemas import (
     DisplayName,
     Distribution,
     Fingerprint,
+    GroupLabels,
     ParticipantIn,
     PropertyValidities,
     RelationshipTypeKeyStr,
@@ -147,6 +149,7 @@ class CreateNode(Command):
 
     name: ClassVar[str] = "graph.create_node"
     node_type_key: str
+    groups: GroupLabels = Field(default_factory=list)
     display_name: DisplayName | None = None
     participants: list[ParticipantIn] = Field(
         default_factory=lambda: list[ParticipantIn](), max_length=MAX_PARTICIPANTS
@@ -164,6 +167,7 @@ class UpdateNode(Command):
     """``None`` for a property clears it to unknown; ``display_name=None`` keeps the name."""
 
     name: ClassVar[str] = "graph.update_node"
+    groups: GroupLabels | None = None
     node_id: UUID
     expected_version: int
     display_name: DisplayName | None = None
@@ -305,11 +309,11 @@ def _check_property_validity(
 _INSERT_VALUE = text(
     "INSERT INTO property_value (workspace_id, id, property_def_id, node_id, node_type_id, "  # noqa: S608
     "value_state, value, lifecycle, version, distribution, created_by, updated_by, asserted_by, "
-    f"claim_type, {VALIDITY_COLUMNS_SQL}) "
+    f"claim_type, origin, {VALIDITY_COLUMNS_SQL}) "
     "VALUES (:ws, :id, :def, :node, :node_type, :state, CAST(:value AS jsonb), "
     "CAST(:lifecycle AS claim_lifecycle), :version, "
     "CAST(:dist AS distribution), :uid, :uid, :uid, "
-    f"CAST(:claim_type AS claim_type), {VALIDITY_PARAMS_SQL})"
+    f"CAST(:claim_type AS claim_type), CAST(:origin AS claim_origin), {VALIDITY_PARAMS_SQL})"
 )
 
 
@@ -356,6 +360,7 @@ async def _insert_value(
             "dist": distribution,
             "uid": ctx.user_id,
             "claim_type": claim_type,
+            "origin": ctx.claim_origin,
             **(validity or to_columns(None)).as_params(),
         },
     )
@@ -471,12 +476,14 @@ async def handle_create_node(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, distribution, created_by, updated_by, asserted_by, claim_type, "
-            "verification) "
+            "verification, origin, groups) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, CAST(:dist AS distribution), "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
-            "CAST(:verification AS claim_verification))"
+            "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin), "
+            "CAST(:groups AS text[]))"
         ),
         {
+            "groups": await resolve_groups(session, ws, cmd.groups),
             "ws": ws,
             "id": node_id,
             "nt": nt["id"],
@@ -487,6 +494,7 @@ async def handle_create_node(
             "uid": ctx.user_id,
             "claim_type": claim.claim_type,
             "verification": claim.verification,
+            "origin": ctx.claim_origin,
         },
     )
     for key, value in sorted(parsed.items()):
@@ -512,7 +520,8 @@ async def handle_create_node(
             *(["aliases"] if cmd.aliases else []),
             *(["participants"] if cmd.participants else []),
             *sorted(parsed),
-        ],
+        ]
+        + (["groups"] if cmd.groups else []),
     )
 
 
@@ -668,7 +677,7 @@ async def _locked_node(
             await session.execute(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
-                    "saved_as_draft, archive_batch_id, distribution::text AS distribution "
+                    "saved_as_draft, archive_batch_id, groups, distribution::text AS distribution "
                     "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
@@ -943,18 +952,30 @@ async def handle_update_node(
     draft = saved or not compiled.is_complete(active)
     redrafted = draft != node["is_draft"]
     intent = saved != node["saved_as_draft"]
-    if not (changed or renamed or redrafted or intent or aliases_changed or reclassified):
+    groups = node["groups"] if cmd.groups is None else await resolve_groups(session, ws, cmd.groups)
+    groups_changed = groups != node["groups"]
+    if not (
+        changed
+        or renamed
+        or redrafted
+        or intent
+        or aliases_changed
+        or reclassified
+        or groups_changed
+    ):
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
         )
     await session.execute(
         text(
             "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
-            "distribution = CAST(:dist AS distribution), version = version + 1, "
+            "groups = CAST(:groups AS text[]), distribution = CAST(:dist AS distribution), "
+            "version = version + 1, "
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
             "name": new_name,
+            "groups": groups,
             "draft": draft,
             "saved": saved,
             "dist": distribution,
@@ -978,6 +999,7 @@ async def handle_update_node(
         field_keys=(["display_name"] if renamed else [])
         + (["distribution"] if reclassified else [])
         + (["aliases"] if aliases_changed else [])
+        + (["groups"] if groups_changed else [])
         + changed
         + (["is_draft"] if redrafted else [])
         + (["saved_as_draft"] if intent else []),
@@ -1315,9 +1337,10 @@ async def _insert_relationship(
         text(
             "INSERT INTO relationship (workspace_id, id, relationship_type_id, source_id, "  # noqa: S608
             "target_id, context_node_id, distribution, created_by, updated_by, asserted_by, "
-            f"claim_type, verification, {VALIDITY_COLUMNS_SQL}) "
+            f"claim_type, verification, origin, {VALIDITY_COLUMNS_SQL}) "
             "VALUES (:ws, :id, :rt, :s, :t, :ctx, CAST(:dist AS distribution), :uid, :uid, :uid, "
             "CAST(:claim_type AS claim_type), CAST(:verification AS claim_verification), "
+            "CAST(:origin AS claim_origin), "
             f"{VALIDITY_PARAMS_SQL})"
         ),
         {
@@ -1331,6 +1354,7 @@ async def _insert_relationship(
             "uid": ctx.user_id,
             "claim_type": claim.claim_type,
             "verification": claim.verification,
+            "origin": ctx.claim_origin,
             **c.validity.as_params(),
         },
     )

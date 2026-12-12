@@ -248,7 +248,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
 
   const toggleOrSelect = useCallback((id: string, event: MouseEvent) => {
     const { selection, on } = latest.current
-    on.select(event.shiftKey ? (selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]) : [id])
+    on.select(event.shiftKey || event.metaKey || event.ctrlKey ? (selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]) : [id])
   }, [])
 
   const isValidConnection = useCallback(
@@ -275,7 +275,7 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
 
   // React Flow hard-codes role="application" on its wrapper (not overridable by props) and labels edges
   // with raw ids ("Edge from n1 to n2", role=img). The GraphCanvas widget is the one application region:
-  // it owns the keyboard model and live region, and the accessible list is the screen-reader path, so
+  // it owns the keyboard model and live region, so
   // the library's DOM is presentational and hidden from assistive tech (as Cytoscape's canvas is).
   // With disableKeyboardA11y React Flow renders no aria-live region; its hidden instruction texts are blanked
   // through ariaLabelConfig (ARIA_LABELS).
@@ -342,6 +342,12 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
             onlyRenderVisibleElements={cullOffscreen ?? view.nodes.length > CULL_ABOVE}
             onNodesChange={onNodesChange}
             onNodeClick={(event, node) => toggleOrSelect(node.id, event)}
+            onNodeContextMenu={(event, node) => {
+              const open = latest.current.on.nodeMenu
+              if (!open) return
+              event.preventDefault()
+              open(node.id, { x: event.clientX, y: event.clientY })
+            }}
             onEdgeClick={(event, edge) => toggleOrSelect(edge.id, event)}
             onPaneClick={() => latest.current.on.select([])}
             onNodeDoubleClick={(_, node) => latest.current.on.activate(node.id)}
@@ -354,7 +360,9 @@ function FlowCanvas({ handleRef, ...props }: GraphCanvasProps & ReactFlowExtras 
                 const p = model.get(n.id) ?? n.position
                 delta[n.id] = { x: round(p.x), y: round(p.y), pinned: true }
               }
-              latest.current.on.positionsChanged(delta)
+              const { on } = latest.current
+              const commitMove = on.nodesMoved ?? on.positionsChanged
+              commitMove(delta)
             }}
             onSelectionStart={() => {
               box.current = new Set()

@@ -9,23 +9,37 @@ This is the single list of deferred functionality, known bugs, UX improvements a
 
 | Item | Requirement | Why it can wait | Target |
 |---|---|---|---|
-| Badges, groups, per-type strength scales, legend mapping (M1.7) | S02, S04, G03 | The AI needs none of them to answer or to write facts. Strength must never be inferred by AI anyway. | post-feedback |
+| Badges, bulk group management, per-type strength scales, legend mapping (M1.7) | S02, S04, G03 | Workspace group definitions, entity membership and graph layout are available. Bulk reassignment and filtering are deferred. Strength must never be inferred by AI. | post-feedback |
 | Relationship properties | — | No vertical-slice journey needs them. | post-feedback |
-| CSV import with mapping (part of M1.8) | I01 | The synthetic engagement is seeded from fixtures, and meeting-note capture (M3) is the main way knowledge comes in. | post-feedback |
+| CSV import with mapping (part of M1.8) | I01 | The synthetic engagement loads from bundled fixtures, and meeting-note capture (M3) is the main way knowledge comes in. | post-feedback |
 | Schema evolution: compatibility table, migration previews, type change, conformance job (M1.9) | S05, S06 | The pilot ontology is fixed from the DGE template. Existing loosen-only rules already prevent silent data loss. | post-feedback |
-| Template management: copy/version UI, template export (M1.9) | S09 | The DGE template is loaded by a seed command. | post-feedback |
+| Template management: copy/version UI, template export (M1.9) | S09 | An admin can load the bundled DGE demo from Home. | post-feedback |
 | Perspectives (personal/shared), advanced filters, command palette, deterministic quick-add (M1.10) | G05 (part), G06 | The AI panel replaces quick-add for creating knowledge. Basic search ships in M1.10-lite. | post-feedback |
 | SSE live updates, remote layout stability (M1.11) | G10 | A small pilot can refresh. If-Match version checks already prevent lost updates. | post-feedback |
 | Workspace-scoped undo tokens for manual edits (M1.11) | G08 (part) | Undo for AI direct execution is built in M2.2, where it is mandatory. | with M2.2 |
 | Full home page (M1.12) | H01 | Home is owned by M4. A minimal "recent changes" view is optional. | M4 |
 | Admin Internal Only downgrade flow (M1.12) | SEC08 (part) | It is manual only, and the downgrade stays 403 for everyone until then, so it is safe. | pre-real-data |
-| Audit views: admin full, member per-record (M1.12) | SEC08 (part) | Audit is written; only the viewing UI waits. | pre-real-data |
+| Full admin audit controls and member per-record views (M1.12) | SEC08 (part) | The admin audit list already shows append-only events. | pre-real-data |
 | Accessibility pass (canvas key for relationship details, canvas contrast, screen-reader check) | U01 | The basics already pass axe. | post-feedback |
 | Performance validation beyond the M1.5 bench | — | The pilot is small. | post-feedback |
 | Production CSP header served by the app | — | Dev and local pilot only. | pre-real-data |
 
+## Change Set follow-ups
+
+| Item | Why it can wait | Target |
+|---|---|---|
+| Stage property edits on existing entities, broader relationship edits and more commands | The first AI journey can create entities and links, rename entities, and update relationship dates. Extend the typed operation list and compensation as AI tools need it. | with M2.2 |
+| AI source spans, matching and contradiction proposals, and verified source evidence | Manual staging supplies the review and application path. Capture and AI will attach provenance when they generate proposals. | with M2.3 / M3.0 |
+| Apply independent dependency groups separately and support larger batches | Small proposals are capped at 20 items and apply in one transaction. A failed item rolls back all approved items. | with CSV import / post-feedback |
+| Broader proposal editing and refresh after a graph version conflict | The review UI edits names, dates and duplicate acknowledgments. A producer can restage a proposal after newer graph edits. | with M2.3 |
+| Retention for rejected and abandoned proposals | The local environment uses synthetic records. Retention and redaction must cover staged text and compensation snapshots before real data. | pre-real-data |
+
 ## AI-readiness carries (must land with M2)
 
+- **Live evaluation:** provision the synthetic-only Anthropic account and Sonnet model ID, then run the full model-scored suites against the release targets in `evals/thresholds.yaml`. The small DGE smoke can run before that.
+- **Broader Q&A:** add durable workspace-and-user conversations, streaming progress, broader question coverage, and durable usage metering. The chat routes one message at a time to Q&A or a draft and keeps the conversation in the open workspace tab. The preview caps Anthropic calls per application process.
+- **AI writes:** support more typed commands and implement the direct-execution policy and cumulative bulk limits before enabling direct execution. The preview stages supported creation, renaming, and relationship requests for human review.
+- **Advice and capture:** extend the advisor beyond its cited follow-up template. The synthetic pilot stages explicit role statements and new relationships from meeting notes, matches entity names or aliases exactly, and links approved, unedited quotes as evidence for those two changes. Review shows the original role and links to existing relationships with overlapping dates. Broader model-assisted extraction, ambiguous matches, contradiction review, and retention of complete source notes remain open.
 - **AI tool schema:** omit the distribution downgrade and confirm fields. `ctx.origin` is required and fails closed.
 - **Confirmation tier:** dispatch enforces the `ai_exposure` confirmation tier, and delete requires a human-confirmation token.
 - **Changes that are always staged, never direct:**
@@ -76,7 +90,6 @@ This is the single list of deferred functionality, known bugs, UX improvements a
 - **Paths:**
   - the OpenAPI `truncated` description still says "well-connected entity";
   - the path panel and inspector open together crowd laptop screens.
-- **Claims (product):** reconfirming a disputed claim should be refused with `claim_disputed`. This was ruled; not yet built.
 
 ## History (M1.6 Task 4)
 

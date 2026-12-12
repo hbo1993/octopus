@@ -23,7 +23,8 @@ from octopus.platform.icons import ICON_KEYS
 
 _TYPE_COLS = (
     "id, key, label, description, icon, color, version, archived_at, "
-    "distribution_default::text AS distribution_default, is_association, is_context_capable"
+    "distribution_default::text AS distribution_default, is_association, is_context_capable, "
+    "secondary_display_property_id"
 )
 _PROP_COLS = (
     "id, node_type_id, key, label, description, datatype, required_for_complete, "

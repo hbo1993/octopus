@@ -74,15 +74,21 @@ The approved architecture is unchanged; only the order changes so that the AI ve
 
 | Step | Scope | Status |
 |---|---|---|
-| 1. **M1.6-lean** | claims, evidence and effective classification (done); minimal supersede history; short docs | in progress |
-| 2. **M1.8-lite: Change Set engine** | temp IDs, per-item decisions, fingerprinted atomic apply, compensating undo, minimal review UI. No CSV import | next |
-| 3. **M1.10-lite: search** | name and alias search for people and AI entity resolution. No perspectives or palette | next |
-| 4. **Synthetic engagement seed** | one command loads the DGE ontology and engagement into a workspace | next |
-| 5. **M2.0–M2.1** | AI foundations and grounded Q&A with citations and graph highlight. Fake LLM in tests; the real provider is configured externally | — |
-| 6. **M2.2–M2.4** | write tools (direct with undo, or staged Change Sets), then advisor recommendations. **Validation checkpoint: the 7-step vertical slice** | — |
-| 7. **M3.0** | meeting-note capture | — |
+| 1. **M1.6-lean** | Claims, evidence, effective classification, supersede history and the primary browser journey | done |
+| 2. **M1.8-lite: Change Set engine** | Temporary node references, item edits and approval, fingerprinted atomic apply, and compensating undo for initial graph operations | done |
+| 3. **M1.10-lite: search** | Workspace-scoped entity search by name or alias | done |
+| 4. **Synthetic engagement seed** | **Load DGE demo** populates an empty synthetic workspace and opens its graph | done |
+| 5. **M2.0–M2.1** | Grounded Q&A with citations, graph highlight, and an opt-in Anthropic adapter | synthetic preview implemented. Live evaluation and broader conversations remain open |
+| 6. **M2.2–M2.4** | Reviewed entity creation, renaming and relationship creation, plus cited recommendations | synthetic preview implemented. Direct execution and broader advice remain open |
+| 7. **M3.0** | Extract decision lines from short notes into reviewed Change Sets with exact source quotes | synthetic preview implemented. Free-form extraction and evidence retention remain open |
 
 Deferred to post-feedback or later: M1.7, CSV import, M1.9, most of M1.10 and M1.11, and the M1.12 home and governance UI. The Internal Only downgrade stays 403 until it is built. Admin audit views and the production CSP header are needed before real data.
+
+The M1.6 browser check covers dispute resolution and reconfirmation, Internal Only evidence, supersede history, workspace and role boundaries, and a light-theme accessibility scan. Relationship-specific history also has API coverage.
+
+The M1.8-lite review supports creating entities and relationships, renaming entities, and editing relationship validity. Review and apply are one action bound to the editor or administrator, the reviewed revision, and the chosen items. A rejected dependency blocks its dependent relationship. Approved items and their audit events commit together. Undo records a compensating Change Set and refuses to overwrite later edits or archive an unrelated relationship. Remaining scope is tracked in the backlog.
+
+The DGE demo uses the bundled ontology and engagement fixtures. Seeding requires an administrator in an empty synthetic workspace and commits through the existing domain commands. The AI preview supports single-turn answers, graph citations, and a cited next-step recommendation. Editors can stage typed graph requests and note decisions for review in the same Change Set workflow. The local fake is the default. Anthropic is opt-in for Standard synthetic graph findings. Release targets are recorded in [evals/thresholds.yaml](../evals/thresholds.yaml).
 
 ## M1 — Octopus Graph
 **Usable outcome:** a team configures an engagement ontology (or starts from the synthetic DGE template), populates it manually or by CSV, explores and edits it on an interactive graph, saves perspectives and sees recent changes — with isolation, roles, classification and audit in place.

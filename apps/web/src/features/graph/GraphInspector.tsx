@@ -1,10 +1,9 @@
 import { Link } from "@tanstack/react-router"
-import { Crosshair, ExternalLink, Expand, Plus, X } from "lucide-react"
+import { Crosshair, ExternalLink, Expand, X } from "lucide-react"
 import { useEffect, useId, useRef } from "react"
 
 import type { Member, PropertyDef, PropertyValue } from "@/api/types"
 import { errorMessage, isApiError } from "@/api/problem"
-import { InternalOnlyTag } from "@/components/InternalOnlyTag"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
@@ -17,6 +16,8 @@ import { sortDefs } from "@/features/entities/defs"
 import { incompleteParticipantsText } from "@/features/entities/participants"
 import { PropertyValueView } from "@/features/entities/PropertyValueView"
 import { useNodeTypes } from "@/features/ontology/api"
+import { OPPORTUNITY_COLOR, OPPORTUNITY_KEY } from "@/features/opportunities/style"
+import { MedpiccTagsEditor } from "@/features/opportunities/OpportunityControls"
 import { TypeChip } from "@/features/relationships/TypeChip"
 import { ValidityText } from "@/features/relationships/ValidityText"
 
@@ -28,33 +29,31 @@ export function GraphInspector({
   workspaceId,
   view,
   nodeId,
+  opportunityId,
   focusToken,
   isFocus,
-  canEdit,
   onClose,
   onSelect,
   onExpand,
   onFocus,
-  onConnect,
 }: {
   workspaceId: string
   view: GraphView
   nodeId: string
+  opportunityId?: string
   /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
   focusToken: number
   isFocus: boolean
-  canEdit: boolean
   onClose: () => void
   onSelect: (id: string) => void
   onExpand: (id: string) => void
   onFocus: (id: string) => void
-  onConnect: (id: string) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
   }, [focusToken])
-  // The record itself (properties, distribution, missing participants) through the entity page's query.
+  // The record itself (properties and missing participants) through the entity page's query.
   const record = useNode(workspaceId, nodeId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const node = view.nodes.get(nodeId)
@@ -67,22 +66,21 @@ export function GraphInspector({
   const data = record.data
 
   return (
-    <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4">
+    <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-full flex-col gap-4 overflow-y-auto border-b bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="eyebrow text-fg-faint">Inspector</span>
           <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="flex items-center gap-2 break-words text-lg font-bold outline-none">
-            <TypeChip label={node.type.label} color={node.type.color} />
+            <TypeChip label={node.type.label} color={node.type.key === OPPORTUNITY_KEY ? OPPORTUNITY_COLOR : node.type.color} />
             {node.display_name}
           </h2>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <Badge variant="secondary">{node.type.label}</Badge>
             {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
             {isFocus ? <Badge variant="outline">Focus</Badge> : null}
-            {data?.claim.effective_distribution === "internal_only" ? <InternalOnlyTag reasons={data.claim.effective_reasons} /> : null}
             {data ? (
               <>
-                <ClaimMarks claim={data.claim} density="compact" distribution={false} />
+                <ClaimMarks claim={data.claim} />
                 <ClaimDetailToggle label={data.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
               </>
             ) : null}
@@ -96,15 +94,13 @@ export function GraphInspector({
         </Button>
       </div>
 
+      {opportunityId ? <MedpiccTagsEditor key={`${opportunityId}:${nodeId}`} workspaceId={workspaceId} opportunityId={opportunityId} nodeId={nodeId} /> : null}
+
       {data && claimDetail.open ? (
         <ClaimDetail
           id={claimDetail.id}
-          workspaceId={workspaceId}
-          claimRef={{ kind: "node", id: data.id }}
           claim={data.claim}
-          ownerVersion={data.version}
           label={data.display_name}
-          canEdit={canEdit}
         >
           <ClaimEvidence
             workspaceId={workspaceId}
@@ -112,16 +108,22 @@ export function GraphInspector({
             claimRef={{ kind: "node", id: data.id }}
             claim={data.claim}
             label={data.display_name}
-            canAttach={canEdit && data.lifecycle === "active"}
+            canAttach={false}
           />
         </ClaimDetail>
       ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Button asChild size="sm" variant="outline">
-          <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }}>
-            <ExternalLink aria-hidden /> Open entity page
-          </Link>
+          {node.type.key === OPPORTUNITY_KEY ? (
+            <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: nodeId }}>
+              <ExternalLink aria-hidden /> Open opportunity
+            </Link>
+          ) : (
+            <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }}>
+              <ExternalLink aria-hidden /> Open entity page
+            </Link>
+          )}
         </Button>
         <Button size="sm" variant="outline" onClick={() => onExpand(nodeId)}>
           <Expand aria-hidden /> Expand
@@ -131,12 +133,13 @@ export function GraphInspector({
             <Crosshair aria-hidden /> Focus
           </Button>
         ) : null}
-        {canEdit ? (
-          <Button size="sm" variant="outline" onClick={() => onConnect(nodeId)}>
-            <Plus aria-hidden /> Connect
-          </Button>
-        ) : null}
       </div>
+
+      {data?.groups?.length ? (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Groups">
+          {data.groups.map((group) => <Badge key={group} variant="outline">{group}</Badge>)}
+        </div>
+      ) : null}
 
       <PropertiesBlock
         defs={defs}
@@ -235,4 +238,3 @@ function PropertyRow({ def, value, members }: { def: PropertyDef; value: Propert
     </div>
   )
 }
-

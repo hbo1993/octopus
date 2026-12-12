@@ -1,8 +1,7 @@
 import { useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
-import type { ClaimRef, Claim, EvidenceAttach, SourceType } from "@/api/types"
-import { INTERNAL_ONLY_EXPLANATION } from "@/components/InternalOnlyTag"
+import type { ClaimRef, EvidenceAttach, SourceType } from "@/api/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -19,24 +18,16 @@ export const EVIDENCE_TITLE_MAX = 300
 export const EVIDENCE_BODY_MAX = 20_000
 export const EVIDENCE_REFERENCE_MAX = 2000
 
-/**
- * Attach one evidence item to a claim (E01). At least one of Title, Text and Reference is needed. "Internal only" is
- * prefilled from the target's effective classification (the server's `claim.effective_distribution`, the same default
- * the server applies); the distribution is sent only when the user changes the box, so an
- * untouched form takes the server's default (which may be more restrictive than what this client knows).
- */
 export function AttachEvidenceDialog({
   workspaceId,
   target,
   targetLabel,
-  defaultDistribution,
   onClose,
 }: {
   workspaceId: string
   target: ClaimRef
   /** What the evidence supports ("Title", "Demo PM", "leads Education Ontology"). */
   targetLabel: string
-  defaultDistribution: Claim["distribution"]
   onClose: () => void
 }) {
   const attach = useAttachEvidence(workspaceId)
@@ -48,8 +39,6 @@ export function AttachEvidenceDialog({
     reference: `${uid}-reference`,
     referenceHint: `${uid}-reference-hint`,
     observed: `${uid}-observed`,
-    internal: `${uid}-internal`,
-    internalHint: `${uid}-internal-hint`,
     guidance: `${uid}-guidance`,
   }
   const [sourceType, setSourceType] = useState<SourceType>("note")
@@ -57,7 +46,6 @@ export function AttachEvidenceDialog({
   const [body, setBody] = useState("")
   const [reference, setReference] = useState("")
   const [observedOn, setObservedOn] = useState("")
-  const [internal, setInternal] = useState(defaultDistribution === "internal_only")
 
   const t = { title: title.trim(), body: body.trim(), reference: reference.trim() }
   const empty = !t.title && !t.body && !t.reference
@@ -74,7 +62,6 @@ export function AttachEvidenceDialog({
     if (t.body) payload.body = t.body
     if (t.reference) payload.reference = t.reference
     if (observedOn) payload.observed_on = observedOn
-    if (internal !== (defaultDistribution === "internal_only")) payload.distribution = internal ? "internal_only" : "standard"
     attach.mutate(payload, {
       onSuccess: () => {
         toast.success("Evidence attached")
@@ -127,22 +114,6 @@ export function AttachEvidenceDialog({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={ids.observed}>Observed on</Label>
             <Input id={ids.observed} type="date" className="w-44" value={observedOn} onChange={(e) => setObservedOn(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={ids.internal} className="flex items-center gap-2 text-sm font-medium">
-              <input
-                id={ids.internal}
-                type="checkbox"
-                className="size-4 accent-primary"
-                checked={internal}
-                onChange={(e) => setInternal(e.target.checked)}
-                aria-describedby={ids.internalHint}
-              />
-              Internal only
-            </label>
-            <p id={ids.internalHint} className="text-xs text-muted-foreground">
-              {INTERNAL_ONLY_EXPLANATION}
-            </p>
           </div>
           {empty ? <p className="text-xs text-muted-foreground">Give a title, a text or a reference.</p> : null}
           {copy ? (

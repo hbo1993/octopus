@@ -16,13 +16,13 @@ export type GraphPath = components["schemas"]["GraphPath"]
 
 export { graphKeys, NODE_LIMIT, PATH_LIMIT, PATH_MAX_LENGTH } from "./keys"
 
-function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2) {
+function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string, medpiccOverview?: boolean) {
   return {
-    queryKey: graphKeys.neighbourhood(workspaceId, focus, depth),
+    queryKey: graphKeys.neighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/workspaces/{workspace_id}/graph/neighbourhood", {
-          params: { path: { workspace_id: workspaceId }, query: { focus, depth, limit: NODE_LIMIT } },
+          params: { path: { workspace_id: workspaceId }, query: { focus, depth, limit: NODE_LIMIT, opportunity_id: opportunityId, medpicc_overview: medpiccOverview } },
         }),
       ),
     staleTime: 15_000,
@@ -30,8 +30,8 @@ function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2) {
   }
 }
 
-export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 2) {
-  return useQuery(neighbourhoodQuery(workspaceId, focus, depth))
+export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string, medpiccOverview?: boolean) {
+  return useQuery(neighbourhoodQuery(workspaceId, focus, depth, opportunityId, medpiccOverview))
 }
 
 /** Depth-1 neighbourhoods of expanded nodes, merged into the view by the page. */
@@ -61,14 +61,14 @@ export function useGraphEdges(workspaceId: string, ids: string[]) {
 }
 
 /** Shortest connections between two entities (GET /graph/paths); idle without a path. */
-export function usePaths(workspaceId: string, path: [string, string] | undefined) {
+export function usePaths(workspaceId: string, path: [string, string] | undefined, asOf?: string) {
   const [from, to] = path ?? ["", ""]
   return useQuery({
-    queryKey: graphKeys.paths(workspaceId, from, to),
+    queryKey: graphKeys.paths(workspaceId, from, to, asOf),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/workspaces/{workspace_id}/graph/paths", {
-          params: { path: { workspace_id: workspaceId }, query: { from_id: from, to_id: to, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT } },
+          params: { path: { workspace_id: workspaceId }, query: { from_id: from, to_id: to, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT, as_of: asOf } },
         }),
       ),
     enabled: path !== undefined,

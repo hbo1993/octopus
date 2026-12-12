@@ -1,135 +1,201 @@
-import { useQueryClient } from "@tanstack/react-query"
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { Crosshair, Expand, Hexagon, LayoutGrid, List, Maximize2, Plus, Route, Spline } from "lucide-react"
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { useGroups } from "@/features/groups/api"
+import { AiPanel } from "@/features/ai/AiPanel"
+import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
-import { ConnectDialog, type ConnectEndpoint } from "@/features/relationships/ConnectDialog"
-import { relationshipChoices } from "@/features/relationships/relationshipChoices"
-import type { Relationship } from "@/features/relationships/api"
-import { periodEnd, todayIso } from "@/features/relationships/validity"
 import { useNodesById } from "@/features/entities/api"
-import { formatDateValue } from "@/features/entities/dates"
-import { TypeChip } from "@/features/relationships/TypeChip"
 import { useWorkspace } from "@/features/workspaces/api"
+import { OpportunityPicker } from "@/features/opportunities/OpportunityControls"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
 import { clearOtherWorkspacePositions, loadPositions, savePositions, type Positions } from "@/graph/positions"
 import { seedFromString } from "@/graph/seed"
 import type { GraphLayout } from "@/graph/types"
 import { cn } from "@/lib/utils"
 
-import { AccessibleList } from "./AccessibleList"
 import {
   classifyGraphError,
-  graphKeys,
   recentFocus,
   useExpansions,
   useGraphEdges,
   useNeighbourhood,
   usePaths,
-  type NeighbourhoodEdge,
-  type NeighbourhoodNode,
 } from "./api"
 import { FocusPicker } from "./FocusPicker"
+import { GraphLegend } from "./GraphLegend"
 import { GraphInspector } from "./GraphInspector"
+import { GroupedGraph, type ColumnLayout } from "./GroupedGraph"
+import { GraphStart } from "./GraphStart"
+import { NodeMenu } from "./NodeMenu"
 import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
-import { collapsible, describeNode, incidentEdges, mergeView, toCanvasElements, type ViewExtras } from "./view"
-import { parsePath, pathParam, type GraphSearch } from "./viewState"
+import { collapsible, describeNode, filterView, incidentEdges, mergeView, toCanvasElements, type GraphFilters } from "./view"
+import { pathParam, type GraphSearch } from "./viewState"
 
 export type GraphDepth = 1 | 2
 
-const graphRouteApi = getRouteApi("/w/$workspaceId/graph")
+const relationshipPalette = [
+  "#2563eb", "#bb4141", "#168068", "#a35715", "#8351ba",
+  "#087e9e", "#ae3f81", "#587a26", "#5a5cb2", "#a24927",
+]
 
-/** Route entry (lazy chunk): reads typed params/search and renders the page. */
-export function GraphRouteComponent() {
-  const { workspaceId } = graphRouteApi.useParams()
-  const { focus, depth, path } = graphRouteApi.useSearch()
-  return <GraphPage workspaceId={workspaceId} focus={focus} depth={depth ?? 1} path={parsePath(path)} />
-}
+const layoutLabels = { free: "Free layout", group: "By group", type: "By node type", medpicc: "By MEDPICC" } as const
+
+type Isolation = { ids: string[]; expanded: string[] }
+type GraphUndoEntry = { label: string } & (
+  | { kind: "positions"; positions: Positions }
+  | {
+    kind: "view"
+    expanded: string[]
+    isolated: Isolation | null
+    hidden: ReadonlySet<string>
+    filters: GraphFilters
+    columnLayout?: ColumnLayout
+    collapseAssociations: boolean
+    selection: string[]
+    activeNodeId: string
+    activeEdgeId: string | null
+  }
+)
 
 /** Every view change navigates with the route's search object (viewState.ts), like a later AI action would. */
-function useGraphNavigate(workspaceId: string) {
+function useGraphNavigate(workspaceId: string, opportunityId?: string) {
   const navigate = useNavigate()
   return useCallback(
-    (search: GraphSearch) =>
+    (search: GraphSearch, replace = false) =>
       void navigate({
         to: "/w/$workspaceId/graph",
         params: { workspaceId },
-        search: { ...search, ...(search.depth === 2 ? {} : { depth: undefined }), ...(search.path ? {} : { path: undefined }) },
+        replace,
+        search: { opportunity: opportunityId, ...search, ...(search.depth === 2 ? {} : { depth: undefined }), ...(search.path ? {} : { path: undefined }) },
       }),
-    [navigate, workspaceId],
+    [navigate, workspaceId, opportunityId],
   )
+}
+
+const dockedPanelQuery = "(min-width: 64rem)"
+const panelIsDocked = () => window.matchMedia(dockedPanelQuery).matches
+function subscribeToPanelLayout(whenChanged: () => void) {
+  const media = window.matchMedia(dockedPanelQuery)
+  media.addEventListener("change", whenChanged)
+  return () => media.removeEventListener("change", whenChanged)
 }
 
 export function GraphPage({
   workspaceId,
+  opportunityId,
   focus,
   depth,
   path,
+  asOf,
+  citation,
+  assistant,
+  active = true,
 }: {
   workspaceId: string
+  opportunityId?: string
   focus?: string
   depth: GraphDepth
   /** `[from, to]` from the URL `path` (parsed by viewState.ts). */
   path?: [string, string]
+  asOf?: string
+  citation?: string
+  assistant?: true
+  active?: boolean
 }) {
-  const go = useGraphNavigate(workspaceId)
+  const go = useGraphNavigate(workspaceId, opportunityId)
+  const workspace = useWorkspace(workspaceId)
+  const canUseAi = workspace.data?.data_flag === "synthetic"
+  const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
+  const [filters, setFilters] = useState<GraphFilters>(() => ({ nodeTypes: new Set(), relationshipTypes: new Set() }))
+  const [layoutChoice, setLayoutChoice] = useState<{ opportunityId?: string; layout?: ColumnLayout }>()
+  const columnLayout = layoutChoice && layoutChoice.opportunityId === opportunityId
+    ? layoutChoice.layout : opportunityId ? "medpicc" : undefined
+  const previousFocus = useRef<string | undefined>(undefined)
+  const [panelPreference, setPanelPreference] = useState<boolean | null>(() => assistant ?? null)
+  const showAi = panelPreference ?? docked
+  const aiToggle = useRef<HTMLButtonElement>(null)
+  const graphFocus = focus ?? opportunityId
+  const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
+  const [selection, setSelection] = useState<{ view: string; id?: string }>()
+  const aiFocus = selection?.view === viewKey ? selection.id : graphFocus
+  const start = useCallback((id: string, demo?: true) => {
+    if (active) go({ focus: id, depth: demo ? 2 : 1 }, !demo)
+  }, [active, go])
+
+  function closeAi() {
+    setPanelPreference(false)
+    aiToggle.current?.focus()
+  }
   // Layout and recents belong to one workspace: drop other workspaces' session entries on entry/switch.
   useEffect(() => {
     clearOtherWorkspacePositions(workspaceId)
     recentFocus.clearOthers(workspaceId)
   }, [workspaceId])
 
-  if (!focus) return <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id })} />
-  return <GraphWorkspace key={`${focus}:${depth}`} workspaceId={workspaceId} focus={focus} depth={depth} path={path} />
-}
+  const opportunityPicker = (
+    <OpportunityPicker
+      key={workspaceId}
+      workspaceId={workspaceId}
+      opportunityId={opportunityId}
+      overview={columnLayout === "medpicc" && !opportunityId}
+      onOverview={(id) => {
+        setLayoutChoice({ layout: "medpicc" })
+        go({ focus: focus ?? id, depth, opportunity: undefined })
+      }}
+      onChange={(id) => {
+        if (!id) setLayoutChoice(undefined)
+        if (id && !opportunityId) previousFocus.current = focus
+        go({ focus: id ?? (opportunityId ? previousFocus.current : focus), depth, opportunity: id })
+      }}
+    />
+  )
 
-function toEndpoint(n: NeighbourhoodNode): ConnectEndpoint {
-  return { id: n.id, display_name: n.display_name, type: { id: n.type.id, label: n.type.label } }
-}
-
-function edgeFromRelationship(rel: Relationship): NeighbourhoodEdge {
-  return {
-    id: rel.id,
-    type_key: rel.type.key,
-    source_id: rel.source.id,
-    target_id: rel.target.id,
-    label: rel.label_from_source,
-    inverse_label: rel.label_from_target,
-    is_symmetric: rel.type.is_symmetric,
-  }
-}
-
-function nodeFromEndpoint(
-  end: Relationship["source"],
-  depth: number,
-  types: { id: string; key: string; label: string; color: string | null }[] | undefined,
-): NeighbourhoodNode {
-  const type = types?.find((t) => t.key === end.type_key)
-  return {
-    id: end.id,
-    display_name: end.display_name,
-    type: type ? { id: type.id, key: type.key, label: type.label, color: type.color } : { id: end.type_key, key: end.type_key, label: end.type_key, color: null },
-    is_draft: false,
-    depth,
-    expandable: true,
-  }
-}
-
-const VIEWER_CONNECT_REASON = "Viewers can't add relationships"
-const ENDED_COPY = "Relationship ended. The graph shows current relationships only."
-const DELETED_COPY = "Relationship deleted."
-
-/** Same-day (or future) end: the server still shows it today ("ended" = a known end before today, UTC). */
-function endsLaterCopy(validTo: { date: string; precision: string }) {
-  return `Relationship ends on ${formatDateValue(periodEnd(validTo.date, validTo.precision), "day")}. It stays on the graph until that day has passed.`
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
+        <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
+        <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} />
+        {!graphFocus ? opportunityPicker : null}
+        {canUseAi ? (
+          <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
+            aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
+            onClick={() => {
+              if (showAi) closeAi()
+              else {
+                setPanelPreference(true)
+                window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
+              }
+            }}>
+            <OctopusAiIcon className="size-[1.375rem]" />
+            <span><span className="hidden sm:inline">Octopus </span>AI</span>
+          </Button>
+        ) : null}
+      </header>
+      <div className="relative flex min-h-0 flex-1">
+        <div className="@container flex min-w-0 flex-1 flex-col">
+          {graphFocus ? (
+            <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
+              citation={citation} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
+              opportunityPicker={opportunityPicker}
+              setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
+          ) : (
+            <GraphStart workspaceId={workspaceId} onStart={start} />
+          )}
+        </div>
+        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi} /> : null}
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -138,26 +204,44 @@ function endsLaterCopy(validTo: { date: string; precision: string }) {
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string] }) {
-  const go = useGraphNavigate(workspaceId)
-  const queryClient = useQueryClient()
-  const workspace = useWorkspace(workspaceId)
-  const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
-  const viewerLoaded = workspace.data !== undefined && !canEdit
-  const relTypes = useRelationshipTypes(workspaceId)
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker }: {
+  workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
+  active: boolean
+  opportunityId?: string
+  opportunityPicker: ReactNode
+  columnLayout?: ColumnLayout
+  setColumnLayout: (layout?: ColumnLayout) => void
+  filters: GraphFilters
+  setFilters: (filters: GraphFilters) => void
+  onSelectForAi: (id?: string) => void
+}) {
+  const go = useGraphNavigate(workspaceId, opportunityId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
-  const base = useNeighbourhood(workspaceId, focus, depth)
-  const pathKey = path ? pathParam(...path) : ""
-  const paths = usePaths(workspaceId, path)
+  const groups = useGroups(workspaceId, columnLayout === "group")
+  const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
+  const relationshipColor = useMemo(() => {
+    const types = [...(relationshipTypes.data ?? [])].sort((a, b) => a.key.localeCompare(b.key))
+    const byKey = new Map(types.map((type, index) => [
+      type.key, type.color ?? relationshipPalette[index % relationshipPalette.length],
+    ]))
+    byKey.set("medpicc:champion", "#0F766E")
+    byKey.set("medpicc:economic_buyer", "#B45309")
+    return (key: string) => byKey.get(key) ?? relationshipPalette[seedFromString(key) % relationshipPalette.length]
+  }, [relationshipTypes.data])
+  const medpiccOverview = !opportunityId && columnLayout === "medpicc"
+  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined)
+  const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
+  const paths = usePaths(workspaceId, path, asOf)
 
   const [expanded, setExpanded] = useState<string[]>([])
+  const [isolated, setIsolated] = useState<Isolation | null>(null)
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
+  const [visibilityRevision, setVisibilityRevision] = useState(0)
+  const [nodeMenu, setNodeMenu] = useState<{ ids: string[]; x: number; y: number } | null>(null)
+  const [fitGrouped, setFitGrouped] = useState(true)
   const expansions = useExpansions(workspaceId, expanded)
-  /** Entities connected from the graph that were outside the view: kept in view (node only). */
-  const [included, setIncluded] = useState<string[]>([])
-  const inclusions = useExpansions(workspaceId, included)
-  /** Optimistic edges/nodes from connects; shown only until every graph query has refetched since. */
-  const [optimistic, setOptimistic] = useState<(ViewExtras & { addedAt: number })[]>([])
-  const neighbourhoods = [base, ...expansions, ...inclusions]
+  const expandedView = expanded.filter((_, index) => expansions[index]?.isSuccess).join(",")
+  const neighbourhoods = [base, ...expansions]
   const dataKey = [pathKey, paths.dataUpdatedAt, ...neighbourhoods.map((q) => q.dataUpdatedAt)].join(",")
   const parts = useMemo(
     () => [
@@ -165,51 +249,57 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
       ...(path ? [pathPart(paths.data)] : []),
       { data: base.data, mode: "all" as const },
       ...expansions.map((q) => ({ data: q.data, mode: "all" as const })),
-      ...inclusions.map((q) => ({ data: q.data, mode: "self" as const })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks every query's data identity
     [dataKey],
   )
-  // Nodes first (parts + optimistic nodes), then the server's edge set among exactly those nodes.
-  const optimisticNodes = useMemo(() => optimistic.flatMap((o) => o.nodes), [optimistic])
-  const nodeIds = useMemo(
-    () => [...mergeView(parts, { nodes: optimisticNodes, edges: [] }).nodes.keys()].sort(),
-    [parts, optimisticNodes],
-  )
+  // Include server relationships among nodes loaded from different neighbourhoods.
+  const nodeIds = useMemo(() => [...mergeView(parts).nodes.keys()].sort(), [parts])
   const edgeSet = useGraphEdges(workspaceId, nodeIds)
-  // Optimistic entries stay until every graph query (including the edge set) has refreshed since.
-  const edgeSetUpdated = edgeSet.isPlaceholderData ? 0 : Math.max(edgeSet.dataUpdatedAt, edgeSet.errorUpdatedAt)
-  const oldestUpdate = Math.min(...neighbourhoods.map((q) => q.dataUpdatedAt), edgeSetUpdated)
-  const isPendingRefresh = (o: { addedAt: number }) => oldestUpdate < o.addedAt
-  const view = useMemo(
-    () => {
-      const live = optimistic.filter(isPendingRefresh)
-      // Until the edge set for the current nodes arrives, keep the parts' edges plus the previous set.
-      const edges =
-        edgeSet.data && !edgeSet.isPlaceholderData
-          ? edgeSet.data.edges
-          : [...parts.flatMap((p) => p.data?.edges ?? []), ...(edgeSet.data?.edges ?? [])]
-      return mergeView(parts, { nodes: live.flatMap((o) => o.nodes), edges: live.flatMap((o) => o.edges) }, { edges })
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- oldestUpdate drives which optimistic entries are live
-    [parts, optimistic, edgeSet.data, edgeSet.isPlaceholderData, oldestUpdate],
-  )
+  const fullView = useMemo(() => {
+    const edges = edgeSet.data && !edgeSet.isPlaceholderData
+      ? edgeSet.data.edges
+      : [...parts.flatMap((p) => p.data?.edges ?? []), ...(edgeSet.data?.edges ?? [])]
+    const scoped = opportunityId ? edges.filter((edge) => !edge.stakeholder_role || edge.source_id === opportunityId) : edges
+    return mergeView(parts, undefined, { edges: scoped })
+  }, [parts, edgeSet.data, edgeSet.isPlaceholderData, opportunityId])
+  const visibility = useMemo(() => {
+    const allowed = isolated ? new Set(isolated.ids) : null
+    if (allowed && isolated) {
+      for (const id of isolated.expanded) {
+        const result = expansions[expanded.indexOf(id)]?.data
+        for (const node of result?.nodes ?? []) allowed.add(node.id)
+      }
+    }
+    return { hidden, allowed }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks the expansion results
+  }, [isolated, hidden, dataKey])
+  const view = useMemo(() => filterView(fullView, filters, visibility), [fullView, filters, visibility])
   // Path ends neither in view nor on a found path (nothing found, or an error): read their summaries so
   // the path panel and the live region still name them.
   const unnamedEnds = path && !base.isPending && !paths.isPending ? path.filter((id) => !view.nodes.has(id) && !paths.data?.nodes.some((n) => n.id === id)) : []
   const endSummaries = useNodesById(workspaceId, unnamedEnds, { enabled: unnamedEnds.length > 0 })
   const endNames = useMemo(() => new Map((endSummaries.data ?? []).map((n) => [n.id, n.display_name])), [endSummaries.data])
   const iconByTypeId = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
+  const secondaryProperties = useMemo(() => new Map((nodeTypes.data ?? []).flatMap((type) => {
+    const property = type.secondary_display_property_id &&
+      type.properties.find((prop) => prop.id === type.secondary_display_property_id)
+    return property ? [[property.id, property] as const] : []
+  })), [nodeTypes.data])
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
-  const [collapseAssociations, setCollapseAssociations] = useState(true)
+  const [collapseAssociations, setCollapseAssociations] = useState(!citation)
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations, focusId: focus }),
-    [view, iconByTypeId, collapseAssociations, focus],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
+  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties }) : elements,
+    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties])
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
+  const [undoHistory, setUndoHistory] = useState<GraphUndoEntry[]>([])
+  const [canvasRevision, setCanvasRevision] = useState(0)
   const [layout, setLayout] = useState<GraphLayout>(() =>
     Object.keys(positions).length > 0
       ? { strategy: "incremental", seed: seedFromString(focus) }
@@ -222,10 +312,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const [selection, setSelection] = useState<string[]>([focus])
   const [activeNodeId, setActiveNodeId] = useState(focus)
   const [activeEdgeId, setActiveEdgeId] = useState<string | null>(null)
-  const [inspecting, setInspecting] = useState<Inspecting>(null)
-  const [listOpen, setListOpen] = useState(false)
-  const [connectMode, setConnectMode] = useState(false)
-  const [connecting, setConnecting] = useState<{ from: ConnectEndpoint; to?: ConnectEndpoint } | null>(null)
+  const [inspecting, setInspecting] = useState<Inspecting>(() =>
+    citation ? { kind: "relationship", id: citation, focusToken: 0 } : null,
+  )
   const [message, setMessageState] = useState("")
   const announceTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(announceTimer.current), [])
@@ -242,7 +331,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     setBlank(true)
     announceTimer.current = window.setTimeout(() => setBlank(false), 50)
   }
-  const [expandTarget, setExpandTarget] = useState<string | null>(null)
+  const [expandTargets, setExpandTargets] = useState<string[]>([])
   /** Which async result the live region announces when no explicit message is set. */
   const [liveSource, setLiveSource] = useState<"expand" | "collapse" | "path" | null>(path ? "path" : null)
   /** Name of the entity whose expansion ⇧E removed (it may leave the view itself). */
@@ -255,32 +344,77 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   const canvasArea = useRef<HTMLDivElement>(null)
   /** Set while focus returns to the canvas from a panel, so its Tab-in announcement does not replace the outcome. */
   const quietFocus = useRef(false)
-  const viewerReasonId = useId()
 
   useEffect(() => {
     if (base.isSuccess) recentFocus.push(workspaceId, focus)
   }, [base.isSuccess, workspaceId, focus])
 
-  // ⌥L toggles the accessible list anywhere on the page (not while typing).
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!event.altKey || event.metaKey || event.ctrlKey || event.code !== "KeyL") return
-      const el = event.target
-      if (el instanceof Element && el.closest("input, textarea, select, [contenteditable='true']")) return
-      event.preventDefault()
-      setListOpen((open) => !open)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
-
   const nodeName = (id: string) => view.nodes.get(id)?.display_name ?? "this entity"
   const selectedNodes = selection.filter((id) => view.nodes.has(id))
-  const target = selectedNodes[selectedNodes.length - 1] ?? (view.nodes.has(activeNodeId) ? activeNodeId : focus)
+  const target = selectedNodes[selectedNodes.length - 1] ??
+    (view.nodes.has(activeNodeId) ? activeNodeId : view.nodes.keys().next().value)
+
+  const actionTargets = selectedNodes.length ? selectedNodes : target ? [target] : []
+
+  const syncVisibleSelection = (visible: typeof view) => {
+    const selected = selection.filter((id) => visible.nodes.has(id) || visible.edges.has(id))
+    const nextNode = selected.findLast((id) => visible.nodes.has(id)) ??
+      (visible.nodes.has(activeNodeId) ? activeNodeId : visible.nodes.keys().next().value)
+    setSelection(selected)
+    if (activeEdgeId && !visible.edges.has(activeEdgeId)) setActiveEdgeId(null)
+    if (nextNode) setActiveNodeId(nextNode)
+    if (inspecting && !(inspecting.kind === "node" ? visible.nodes : visible.edges).has(inspecting.id)) setInspecting(null)
+    onSelectForAi(nextNode)
+    setMessage(`${visible.nodes.size} entities, ${visible.edges.size} relationships in view.`)
+  }
+
+  const remember = (entry: GraphUndoEntry) => {
+    setUndoHistory((previous) => [...previous.slice(-49), entry])
+  }
+
+  const rememberView = (label: string) => {
+    remember({
+      kind: "view", label, expanded, isolated, hidden, filters, columnLayout, collapseAssociations,
+      selection, activeNodeId, activeEdgeId,
+    })
+  }
+
+  const applyFilters = (next: GraphFilters) => {
+    rememberView("graph filters")
+    setFilters(next)
+    syncVisibleSelection(filterView(fullView, next, visibility))
+  }
+
+  const fitVisibilityChange = () => {
+    setFitGrouped(true)
+    setVisibilityRevision((revision) => revision + 1)
+  }
+
+  const restrictNodes = (ids: string[], action: "isolate" | "hide") => {
+    rememberView(action === "isolate" ? "node isolation" : "hiding nodes")
+    if (action === "isolate") {
+      setIsolated({ ids, expanded: [] })
+      syncVisibleSelection(filterView(fullView, filters, { hidden, allowed: new Set(ids) }))
+    } else {
+      const next = new Set([...hidden, ...ids])
+      setHidden(next)
+      syncVisibleSelection(filterView(fullView, filters, { ...visibility, hidden: next }))
+    }
+    fitVisibilityChange()
+  }
+
+  const showAllNodes = () => {
+    rememberView("showing all nodes")
+    const next = new Set<string>()
+    setIsolated(null)
+    setHidden(next)
+    syncVisibleSelection(filterView(fullView, filters))
+    fitVisibilityChange()
+  }
 
   /** Back to the canvas when a panel closes (focus would otherwise fall to the page). */
   const returnToCanvas = () => {
-    const widget = canvasArea.current?.querySelector<HTMLElement>("[role='application']")
+    const widget = canvasArea.current?.querySelector<HTMLElement>("[role='application'], [data-grouped-graph]")
     if (!widget) return
     quietFocus.current = true
     widget.focus()
@@ -293,21 +427,60 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     if (canvasRefocus) returnToCanvas()
   }, [canvasRefocus])
 
-  const closeInspector = (outcome?: string) => {
+  const undoGraphChange = () => {
+    const previous = undoHistory.at(-1)
+    if (!previous) return
+    setUndoHistory((history) => history.slice(0, -1))
+    if (previous.kind === "positions") {
+      setPositions(previous.positions)
+      setLayout((current) => ({ ...current, strategy: "incremental" }))
+      // Rebuild the canvas from the restored coordinates rather than starting another layout.
+      setCanvasRevision((revision) => revision + 1)
+    } else {
+      setExpanded(previous.expanded)
+      setIsolated(previous.isolated)
+      setHidden(previous.hidden)
+      setFilters(previous.filters)
+      if (columnLayout !== previous.columnLayout) setColumnLayout(previous.columnLayout)
+      setCollapseAssociations(previous.collapseAssociations)
+      setSelection(previous.selection)
+      setActiveNodeId(previous.activeNodeId)
+      setActiveEdgeId(previous.activeEdgeId)
+      setInspecting(null)
+      onSelectForAi(previous.activeNodeId)
+    }
+    setNodeMenu(null)
+    setCanvasRefocus((revision) => revision + 1)
+    fitVisibilityChange()
+    setMessage(`Undid ${previous.label}.`)
+  }
+
+  const handleUndoShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (!undoHistory.length || event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
+        !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return
+    const target = event.target
+    if (target instanceof HTMLElement && (
+      target.isContentEditable || target.closest("input, textarea, select, [role='textbox']")
+    )) return
+    event.preventDefault()
+    undoGraphChange()
+  })
+
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => handleUndoShortcut(event)
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [active])
+
+  const closeInspector = () => {
     setInspecting(null)
-    if (outcome) setMessage(outcome)
     setCanvasRefocus((n) => n + 1)
   }
 
   const focusTokens = useRef(0)
   /** An explicit open (click, Enter, Details): the panel takes focus. */
   const openInspector = (kind: "node" | "relationship", id: string) => setInspecting({ kind, id, focusToken: ++focusTokens.current })
-
-  const onEnded = (validTo: { date: string; precision: string }) => {
-    // Still current today: keep the panel open (it refreshes through the dialog's invalidation) and say so.
-    if (periodEnd(validTo.date, validTo.precision) >= todayIso()) setMessage(endsLaterCopy(validTo))
-    else closeInspector(ENDED_COPY)
-  }
 
   const edgeSentence = (id: string) => {
     const edge = view.edges.get(id)
@@ -326,6 +499,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     setSelection(ids)
     setActiveEdgeId(null)
     const last = [...ids].reverse().find((id) => view.nodes.has(id))
+    onSelectForAi(last ?? (view.nodes.has(focus) ? focus : undefined))
     if (last) {
       setActiveNodeId(last)
       setMessage(describeNode(view, last, true))
@@ -336,17 +510,33 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     }
   }
 
-  const expand = (id: string) => {
-    setExpandTarget(id)
-    if ((id === focus && depth === 1) || expanded.includes(id)) {
-      setMessage(`${nodeName(id)}: neighbours already shown`)
+  const openNodeMenu = (id: string, client: { x: number; y: number }) => {
+    if (!view.nodes.has(id)) return
+    const ids = selectedNodes.includes(id) ? selectedNodes : [id]
+    if (ids.length === 1 && selectedNodes[0] !== id) select(ids)
+    setNodeMenu({ ids, ...client })
+  }
+
+  const expandNodes = (ids: string[]) => {
+    const pending = ids.filter((id) => isolated
+      ? !isolated.expanded.includes(id)
+      : !expanded.includes(id) && !(id === focus && depth === 1))
+    if (!pending.length) {
+      setMessage(ids.length === 1 ? `${nodeName(ids[0])}: neighbours already shown` : "Selected neighbours already shown")
       return
     }
+    rememberView("expanding nodes")
+    if (isolated) setIsolated({ ...isolated, expanded: [...isolated.expanded, ...pending] })
+    setExpandTargets(pending)
     setMessage("")
     setLiveSource("expand")
-    setExpanded((prev) => [...prev, id])
-    setLayout((l) => ({ ...l, strategy: "incremental" }))
+    setExpanded((previous) => [...new Set([...previous, ...pending])])
+    if (isolated) fitVisibilityChange()
+    else setFitGrouped(true)
+    setLayout((current) => ({ ...current, strategy: "incremental" }))
   }
+
+  const expand = (id: string) => expandNodes([id])
 
   // ⇧E: drop this entity's expansion. Nodes only it brought leave; every other node keeps its position.
   const collapse = (id: string) => {
@@ -354,10 +544,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
       setMessage(`${nodeName(id)} has no expansion to collapse`)
       return
     }
+    rememberView("collapsing nodes")
     setCollapsedName(nodeName(id))
     setMessage("")
     setLiveSource("collapse")
     setExpanded((prev) => prev.filter((x) => x !== id))
+    if (isolated) setIsolated({ ...isolated, expanded: isolated.expanded.filter((x) => x !== id) })
     setLayout((l) => ({ ...l, strategy: "incremental" }))
   }
 
@@ -384,7 +576,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
   // Two selected entities: search between them (first selected = from). Otherwise ask for the other end.
   const openPath = () => {
     if (selectedNodes.length >= 2) showPath(selectedNodes[0], selectedNodes[1])
-    else setPathFrom(target)
+    else if (target) setPathFrom(target)
   }
 
   const refocus = (id: string) => {
@@ -395,60 +587,26 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     go({ focus: id, depth })
   }
 
-  const openConnect = (fromId: string, toId?: string) => {
-    if (!canEdit) {
-      setMessage(VIEWER_CONNECT_REASON)
-      return
-    }
-    const from = view.nodes.get(fromId)
-    if (!from) return
-    const to = toId ? view.nodes.get(toId) : undefined
-    setConnecting({ from: toEndpoint(from), ...(to ? { to: toEndpoint(to) } : {}) })
-  }
-
-  const onCreated = (rel: Relationship) => {
-    // Add in place now; refresh in the background. Positions are untouched, so no re-layout:
-    // an endpoint outside the view is added and placed incrementally next to its connected node.
-    const addedAt = Date.now()
-    const newNodes: NeighbourhoodNode[] = []
-    for (const [end, other] of [
-      [rel.source, rel.target],
-      [rel.target, rel.source],
-    ] as const) {
-      const anchor = view.nodes.get(other.id)
-      if (!view.nodes.has(end.id) && anchor) newNodes.push(nodeFromEndpoint(end, anchor.depth + 1, nodeTypes.data))
-    }
-    setOptimistic((prev) => [...prev.filter(isPendingRefresh), { nodes: newNodes, edges: [edgeFromRelationship(rel)], addedAt }])
-    if (newNodes.length) {
-      setIncluded((prev) => [...new Set([...prev, ...newNodes.map((n) => n.id)])])
-      setLayout((l) => ({ ...l, strategy: "incremental" }))
-    }
-    void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
-    setMessage(
-      `Relationship recorded: ${rel.source.display_name} ${rel.label_from_source} ${rel.target.display_name}` +
-        (newNodes.length ? `. Added ${newNodes.map((n) => n.display_name).join(", ")} to the view.` : ""),
-    )
-  }
-
   const onKeyCommand = (command: KeyCommand) => {
     switch (command) {
       case "expand":
-        return expand(target)
+        return actionTargets.length && expandNodes(actionTargets)
       case "focus":
-        return refocus(target)
+        return target && refocus(target)
       case "path":
         return openPath()
       case "collapse":
-        return collapse(target)
-      case "connect":
-        return openConnect(selectedNodes.length >= 2 ? selectedNodes[0] : target, selectedNodes.length >= 2 ? selectedNodes[1] : undefined)
+        return target && collapse(target)
+      case "openRelationship":
+        if (activeEdgeId && view.edges.has(activeEdgeId)) select([activeEdgeId])
+        return
       case "open": {
         if (activeEdgeId) {
           const edge = view.edges.get(activeEdgeId)
           if (edge) select([edge.source_id === activeNodeId ? edge.target_id : edge.source_id])
           return
         }
-        openInspector("node", activeNodeId)
+        if (view.nodes.has(activeNodeId)) openInspector("node", activeNodeId)
         return
       }
       case "nextEdge":
@@ -467,8 +625,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
         return
       }
       case "toggleSelect": {
+        if (!view.nodes.has(activeNodeId)) return
         const next = selection.includes(activeNodeId) ? selection.filter((id) => id !== activeNodeId) : [...selection, activeNodeId]
         setSelection(next)
+        onSelectForAi(next.at(-1) ?? (view.nodes.has(focus) ? focus : undefined))
         setMessage(describeNode(view, activeNodeId, next.includes(activeNodeId)))
         return
       }
@@ -480,48 +640,56 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     }
   }
 
-  const canConnect = useCallback(
-    (sourceId: string, targetId: string) => {
-      const s = view.nodes.get(sourceId)
-      const t = view.nodes.get(targetId)
-      if (!s || !t) return false
-      return relationshipChoices({ nodeTypeId: s.type.id, id: s.id }, { nodeTypeId: t.type.id, id: t.id }, relTypes.data ?? []).length > 0
-    },
-    [view, relTypes.data],
-  )
-
   // Keyed by the path string: the parsed tuple is a new array on every render.
   const overlays = useMemo(() => {
-    if (!pathKey) return undefined
+    if (!pathKey) {
+      const edge = citation && inspecting?.kind === "relationship" && inspecting.id === citation
+        ? view.edges.get(citation) : undefined
+      return edge ? { paths: [[edge.source_id, edge.id, edge.target_id]] } : undefined
+    }
     const found = paths.data?.paths ?? []
     if (found.length === 0) return { paths: [] }
     const shown = only !== null && found[only] ? [found[only]] : found
     return { paths: shown.map(pathElementIds), dimOthers: true }
-  }, [pathKey, paths.data, only])
+  }, [pathKey, paths.data, only, citation, inspecting, view.edges])
 
   if (base.isPending) return <PageSkeleton />
-  if (base.isError) return <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
+  if (base.isError) return (
+    <>
+      <div className="border-b bg-card px-4 py-2">{opportunityPicker}</div>
+      <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
+    </>
+  )
 
-  const focusNode = view.nodes.get(focus)
+  const focusNode = fullView.nodes.get(focus)
   const focusName = focusNode?.display_name ?? "Entity"
-  const legend = [...new Map([...view.nodes.values()].map((n) => [n.type.id, n.type])).values()].sort((a, b) => a.label.localeCompare(b.label))
-  // Relationship types drawn (participant edges of a collapsed association are drawn as the association instead).
-  const drawnEdges = new Set(elements.edges.map((e) => e.id))
-  const relLegend = [
-    ...new Map([...view.edges.values()].filter((e) => drawnEdges.has(e.id)).map((e) => [e.type_key, { key: e.type_key, label: e.label, symmetric: e.is_symmetric }])).values(),
-  ].sort((a, b) => a.label.localeCompare(b.label))
+  const legend = [...new Map([...fullView.nodes.values()].map((node) => [node.type.id, node.type])).values()]
+    .sort((a, b) => a.label.localeCompare(b.label))
+  const relLegend = [...new Map([...fullView.edges.values()].map((edge) => [edge.type_key, {
+    key: edge.type_key, label: edge.label, symmetric: edge.is_symmetric, color: relationshipColor(edge.type_key),
+  }])).values()].sort((a, b) => a.label.localeCompare(b.label))
   const anyCollapsed = elements.nodes.some((n) => n.association)
+  const inspectedEdge = inspecting?.kind === "relationship" ? view.edges.get(inspecting.id) : undefined
+  const stakeholder = inspectedEdge?.stakeholder_role ? {
+    role: inspectedEdge.stakeholder_role,
+    label: inspectedEdge.label,
+    opportunity: { id: inspectedEdge.source_id, name: nodeName(inspectedEdge.source_id) },
+    person: { id: inspectedEdge.target_id, name: nodeName(inspectedEdge.target_id) },
+  } : undefined
+  const pathFiltered = path && view !== fullView && overlays?.paths?.some((ids) =>
+    ids.some((id) => (fullView.nodes.has(id) || fullView.edges.has(id)) && !view.nodes.has(id) && !view.edges.has(id)),
+  )
 
   // Derived live-region text for expansions and paths (no state sync needed).
   let live = message
-  const expandIndex = expandTarget ? expanded.indexOf(expandTarget) : -1
-  const expandQuery = expandIndex >= 0 ? expansions[expandIndex] : undefined
-  if (!message && liveSource === "expand" && expandTarget && expandQuery) {
-    live = expandQuery.isPending
-      ? `Loading neighbours of ${nodeName(expandTarget)}…`
-      : expandQuery.isError
-        ? `Couldn't expand ${nodeName(expandTarget)}`
-        : `Expanded ${nodeName(expandTarget)}. ${view.nodes.size} entities in view.`
+  if (!message && liveSource === "expand" && expandTargets.length) {
+    const queries = expandTargets.map((id) => expansions[expanded.indexOf(id)])
+    const name = expandTargets.length === 1 ? nodeName(expandTargets[0]) : `${expandTargets.length} selected entities`
+    live = queries.some((query) => query?.isPending)
+      ? `Loading neighbours of ${name}…`
+      : queries.some((query) => query?.isError)
+        ? `Couldn't expand ${name}`
+        : `Expanded ${name}. ${view.nodes.size} entities in view.`
   }
   if (!message && liveSource === "collapse" && collapsedName) live = `Collapsed ${collapsedName}. ${view.nodes.size} entities in view.`
   if (!message && liveSource === "path" && path) {
@@ -541,31 +709,31 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
     const d = expansions[i]?.data
     return d?.truncated ? [{ id, shown: d.nodes.length, total: d.total_nodes }] : []
   })
-  const isolated = view.edges.size === 0
   // One truncation notice at most: the focus neighbourhood, else the merged-view cap, else an expansion.
   const truncation = base.data.truncated
     ? { shown: base.data.nodes.length, total: formatTotal(base.data.total_nodes), around: null }
-    : view.capped
-      ? { shown: view.nodes.size, total: formatTotal(view.total), around: null }
+    : fullView.capped
+      ? { shown: fullView.nodes.size, total: formatTotal(fullView.total), around: null }
       : truncatedExpansions[0]
         ? { shown: truncatedExpansions[0].shown, total: formatTotal(truncatedExpansions[0].total), around: nodeName(truncatedExpansions[0].id) }
         : null
 
   const toolbarButton = "h-8"
+  const fitRevision = visibilityRevision ? `${expandedView}:${visibilityRevision}` : expandedView
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
-        <h1 className="mr-2 flex min-w-0 items-center gap-2 text-base font-bold">
-          <span className="eyebrow text-fg-faint">Graph</span>
-          <span className="truncate">{focusName}</span>
-        </h1>
+        <Button size="sm" variant="outline" className={toolbarButton} disabled={!undoHistory.length}
+          onClick={undoGraphChange} aria-keyshortcuts="Meta+Z Control+Z" title="Undo (⌘Z / Ctrl+Z)">
+          <Undo2 aria-hidden /> Undo
+        </Button>
         <div role="group" aria-label="Depth" className="flex rounded-full border p-0.5">
           {([1, 2] as const).map((d) => (
             <button
               key={d}
               type="button"
               aria-pressed={depth === d}
-              onClick={() => d !== depth && go({ focus, depth: d, ...(pathKey ? { path: pathKey } : {}) })}
+              onClick={() => d !== depth && go({ focus, depth: d, path: path && pathParam(...path), asOf })}
               className={cn(
                 "h-7 rounded-full px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 depth === d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
@@ -575,15 +743,54 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
             </button>
           ))}
         </div>
-        <Button size="sm" variant="outline" className={toolbarButton} onClick={() => expand(target)} aria-keyshortcuts="E">
+        <Button size="sm" variant="outline" className={toolbarButton} disabled={!actionTargets.length} onClick={() => expandNodes(actionTargets)} aria-keyshortcuts="E">
           <Expand aria-hidden /> Expand
         </Button>
-        <Button size="sm" variant="outline" className={toolbarButton} onClick={() => refocus(target)} aria-keyshortcuts="F">
+        <Button size="sm" variant="outline" className={toolbarButton} disabled={!actionTargets.length} onClick={() => restrictNodes(actionTargets, "isolate")}>
+          <Scan aria-hidden /> Isolate
+        </Button>
+        {isolated || hidden.size ? (
+          <Button size="sm" variant="outline" className={toolbarButton} onClick={showAllNodes}>Show all nodes</Button>
+        ) : null}
+        <Button size="sm" variant="outline" className={toolbarButton} disabled={!target} onClick={() => target && refocus(target)} aria-keyshortcuts="F">
           <Crosshair aria-hidden /> Focus
         </Button>
-        <Button size="sm" variant={path ? "default" : "outline"} className={toolbarButton} onClick={openPath} aria-keyshortcuts="P">
+        <Button size="sm" variant={path ? "default" : "outline"} className={toolbarButton} disabled={!target} onClick={openPath} aria-keyshortcuts="P">
           <Route aria-hidden /> Path
         </Button>
+        <div role="group" aria-label="Graph layout and opportunity view" className="flex min-w-0 items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="sm" variant="outline" className={toolbarButton}
+                aria-label={`Graph layout: ${layoutLabels[columnLayout ?? "free"]}`}>
+                <LayoutGrid aria-hidden />
+                {layoutLabels[columnLayout ?? "free"]}
+                <ChevronDown aria-hidden className="size-3" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
+                const next = value === "group" || value === "type" || value === "medpicc" ? value : undefined
+                if (next === columnLayout) return
+                rememberView("changing the layout")
+                if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
+                setFitGrouped(true)
+                setColumnLayout(next)
+              }}>
+                <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {opportunityPicker}
+        </div>
+        {columnLayout ? (
+          <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setFitGrouped(!fitGrouped)}>
+            <Maximize2 aria-hidden /> {fitGrouped ? "Actual size" : "Fit"}
+          </Button>
+        ) : <>
         <Button size="sm" variant="outline" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
           <Maximize2 aria-hidden /> Fit
         </Button>
@@ -591,73 +798,28 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
           size="sm"
           variant="outline"
           className={toolbarButton}
-          onClick={() => setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1, seed: l.seed }))}
+          onClick={() => {
+            if (view.nodes.size && Object.keys(positions).length) remember({ kind: "positions", label: "re-layout", positions })
+            setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1, seed: l.seed }))
+          }}
         >
           <LayoutGrid aria-hidden /> Re-layout
         </Button>
-        {hasAssociations ? (
+        </>}
+        {!columnLayout && hasAssociations ? (
           <Button
             size="sm"
             variant={collapseAssociations ? "default" : "outline"}
             className={toolbarButton}
             aria-pressed={collapseAssociations}
-            onClick={() => setCollapseAssociations((on) => !on)}
+            onClick={() => {
+              rememberView("changing association display")
+              setCollapseAssociations((on) => !on)
+            }}
           >
             <Hexagon aria-hidden /> Collapse associations
           </Button>
         ) : null}
-        {canEdit ? (
-          <>
-            <Button
-              size="sm"
-              variant="outline"
-              className={toolbarButton}
-              aria-keyshortcuts="C"
-              onClick={() =>
-                openConnect(selectedNodes.length >= 2 ? selectedNodes[0] : target, selectedNodes.length >= 2 ? selectedNodes[1] : undefined)
-              }
-            >
-              <Plus aria-hidden /> Connect…
-            </Button>
-            <Button
-              size="sm"
-              variant={connectMode ? "default" : "outline"}
-              className={toolbarButton}
-              aria-pressed={connectMode}
-              onClick={() => setConnectMode((on) => !on)}
-            >
-              <Spline aria-hidden /> Drag to connect
-            </Button>
-          </>
-        ) : viewerLoaded ? (
-          <>
-            {/* aria-disabled keeps it focusable so the reason is discoverable (UI_DESIGN §3b viewer state). */}
-            <Button
-              size="sm"
-              variant="outline"
-              className={cn(toolbarButton, "cursor-not-allowed opacity-50")}
-              aria-disabled="true"
-              aria-describedby={viewerReasonId}
-              title={VIEWER_CONNECT_REASON}
-              onClick={() => setMessage(VIEWER_CONNECT_REASON)}
-            >
-              <Plus aria-hidden /> Connect…
-            </Button>
-            <span id={viewerReasonId} className="sr-only">
-              {VIEWER_CONNECT_REASON}
-            </span>
-          </>
-        ) : null}
-        <Button
-          size="sm"
-          variant={listOpen ? "default" : "outline"}
-          className={cn(toolbarButton, "ml-auto")}
-          aria-pressed={listOpen}
-          aria-keyshortcuts="Alt+L"
-          onClick={() => setListOpen((open) => !open)}
-        >
-          <List aria-hidden /> List
-        </Button>
       </div>
 
       {truncation ? (
@@ -678,61 +840,77 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
                 Couldn't expand {nodeName(f.id)}: {graphErrorCopy(f.error)}
               </span>
             ))}
-            <Button size="sm" variant="outline" onClick={() => setExpanded((prev) => prev.filter((id) => !failed.some((f) => f.id === id)))}>
+            <Button size="sm" variant="outline" onClick={() => {
+              rememberView("clearing failed expansions")
+              const keep = (id: string) => !failed.some((entry) => entry.id === id)
+              setExpanded((previous) => previous.filter(keep))
+              if (isolated) setIsolated({ ...isolated, expanded: isolated.expanded.filter(keep) })
+            }}>
               Dismiss
             </Button>
           </AlertDescription>
         </Alert>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
-        {/* Focusable: the legend scrolls and has no focusable content (axe scrollable-region-focusable, WCAG 2.1.1). */}
-        <aside aria-label="Legend" tabIndex={0} className="hidden w-44 shrink-0 flex-col gap-2 overflow-y-auto border-r bg-card p-3 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:flex">
-          <span className="eyebrow text-fg-faint">Legend</span>
-          <ul className="flex flex-col gap-1.5">
-            {legend.map((t) => (
-              <li key={t.id} className="flex items-center gap-2">
-                {/* Same fallback as the canvas (Unit8 accent) so the legend decodes uncoloured types. */}
-                <TypeChip label={t.label} color={t.color ?? "var(--ink)"} />
-                {t.label}
-              </li>
-            ))}
-          </ul>
-          {relLegend.length > 0 ? (
-            <>
-              <span className="eyebrow mt-2 text-fg-faint">Relationships</span>
-              <ul className="flex flex-col gap-1">
-                {relLegend.map((r) => (
-                  <li key={r.key}>{r.symmetric ? `${r.label} ↔ symmetric` : `${r.label} → directed`}</li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          {anyCollapsed ? <span className="mt-1">⬡ association drawn as an edge</span> : null}
-          {path ? <span className="mt-1">Highlighted: path; others dimmed</span> : null}
-          <span className="mt-2 text-muted-foreground">Dashed outline: incomplete. Dark ring: pinned (drag to pin).</span>
-          <span className="mt-2 text-muted-foreground">
-            {`Keys: arrows move · ] [ relationships · Enter details · E expand · ⇧E collapse · F focus · P path${canEdit ? " · C connect" : ""} · 0 fit · ⌥L list`}
+      <GraphLegend nodes={legend} relationships={relLegend} icons={iconByTypeId} filters={filters} onChange={applyFilters}>
+        {!columnLayout && anyCollapsed ? <span>⬡ association drawn as an edge</span> : null}
+        {pathFiltered ? <span>Filters hide part of the highlighted path.</span> :
+          path ? <span>Highlighted: path; others dimmed</span> : null}
+        {!columnLayout ? (
+          <span className="hidden sm:inline">
+            Keys: arrows move · ] [ relationships · ⇧Enter relationship details · Enter details · E expand · ⇧E collapse · F focus · P path · 0 fit
           </span>
-        </aside>
+        ) : null}
+      </GraphLegend>
 
+      {opportunityId && base.data && Object.keys(base.data.medpicc ?? {}).length === 0 ? (
+        <p className="border-b px-3 py-2 text-xs text-muted-foreground">
+          Find an entity with Search entities, then open its card to add MEDPICC tags for this opportunity.
+        </p>
+      ) : null}
+
+      <div className="relative flex min-h-0 flex-1">
         <div ref={canvasArea} className="relative flex min-w-0 flex-1 flex-col">
-          <GraphCanvas
+          {columnLayout === "group" && groups.isPending ? <PageSkeleton /> :
+          columnLayout === "group" && groups.isError ? <ErrorState error={groups.error} onRetry={() => void groups.refetch()} /> :
+          columnLayout ? (
+            <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
+              medpicc={opportunityId || columnLayout === "medpicc" ? base.data?.medpicc : undefined}
+              expandedView={fitRevision}
+              fit={fitGrouped}
+              selection={selection} overlays={overlays}
+              onNode={(id, extend) => {
+                select(extend ? selection.includes(id) ? selection.filter((selected) => selected !== id) : [...selection, id] : [id])
+                if (!extend) openInspector("node", id)
+              }}
+              onNodeMenu={openNodeMenu}
+              onEdge={(id) => select([id])} />
+          ) : <GraphCanvas
+            key={canvasRevision}
             ref={canvas}
             label={`Graph of ${focusName}. Arrow keys move between entities; press Enter for details.`}
             className="bg-background"
             elements={elements}
             positions={positions}
-            layout={layout}
+            layout={{ ...layout, fitRevision }}
             selection={selection}
             activeId={activeEdgeId ?? activeNodeId}
             overlays={overlays}
-            interaction={{ connect: canEdit, dragPin: true, connectMode: canEdit && connectMode, canConnect }}
+            interaction={{ connect: false, dragPin: true, openOnTap: true }}
             on={{
               select,
+              nodeMenu: openNodeMenu,
               activate: (id) => openInspector(view.nodes.has(id) ? "node" : "relationship", id),
-              connectRequest: (s, t) => openConnect(s, t),
+              connectRequest: () => {},
               positionsChanged: (delta) => setPositions((prev) => ({ ...prev, ...delta })),
+              nodesMoved: (delta) => {
+                if (!Object.entries(delta).some(([id, current]) => {
+                  const previous = positions[id]
+                  return !previous || previous.x !== current.x || previous.y !== current.y || previous.pinned !== current.pinned
+                })) return
+                remember({ kind: "positions", label: "moving nodes", positions })
+                setPositions((previous) => ({ ...previous, ...delta }))
+              },
               expandRequest: expand,
               keyCommand: onKeyCommand,
               // Tab into the canvas: say where the user is (one live region, so nothing is announced twice).
@@ -742,80 +920,82 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
                 else if (view.nodes.has(activeNodeId)) announce(describeNode(view, activeNodeId, selection.includes(activeNodeId)))
               },
             }}
-          />
-          {isolated ? (
+          />}
+          {view.nodes.size === 0 ? (
             <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
-              No relationships recorded for {focusName} yet.{canEdit ? " Use Connect to add one." : ""}
+              {hidden.size || isolated ? "No nodes are visible." : "No entities match the current filters."}
+            </p>
+          ) : view.edges.size === 0 && !isolated && !columnLayout ? (
+            <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
+              {fullView.edges.size ? "No relationships match the current filters." : `No relationships recorded for ${focusName} yet.`}
             </p>
           ) : null}
         </div>
 
-        {path ? (
-          <PathPanel
-            paths={{ from: path[0], to: path[1], data: paths.data }}
-            view={view}
-            endNames={endNames}
-            only={only}
-            onOnly={(index) => setOnlyPath({ key: pathKey, index })}
-            onClear={closePath}
-            error={paths.isError ? paths.error : null}
-          />
-        ) : null}
+        {path || inspecting ? (
+          <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-72 flex-col border-l bg-card shadow-md @min-[54rem]:static @min-[54rem]:shrink-0 @min-[54rem]:shadow-none [&>*]:min-h-0 [&>*]:flex-1">
+            {path ? (
+              <PathPanel
+                paths={{ from: path[0], to: path[1], data: paths.data }}
+                view={view}
+                endNames={endNames}
+                only={only}
+                onOnly={(index) => setOnlyPath({ key: pathKey, index })}
+                onClear={closePath}
+                error={paths.isError ? paths.error : null}
+              />
+            ) : null}
 
-        {inspecting?.kind === "relationship" ? (
-          <RelationshipInspector
-            key={inspecting.id}
-            workspaceId={workspaceId}
-            relationshipId={inspecting.id}
-            focusToken={inspecting.focusToken}
-            canEdit={canEdit}
-            onClose={() => closeInspector()}
-            onSelectNode={(id) => {
-              if (!view.nodes.has(id)) return
-              select([id])
-              openInspector("node", id)
-            }}
-            onEnded={onEnded}
-            onDeleted={() => closeInspector(DELETED_COPY)}
-          />
-        ) : null}
-        {inspecting?.kind === "node" && view.nodes.has(inspecting.id) ? (
-          <GraphInspector
-            workspaceId={workspaceId}
-            view={view}
-            nodeId={inspecting.id}
-            focusToken={inspecting.focusToken}
-            isFocus={inspecting.id === focus}
-            canEdit={canEdit}
-            onClose={() => closeInspector()}
-            onSelect={(id) => {
-              select([id])
-              openInspector("node", id)
-            }}
-            onExpand={expand}
-            onFocus={refocus}
-            onConnect={(id) => openConnect(id)}
-          />
+            {inspecting?.kind === "relationship" ? (
+              <RelationshipInspector
+                key={inspecting.id}
+                workspaceId={workspaceId}
+                relationshipId={inspecting.id}
+                stakeholder={stakeholder}
+                focusToken={inspecting.focusToken}
+                onClose={closeInspector}
+                onSelectNode={(id) => {
+                  if (!view.nodes.has(id)) return
+                  select([id])
+                  openInspector("node", id)
+                }}
+              />
+            ) : null}
+            {inspecting?.kind === "node" && view.nodes.has(inspecting.id) ? (
+              <GraphInspector
+                workspaceId={workspaceId}
+                view={view}
+                nodeId={inspecting.id}
+                opportunityId={opportunityId !== inspecting.id ? opportunityId : undefined}
+                focusToken={inspecting.focusToken}
+                isFocus={inspecting.id === focus}
+                onClose={closeInspector}
+                onSelect={(id) => {
+                  select([id])
+                  openInspector("node", id)
+                }}
+                onExpand={expand}
+                onFocus={refocus}
+              />
+            ) : null}
+          </div>
         ) : null}
       </div>
-
-      {listOpen ? (
-        <AccessibleList
-          view={view}
-          focusId={focus}
-          selection={selection}
-          onSelect={(id) => select([id])}
-          onOpen={(id) => {
-            select([id])
-            openInspector("node", id)
-          }}
-          onOpenRelationship={(id) => select([id])}
-        />
-      ) : null}
 
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="graph-live">
         {blank ? "" : live}
       </div>
+
+      {nodeMenu && active ? (
+        <NodeMenu
+          x={nodeMenu.x} y={nodeMenu.y} count={nodeMenu.ids.length}
+          onExpand={() => expandNodes(nodeMenu.ids)}
+          onIsolate={() => restrictNodes(nodeMenu.ids, "isolate")}
+          onHide={() => restrictNodes(nodeMenu.ids, "hide")}
+          onClose={() => setNodeMenu(null)}
+          onRestoreFocus={() => setCanvasRefocus((n) => n + 1)}
+        />
+      ) : null}
 
       {pathFrom && view.nodes.has(pathFrom) ? (
         <PathDialog
@@ -826,18 +1006,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path }: { workspaceId: stri
         />
       ) : null}
 
-      {connecting ? (
-        <ConnectDialog
-          workspaceId={workspaceId}
-          from={connecting.from}
-          to={connecting.to}
-          open
-          onOpenChange={(open) => {
-            if (!open) setConnecting(null)
-          }}
-          onCreated={onCreated}
-        />
-      ) : null}
     </div>
   )
 }
@@ -924,9 +1092,6 @@ function GraphLoadError({
             Try again
           </Button>
         ) : null}
-        <Button size="sm" variant="outline" onClick={() => go({})}>
-          Choose another starting point
-        </Button>
       </div>
     </section>
   )

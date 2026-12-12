@@ -257,22 +257,15 @@ Types, properties and enum options have stable internal keys separate from label
 
 ## 6. Experience
 
-### 6.1 Home (jobs-first, the same for all users in the MVP)
-Every component derives from the graph and deep-links to the supporting nodes and relationships. It is not a project-management dashboard.
-1. **Octopus AI entry:** prominent and aware of context (workspace, selection, open perspective).
-2. **Insights and suggested next actions:** deterministic graph-derived signals (6.6), plus on-demand AI recommendations.
-3. **Compact interactive graph preview** of the current focus (for example recent activity or a pinned perspective), opening the full graph.
-4. **Recent changes** since the user's last visit, and **items needing verification** (unverified, disputed, stale, expiring, contradictions, pending Change Sets).
-5. **Meeting preparation:** briefs for people, organizations or projects the user picks.
-6. **Quick capture:** paste notes, add entities, relationships and decisions.
+### 6.1 Workspace landing
 
-The full graph is always one click or one keyboard shortcut away. User-configurable landing pages are deferred.
+The workspace opens on the full graph for every workspace member. Entity search sits above the canvas, and Octopus AI sits beside it with the selected entity available as question scope. The panel can collapse. Insights and suggested next actions, recent changes, verification items, and meeting briefs link back to their supporting graph data as those features are delivered. AI can draft changes and capture notes from this panel. Members review and apply drafts on the Change Sets page.
 
 ### 6.2 Graph workspace (first-class experience)
 - Central canvas: pan, zoom, drag, select, multi-select, focus, fit. A legend for types, badges, strength and Internal Only markers, using labels and icons as well as colour.
 - **Start focused:** open from an entity, a perspective or a question (ego network, expand depth 1 or 2), not from the whole graph.
 - **Path view:** "how are A and B connected?" highlights paths.
-- **Editing:** drag to connect, with a relationship-type picker filtered by allowed endpoints; inline creation; inspector editing; undo for the user's recent operations.
+- **Editing:** create and edit graph records on the entity pages. Configure ontology types on the admin pages. The graph inspector links to record details and the entity relationship controls.
 - **Layout stability:** updates (including those from collaborators and AI) never reshuffle the user's layout; pinned positions persist.
 - **Time filter:** "as of" date on business validity.
 - Table/list view for bulk exploration and editing, with the same filters.

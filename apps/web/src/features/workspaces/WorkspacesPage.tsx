@@ -44,7 +44,7 @@ export function WorkspacesPage({ createOpen }: { createOpen: boolean }) {
         {workspaces.data.map((workspace) => (
           <li key={workspace.id}>
             <Link
-              to="/w/$workspaceId/home"
+              to="/w/$workspaceId/graph"
               params={{ workspaceId: workspace.id }}
               className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2 focus-visible:bg-surface-2"
             >

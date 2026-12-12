@@ -119,6 +119,7 @@ class UpdateNodeType(Command):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    secondary_display_property_id: UUID | None = None
     distribution_default: Distribution | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
@@ -532,6 +533,7 @@ async def handle_update_node_type(
             "description",
             "icon",
             "color",
+            "secondary_display_property_id",
             "distribution_default",
             "is_association",
             "is_context_capable",
@@ -547,6 +549,16 @@ async def handle_update_node_type(
         await _check_context_type_unused(session, ws, cmd.node_type_id)
     if "is_association" in changed and row["is_association"] and not cmd.is_association:
         await _check_no_participants(session, ws, cmd.node_type_id)
+    if "secondary_display_property_id" in changed and cmd.secondary_display_property_id is not None:
+        try:
+            await fetch_property_def(
+                session, ws, cmd.node_type_id, cmd.secondary_display_property_id
+            )
+        except NotFound:
+            raise ValidationFailed(
+                "Choose an attribute defined on this node type.",
+                code="invalid_secondary_display_property",
+            ) from None
     downgrade = False
     if "distribution_default" in changed:
         downgrade = _check_downgrade(

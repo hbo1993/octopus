@@ -153,9 +153,17 @@ def test_lock_modes_in_policy() -> None:
     from octopus.modules.commands.policy import POLICY
 
     for name, policy in POLICY.items():
-        if name.startswith("graph."):
+        if name == "graph.create_group":
+            assert policy.lock == "key_share", name
+        elif name in ("graph.create_opportunity", "graph.update_opportunity", "graph.update_group"):
+            assert policy.lock == "update", name
+        elif name.startswith("graph.") or name in ("change_set.stage", "change_set.edit"):
             assert policy.lock == "share", name  # must conflict with ontology_revision updates
-        elif name.startswith("membership."):
+        elif name.startswith("membership.") or name in (
+            "workspace.seed_demo",
+            "change_set.apply",
+            "change_set.undo",
+        ):
             assert policy.lock == "update", name
         else:
             assert policy.lock == "key_share", name

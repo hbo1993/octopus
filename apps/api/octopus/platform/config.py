@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["dev", "test", "prod"] = "dev"
+    llm: Literal["fake", "anthropic", "disabled"] = "fake"
+    anthropic_api_key: SecretStr | None = None
+    anthropic_model: str | None = None
 
     database_url_app: str = _DEV_DB.format(role="octopus_app", db="octopus")
     database_url_migrator: str = _DEV_DB.format(role="octopus_migrator", db="octopus")

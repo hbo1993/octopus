@@ -4,15 +4,14 @@ import { toast } from "sonner"
 
 import { isApiError } from "@/api/problem"
 import type { Node, NodeType, PropertyDef, PropertyInput } from "@/api/types"
-import { INTERNAL_ONLY_EXPLANATION } from "@/components/InternalOnlyTag"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useMembers } from "@/features/admin/api"
+import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { useNodeTypes } from "@/features/ontology/api"
-import type { Distribution } from "@/features/ontology/distribution"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
 import { ValidityField } from "@/features/relationships/ValidityField"
@@ -21,7 +20,7 @@ import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
 import { DuplicateWarning } from "./DuplicateWarning"
 import { validateDraft, type Draft, type SaveMode } from "./draft"
-import { DERIVED_INTERNAL_ONLY_HINT, derivedNameIsInternalOnly, participantsBody, type ParticipantValue } from "./participants"
+import { participantsBody, type ParticipantValue } from "./participants"
 import { ParticipantsField } from "./ParticipantsField"
 import { PropertyField } from "./PropertyField"
 
@@ -56,7 +55,6 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const [displayName, setDisplayName] = useState("")
   const [aliases, setAliases] = useState<string[]>([])
   /** null = the type's default (re-applied when the type changes). */
-  const [distributionChoice, setDistributionChoice] = useState<Distribution | null>(null)
   /** The save mode of the last submit; "Create anyway" rebuilds the body from the current form with it. */
   const [lastMode, setLastMode] = useState<SaveMode>("active")
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -71,7 +69,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const nameErrorId = useId()
   const nameHintId = useId()
 
-  const available = useMemo(() => (types.data ?? []).filter((t) => t.archived_at === null), [types.data])
+  const available = useMemo(() => (types.data ?? []).filter((t) => t.archived_at === null && t.key !== OPPORTUNITY_KEY), [types.data])
   const nodeType: NodeType | undefined = available.find((t) => t.key === typeKey)
   const defs = useMemo(
     () => [...(nodeType?.properties ?? [])].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
@@ -146,7 +144,6 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       ...(aliases.length ? { aliases } : {}),
       ...(Object.keys(dates).length ? { property_validity: dates } : {}),
       // Omitted = the type default, decided by the server; only a stricter choice is sent.
-      ...(distribution !== nodeType.distribution_default ? { distribution } : {}),
     }
     return body
   }
@@ -181,8 +178,6 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   }
 
   const required = defs.filter((d) => d.required_for_complete)
-  const typeDefault: Distribution = nodeType?.distribution_default ?? "standard"
-  const distribution: Distribution = distributionChoice ?? typeDefault
 
   return (
     <form
@@ -218,7 +213,6 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                 setDrafts({})
                 setValidities({})
                 setParticipants({})
-                setDistributionChoice(null)
                 setSubmitted(false)
               }}
             >
@@ -273,11 +267,6 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
               errors={server.participants}
             />
           ) : null}
-          {nodeType && derivedNameIsInternalOnly(nodeType, participants, displayName) ? (
-            <p role="status" className="text-xs text-muted-foreground">
-              {DERIVED_INTERNAL_ONLY_HINT}
-            </p>
-          ) : null}
           {nodeType ? (
             defs.length === 0 ? (
               <p className="text-sm text-muted-foreground">{nodeType.label} has no properties defined yet.</p>
@@ -316,9 +305,6 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                 })}
               </div>
             )
-          ) : null}
-          {nodeType ? (
-            <DistributionChoice value={distribution} typeDefault={typeDefault} onChange={setDistributionChoice} />
           ) : null}
           <AliasesField
             value={aliases}
@@ -365,61 +351,5 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
         </Button>
       </DialogFooter>
     </form>
-  )
-}
-
-/**
- * Record distribution on create (ADR-0002): Internal Only is a classification, never access control. A value
- * below the type default cannot be chosen (the server rejects it as `distribution_below_default`).
- */
-function DistributionChoice({
-  value,
-  typeDefault,
-  onChange,
-}: {
-  value: Distribution
-  typeDefault: Distribution
-  onChange: (value: Distribution) => void
-}) {
-  const uid = useId()
-  const hintId = `${uid}-hint`
-  const lockedId = `${uid}-locked`
-  const locked = typeDefault === "internal_only"
-  const choices: { value: Distribution; label: string }[] = [
-    { value: "standard", label: "Standard" },
-    { value: "internal_only", label: "Internal only" },
-  ]
-  return (
-    <fieldset className="flex flex-col gap-1.5" aria-describedby={hintId}>
-      <legend className="mb-1.5 text-sm font-medium">Distribution</legend>
-      <div className="flex gap-4">
-        {choices.map((c) => {
-          const disabled = locked && c.value === "standard"
-          return (
-            <label key={c.value} className={`flex items-center gap-1.5 text-sm ${disabled ? "text-muted-foreground" : ""}`}>
-              <input
-                type="radio"
-                name={`${uid}-distribution`}
-                value={c.value}
-                className="size-4 accent-primary"
-                checked={value === c.value}
-                disabled={disabled}
-                aria-describedby={disabled ? lockedId : undefined}
-                onChange={() => onChange(c.value)}
-              />
-              {c.label}
-            </label>
-          )
-        })}
-      </div>
-      {locked ? (
-        <p id={lockedId} className="text-xs text-muted-foreground">
-          This type defaults to Internal only.
-        </p>
-      ) : null}
-      <p id={hintId} className="text-xs text-muted-foreground">
-        Internal only: {INTERNAL_ONLY_EXPLANATION}
-      </p>
-    </fieldset>
   )
 }

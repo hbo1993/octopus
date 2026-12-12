@@ -110,6 +110,7 @@ function setup(role: Workspace["role"], handler?: (request: Request) => Response
     if (custom) return custom
     const path = new URL(request.url).pathname
     if (path.endsWith("/evidence") && request.method === "GET") return jsonResponse({ items: [], truncated: false })
+    if (path.endsWith("/groups")) return jsonResponse([])
     if (path.endsWith("/node-types")) return jsonResponse([nodeType])
     if (path.endsWith("/relationships")) return jsonResponse([])
     if (path.endsWith("/members")) return jsonResponse(MEMBERS)
@@ -136,30 +137,21 @@ describe("EntityPage", () => {
     expect(sector.getByText(/deprecated/i)).toBeInTheDocument()
   })
 
-  it("opens claim details per property value and changes them with the node's version", async () => {
-    const fetchMock = setup("editor", (request) =>
-      request.method === "PATCH" && new URL(request.url).pathname.includes("/claims/")
-        ? jsonResponse({ claim: { ...CLAIM, verification: "verified" }, owner_version: 5 })
-        : undefined,
-    )
+  it("opens evidence details per property value", async () => {
+    setup("editor")
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     await screen.findByRole("heading", { name: "Synthetic Org" })
     // Unknown has no stored value, so no claim and no [i].
-    expect(within(screen.getByRole("group", { name: "Alpha" })).queryByRole("button", { name: /Claim details/ })).not.toBeInTheDocument()
-    const toggle = within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Claim details for Delta" })
+    expect(within(screen.getByRole("group", { name: "Alpha" })).queryByRole("button", { name: /Evidence and history/ })).not.toBeInTheDocument()
+    const toggle = within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Evidence and history for Delta" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     await userEvent.click(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "true")
-    const region = screen.getByRole("region", { name: "Claim details for Delta" })
+    const region = screen.getByRole("region", { name: "Evidence and history for Delta" })
     expect(toggle).toHaveAttribute("aria-controls", region.id)
-    await userEvent.click(within(region).getByRole("button", { name: "Verify" }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
-    const [request] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
-    expect(new URL(request.url).pathname).toBe(`/api/v1/workspaces/${WS}/claims/property_value/a3`)
-    expect(request.headers.get("If-Match")).toBe('"4"')
-    // The entity's own claim has its own [i] in the header.
-    await userEvent.click(screen.getByRole("button", { name: "Claim details for Synthetic Org" }))
-    expect(screen.getByRole("region", { name: "Claim details for Synthetic Org" })).toHaveTextContent("Last confirmed: Never")
+    expect(region).not.toHaveTextContent(/Claim type|Verification|Distribution/)
+    await userEvent.click(screen.getByRole("button", { name: "Evidence and history for Synthetic Org" }))
+    expect(screen.getByRole("region", { name: "Evidence and history for Synthetic Org" })).toHaveTextContent("Recorded by")
   })
 
   it("attach evidence from a property's claim detail", async () => {
@@ -199,8 +191,8 @@ describe("EntityPage", () => {
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     await screen.findByRole("heading", { name: "Synthetic Org" })
     expect(await screen.findByRole("heading", { name: "Evidence (0)" })).toBeInTheDocument()
-    await user.click(within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Claim details for Delta" }))
-    const region = screen.getByRole("region", { name: "Claim details for Delta" })
+    await user.click(within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Evidence and history for Delta" }))
+    const region = screen.getByRole("region", { name: "Evidence and history for Delta" })
     expect(await within(region).findByText("Evidence (0)")).toBeInTheDocument()
     await user.click(within(region).getByRole("button", { name: "Attach evidence…" }))
 
@@ -212,7 +204,7 @@ describe("EntityPage", () => {
     expect(text.tagName).toBe("TEXTAREA")
     const reference = within(dialog).getByRole("textbox", { name: "Reference" })
     const observed = within(dialog).getByLabelText("Observed on")
-    expect(within(dialog).getByRole("checkbox", { name: "Internal only" })).toBeChecked()
+    expect(within(dialog).queryByRole("checkbox", { name: "Internal only" })).not.toBeInTheDocument()
     const save = within(dialog).getByRole("button", { name: "Save" })
     expect(save).toBeDisabled()
     await user.type(reference, "  ")
@@ -247,9 +239,9 @@ describe("EntityPage", () => {
     setup("viewer")
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     await screen.findByRole("heading", { name: "Synthetic Org" })
-    await userEvent.click(within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Claim details for Delta" }))
-    const region = screen.getByRole("region", { name: "Claim details for Delta" })
-    expect(region).toHaveTextContent("Unverified")
+    await userEvent.click(within(screen.getByRole("group", { name: "Delta" })).getByRole("button", { name: "Evidence and history for Delta" }))
+    const region = screen.getByRole("region", { name: "Evidence and history for Delta" })
+    expect(region).toHaveTextContent("Recorded by")
     expect(within(region).queryAllByRole("button")).toEqual([])
   })
 
@@ -331,15 +323,15 @@ describe("EntityPage", () => {
     expect(await second.clone().json()).toEqual({ properties: { alpha: { state: "value", value: "My unsaved note" } } , mode: "active" })
   })
 
-  it("shows the personal-data reminder on a personal long_text field", async () => {
+  it("hides personal-data metadata for an existing field", async () => {
     const user = userEvent.setup()
     const typed: NodeType = { ...nodeType, properties: [def("notes", "Notes", "long_text", { is_personal_data: true }), def("alpha", "Alpha", "short_text")] }
     setup("editor", (request) => (new URL(request.url).pathname.endsWith("/node-types") ? jsonResponse([typed]) : undefined))
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     await user.click(await screen.findByRole("button", { name: /^edit$/i }))
     const notes = screen.getByRole("textbox", { name: "Notes" })
-    expect(notes).toHaveAccessibleDescription(/Only enter information appropriate for every workspace member\./)
-    expect(screen.getAllByText(/Only enter information appropriate for every workspace member\./)).toHaveLength(1)
+    expect(notes).not.toHaveAccessibleDescription(/Only enter information appropriate for every workspace member\./)
+    expect(screen.queryByText("Personal data")).not.toBeInTheDocument()
   })
 
   it("clears a server field error once the user edits that field", async () => {
@@ -409,50 +401,27 @@ describe("EntityPage", () => {
     expect(screen.getByText("S. Org, Synth Org")).toBeInTheDocument()
   })
 
-  it("entity page shows the Internal only tag and can mark a record Internal only", async () => {
+  it("edits a classified record without a distribution control", async () => {
     const user = userEvent.setup()
-    const KEEP = "Only an administrator can change this back to Standard."
-    let current = node()
-    const fetchMock = setup("editor", (request) => {
-      const path = new URL(request.url).pathname
-      if (request.method === "PATCH") {
-        current = node({ distribution: "internal_only", version: 5 })
-        return jsonResponse(current)
-      }
-      if (path.endsWith(`/nodes/${NODE_ID}`) && request.method === "GET") return jsonResponse(current)
-    })
+    const fetchMock = setup("editor", (request) =>
+      request.method === "PATCH" ? jsonResponse(node({ distribution: "internal_only", version: 5 })) : undefined,
+      node({ distribution: "internal_only" }),
+    )
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
-    await screen.findByRole("heading", { name: "Synthetic Org" })
-    expect(screen.queryByText("Internal only")).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: /^edit$/i }))
-    const box = screen.getByRole("checkbox", { name: /internal only/i })
-    expect(box).not.toBeChecked()
-    expect(box).toBeEnabled()
-    await user.click(box)
+    await user.click(await screen.findByRole("button", { name: /^edit$/i }))
+    expect(screen.queryByLabelText("Internal only")).not.toBeInTheDocument()
+    await user.type(screen.getByRole("textbox", { name: "Alpha" }), "Updated")
     await user.click(screen.getByRole("button", { name: /^save$/i }))
-
-    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
-    const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
-    expect(await patch.clone().json()).toEqual({ mode: "active", distribution: "internal_only" })
-    expect(patch.headers.get("If-Match")).toBe('"4"')
-
-    const tag = await screen.findByText("Internal only")
-    expect(tag.closest("[data-slot=internal-only-tag]")).not.toBeNull()
-    expect(document.body.textContent).not.toMatch(/private|restricted|secure/i)
-
-    await user.click(screen.getByRole("button", { name: /^edit$/i }))
-    const locked = screen.getByRole("checkbox", { name: /internal only/i })
-    expect(locked).toBeChecked()
-    expect(locked).toBeDisabled()
-    expect(locked).toHaveAccessibleDescription(expect.stringContaining(KEEP))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([request]) => request.method === "PATCH")).toBe(true))
+    const [patch] = fetchMock.mock.calls.find(([request]) => request.method === "PATCH")!
+    expect(await patch.clone().json()).not.toHaveProperty("distribution")
   })
 
-  it("viewer sees the Internal only tag", async () => {
+  it("viewer can open a classified record without a distribution badge", async () => {
     setup("viewer", undefined, node({ distribution: "internal_only" }))
     await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
     await screen.findByRole("heading", { name: "Synthetic Org" })
-    expect(screen.getByText("Internal only")).toBeInTheDocument()
+    expect(screen.queryByText("Internal only")).not.toBeInTheDocument()
   })
 
   it("edits aliases and maps duplicate_alias to the alias field", async () => {

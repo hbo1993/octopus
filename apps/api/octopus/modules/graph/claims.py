@@ -24,8 +24,8 @@ Rules shared by every caller (HTTP now, AI tools later):
   ``verification``, ``distribution``, ``note``), never values or the note text.
 * ``ClaimOut.evidence_count`` comes from ``graph.evidence.evidence_counts``;
   ``effective_distribution`` / ``effective_reasons`` from ``graph.classification``.
-* ``graph.reconfirm_claim`` sets ``last_confirmed_at = now()`` and bumps versions; audited as
-  ``last_confirmed_at``; no history row (the audit event is the record).
+* ``graph.reconfirm_claim`` refuses disputed claims. Otherwise it sets
+  ``last_confirmed_at = now()`` and bumps versions; audited as ``last_confirmed_at``.
 """
 
 from __future__ import annotations
@@ -439,6 +439,10 @@ async def handle_reconfirm_claim(
 ) -> CommandResult:
     ws = _ws(ctx)
     claim = await lock_claim(session, ws, cmd.target, cmd.expected_version)
+    if claim.row["verification"] == "disputed":
+        raise ValidationFailed(
+            "Resolve the dispute before reconfirming this claim", code="claim_disputed"
+        )
     await session.execute(
         text(
             f"UPDATE {claim.table} SET last_confirmed_at = now() "  # noqa: S608 - fixed table name

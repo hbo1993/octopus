@@ -229,6 +229,32 @@ _DUPLICATES_SQL = text(
 )
 
 
+async def overlapping_relationship_ids(
+    session: AsyncSession,
+    ws: UUID,
+    rt: RelTypeRules,
+    candidate: Candidate,
+    *,
+    exclude: UUID | None = None,
+) -> list[UUID]:
+    lo, hi = range_bounds(candidate.validity)
+    rows = await session.execute(
+        _DUPLICATES_SQL,
+        {
+            "ws": ws,
+            "rt": rt.id,
+            "s": candidate.source_id,
+            "t": candidate.target_id,
+            "ctx": candidate.context_node_id,
+            "ex": exclude,
+            "lo": lo,
+            "hi": hi,
+            "lim": CONFLICT_LIMIT,
+        },
+    )
+    return [row[0] for row in rows.all()]
+
+
 async def check_relationship_rules(
     session: AsyncSession,
     ws: UUID,
@@ -293,11 +319,7 @@ async def check_relationship_rules(
                 max=limit,
             )
     if rt.duplicate_policy == "reject_overlapping":
-        rows = await session.execute(
-            _DUPLICATES_SQL,
-            params | {"s": c.source_id, "t": c.target_id, "lim": CONFLICT_LIMIT},
-        )
-        duplicates = [r[0] for r in rows.all()]
+        duplicates = await overlapping_relationship_ids(session, ws, rt, c, exclude=exclude)
         if duplicates:
             raise duplicate_error(duplicates)
 

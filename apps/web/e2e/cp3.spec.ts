@@ -1,12 +1,15 @@
 import { expect, test, type Browser, type Page } from "@playwright/test"
 
+import { clickGraphNode, openGraphRelationship } from "./graph-helpers"
+
 // Synthetic users and names only. The mock IdP accepts any username; email becomes <username>@synthetic.test.
 async function signIn(page: Page, username: string) {
+  const appOrigin = new URL(process.env.OCTOPUS_WEB_URL ?? "http://localhost:5173").origin
   await page.goto("/")
-  await page.waitForURL(/localhost:8080\/default\/authorize/)
+  await page.waitForURL((url) => url.pathname === "/default/authorize")
   await page.locator('input[name="username"]').fill(username)
   await page.locator('input[type="submit"]').click()
-  await page.waitForURL(/localhost:5173/)
+  await page.waitForURL((url) => url.origin === appOrigin && !url.pathname.startsWith("/auth/"))
 }
 
 async function newUser(browser: Browser, username: string) {
@@ -126,13 +129,13 @@ test("admin defines a relationship type; editor connects two entities from the e
   await bob.context.close()
 })
 
-test("graph opens focused, expands, and the accessible list shows the relationship", async ({ browser }) => {
+test("graph opens focused, expands, and shows the relationship", async ({ browser }) => {
   const { stamp, alice, workspaceId } = await setup(browser, "graph")
   const page = alice.page
   const [ada, ben, cy] = [`Ada ${stamp}`, `Ben ${stamp}`, `Cy ${stamp}`]
   const adaId = await createPerson(page, workspaceId, ada)
   const benId = await createPerson(page, workspaceId, ben)
-  await createPerson(page, workspaceId, cy)
+  const cyId = await createPerson(page, workspaceId, cy)
   await connectFromEntityPage(page, workspaceId, adaId, ada, ben, `${ada} leads ${ben}`)
   await connectFromEntityPage(page, workspaceId, benId, ben, cy, `${ben} leads ${cy}`)
 
@@ -147,11 +150,10 @@ test("graph opens focused, expands, and the accessible list shows the relationsh
   // Regression: the canvas once collapsed to zero height.
   await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(100)
 
-  await page.keyboard.press("Alt+L")
-  const list = page.getByRole("list", { name: "Entities in view" })
-  await expect(list).toBeVisible()
-  await expect(list.getByRole("button", { name: `${ada} leads ${ben}`, exact: true })).toBeVisible()
-  await expect(list.getByRole("button", { name: cy, exact: true })).toHaveCount(0)
+  await openGraphRelationship(page, `leads ${ben}`)
+  await expect(page.getByRole("complementary", { name: `${ada} leads ${ben}`, exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Close inspector" }).click()
+  await expect.poll(() => page.evaluate((id) => window.__octopusCanvas?.snapshot().nodeIds.includes(id), cyId)).toBe(false)
 
   // Wait for the initial layout to be recorded, then expand Ben.
   const key = `octopus.graph.positions:${workspaceId}:${adaId}`
@@ -160,10 +162,12 @@ test("graph opens focused, expands, and the accessible list shows the relationsh
   await expect.poll(async () => Object.keys(await read()).length).toBeGreaterThanOrEqual(2)
   const before = await read()
 
-  await list.getByRole("button", { name: ben, exact: true }).first().click()
-  await page.getByRole("button", { name: "Expand" }).click()
-  await expect(list.getByRole("button", { name: cy, exact: true }).first()).toBeVisible()
-  await expect(list.getByRole("button", { name: `${ben} leads ${cy}`, exact: true })).toBeVisible()
+  await clickGraphNode(page, benId)
+  await page.getByRole("button", { name: "Close inspector" }).click()
+  await page.getByRole("button", { name: "Expand", exact: true }).click()
+  await expect.poll(() => page.evaluate((id) => window.__octopusCanvas?.snapshot().nodeIds.includes(id), cyId)).toBe(true)
+  await openGraphRelationship(page, `leads ${cy}`)
+  await expect(page.getByRole("complementary", { name: `${ben} leads ${cy}`, exact: true })).toBeVisible()
   await expect.poll(async () => Object.keys(await read()).length).toBeGreaterThanOrEqual(3)
 
   // Expanding is incremental: existing nodes keep their positions.
@@ -177,12 +181,13 @@ test("graph opens focused, expands, and the accessible list shows the relationsh
 })
 
 test("expanding shows links between nodes that came from different neighbourhoods", async ({ browser }) => {
+  test.setTimeout(60_000)
   const { stamp, alice, workspaceId } = await setup(browser, "edges")
   const page = alice.page
   const [ada, ben, cy, dee] = [`Ada ${stamp}`, `Ben ${stamp}`, `Cy ${stamp}`, `Dee ${stamp}`]
   const adaId = await createPerson(page, workspaceId, ada)
   const benId = await createPerson(page, workspaceId, ben)
-  await createPerson(page, workspaceId, cy)
+  const cyId = await createPerson(page, workspaceId, cy)
   const deeId = await createPerson(page, workspaceId, dee)
   await connectFromEntityPage(page, workspaceId, adaId, ada, ben, `${ada} leads ${ben}`)
   await connectFromEntityPage(page, workspaceId, adaId, ada, dee, `${ada} leads ${dee}`)
@@ -192,33 +197,35 @@ test("expanding shows links between nodes that came from different neighbourhood
   // Focus Ada (Ben, Dee); expanding Ben brings Cy. Dee–Cy is in neither response but is real.
   await page.goto(`/w/${workspaceId}/graph?focus=${adaId}`)
   await expect(page.getByRole("application")).toBeVisible()
-  await page.keyboard.press("Alt+L")
-  const list = page.getByRole("list", { name: "Entities in view" })
-  await list.getByRole("button", { name: ben, exact: true }).first().click()
-  await page.getByRole("button", { name: "Expand" }).click()
-  await expect(list.getByRole("button", { name: `${ben} leads ${cy}`, exact: true })).toBeVisible()
-  await expect(list.getByRole("button", { name: `${dee} leads ${cy}`, exact: true })).toBeVisible()
+  await clickGraphNode(page, benId)
+  await page.getByRole("button", { name: "Close inspector" }).click()
+  await page.getByRole("button", { name: "Expand", exact: true }).click()
+  await expect.poll(() => page.evaluate((id) => window.__octopusCanvas?.snapshot().nodeIds.includes(id), cyId)).toBe(true)
+  await openGraphRelationship(page, `leads ${cy}`)
+  await expect(page.getByRole("complementary", { name: `${ben} leads ${cy}`, exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Close inspector" }).click()
+  await clickGraphNode(page, deeId)
+  await openGraphRelationship(page, `leads ${cy}`)
+  await expect(page.getByRole("complementary", { name: `${dee} leads ${cy}`, exact: true })).toBeVisible()
 
   await alice.context.close()
 })
 
-test("editor connects via keyboard C in the graph", async ({ browser }) => {
+test("editor creates a relationship from the entity page using the keyboard", async ({ browser }) => {
   const { stamp, alice, workspaceId } = await setup(browser, "kbd")
   const page = alice.page
   const [ada, dee] = [`Ada ${stamp}`, `Dee ${stamp}`]
   const adaId = await createPerson(page, workspaceId, ada)
   await createPerson(page, workspaceId, dee)
 
-  await page.goto(`/w/${workspaceId}/graph?focus=${adaId}`)
-  const canvas = page.getByRole("application")
-  await expect(canvas).toBeVisible()
-  await canvas.focus()
-  await page.keyboard.press("c")
+  await page.goto(`/w/${workspaceId}/entities/${adaId}`)
+  await page.getByRole("button", { name: "Connect", exact: true }).press("Enter")
   await pickTargetAndConnect(page, ada, dee, `${ada} leads ${dee}`)
 
-  await page.keyboard.press("Alt+L")
-  const list = page.getByRole("list", { name: "Entities in view" })
-  await expect(list.getByRole("button", { name: `${ada} leads ${dee}`, exact: true })).toBeVisible()
+  await page.goto(`/w/${workspaceId}/graph?focus=${adaId}`)
+  await expect(page.getByRole("application")).toBeVisible()
+  await openGraphRelationship(page, `leads ${dee}`)
+  await expect(page.getByRole("complementary", { name: `${ada} leads ${dee}`, exact: true })).toBeVisible()
 
   await alice.context.close()
 })
@@ -241,12 +248,12 @@ test("viewer sees the graph but no connect affordance", async ({ browser }) => {
   const canvas = page.getByRole("application")
   await expect(canvas).toBeVisible()
   const connect = page.getByRole("button", { name: "Connect…" })
-  await expect(connect).toHaveAttribute("aria-disabled", "true")
-  await expect(connect).toHaveAccessibleDescription("Viewers can't add relationships")
+  await expect(connect).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Drag to connect" })).toHaveCount(0)
 
-  await page.keyboard.press("Alt+L")
-  await expect(page.getByRole("list", { name: "Entities in view" }).getByRole("button", { name: `${ben} led by ${ada}`, exact: true })).toBeVisible()
+  await openGraphRelationship(page, `led by ${ada}`)
+  await expect(page.getByRole("complementary", { name: `${ada} leads ${ben}`, exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Close inspector" }).click()
 
   // Keyboard C does nothing for a viewer.
   await canvas.focus()

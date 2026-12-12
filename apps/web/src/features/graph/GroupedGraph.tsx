@@ -1,0 +1,237 @@
+import { useId, useLayoutEffect, useRef, useState } from "react"
+
+import { Badge } from "@/components/ui/badge"
+import type { GroupDefinition } from "@/features/groups/api"
+import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
+import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "@/features/opportunities/medpicc"
+import { iconUrl } from "@/graph/cytoscape/elements"
+import { parallelIndex } from "@/graph/reactflow/elements"
+import type { GraphElements, GraphOverlays } from "@/graph/types"
+import { cn } from "@/lib/utils"
+
+import type { NeighbourhoodNode } from "./api"
+import type { GraphView } from "./view"
+
+export type ColumnLayout = "group" | "type" | "medpicc"
+const laneWidth = 248
+const laneGap = 88
+const headerHeight = 48
+const inset = 12
+
+type Point = { x: number; y: number }
+type Lane = {
+  key: string
+  label: string
+  orientation: GroupDefinition["orientation"]
+  nodes: GraphElements["nodes"]
+}
+
+function influence(node: NeighbourhoodNode | undefined) {
+  return (node?.neighbour_count ?? 0) + (node?.cross_group_neighbour_count ?? 0)
+}
+
+export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, onNode, onNodeMenu, onEdge }: {
+  elements: GraphElements
+  view: GraphView
+  layout: ColumnLayout
+  groups?: GroupDefinition[]
+  medpicc?: Readonly<Record<string, MedpiccAssignment | undefined>>
+  selection: string[]
+  overlays?: GraphOverlays
+  expandedView: string
+  fit: boolean
+  onNode: (id: string, extend: boolean) => void
+  onNodeMenu: (id: string, client: Point) => void
+  onEdge: (id: string) => void
+}) {
+  const arrow = useId()
+  const cardHeight = medpicc ? 88 : 54
+  const rowHeight = cardHeight + 14
+  const frame = useRef<HTMLElement>(null)
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const viewport = frame.current
+    if (!viewport) return
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = viewport
+      if (width && height) setFrameSize((previous) =>
+        previous.width === width && previous.height === height ? previous : { width, height },
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [])
+  const byGroup = new Map<string, Lane>()
+  const definitions = new Map((groups ?? []).map((item) => [item.name.toLowerCase(), item]))
+  for (const node of elements.nodes) {
+    const record = view.nodes.get(node.id)
+    if (!record) continue
+    const firstGroup = record.groups?.[0]
+    const primaryTag = medpicc?.[node.id]?.tags[0]
+    const isOpportunity = record.type.key === OPPORTUNITY_KEY
+    const key = layout === "medpicc" ? isOpportunity ? "opportunities" : primaryTag ?? "" :
+      layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
+    const definition = layout === "group" ? definitions.get(key) : undefined
+    const lane = byGroup.get(key) ?? {
+      key,
+      label: layout === "medpicc" ? isOpportunity ? "Opportunities" : primaryTag ? MEDPICC[primaryTag] : "Untagged" :
+        layout === "type" ? record.type.label : definition?.name ?? firstGroup ?? "Ungrouped",
+      orientation: definition?.orientation ?? "vertical",
+      nodes: [],
+    }
+    lane.nodes.push(node)
+    byGroup.set(key, lane)
+  }
+  const lanes = [...byGroup.values()].sort((first, second) => {
+    if (first.key === "") return 1
+    if (second.key === "") return -1
+    if (layout === "medpicc") return MEDPICC_ORDER.indexOf(first.key as MedpiccTag) - MEDPICC_ORDER.indexOf(second.key as MedpiccTag)
+    return first.label.localeCompare(second.label)
+  })
+  for (const lane of lanes) {
+    lane.nodes.sort((a, b) => {
+      const byInfluence = layout === "group" ? influence(view.nodes.get(b.id)) - influence(view.nodes.get(a.id)) : 0
+      return byInfluence || a.label.localeCompare(b.label) || a.id.localeCompare(b.id)
+    })
+  }
+  const verticalLanes = lanes.filter((lane) => lane.orientation === "vertical")
+  const opportunityLane = layout === "medpicc" ? byGroup.get("opportunities") : undefined
+  const otherLanes = verticalLanes.filter((lane) => lane !== opportunityLane)
+  const sideWidth = Math.ceil(otherLanes.length / 2)
+  const columns = opportunityLane
+    ? [...otherLanes.slice(0, sideWidth), opportunityLane, ...otherLanes.slice(sideWidth)]
+    : verticalLanes
+  const columnCount = opportunityLane ? 2 * sideWidth + 1 : columns.length
+  const rows = lanes.filter((lane) => lane.orientation === "horizontal")
+  const horizontalStep = laneWidth + 34
+  const verticalHeight = columns.length ? headerHeight + Math.max(...columns.map((lane) => lane.nodes.length)) * rowHeight : 0
+  const rowWidth = (lane: Lane) => laneWidth + (lane.nodes.length - 1) * horizontalStep
+  const width = inset * 2 + Math.max(
+    laneWidth, columnCount * (laneWidth + laneGap) - laneGap, ...rows.map(rowWidth),
+  )
+  const rowSpace = headerHeight + rowHeight + 31
+  const height = inset * 2 + verticalHeight + rows.length * rowSpace
+  const scale = fit && frameSize.width && frameSize.height
+    ? Math.min(1, frameSize.width / width, frameSize.height / height)
+    : 1
+  useLayoutEffect(() => {
+    const viewport = frame.current
+    if (!viewport) return
+    // Auto margins center content that fits. Center the scroll position on axes that overflow.
+    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2
+    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2
+  }, [width, height, layout, expandedView, fit, scale])
+
+  const points = new Map<string, Point>()
+  const panels = columns.map((lane, index) => {
+    const left = inset + index * (laneWidth + laneGap)
+    lane.nodes.forEach((node, row) => points.set(node.id, {
+      x: left + inset, y: headerHeight + row * rowHeight + cardHeight / 2,
+    }))
+    return { lane, left, top: inset, width: laneWidth, height: verticalHeight - inset }
+  })
+  rows.forEach((lane, index) => {
+    const top = inset + verticalHeight + index * rowSpace
+    lane.nodes.forEach((node, column) => points.set(node.id, {
+      x: inset * 2 + column * horizontalStep, y: top + 36 + cardHeight / 2,
+    }))
+    panels.push({ lane, left: inset, top, width: rowWidth(lane), height: 36 + rowHeight })
+  })
+  const highlighted = new Set(overlays?.paths?.flat())
+  const parallel = parallelIndex(elements.edges)
+
+  return (
+    <section ref={frame} aria-label={layout === "medpicc" ? "Graph grouped by MEDPICC" :
+      layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
+      tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
+      <div className="relative m-auto shrink-0" style={{ width, height, zoom: scale }}>
+        {panels.map((panel) => (
+          <div key={panel.lane.key} className="absolute rounded-xl border bg-muted/60 px-3 pt-2"
+            style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}>
+            <span className="block truncate text-xs font-semibold tracking-wide uppercase"
+              title={panel.lane.label}>{panel.lane.label}</span>
+          </div>
+        ))}
+        <svg width={width} height={height} className="pointer-events-none absolute inset-0 overflow-visible text-muted-foreground" aria-hidden>
+          <defs>
+            <marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
+            </marker>
+          </defs>
+          {elements.edges.map((edge) => {
+            const from = points.get(edge.source)
+            const to = points.get(edge.target)
+            if (!from || !to) return null
+            const right = from.x <= to.x
+            const x1 = right ? from.x + laneWidth - 2 * inset : from.x
+            const x2 = from.x === to.x ? x1 : right ? to.x : to.x + laneWidth - 2 * inset
+            const bend = right ? 54 : -54
+            const loop = edge.source === edge.target
+            const slot = parallel.get(edge.id)
+            const offset = slot ? 12 * (slot.index - (slot.count - 1) / 2) : 0
+            const y1 = from.y + offset
+            const y2 = to.y + offset
+            const sameRow = from.y === to.y && Math.abs(from.x - to.x) > horizontalStep
+            const curve = sameRow
+              ? `M ${x1} ${y1} C ${x1 + bend} ${y1 + 66}, ${x2 - bend} ${y2 + 66}, ${x2} ${y2}`
+              : loop
+              ? `M ${x1} ${y1 - 10} C ${x1 + 56} ${y1 - 42}, ${x1 + 56} ${y2 + 42}, ${x2} ${y2 + 10}`
+              : `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 + (from.x === to.x ? bend : -bend)} ${y2}, ${x2} ${y2}`
+            const active = highlighted.has(edge.id) || selection.includes(edge.id)
+            return (
+              <path key={edge.id} d={curve} fill="none" stroke={active ? "currentColor" : edge.color ?? "currentColor"} strokeWidth={active ? 3 : 1.5}
+                markerEnd={edge.symmetric ? undefined : `url(#${arrow})`}
+                className={cn("cursor-pointer", active ? "text-primary" : overlays?.dimOthers ? "opacity-25" : "opacity-85")}
+                style={{ pointerEvents: "stroke" }} onClick={() => onEdge(edge.id)}>
+                <title>{view.nodes.get(edge.source)?.display_name} {edge.label} {view.nodes.get(edge.target)?.display_name}</title>
+              </path>
+            )
+          })}
+        </svg>
+        {lanes.flatMap((lane) => lane.nodes.map((node) => {
+          const point = points.get(node.id)!
+          const record = view.nodes.get(node.id)
+          const selected = selection.includes(node.id)
+          const tags = (medpicc?.[node.id]?.tags ?? []).map((tag) => MEDPICC[tag])
+          const score = layout === "group" ? influence(record) : undefined
+          const explanation = score === undefined ? undefined :
+            `Influence score ${score}: ${record?.neighbour_count ?? 0} neighbours + ${record?.cross_group_neighbour_count ?? 0} from other groups`
+          return (
+            <button key={node.id} type="button" aria-pressed={selected} aria-description={explanation}
+              title={[record?.display_name, lane.label, ...tags, explanation].filter(Boolean).join(" · ")}
+              className={cn("absolute flex items-center gap-2 rounded-lg border bg-card px-2 text-left shadow-xs hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
+                selected && "border-primary ring-1 ring-primary", overlays?.dimOthers && !highlighted.has(node.id) && !selected && "opacity-50")}
+              style={{ left: point.x, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
+              onClick={(event) => onNode(node.id, event.shiftKey || event.metaKey || event.ctrlKey)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                onNodeMenu(node.id, { x: event.clientX, y: event.clientY })
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return
+                event.preventDefault()
+                const rect = event.currentTarget.getBoundingClientRect()
+                onNodeMenu(node.id, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+              }}>
+              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={{ backgroundColor: node.color ?? "var(--ink)" }}>
+                {node.iconKey ? <img src={iconUrl(node.iconKey, node.color)} alt="" className="size-5" /> : null}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{record?.display_name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{node.secondaryLabel ?? record?.type.label}</span>
+                {tags.length ? <span className="mt-1 flex max-h-9 flex-wrap gap-1 overflow-hidden">
+                  {tags.map((tag) => <Badge key={tag} variant="secondary" className="h-4 max-w-full px-1.5 text-[10px]">{tag}</Badge>)}
+                </span> : null}
+              </span>
+              {score !== undefined ? <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs tabular-nums text-muted-foreground" aria-hidden="true">
+                {score}
+              </span> : null}
+            </button>
+          )
+        }))}
+      </div>
+    </section>
+  )
+}

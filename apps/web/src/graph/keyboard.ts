@@ -8,6 +8,7 @@ export type KeyCommand =
   | "focus"
   | "connect"
   | "open"
+  | "openRelationship"
   | "nextEdge"
   | "prevEdge"
   | "toggleSelect"
@@ -36,7 +37,7 @@ export function canvasKeyAction(event: Pick<KeyboardEvent, "key" | "shiftKey" | 
     case "_":
       return { kind: "zoom", factor: 1 / 1.2 }
     case "Enter":
-      return { kind: "command", command: "open" }
+      return { kind: "command", command: event.shiftKey ? "openRelationship" : "open" }
     case " ":
       return { kind: "command", command: "toggleSelect" }
     case "]":

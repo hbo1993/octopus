@@ -1,0 +1,403 @@
+"""Authorize and retrieve graph findings, then ground the provider's selection."""
+
+import re
+from asyncio import timeout
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from octopus.modules.ai.fake import FakeProvider
+from octopus.modules.ai.provider import EntityRead, LLMProvider, NoRead, PathRead
+from octopus.modules.ai.schemas import (
+    Advice,
+    AdviceAction,
+    AdviceAlternative,
+    AdviceUnknown,
+    AnswerScope,
+    AskIn,
+    AskOut,
+    Citation,
+    ConnectionView,
+    Finding,
+)
+from octopus.modules.commands.bus import WorkspaceContext
+from octopus.modules.graph import queries
+from octopus.modules.graph.schemas import (
+    ClaimOut,
+    Distribution,
+    NodeOut,
+    NodeSummary,
+    RelationshipOut,
+)
+from octopus.modules.graph.validity import as_of_certainty, to_columns
+from octopus.modules.workspaces.queries import get_workspace
+from octopus.platform.db import workspace_session
+from octopus.platform.errors import DomainError, ForbiddenAction, NotFound
+from octopus.platform.text import has_invalid_characters
+
+MAX_FINDINGS = 6
+TURN_TIMEOUT_SECONDS = 18
+UNKNOWN_ENTITY = (
+    "I couldn't identify a single active entity by that name or alias in this workspace."
+)
+UNSUPPORTED = (
+    "I couldn't answer that from this workspace. Try asking who leads an entity, "
+    "what is known about an entity, or how two entities are connected."
+)
+_ADVICE = re.compile(
+    r"(?:what should we do next (?:for|on)|recommend next steps for) (.+?)\??",
+    re.IGNORECASE,
+)
+_LOCAL = FakeProvider()
+type ActiveProvider = Literal["fake", "anthropic"]
+
+
+class AiUnavailable(DomainError):
+    type_ = "ai_unavailable"
+    status = 503
+    title = "Octopus AI is unavailable"
+
+
+type ResolvedNode = NodeOut | NodeSummary
+
+
+@dataclass
+class Retrieved:
+    findings: list[Finding] = field(default_factory=lambda: list[Finding]())
+    distribution: Distribution = "standard"
+    truncated: bool = False
+    summary: str = UNSUPPORTED
+    connection: ConnectionView | None = None
+
+    def observe(self, claim: ClaimOut) -> None:
+        if claim.effective_distribution == "internal_only":
+            self.distribution = "internal_only"
+
+
+def _node_citation(node: ResolvedNode) -> Citation:
+    return Citation(
+        id=node.id,
+        kind="node",
+        label=node.display_name,
+        focus_node_id=node.id,
+        claim_type=node.claim.claim_type,
+        verification=node.claim.verification,
+    )
+
+
+def _relationship_citation(id: UUID, focus: UUID, sentence: str, claim: ClaimOut) -> Citation:
+    return Citation(
+        id=id,
+        kind="relationship",
+        label=sentence,
+        focus_node_id=focus,
+        claim_type=claim.claim_type,
+        verification=claim.verification,
+    )
+
+
+async def _resolve(
+    ctx: WorkspaceContext,
+    evidence: Retrieved,
+    name: str | None,
+    focus: ResolvedNode | None,
+) -> ResolvedNode | None:
+    if name is None:
+        return focus
+    if not name.strip() or len(name) > 200 or has_invalid_characters(name):
+        return None
+    page = await queries.list_nodes(
+        ctx,
+        type_key=None,
+        q=name,
+        include_archived=False,
+        limit=2,
+        cursor=None,
+        match_exact=True,
+        stable_snapshot=True,
+    )
+    for node in page.items:
+        evidence.observe(node.claim)
+    return page.items[0] if len(page.items) == 1 and page.items[0].lifecycle == "active" else None
+
+
+async def _entity_read(
+    ctx: WorkspaceContext,
+    plan: EntityRead,
+    evidence: Retrieved,
+    focus: ResolvedNode | None,
+    today: date,
+) -> None:
+    if plan.relationship_label is not None and (
+        len(plan.relationship_label) > 200 or has_invalid_characters(plan.relationship_label)
+    ):
+        return
+    entity = await _resolve(ctx, evidence, plan.name, focus)
+    if entity is None:
+        evidence.summary = UNKNOWN_ENTITY
+        return
+    if plan.relationship_label is None:
+        evidence.findings.append(
+            Finding(
+                statement=f"The graph records {entity.display_name} as {entity.type.label}.",
+                citations=[_node_citation(entity)],
+            )
+        )
+    ws = ctx.workspace_id
+    if ws is None:
+        raise NotFound()
+    available = MAX_FINDINGS - len(evidence.findings)
+    async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
+        await session.execute(text(queries.TIMEOUT_SQL))
+        relationships = await queries.incident_relationships(
+            session,
+            ws,
+            entity.id,
+            include_archived=False,
+            as_of=today,
+            current_limit=available + 1,
+            label_from_other=plan.relationship_label,
+        )
+    for rel in relationships:
+        evidence.observe(rel.claim)
+    for rel in relationships[:available]:
+        sentence = f"{entity.display_name} {rel.label} {rel.other.display_name}"
+        if rel.context:
+            sentence += f" (context: {rel.context.display_name})"
+        if rel.as_of_certainty == "possible":
+            sentence += " (validity dates uncertain)"
+        evidence.findings.append(
+            Finding(
+                statement=sentence,
+                citations=[_relationship_citation(rel.id, entity.id, sentence, rel.claim)],
+            )
+        )
+    evidence.truncated = len(relationships) > available
+    evidence.summary = (
+        "The workspace graph records these claims."
+        if evidence.findings
+        else "The workspace graph has no matching relationship in this view. The answer is unknown."
+    )
+
+
+async def _path_read(
+    ctx: WorkspaceContext,
+    plan: PathRead,
+    evidence: Retrieved,
+    today: date,
+) -> None:
+    first = await _resolve(ctx, evidence, plan.from_name, None)
+    second = await _resolve(ctx, evidence, plan.to_name, None)
+    if first is None or second is None or first.id == second.id:
+        evidence.summary = (
+            "I couldn't identify two distinct active entities. Try their full names or aliases."
+        )
+        return
+    result = await queries.find_paths(ctx, first.id, second.id, limit=1, as_of=today)
+    evidence.truncated = result.truncated
+    if not result.paths:
+        evidence.summary = (
+            "I couldn't find a connection within four relationships. The connection is unknown."
+        )
+        return
+    path = result.paths[0]
+    ws = ctx.workspace_id
+    if ws is None:
+        raise NotFound()
+    async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
+        await session.execute(text(queries.TIMEOUT_SQL))
+        relationships = [
+            await queries.fetch_relationship(session, ws, key) for key in path.relationship_ids
+        ]
+    for rel in relationships:
+        evidence.observe(rel.claim)
+    certainty = [as_of_certainty(to_columns(rel.validity), today) for rel in relationships]
+    if any(rel.lifecycle != "active" for rel in relationships) or None in certainty:
+        evidence.summary = "The graph changed during the search. Try the question again."
+        return
+    for index, rel in enumerate(relationships):
+        current_id = path.node_ids[index]
+        sentence = _path_step(rel, current_id)
+        if certainty[index] == "possible":
+            sentence += " (validity dates uncertain)"
+        evidence.findings.append(
+            Finding(
+                statement=sentence,
+                citations=[_relationship_citation(rel.id, current_id, sentence, rel.claim)],
+            )
+        )
+    evidence.connection = ConnectionView(from_id=first.id, to_id=second.id, as_of=today)
+    evidence.summary = (
+        "The workspace graph records a possible connection. Some validity dates are uncertain."
+        if "possible" in certainty
+        else "The workspace graph records this connection."
+    )
+
+
+def _path_step(rel: RelationshipOut, start: UUID) -> str:
+    if rel.source.id == start:
+        return f"{rel.source.display_name} {rel.label_from_source} {rel.target.display_name}"
+    return f"{rel.target.display_name} {rel.label_from_target} {rel.source.display_name}"
+
+
+def _recommend(findings: list[Finding]) -> Advice:
+    support = next(
+        (finding for finding in findings if finding.citations[0].kind == "relationship"),
+        findings[0],
+    )
+    return Advice(
+        actions=[
+            AdviceAction(
+                action="Confirm who owns the next decision and record that owner in the graph.",
+                rationale=f"Use this recorded claim as a starting point. {support.statement}",
+                preconditions=[
+                    "Confirm the current validity and verification of the cited claim.",
+                    "Ask the team to identify the decision or deliverable that needs an owner.",
+                ],
+                citations=support.citations,
+            )
+        ],
+        assumptions=["The team wants a practical next step based on the current graph."],
+        unknowns=[
+            AdviceUnknown(
+                question="Who has authority to make the next decision?",
+                resolution="Ask the engagement team and capture the documented decision right.",
+            )
+        ],
+        alternatives=[
+            AdviceAlternative(
+                option="Collect a current decision log before assigning any follow-up.",
+                tradeoff="This improves the evidence and takes more time.",
+            )
+        ],
+        would_change_if=[
+            "The cited responsibility changed or the team identifies a documented decision owner."
+        ],
+    )
+
+
+async def answer_question(
+    ctx: WorkspaceContext,
+    request: AskIn,
+    provider: LLMProvider,
+    mode: ActiveProvider = "fake",
+) -> AskOut:
+    try:
+        async with timeout(TURN_TIMEOUT_SECONDS):
+            return await _answer(ctx, request, provider, mode)
+    except TimeoutError:
+        raise AiUnavailable("Octopus AI could not finish this question in time.") from None
+    except queries.TraversalTimeout:
+        raise AiUnavailable("Octopus AI could not finish searching the graph in time.") from None
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "57014":
+            raise AiUnavailable(
+                "Octopus AI could not finish searching the graph in time."
+            ) from None
+        raise
+
+
+async def _answer(
+    ctx: WorkspaceContext,
+    request: AskIn,
+    provider: LLMProvider,
+    mode: ActiveProvider,
+) -> AskOut:
+    workspace = await get_workspace(ctx)
+    if workspace.data_flag != "synthetic":
+        raise ForbiddenAction("This Q&A preview is available in synthetic workspaces.")
+
+    evidence = Retrieved(distribution="internal_only" if request.internal_only else "standard")
+    focus = None
+    if request.focus_node_id is not None:
+        focus = await queries.get_node(ctx, request.focus_node_id, stable_snapshot=True)
+        if focus.lifecycle != "active":
+            raise NotFound()
+        evidence.observe(focus.claim)
+    scope = AnswerScope(
+        workspace_id=workspace.id,
+        workspace_name=workspace.name,
+        focus_node_id=focus.id if focus else None,
+        focus_name=focus.display_name if focus else None,
+    )
+
+    if evidence.distribution == "internal_only" and mode == "anthropic":
+        provider, mode = _LOCAL, "fake"
+
+    advice_prompt = _ADVICE.fullmatch(" ".join(request.question.split()))
+    if advice_prompt:
+        target = advice_prompt[1].strip()
+        plan = EntityRead(
+            None
+            if target.casefold() in {"this entity", "this project", "the selection"}
+            else target
+        )
+    elif mode == "anthropic":
+        # Resolve the intent locally so unresolved questions and their text stay in Octopus.
+        plan = await _LOCAL.plan(request.question, has_focus=focus is not None)
+    else:
+        plan = await provider.plan(request.question, has_focus=focus is not None)
+    today = datetime.now(UTC).date()
+    if isinstance(plan, EntityRead):
+        await _entity_read(ctx, plan, evidence, focus, today)
+    elif isinstance(plan, PathRead):
+        await _path_read(ctx, plan, evidence, today)
+
+    findings: list[Finding] = []
+    summary = evidence.summary
+    if mode == "anthropic" and (evidence.distribution == "internal_only" or not evidence.findings):
+        provider, mode = _LOCAL, "fake"
+    if evidence.findings:
+        question = request.question
+        if mode == "anthropic":
+            await _require_synthetic(ctx)
+            question = (
+                "Select the steps of the connection in their original order."
+                if isinstance(plan, PathRead)
+                else "Select the recorded claims that help answer the selected graph question."
+            )
+        indexes = await provider.select_findings(
+            question, tuple(finding.model_copy(deep=True) for finding in evidence.findings)
+        )
+        if (
+            len(indexes) <= len(evidence.findings)
+            and all(type(index) is int and 0 <= index < len(evidence.findings) for index in indexes)
+            and len(set(indexes)) == len(indexes)
+        ):
+            findings = [evidence.findings[index] for index in indexes]
+        if evidence.connection and list(indexes) != list(range(len(evidence.findings))):
+            findings = []
+        if not findings:
+            summary = "I couldn't support an answer with cited graph data."
+    decline = isinstance(plan, NoRead) and plan.decline
+    if decline:
+        summary = (
+            "I can show documented roles and relationships. "
+            "Personal assessments are outside this Q&A preview."
+        )
+
+    # Keep a synthetic-only, current member check at the point of response release.
+    await _require_synthetic(ctx)
+    advice = _recommend(findings) if advice_prompt and findings else None
+    if advice:
+        summary = "Here is a suggested next step based on the recorded claims."
+    return AskOut(
+        scope=scope,
+        kind="advice" if advice else "answer" if findings else "decline" if decline else "unknown",
+        summary=summary,
+        findings=findings,
+        distribution=evidence.distribution,
+        truncated=evidence.truncated,
+        connection=evidence.connection if findings else None,
+        advice=advice,
+        provider=mode,
+    )
+
+
+async def _require_synthetic(ctx: WorkspaceContext) -> None:
+    if (await get_workspace(ctx)).data_flag != "synthetic":
+        raise ForbiddenAction("This Q&A preview is available in synthetic workspaces.")

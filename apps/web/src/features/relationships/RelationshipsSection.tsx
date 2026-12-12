@@ -213,7 +213,7 @@ export function RelationshipsSection({
                     </Link>
                     <span className="text-xs text-muted-foreground">{r.other.type.label}</span>
                     {r.lifecycle === "archived" ? <Badge variant="outline">Archived</Badge> : null}
-                    <ClaimMarks claim={r.claim} density="compact" />
+                    <ClaimMarks claim={r.claim} />
                     <ValidityText validity={r.validity} ended={r.ended} />
                     {r.context ? (
                       <span className="text-xs text-muted-foreground">
@@ -325,12 +325,8 @@ export function RelationshipsSection({
                       <div className="basis-full">
                         <ClaimDetail
                           id={`${claimRegionId}-${r.id}`}
-                          workspaceId={workspaceId}
-                          claimRef={{ kind: "relationship", id: r.id }}
                           claim={r.claim}
-                          ownerVersion={r.version}
                           label={`${r.label} ${r.other.display_name}`}
-                          canEdit={editable}
                         >
                           <ClaimEvidence
                             workspaceId={workspaceId}
@@ -340,7 +336,7 @@ export function RelationshipsSection({
                             label={`${r.label} ${r.other.display_name}`}
                             canAttach={editable}
                           />
-                          <ClaimHistorySection workspaceId={workspaceId} owner={{ kind: "relationship", id: r.id }} currentClaims={{ [r.id]: r.claim }} />
+                          <ClaimHistorySection workspaceId={workspaceId} owner={{ kind: "relationship", id: r.id }} />
                         </ClaimDetail>
                       </div>
                     ) : null}

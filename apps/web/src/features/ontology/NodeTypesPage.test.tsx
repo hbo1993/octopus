@@ -59,7 +59,7 @@ function seeded(role: Workspace["role"], types: NodeType[] = [nodeType]) {
 }
 
 describe("NodeTypesPage", () => {
-  it("admin can create a node type and sees derived key preview", async () => {
+  it("admin can create a node type without entering a key", async () => {
     const user = userEvent.setup()
     setCsrfToken("csrf-synthetic-token")
     const fetchMock = vi.fn(async (request: Request) => {
@@ -72,7 +72,7 @@ describe("NodeTypesPage", () => {
     await user.click(await screen.findByRole("button", { name: /new node type/i }))
     const dialog = await screen.findByRole("dialog")
     await user.type(within(dialog).getByLabelText(/^label/i), "Customer  Account!")
-    expect(within(dialog).getByLabelText(/^key/i)).toHaveValue("customer_account")
+    expect(within(dialog).queryByLabelText(/^key/i)).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole("button", { name: /create node type/i }))
 
     await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
@@ -210,17 +210,14 @@ describe("NodeTypesPage", () => {
       expect(screen.queryByRole("heading", { name: "New node type" })).not.toBeInTheDocument()
     })
 
-    it("shows the personal-data reminder only while the toggle is on", async () => {
+    it("omits the personal-data checkbox", async () => {
       const user = userEvent.setup()
       vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
       await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
       const dialog = await screen.findByRole("dialog")
-      const reminder = /Only enter information appropriate for every workspace member\./
-      expect(within(dialog).queryByText(reminder)).not.toBeInTheDocument()
-      await user.click(within(dialog).getByRole("checkbox", { name: /contains personal data/i }))
-      expect(within(dialog).getByText(reminder)).toBeInTheDocument()
+      expect(within(dialog).queryByRole("checkbox", { name: /contains personal data/i })).not.toBeInTheDocument()
     })
   })
   describe("M1.2 ontology core", () => {
@@ -348,7 +345,7 @@ describe("NodeTypesPage", () => {
       expect(container.querySelector('svg[data-icon="building-2"]')).toHaveAttribute("aria-hidden", "true")
     })
 
-    it("confirms internal only downgrade", async () => {
+    it("edits a classified type without sending a distribution change", async () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const internal = { ...nodeType, distribution_default: "internal_only" as const }
@@ -360,47 +357,11 @@ describe("NodeTypesPage", () => {
 
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
       const dialog = await screen.findByRole("dialog")
-      expect(within(dialog).getByRole("radio", { name: "Internal Only" })).toBeChecked()
-      await user.click(within(dialog).getByRole("radio", { name: "Standard" }))
-      expect(
-        within(dialog).getByText("New records will no longer default to Internal Only. Existing records keep their classification."),
-      ).toBeInTheDocument()
-      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-      expect(await within(dialog).findByText(/tick the confirmation/i)).toBeInTheDocument()
-      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
-
-      await user.click(within(dialog).getByRole("checkbox", { name: /confirm/i }))
-      // The reason is required too (SEC04): nothing is sent until it is given.
-      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-      const reason = within(dialog).getByRole("textbox", { name: /^reason/i })
-      expect(await within(dialog).findByText("A reason is required.")).toBeInTheDocument()
-      expect(reason).toHaveFocus()
-      expect(reason).toHaveAccessibleDescription(/All administrators are notified.*A reason is required\./)
-      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
-      await user.type(reason, "  Synthetic reason: no client-sensitive notes  ")
-      expect(within(dialog).queryByText("A reason is required.")).not.toBeInTheDocument()
+      expect(within(dialog).queryByRole("group", { name: /distribution/i })).not.toBeInTheDocument()
+      await user.type(within(dialog).getByLabelText(/^label/i), " updated")
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
       await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
-      expect((await patchBodies(fetchMock))[0]).toMatchObject({
-        distribution_default: "standard",
-        confirm: true,
-        reason: "Synthetic reason: no client-sensitive notes",
-      })
-    })
-
-    it("upgrading to internal only needs no confirmation", async () => {
-      const user = userEvent.setup()
-      setCsrfToken("csrf-synthetic-token")
-      const fetchMock = mutatingFetch()
-      vi.stubGlobal("fetch", fetchMock)
-      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
-      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
-      const dialog = await screen.findByRole("dialog")
-      await user.click(within(dialog).getByRole("radio", { name: "Internal Only" }))
-      expect(within(dialog).queryByRole("checkbox", { name: /confirm/i })).not.toBeInTheDocument()
-      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
-      expect((await patchBodies(fetchMock))[0]).toMatchObject({ distribution_default: "internal_only", confirm: false })
+      expect((await patchBodies(fetchMock))[0]).not.toHaveProperty("distribution_default")
     })
 
     it("edits money currencies allowlist", async () => {
@@ -645,7 +606,7 @@ describe("NodeTypesPage", () => {
       expect(input).not.toHaveAttribute("aria-invalid")
     })
 
-    it("confirms an internal only downgrade on a property definition", async () => {
+    it("edits a property without sending classification fields", async () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const internalProp: PropertyDef = { ...nodeType.properties[0], distribution_default: "internal_only" }
@@ -658,25 +619,13 @@ describe("NodeTypesPage", () => {
       await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
       await user.click(await screen.findByRole("button", { name: /edit property sector/i }))
       const dialog = await screen.findByRole("dialog")
-      expect(within(dialog).getByRole("radio", { name: "Internal Only" })).toBeChecked()
-      await user.click(within(dialog).getByRole("radio", { name: "Standard" }))
-      expect(
-        within(dialog).getByText("New records will no longer default to Internal Only. Existing records keep their classification."),
-      ).toBeInTheDocument()
-      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-      expect(await within(dialog).findByText(/tick the confirmation/i)).toBeInTheDocument()
-      expect(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i })).toHaveFocus()
-      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
-
-      await user.click(within(dialog).getByRole("checkbox", { name: /confirm the change to standard/i }))
-      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-      expect(await within(dialog).findByText("A reason is required.")).toBeInTheDocument()
-      expect(within(dialog).getByRole("textbox", { name: /^reason/i })).toHaveFocus()
-      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
-      await user.type(within(dialog).getByRole("textbox", { name: /^reason/i }), "Synthetic reason: no client-sensitive notes")
+      expect(within(dialog).queryByRole("group", { name: /distribution/i })).not.toBeInTheDocument()
+      const label = within(dialog).getByLabelText(/^label/i)
+      await user.clear(label)
+      await user.type(label, "Updated sector")
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
       await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
-      expect((await patchBodies(fetchMock))[0]).toEqual({ distribution_default: "standard", confirm: true, reason: "Synthetic reason: no client-sensitive notes" })
+      expect((await patchBodies(fetchMock))[0]).toEqual({ label: "Updated sector", confirm: false })
     })
   })
 

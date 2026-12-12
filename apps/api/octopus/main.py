@@ -9,11 +9,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.sessions import SessionMiddleware
 
+from octopus.modules.ai.api import router as ai_router
+from octopus.modules.ai.budget import PilotBudget
+from octopus.modules.ai.fake import FakeProvider
+from octopus.modules.changesets.api import router as change_sets_router
 from octopus.modules.graph.api import router as graph_router
 from octopus.modules.identity.api import auth_router, me_router
 from octopus.modules.identity.oidc import OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE, OidcClient
 from octopus.modules.ontology.api import router as ontology_router
 from octopus.modules.workspaces.api import router as workspaces_router
+from octopus.modules.workspaces.demo import router as demo_router
 from octopus.platform import db
 from octopus.platform.access_log import install_access_log_filter
 from octopus.platform.body_limit import BodySizeLimitMiddleware
@@ -34,6 +39,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Octopus API", version="0.1.0", lifespan=_lifespan)
     app.state.oidc = OidcClient(settings)
+    app.state.llm_provider = None
+    app.state.llm_mode = "disabled"
+    if settings.environment != "prod" and settings.llm == "fake":
+        app.state.llm_provider = FakeProvider()
+        app.state.llm_mode = "fake"
+    elif (
+        settings.environment != "test"
+        and settings.llm == "anthropic"
+        and settings.anthropic_api_key
+        and settings.anthropic_model
+    ):
+        from octopus.modules.ai.anthropic import AnthropicProvider
+
+        app.state.llm_provider = PilotBudget(
+            AnthropicProvider(settings.anthropic_api_key, settings.anthropic_model)
+        )
+        app.state.llm_mode = "anthropic"
     install_error_handlers(app)
     install_access_log_filter()
 
@@ -67,6 +89,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(me_router)
     app.include_router(workspaces_router)
+    app.include_router(demo_router)
     app.include_router(ontology_router)
     app.include_router(graph_router)
+    app.include_router(change_sets_router)
+    app.include_router(ai_router)
     return app

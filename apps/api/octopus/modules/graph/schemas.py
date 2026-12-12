@@ -6,7 +6,14 @@ from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from octopus.modules.graph.validity import Certainty, DateBound, Validity
 from octopus.modules.ontology.compiler import (
@@ -28,6 +35,22 @@ Alias = Annotated[
 ]
 MAX_ALIASES = 20
 Aliases = Annotated[list[Alias], Field(max_length=MAX_ALIASES)]
+
+
+def _unique_group_labels(labels: list[str]) -> list[str]:
+    unique: dict[str, str] = {}
+    for label in labels:
+        unique.setdefault(label.casefold(), label)
+    return list(unique.values())
+
+
+GroupLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), NoControl
+]
+GroupLabels = Annotated[
+    list[GroupLabel], Field(max_length=20), AfterValidator(_unique_group_labels)
+]
+
 ALIASES_DOC = (
     "Other names this entity is known by (at most 20). Two aliases with the same name key "
     "(case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`."
@@ -182,6 +205,7 @@ CLAIM_IN_DOC = "Claim dimensions; omitted = `fact` / `unverified`."
 
 
 class CreateNodeIn(_In):
+    groups: GroupLabels = Field(default_factory=list)
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
     participants: Participants = Field(default_factory=lambda: list[ParticipantIn]())
@@ -206,6 +230,7 @@ class CreateNodeIn(_In):
 class UpdateNodeIn(_In):
     """Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep."""
 
+    groups: GroupLabels | None = None
     display_name: DisplayName | None = None
     properties: PropertyPatches = Field(
         default_factory=lambda: dict[str, PropertyInput | None](), description=PROPERTIES_DOC
@@ -459,6 +484,7 @@ class _NodeFields(BaseModel):
     """Fields shared by list summaries and full nodes (``properties`` differs between them)."""
 
     id: UUID
+    groups: list[str] = Field(default_factory=list)
     type: TypeRef
     display_name: str
     is_draft: bool
@@ -722,13 +748,27 @@ class CollapseRef(BaseModel):
     edge_ids: list[UUID]
 
 
+class GraphSecondaryValue(BaseModel):
+    property_id: UUID
+    value: Any
+
+
 class NeighbourhoodNode(BaseModel):
     id: UUID
+    groups: list[str] = Field(default_factory=list)
     display_name: str
+    secondary_display: GraphSecondaryValue | None = None
     type: StyledTypeRef
     is_draft: bool
     depth: int
     expandable: bool
+    neighbour_count: int = Field(
+        default=0, description="Distinct neighbours across the workspace's active graph."
+    )
+    cross_group_neighbour_count: int = Field(
+        default=0,
+        description="Neighbours with group membership and no group shared with this node.",
+    )
     collapse: CollapseRef | None = Field(
         default=None,
         description=(
@@ -747,6 +787,9 @@ class NeighbourhoodEdge(BaseModel):
     label: str
     inverse_label: str
     is_symmetric: bool
+    stakeholder_role: Literal["champion", "economic_buyer"] | None = Field(
+        default=None, exclude_if=_is_none
+    )
 
 
 class GraphEdges(BaseModel):
@@ -756,12 +799,30 @@ class GraphEdges(BaseModel):
     edges: list[NeighbourhoodEdge]
 
 
+type MedpiccTag = Literal[
+    "metrics",
+    "economic_buyer",
+    "decision_criteria",
+    "decision_process",
+    "paper_process",
+    "identify_pain",
+    "champion",
+    "competition",
+]
+
+
+class MedpiccAssignment(BaseModel):
+    tags: list[MedpiccTag]
+    version: int
+
+
 class Neighbourhood(BaseModel):
     focus_id: UUID
     nodes: list[NeighbourhoodNode]
     edges: list[NeighbourhoodEdge]
     truncated: bool
     total_nodes: int
+    medpicc: dict[UUID, MedpiccAssignment] = Field(default_factory=dict)
 
 
 class GraphPath(BaseModel):

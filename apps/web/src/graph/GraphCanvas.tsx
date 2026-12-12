@@ -90,6 +90,16 @@ export function GraphCanvas({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      const id = props.elements.nodes.find((node) => node.id === props.activeId)?.id
+      const position = id && impl.current?.screenPositionOf(id)
+      if (id && position && props.on.nodeMenu) {
+        event.preventDefault()
+        const rect = event.currentTarget.getBoundingClientRect()
+        props.on.nodeMenu(id, { x: rect.left + position.x, y: rect.top + position.y })
+      }
+      return
+    }
     const action = canvasKeyAction(event)
     if (!action) return
     event.preventDefault()
@@ -133,6 +143,7 @@ export function GraphCanvas({
       tabIndex={0}
       onKeyDown={onKeyDown}
       onFocus={onFocus}
+      onContextMenu={props.on.nodeMenu ? (event) => event.preventDefault() : undefined}
       className={cn(
         "relative min-h-0 flex-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
         className,

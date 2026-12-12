@@ -1,3 +1,4 @@
+import { GroupsPage } from "@/features/groups/GroupsPage"
 import type { QueryClient } from "@tanstack/react-query"
 import {
   createRootRouteWithContext,
@@ -9,17 +10,19 @@ import {
 } from "@tanstack/react-router"
 
 import { isApiError } from "@/api/problem"
-import { AppShell, PlainShell } from "@/components/shell/AppShell"
+import { PlainShell } from "@/components/shell/AppShell"
+import { WorkspaceContent } from "@/components/shell/WorkspaceContent"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { AuditPage } from "@/features/admin/AuditPage"
 import { MembersPage } from "@/features/admin/MembersPage"
+import { ChangeSetsPage } from "@/features/changesets/ChangeSetsPage"
 import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
+import { OpportunitiesPage, OpportunityPage } from "@/features/opportunities/OpportunitiesPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
-import { WorkspaceHome } from "@/features/home/WorkspaceHome"
 import { parseGraphSearch } from "@/features/graph/viewState"
-import { lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
+import { isUuid, lastWorkspace, workspacesQueryOptions } from "@/features/workspaces/api"
 import { WorkspacesPage } from "@/features/workspaces/WorkspacesPage"
 
 interface RouterContext {
@@ -52,7 +55,7 @@ const indexRoute = createRoute({
     const workspaces = await context.queryClient.ensureQueryData(workspacesQueryOptions)
     const last = lastWorkspace.get()
     if (last && workspaces.some((w) => w.id === last)) {
-      throw redirect({ to: "/w/$workspaceId/home", params: { workspaceId: last }, replace: true })
+      throw redirect({ to: "/w/$workspaceId/graph", params: { workspaceId: last }, replace: true })
     }
     throw redirect({ to: "/workspaces", replace: true })
   },
@@ -78,11 +81,7 @@ const workspaceRoute = createRoute({
   path: "/w/$workspaceId",
   component: function WorkspaceLayout() {
     const { workspaceId } = workspaceRoute.useParams()
-    return (
-      <AppShell workspaceId={workspaceId}>
-        <Outlet />
-      </AppShell>
-    )
+    return <WorkspaceContent key={workspaceId} workspaceId={workspaceId} />
   },
 })
 
@@ -90,16 +89,15 @@ const workspaceIndexRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/",
   beforeLoad: ({ params }) => {
-    throw redirect({ to: "/w/$workspaceId/home", params, replace: true })
+    throw redirect({ to: "/w/$workspaceId/graph", params, replace: true })
   },
 })
 
 const homeRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "home",
-  component: function HomeRouteComponent() {
-    const { workspaceId } = homeRoute.useParams()
-    return <WorkspaceHome workspaceId={workspaceId} />
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/w/$workspaceId/graph", params, replace: true })
   },
 })
 
@@ -109,6 +107,24 @@ const entitiesRoute = createRoute({
   component: function EntitiesRouteComponent() {
     const { workspaceId } = entitiesRoute.useParams()
     return <EntitiesPage workspaceId={workspaceId} />
+  },
+})
+
+const opportunitiesRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "opportunities",
+  component: function OpportunitiesRouteComponent() {
+    const { workspaceId } = opportunitiesRoute.useParams()
+    return <OpportunitiesPage workspaceId={workspaceId} />
+  },
+})
+
+const opportunityRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "opportunities/$opportunityId",
+  component: function OpportunityRouteComponent() {
+    const { workspaceId, opportunityId } = opportunityRoute.useParams()
+    return <OpportunityPage key={opportunityId} workspaceId={workspaceId} opportunityId={opportunityId} />
   },
 })
 
@@ -126,7 +142,30 @@ const graphRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "graph",
   validateSearch: parseGraphSearch,
-  component: lazyRouteComponent(() => import("@/features/graph/GraphPage"), "GraphRouteComponent"),
+})
+
+const aiRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "ai",
+  validateSearch: (search: Record<string, unknown>): { focus?: string } =>
+    typeof search.focus === "string" && isUuid(search.focus) ? { focus: search.focus } : {},
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: "/w/$workspaceId/graph", params, search: { focus: search.focus, assistant: true }, replace: true })
+  },
+})
+
+const changeSetsRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "change-sets",
+  validateSearch: (search: Record<string, unknown>): { proposal?: string } =>
+    typeof search.proposal === "string" && isUuid(search.proposal) ? { proposal: search.proposal } : {},
+  component: function ChangeSetsRouteComponent() {
+    const { workspaceId } = changeSetsRoute.useParams()
+    const { proposal } = changeSetsRoute.useSearch()
+    const navigate = changeSetsRoute.useNavigate()
+    return <ChangeSetsPage key={workspaceId} workspaceId={workspaceId} proposalId={proposal}
+      select={(id) => { void navigate({ search: { proposal: id } }) }} />
+  },
 })
 
 const adminRoute = createRoute({
@@ -169,6 +208,15 @@ const nodeTypesRoute = createRoute({
   },
 })
 
+const groupsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "groups",
+  component: function GroupsRouteComponent() {
+    const { workspaceId } = groupsRoute.useParams()
+    return <GroupsPage key={workspaceId} workspaceId={workspaceId} />
+  },
+})
+
 const relationshipTypesRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "relationship-types",
@@ -202,8 +250,12 @@ export const routeTree = rootRoute.addChildren([
     homeRoute,
     entitiesRoute,
     entityRoute,
+    opportunitiesRoute,
+    opportunityRoute,
     graphRoute,
-    adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, relationshipTypesRoute, auditRoute]),
+    aiRoute,
+    changeSetsRoute,
+    adminRoute.addChildren([adminIndexRoute, membersRoute, nodeTypesRoute, groupsRoute, relationshipTypesRoute, auditRoute]),
   ]),
 ])
 

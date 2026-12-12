@@ -20,7 +20,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 import {
-  CONFIRM_DOWNGRADE_MESSAGE,
   contextInUseMessage,
   hasFieldErrors,
   ontologyFieldErrors,
@@ -29,9 +28,7 @@ import {
   useRelationshipTypes,
   useUpdateNodeType,
 } from "./api"
-import { KEY_PATTERN, COLOR_PRESETS, deriveKey } from "./datatypes"
-import { DOWNGRADE_REASON_MESSAGE, isDowngrade, type Distribution } from "./distribution"
-import { DistributionDefaultField } from "./DistributionDefaultField"
+import { COLOR_PRESETS } from "./datatypes"
 import { IconPicker } from "./IconPicker"
 import { MutationAlert } from "./MutationAlert"
 
@@ -83,32 +80,25 @@ function NodeTypeForm({
   const [color, setColor] = useState<string | null>(nodeType?.color ?? null)
   const [icon, setIcon] = useState<string | null>(nodeType?.icon ?? null)
   const [iconTouched, setIconTouched] = useState(false)
-  const [distribution, setDistribution] = useState<Distribution>(nodeType?.distribution_default ?? "standard")
-  const [confirmed, setConfirmed] = useState(false)
-  const [reason, setReason] = useState("")
-  const [customKey, setCustomKey] = useState<string | null>(null)
   const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? false)
   const [association, setAssociation] = useState(nodeType?.is_association ?? false)
-  const [errors, setErrors] = useState<{ label?: string; key?: string; distribution?: string; reason?: string }>({})
+  const [secondaryProperty, setSecondaryProperty] = useState(nodeType?.secondary_display_property_id ?? "")
+  const [errors, setErrors] = useState<{ label?: string }>({})
   const ids = {
     label: useId(),
     labelError: useId(),
-    key: useId(),
-    keyHint: useId(),
-    keyError: useId(),
     description: useId(),
+    secondary: useId(),
+    secondaryHint: useId(),
     icon: useId(),
     iconNotice: useId(),
     iconError: useId(),
-    confirm: useId(),
-    reason: useId(),
     contextHint: useId(),
     contextError: useId(),
     associationHint: useId(),
     associationError: useId(),
   }
-  const downgrade = isDowngrade(nodeType?.distribution_default, distribution)
-  const server = ontologyFieldErrors(mutation.error, downgrade)
+  const server = ontologyFieldErrors(mutation.error, false)
   // context_type_in_use: name the blocking relationship types (archived ones count too).
   const inUseIds =
     isApiError(mutation.error, "validation_failed") && mutation.error.code === "context_type_in_use"
@@ -124,22 +114,15 @@ function NodeTypeForm({
       ? contextInUseMessage(blockerNames as string[])
       : server.rules.is_context_capable
 
-  const derived = deriveKey(label)
-  const key = customKey ?? derived
-
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const trimmed = label.trim()
     const next: typeof errors = {}
     if (!trimmed) next.label = "A label is required."
     else if (trimmed.length > LABEL_MAX) next.label = `Use at most ${LABEL_MAX} characters.`
-    if (!editing && customKey !== null && !KEY_PATTERN.test(customKey))
-      next.key = "Start with a lowercase letter; use only a-z, 0-9 and _ (max 63)."
-    if (downgrade && !confirmed) next.distribution = CONFIRM_DOWNGRADE_MESSAGE
-    if (downgrade && !reason.trim()) next.reason = DOWNGRADE_REASON_MESSAGE
     setErrors(next)
-    if (next.label || next.key || next.distribution || next.reason) {
-      const target = next.label ? ids.label : next.key ? ids.key : next.distribution ? ids.confirm : ids.reason
+    if (next.label) {
+      const target = ids.label
       document.getElementById(target)?.focus()
       return
     }
@@ -148,23 +131,22 @@ function NodeTypeForm({
       close()
     }
     if (nodeType) {
-      const body: NodeTypeUpdate = { label: trimmed, description: description.trim() || null, color, confirm: downgrade }
+      const body: NodeTypeUpdate = { label: trimmed, description: description.trim() || null, color, confirm: false }
       // Only a deliberate icon change is sent, so re-saving a type with an unsupported stored icon never touches it.
       if (iconTouched && (icon !== nodeType.icon || nodeType.icon_unrecognised)) body.icon = icon as IconKey | null
-      if (distribution !== nodeType.distribution_default) body.distribution_default = distribution
       if (contextCapable !== nodeType.is_context_capable) body.is_context_capable = contextCapable
       if (association !== nodeType.is_association) body.is_association = association
-      if (downgrade) body.reason = reason.trim()
+      if (secondaryProperty !== (nodeType.secondary_display_property_id ?? ""))
+        body.secondary_display_property_id = secondaryProperty || null
       update.mutate({ nodeType, body }, { onSuccess: done })
     } else {
       create.mutate(
         {
           label: trimmed,
-          distribution_default: distribution,
+          distribution_default: "standard",
           is_context_capable: contextCapable,
           is_association: association,
           ...(icon ? { icon: icon as IconKey } : {}),
-          ...(customKey !== null ? { key: customKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),
         },
@@ -206,38 +188,6 @@ function NodeTypeForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        {editing ? (
-          <span className="text-sm font-medium leading-none">Key</span>
-        ) : (
-          <Label htmlFor={ids.key}>Key</Label>
-        )}
-        {editing ? (
-          <p id={ids.key} className="font-mono text-sm">
-            {nodeType.key}
-          </p>
-        ) : (
-          <Input
-            id={ids.key}
-            value={key}
-            className="font-mono"
-            onChange={(e) => setCustomKey(e.target.value)}
-            aria-invalid={errors.key ? true : undefined}
-            aria-describedby={[ids.keyHint, errors.key ? ids.keyError : null].filter(Boolean).join(" ")}
-          />
-        )}
-        <p id={ids.keyHint} className="text-xs text-muted-foreground">
-          {editing
-            ? "The key is permanent."
-            : "Derived from the label. It can't be changed later. The server makes it unique if it is already taken."}
-        </p>
-        {errors.key ? (
-          <p id={ids.keyError} className="text-xs text-destructive">
-            {errors.key}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="flex flex-col gap-1.5">
         <Label htmlFor={ids.description}>Description (optional)</Label>
         <Textarea
           id={ids.description}
@@ -247,6 +197,24 @@ function NodeTypeForm({
           onChange={(e) => setDescription(e.target.value)}
         />
       </div>
+
+      {nodeType ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={ids.secondary}>Secondary graph label</Label>
+          <select id={ids.secondary} value={secondaryProperty}
+            onChange={(event) => setSecondaryProperty(event.target.value)}
+            aria-describedby={ids.secondaryHint}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-ring">
+            <option value="">Node type (default)</option>
+            {nodeType.properties.map((property) => (
+              <option key={property.id} value={property.id}>{property.label}</option>
+            ))}
+          </select>
+          <p id={ids.secondaryHint} className="text-xs text-muted-foreground">
+            Show one attribute below the name. Nodes without a value show their type.
+          </p>
+        </div>
+      ) : null}
 
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Color</legend>
@@ -340,32 +308,7 @@ function NodeTypeForm({
         />
       </fieldset>
 
-      <DistributionDefaultField
-        value={distribution}
-        initial={nodeType?.distribution_default}
-        onChange={(next) => {
-          setDistribution(next)
-          setErrors((prev) => ({ ...prev, distribution: undefined }))
-          if (server.distribution_default) mutation.reset()
-        }}
-        confirmed={confirmed}
-        onConfirmedChange={(next) => {
-          setConfirmed(next)
-          if (next) setErrors((prev) => ({ ...prev, distribution: undefined }))
-        }}
-        error={errors.distribution ?? server.distribution_default}
-        confirmInputId={ids.confirm}
-        reason={reason}
-        onReasonChange={(next) => {
-          setReason(next)
-          if (next.trim()) setErrors((prev) => ({ ...prev, reason: undefined }))
-          if (server.reason) mutation.reset()
-        }}
-        reasonError={errors.reason ?? server.reason}
-        reasonInputId={ids.reason}
-      />
-
-      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation={!downgrade} onFields={hasFieldErrors(server)} />
+      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

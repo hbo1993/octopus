@@ -1,114 +1,108 @@
-import { Link } from "@tanstack/react-router"
-import { Network } from "lucide-react"
-import { useEffect, useId, useState } from "react"
+import { Search } from "lucide-react"
+import { useEffect, useId, useRef, useState } from "react"
 
 import { errorMessage } from "@/api/problem"
-import type { NodeSummary } from "@/api/types"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { useNodes } from "@/features/entities/api"
-import { useNodeTypes } from "@/features/ontology/api"
-import { TypeChip } from "@/features/relationships/TypeChip"
 
-import { recentFocus, useRecentFocusNodes } from "./api"
-
-function useDebounced<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay)
-    return () => clearTimeout(timer)
-  }, [value, delay])
-  return debounced
-}
-
-type PickItem = Pick<NodeSummary, "id" | "display_name"> & { type: { id: string; label: string } }
-
-/** "Start from…": the graph never opens on the whole workspace (UI_DESIGN §3b). */
 export function FocusPicker({ workspaceId, onPick }: { workspaceId: string; onPick: (nodeId: string) => void }) {
-  const [search, setSearch] = useState("")
-  const q = useDebounced(search, 250)
-  const searchId = useId()
-  const results = useNodes(workspaceId, { type: null, q, includeArchived: false }, { enabled: q.trim().length > 0 })
-  const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
-  const [recentIds] = useState(() => recentFocus.get(workspaceId))
-  const recent = useRecentFocusNodes(workspaceId, recentIds)
-  const recentNodes = recent.flatMap((r) => (r.data && r.data.lifecycle !== "archived" ? [r.data] : []))
-  const colorOf = (typeId: string) => nodeTypes.data?.find((t) => t.id === typeId)?.color ?? null
-  const items = results.data?.pages.flatMap((p) => p.items) ?? []
+  const [input, setInput] = useState("")
+  const [query, setQuery] = useState("")
+  const [open, setOpen] = useState(false)
+  const queryId = useId()
+  const searchInput = useRef<HTMLInputElement>(null)
+  const search = input.trim()
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search), 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
 
-  const list = (label: string, nodes: PickItem[]) => (
-    <ul aria-label={label} className="divide-y rounded-xl border bg-card">
-      {nodes.map((n) => (
-        <li key={n.id}>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-            onClick={() => onPick(n.id)}
-          >
-            <TypeChip label={n.type.label} color={colorOf(n.type.id)} />
-            <span className="truncate font-medium">{n.display_name}</span>
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{n.type.label}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
+  const showing = open && search.length > 0
+  const settled = query === search
+  const results = useNodes(workspaceId, { type: null, q: query, includeArchived: false }, { enabled: showing && settled })
+  const items = settled ? results.data?.pages.flatMap((page) => page.items) ?? [] : []
+
+  function choose(id: string) {
+    searchInput.current?.focus()
+    setInput("")
+    setOpen(false)
+    onPick(id)
+  }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 py-10">
-      <header className="flex flex-col gap-1">
-        <span className="eyebrow text-fg-faint">Graph</span>
-        <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
-          <Network aria-hidden className="size-6" /> Start from an entity
-        </h1>
-        <p className="text-sm text-muted-foreground">The graph opens focused on one entity and its direct relationships. Expand from there.</p>
-      </header>
-
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={searchId}>Start from…</Label>
-        <Input
-          id={searchId}
-          type="search"
-          autoComplete="off"
-          autoFocus
-          placeholder="Search entities by name"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </div>
-
-      {q.trim() ? (
-        results.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(results.error)}
-          </p>
-        ) : results.isPending ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            Searching…
-          </p>
-        ) : items.length === 0 ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            No entities match “{q.trim()}”.
-          </p>
-        ) : (
-          list("Search results", items)
-        )
-      ) : recentNodes.length > 0 ? (
-        <section aria-labelledby="graph-recent" className="flex flex-col gap-2">
-          <h2 id="graph-recent" className="text-sm font-medium text-muted-foreground">
-            Recent in this session
-          </h2>
-          {list("Recent", recentNodes)}
-        </section>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Search above, or open an entity from{" "}
-          <Link to="/w/$workspaceId/entities" params={{ workspaceId }} className="text-ink-text underline-offset-2 hover:underline">
-            Entities
-          </Link>{" "}
-          and choose “Open in graph”.
-        </p>
-      )}
+    <div
+      role="search"
+      aria-label="Graph entity search"
+      className="relative w-full max-w-lg"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && showing) {
+          event.stopPropagation()
+          searchInput.current?.focus()
+          setOpen(false)
+        }
+      }}
+    >
+      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        ref={searchInput}
+        type="search"
+        aria-label="Search entities"
+        aria-controls={showing ? queryId : undefined}
+        autoComplete="off"
+        placeholder="Search entities by name or alias"
+        className="h-9 bg-background pl-9"
+        value={input}
+        onFocus={() => setOpen(true)}
+        onChange={(event) => {
+          setInput(event.target.value)
+          setOpen(true)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && showing && items.length === 1) {
+            event.preventDefault()
+            choose(items[0].id)
+          } else if (event.key === "ArrowDown" && search) {
+            event.preventDefault()
+            if (showing) event.currentTarget.parentElement?.querySelector<HTMLButtonElement>("li button")?.focus()
+            else setOpen(true)
+          }
+        }}
+      />
+      {showing ? (
+        <div id={queryId} className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-72 overflow-y-auto rounded-lg border bg-card shadow-md">
+          {!settled || results.isPending ? (
+            <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Searching…</p>
+          ) : results.isError ? (
+            <p role="alert" className="px-3 py-2 text-sm text-destructive">{errorMessage(results.error)}</p>
+          ) : items.length === 0 ? (
+            <p role="status" className="px-3 py-2 text-sm text-muted-foreground">No entities match “{search}”.</p>
+          ) : (
+            <>
+              <ul aria-label="Search results" className="divide-y">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                      onClick={() => choose(item.id)}>
+                      <span className="min-w-0 truncate font-medium">{item.display_name}</span>
+                      <span className="text-right text-xs text-muted-foreground">{item.type.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {results.hasNextPage ? (
+                <Button type="button" size="sm" variant="ghost" className="m-1" disabled={results.isFetchingNextPage}
+                  onClick={() => void results.fetchNextPage()}>
+                  {results.isFetchingNextPage ? "Loading…" : "More results"}
+                </Button>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   )
 }

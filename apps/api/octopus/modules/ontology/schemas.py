@@ -121,6 +121,7 @@ class UpdateNodeTypeIn(_In):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    secondary_display_property_id: UUID | None = None
     distribution_default: Distribution | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
@@ -208,6 +209,7 @@ class NodeTypeOut(BaseModel):
     icon: IconOut | None
     icon_unrecognised: bool
     color: str | None
+    secondary_display_property_id: UUID | None = None
     version: int
     archived_at: datetime | None
     distribution_default: Distribution

@@ -104,7 +104,6 @@ export function RelationshipTypesPage({ workspaceId }: { workspaceId: string }) 
                   <span className="truncate font-medium">{rt.label}</span>
                   {rt.is_symmetric ? <Badge variant="secondary">Symmetric</Badge> : null}
                   {archived ? <Badge variant="outline">Archived</Badge> : null}
-                  <span className="font-mono text-xs text-fg-faint">{rt.key}</span>
                 </div>
                 <RelationshipSentence
                   sourceNames={rt.source_types ? rt.source_types.map((t) => t.label) : null}

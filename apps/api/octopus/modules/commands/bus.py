@@ -53,6 +53,7 @@ class WorkspaceContext(BaseModel):
     # AI runtime will build "ai" ones), never from request input. Manual-only actions such as an
     # Internal Only downgrade check it in the handler (ADR-0006).
     origin: Literal["manual", "ai"] = "manual"
+    claim_origin: Literal["manual", "ai_extracted", "ai_inferred"] = "manual"
     # The most restrictive distribution of the material this command's content was derived from
     # (anti-laundering, spec 4.3). Server-set only: the Change Set engine (its source
     # distribution, M1.8) and the AI runtime (the turn's distribution ledger, M2). HTTP routes
@@ -151,22 +152,54 @@ async def _run[C: Command](
             if not role_allows(role, policy.required_role):
                 raise ForbiddenAction()
 
-        effective = ctx.model_copy(update={"role": role})
-        result = await handler(session, effective, cmd)
+        return await _execute(session, ctx.model_copy(update={"role": role}), cmd, handler)
 
-        audit_ws = await current_workspace_context(session)
-        if audit_ws is None:
-            raise RuntimeError("command finished without a workspace context")
-        if policy.required_role != "org_creator" and audit_ws != ctx.workspace_id:
-            raise RuntimeError("handler changed the workspace context")
-        if result.audit:
-            await append_audit(
-                session,
-                effective.model_copy(update={"workspace_id": audit_ws}),
-                cmd.name,
-                result.target_ids,
-                result.field_keys,
-                actor_kind="ai_for_user" if ctx.origin == "ai" else "user",
-                source=ctx.origin,
-            )
-        return result
+
+async def dispatch_reviewed[C: Command](
+    session: AsyncSession, ctx: WorkspaceContext, cmd: C, handler: Handler[C], *, source: str
+) -> CommandResult:
+    """Run one approved command inside the Change Set's locked workspace transaction."""
+    policy = POLICY.get(cmd.name)
+    if (
+        policy is None
+        or policy.required_role == "org_creator"
+        or policy.ai_exposure == "manual_only"
+        or ctx.origin != "manual"
+    ):
+        raise ForbiddenAction()
+    role = await _resolve_role(session, ctx)
+    if role is None:
+        raise NotFound()
+    if not role_allows(role, policy.required_role):
+        raise ForbiddenAction()
+    return await _execute(
+        session, ctx.model_copy(update={"role": role}), cmd, handler, source=source
+    )
+
+
+async def _execute[C: Command](
+    session: AsyncSession,
+    ctx: WorkspaceContext,
+    cmd: C,
+    handler: Handler[C],
+    *,
+    source: str | None = None,
+) -> CommandResult:
+    result = await handler(session, ctx, cmd)
+    audit_ws = await current_workspace_context(session)
+    if audit_ws is None:
+        raise RuntimeError("command finished without a workspace context")
+    if ctx.workspace_id is not None and audit_ws != ctx.workspace_id:
+        raise RuntimeError("handler changed the workspace context")
+    if result.audit:
+        await append_audit(
+            session,
+            ctx.model_copy(update={"workspace_id": audit_ws}),
+            cmd.name,
+            result.target_ids,
+            result.field_keys,
+            actor_kind="ai_for_user" if ctx.origin == "ai" else "user",
+            source=source or ctx.origin,
+            approver_id=ctx.user_id if source is not None else None,
+        )
+    return result

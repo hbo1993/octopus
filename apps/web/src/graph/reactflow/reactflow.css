@@ -119,6 +119,14 @@
   text-overflow: ellipsis;
   pointer-events: none;
 }
+.on-secondary {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+  font-size: 10px;
+  line-height: 13px;
+}
 .on-badges,
 .on-claim {
   margin-right: 3px;

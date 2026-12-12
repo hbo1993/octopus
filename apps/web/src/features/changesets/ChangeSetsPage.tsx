@@ -1,0 +1,424 @@
+import { Link } from "@tanstack/react-router"
+import { Archive, Pencil, Plus } from "lucide-react"
+import { useState, type FormEvent, type ReactNode } from "react"
+
+import { errorMessage, isApiError } from "@/api/problem"
+import type { components } from "@/api/schema"
+import { ErrorState, NotFoundState, PageSkeleton } from "@/components/states/States"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { useNodeTypes } from "@/features/ontology/api"
+import { ValidityField } from "@/features/relationships/ValidityField"
+import { ValidityText } from "@/features/relationships/ValidityText"
+import { draftOf, formatValidity, toValidity, validityProblem } from "@/features/relationships/validity"
+import { useWorkspace } from "@/features/workspaces/api"
+import { formatDate } from "@/lib/format"
+
+import { useChangeSet, useChangeSetActions, useChangeSets, type ChangeItem, type ChangeSet } from "./api"
+
+const statuses = { draft: "Awaiting review", applied: "Applied", rejected: "Rejected", undone: "Undone" }
+const actions = {
+  create_node: "Create entity",
+  create_relationship: "Create relationship",
+  rename_node: "Rename entity",
+  set_node_role: "Change role",
+  set_relationship_validity: "Change relationship dates",
+}
+
+const actionBadge = {
+  new: { label: "New", Icon: Plus, color: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" },
+  change: { label: "Change", Icon: Pencil, color: "border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-200" },
+  archive: { label: "Archive", Icon: Archive, color: "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200" },
+}
+
+function ActionBadge({ kind }: { kind: keyof typeof actionBadge }) {
+  const { label, Icon, color } = actionBadge[kind]
+  return <Badge variant="outline" className={color}><Icon aria-hidden="true" />{label}</Badge>
+}
+
+type NodeReference = components["schemas"]["NodeRef"]
+
+function refLabel(proposal: ChangeSet, ref: NodeReference): string {
+  if (ref.kind === "node") return proposal.labels.nodes[ref.id] ?? ref.id
+  const item = proposal.items.find((item) => item.id === ref.id)
+  return item?.action === "create_node" ? item.node.display_name || "New entity" : "New entity"
+}
+
+function field(label: string, value: ReactNode) {
+  return (
+    <div key={label} className="min-w-0 break-words">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  )
+}
+
+function valueChange(label: string, before: string | undefined, after: string) {
+  if (before === after) return field(label, after)
+  return field(label, (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {before !== undefined ? <>
+        <del className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-red-800 line-through dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+          <span className="sr-only">Previous value </span>{before}
+        </del>
+        <span aria-hidden="true" className="text-muted-foreground">→</span>
+      </> : null}
+      <ins className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800 no-underline dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+        <span className="sr-only">Proposed value </span>{after}
+      </ins>
+    </span>
+  ))
+}
+
+function ItemDetails({ workspaceId, proposal, item }: {
+  workspaceId: string
+  proposal: ChangeSet
+  item: ChangeItem
+}) {
+  const data: ReactNode[] = []
+  if (item.action === "create_node") {
+    data.push(field("Name", item.node.display_name || "Unnamed"), field("Type", item.node.node_type_key))
+    data.push(field("Save as", item.node.mode), field("Duplicates", item.node.acknowledge_duplicates ? "Acknowledged" : "Check"))
+    if (item.node.aliases?.length) data.push(field("Aliases", item.node.aliases.join(", ")))
+    for (const [key, value] of Object.entries(item.node.properties ?? {})) {
+      data.push(field(key, "value" in value ? JSON.stringify(value.value) : value.state))
+    }
+    for (const [key, value] of Object.entries(item.node.property_validity ?? {})) {
+      data.push(field(`${key} validity`, <ValidityText validity={value} />))
+    }
+  } else if (item.action === "create_relationship") {
+    data.push(field("From", refLabel(proposal, item.source)), field("To", refLabel(proposal, item.target)))
+    data.push(field("Type", item.relationship_type_key))
+    if (item.context) data.push(field("Context", refLabel(proposal, item.context)))
+    data.push(field("Dates", <ValidityText validity={toValidity(draftOf(item.validity))} />))
+    const overlaps = proposal.labels.overlapping_relationships?.[item.id] ?? []
+    if (overlaps.length && item.source.kind === "node") {
+      data.push(field("Possible duplicates",
+        <div className="space-y-1">
+          <p>{overlaps.length === 1 ? "An existing relationship has" : "Existing relationships have"} overlapping dates.</p>
+          <ul className="space-y-1">
+            {overlaps.map((id, index) => (
+              <li key={id}>
+                <Link className="underline" to="/w/$workspaceId/graph" params={{ workspaceId }}
+                  search={{ focus: item.source.id, citation: id }}>
+                  View existing relationship{overlaps.length === 1 ? "" : ` ${index + 1}`}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {item.acknowledge_duplicates ? <p>Acknowledged</p> : null}
+        </div>))
+    } else if (item.acknowledge_duplicates) {
+      data.push(field("Possible duplicates", "Acknowledged"))
+    }
+  } else if (item.action === "rename_node") {
+    data.push(valueChange("Name", proposal.labels.nodes[item.node.id], item.display_name))
+  } else if (item.action === "set_node_role") {
+    data.push(field("Entity", refLabel(proposal, item.node)))
+    const current = proposal.labels.role_values?.[item.node.id]
+    const previous = current?.state === "value" ? String(current.value) :
+      current?.state === "empty" ? "Empty" : current?.state === "none" ? "None" :
+        current === null ? "Unknown" : undefined
+    data.push(valueChange("Role", previous, item.role))
+  } else {
+    data.push(field("Relationship", proposal.labels.relationships[item.relationship_id] ?? item.relationship_id))
+    const previous = proposal.labels.relationship_validities?.[item.relationship_id]
+    data.push(valueChange("Dates", previous && formatValidity(previous), formatValidity(item.validity)))
+  }
+  return <dl className="grid gap-2 text-sm sm:grid-cols-2">{data}</dl>
+}
+
+function ItemEditor({ item, pending, onSave, onCancel }: {
+  item: ChangeItem
+  pending: boolean
+  onSave: (item: ChangeItem) => void
+  onCancel: () => void
+}) {
+  const isRole = item.action === "set_node_role"
+  const isText = item.action === "create_node" || item.action === "rename_node" || isRole
+  const [name, setName] = useState(item.action === "create_node" ? item.node.display_name ?? "" : item.action === "rename_node" ? item.display_name : isRole ? item.role : "")
+  const [validity, setValidity] = useState(draftOf(isText ? undefined : item.validity))
+  const [duplicates, setDuplicates] = useState(item.action === "create_node" ? item.node.acknowledge_duplicates : item.action === "create_relationship" && item.acknowledge_duplicates)
+  const dateProblem = isText ? undefined : validityProblem(validity)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (dateProblem || (isText && !name.trim())) return
+    switch (item.action) {
+      case "create_node":
+        onSave({ ...item, node: { ...item.node, display_name: name.trim(), acknowledge_duplicates: duplicates } })
+        break
+      case "rename_node":
+        onSave({ ...item, display_name: name.trim() })
+        break
+      case "set_node_role":
+        onSave({ ...item, role: name.trim() })
+        break
+      case "create_relationship":
+        onSave({ ...item, validity: toValidity(validity), acknowledge_duplicates: duplicates })
+        break
+      case "set_relationship_validity":
+        onSave({ ...item, validity: toValidity(validity) })
+        break
+    }
+  }
+
+  return (
+    <form className="grid gap-3 rounded-md border p-3" onSubmit={submit}>
+      {isText ? (
+        <label className="grid gap-1 text-sm">
+          {isRole ? "Proposed role" : "Proposed name"}
+          <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={isRole ? 200 : 1000} required />
+        </label>
+      ) : <ValidityField label="Proposed dates" value={validity} onChange={setValidity} error={dateProblem} />}
+      {item.action === "create_node" || item.action === "create_relationship" ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={duplicates} onChange={(event) => setDuplicates(event.target.checked)} />
+          Allow a possible duplicate
+        </label>
+      ) : null}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={pending || Boolean(dateProblem)}>Save edit</Button>
+        <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
+  )
+}
+
+function MutationError({ error, retry }: { error: unknown; retry?: () => void }) {
+  if (!error) return null
+  const detail = isApiError(error) ? error.detail ?? error.fieldErrors[0]?.msg : undefined
+  return (
+    <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
+      <p>{detail || errorMessage(error)}</p>
+      {retry ? <Button className="mt-2" size="sm" variant="outline" onClick={retry}>Reload proposal</Button> : null}
+    </div>
+  )
+}
+
+function StageEntity({ workspaceId, onStaged }: { workspaceId: string; onStaged: (id: string) => void }) {
+  const { stage } = useChangeSetActions(workspaceId)
+  const types = useNodeTypes(workspaceId)
+  const [name, setName] = useState("")
+  const [type, setType] = useState("")
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const displayName = name.trim()
+    if (!displayName || !type) return
+    stage.mutate({
+      distribution: "standard",
+      title: `Add ${displayName}`.slice(0, 160),
+      items: [{
+        id: crypto.randomUUID(),
+        action: "create_node",
+        node: { display_name: displayName, node_type_key: type, mode: "draft", acknowledge_duplicates: false },
+      }],
+    }, { onSuccess: (proposal) => onStaged(proposal.id) })
+  }
+
+  return (
+    <form className="grid gap-3 rounded-lg border p-4" onSubmit={submit}>
+      <h2 className="text-base font-medium">Propose a draft entity</h2>
+      <label className="grid gap-1 text-sm">
+        Entity type
+        <select className="h-9 rounded-md border bg-background px-2" required value={type}
+          onChange={(event) => setType(event.target.value)}>
+          <option value="">Select a type</option>
+          {types.data?.map((nodeType) => <option key={nodeType.id} value={nodeType.key}>{nodeType.label}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-sm">
+        Name
+        <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={1000} required />
+      </label>
+      <MutationError error={stage.error || types.error} />
+      <Button className="justify-self-start" type="submit" disabled={!type || !name.trim() || stage.isPending}>Stage for review</Button>
+    </form>
+  )
+}
+
+function Review({ workspaceId, proposal, canEdit, reload }: {
+  workspaceId: string
+  proposal: ChangeSet
+  canEdit: boolean
+  reload: () => void
+}) {
+  const { edit, apply, undo } = useChangeSetActions(workspaceId)
+  const [approved, setApproved] = useState<string[]>([])
+  const [editing, setEditing] = useState<string | undefined>()
+  const [confirmUndo, setConfirmUndo] = useState(false)
+  const canReview = canEdit && proposal.status === "draft"
+  const pending = edit.isPending || apply.isPending || undo.isPending
+  const error = edit.error || apply.error || undo.error
+  const outcomes = proposal.application
+
+  function toggle(itemId: string, checked: boolean) {
+    apply.reset()
+    setApproved((ids) => checked ? [...ids, itemId] : ids.filter((id) => id !== itemId))
+  }
+
+  function reviewItems() {
+    apply.mutate({ id: proposal.id, body: { fingerprint: proposal.fingerprint, approve: approved } })
+  }
+
+  function saveItem(item: ChangeItem) {
+    edit.mutate({ id: proposal.id, body: {
+      fingerprint: proposal.fingerprint, items: proposal.items.map((prior) => prior.id === item.id ? item : prior),
+    } })
+  }
+
+  return (
+    <section aria-label="Proposal review" className="grid content-start gap-4">
+      <header className="space-y-2">
+        <h2 className="text-lg font-semibold">{proposal.title}</h2>
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="secondary">{statuses[proposal.status]}</Badge>
+        </div>
+      </header>
+      {proposal.reverts_id ? <Link className="text-sm underline" to="/w/$workspaceId/change-sets"
+        params={{ workspaceId }} search={{ proposal: proposal.reverts_id }}>View original proposal</Link> : null}
+      {proposal.undone_by_id ? <Link className="text-sm underline" to="/w/$workspaceId/change-sets"
+        params={{ workspaceId }} search={{ proposal: proposal.undone_by_id }}>View undo record</Link> : null}
+      <MutationError error={error} retry={isApiError(error, "version_conflict") ? () => {
+        edit.reset()
+        apply.reset()
+        undo.reset()
+        reload()
+      } : undefined} />
+      {canReview ? <p className="text-sm text-muted-foreground">Select each change to approve. Unselected changes will be rejected.</p> : null}
+      <ul className="grid gap-3">
+        {proposal.items.map((item, index) => {
+          const outcome = outcomes?.applied.includes(item.id) ? "Applied" : outcomes?.blocked.includes(item.id) ? "Blocked by a rejected dependency" : "Rejected"
+          return (
+            <li key={item.id} className="grid gap-3 rounded-md border bg-card p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ActionBadge kind={item.action === "create_node" || item.action === "create_relationship" ? "new" : "change"} />
+                  <h3 className="font-medium">{actions[item.action]}</h3>
+                </div>
+                {outcomes ? <Badge variant="outline">{outcome}</Badge> : null}
+              </div>
+              {item.rationale ? <p className="text-sm">{item.rationale}</p> : null}
+              {item.source_span ? (
+                <blockquote className="break-words border-l-2 pl-3 text-sm text-muted-foreground">
+                  {item.source_span.quote}
+                </blockquote>
+              ) : null}
+              <ItemDetails workspaceId={workspaceId} proposal={proposal} item={item} />
+              {canReview ? (
+                <div className="flex items-center gap-3">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={approved.includes(item.id)} disabled={pending}
+                      onChange={(event) => toggle(item.id, event.target.checked)} />
+                    Approve item {index + 1}
+                  </label>
+                  <Button type="button" variant="ghost" size="sm" disabled={pending}
+                    onClick={() => {
+                      edit.reset()
+                      apply.reset()
+                      setEditing(item.id)
+                    }}>Edit item</Button>
+                </div>
+              ) : null}
+              {canReview && editing === item.id ? (
+                <ItemEditor key={item.id} item={item} pending={pending} onSave={saveItem} onCancel={() => setEditing(undefined)} />
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+      {outcomes?.effects.length ? (
+        <div className="space-y-2 text-sm">
+          <p>{outcomes.effects.length} affected {outcomes.effects.length === 1 ? "record" : "records"}</p>
+          <ul className="flex flex-wrap gap-2">
+            {outcomes.effects.filter((effect) => effect.kind === "node").map((effect) => (
+              <li key={effect.id}>
+                <Link className="underline" to="/w/$workspaceId/entities/$nodeId"
+                  params={{ workspaceId, nodeId: effect.id }}>Open entity {effect.id.slice(0, 8)}</Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {canReview ? <Button type="button" onClick={reviewItems} className="justify-self-start" disabled={pending || editing !== undefined}>
+        {approved.length > 0 ? `Apply ${approved.length} approved` : "Reject all"}
+      </Button> : null}
+      {canEdit && proposal.status === "applied" && proposal.undo_fingerprint ? (
+        confirmUndo ? (
+          <div className="grid gap-2 rounded-md border p-3 text-sm">
+            {outcomes?.compensation.some((item) => item.action === "archive") ? <ActionBadge kind="archive" /> : null}
+            <p>Undo will archive newly created records and restore prior names, roles or dates. Later edits can prevent undo.</p>
+            <div className="flex gap-2">
+              <Button type="button" disabled={pending} onClick={() => {
+                if (proposal.undo_fingerprint) {
+                  undo.mutate({ id: proposal.id, body: { fingerprint: proposal.undo_fingerprint } })
+                }
+              }}>Confirm undo</Button>
+              <Button type="button" variant="outline" onClick={() => setConfirmUndo(false)}>Cancel</Button>
+            </div>
+          </div>
+        ) : <Button type="button" variant="outline" className="justify-self-start" onClick={() => setConfirmUndo(true)}>Undo applied changes</Button>
+      ) : null}
+    </section>
+  )
+}
+
+function SelectedProposal({ workspaceId, proposalId, canEdit }: {
+  workspaceId: string
+  proposalId: string
+  canEdit: boolean
+}) {
+  const query = useChangeSet(workspaceId, proposalId)
+  if (query.isPending) return <PageSkeleton />
+  if (isApiError(query.error, "not_found")) return <NotFoundState />
+  if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  const proposal = query.data
+  return <Review key={`${proposal.id}:${proposal.fingerprint}:${proposal.status}`} workspaceId={workspaceId}
+    proposal={proposal} canEdit={canEdit} reload={() => void query.refetch()} />
+}
+
+export function ChangeSetsPage({ workspaceId, proposalId, select }: {
+  workspaceId: string
+  proposalId?: string
+  select: (id: string) => void
+}) {
+  const workspace = useWorkspace(workspaceId)
+  const proposals = useChangeSets(workspaceId)
+  const [staging, setStaging] = useState(false)
+  const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
+
+  return (
+    <div className="mx-auto grid max-w-6xl gap-6 p-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Change sets</h1>
+        {canEdit ? <Button variant="outline" onClick={() => setStaging((current) => !current)}>
+          {staging ? "Close proposal form" : "Propose an entity"}
+        </Button> : null}
+      </header>
+      {staging && canEdit ? <StageEntity workspaceId={workspaceId} onStaged={(id) => {
+        setStaging(false)
+        select(id)
+      }} /> : null}
+      <div className="grid items-start gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
+        {proposals.isPending ? <PageSkeleton /> : proposals.error ? (
+          <ErrorState error={proposals.error} onRetry={() => void proposals.refetch()} />
+        ) : proposals.data.length === 0 ? <p className="text-sm text-muted-foreground">No proposals yet.</p> : (
+          <nav aria-label="Proposals" className="grid gap-1">
+            {proposals.data.map((proposal) => (
+              <Link key={proposal.id} to="/w/$workspaceId/change-sets" params={{ workspaceId }}
+                search={{ proposal: proposal.id }}
+                aria-current={proposal.id === proposalId ? "page" : undefined}
+                className={`rounded-md border p-3 text-sm hover:bg-accent ${proposal.id === proposalId ? "bg-accent" : ""}`}>
+                <span className="block break-words font-medium">{proposal.title}</span>
+                <span className="block text-xs text-muted-foreground">{statuses[proposal.status]} · {formatDate(proposal.created_at)}</span>
+              </Link>
+            ))}
+          </nav>
+        )}
+        {proposalId ? <SelectedProposal workspaceId={workspaceId} proposalId={proposalId} canEdit={canEdit} /> : null}
+      </div>
+    </div>
+  )
+}

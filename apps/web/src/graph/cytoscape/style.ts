@@ -140,7 +140,7 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
       selector: "edge[?association]",
       style: { label: "data(glyph)", "font-size": 16, width: 2, "line-style": "solid", "text-rotation": "none" },
     },
-    { selector: "edge[?association][color]", style: { "line-color": "data(color)" } },
+    { selector: "edge[color]", style: { "line-color": "data(color)", "target-arrow-color": "data(color)" } },
     { selector: 'edge[?association][claim = "pending"]', style: { "line-style": "dashed" } },
     { selector: "edge.hover, edge.is-selected, edge.is-active", style: { label: "data(label)" } },
     // Overlays (visual only). Highlight and path use the focus colour plus extra width, not colour alone.

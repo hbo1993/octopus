@@ -52,19 +52,13 @@ describe("HistoryList", () => {
     expect(screen.getByText(/^Corrected by Synthetic Editor/)).toBeInTheDocument()
   })
 
-  it("dimension change shows from → to and the reason", () => {
-    render(
-      <HistoryList
-        history={{
-          items: [entry({ change: "dimension_change", field_keys: ["verification"], prior: { verification: "unverified" }, note: "Org chart says otherwise" })],
-          truncated: false,
-          names: {},
-        }}
-        currentClaims={{ [REL]: { verification: "disputed" } as never }}
-      />,
-    )
-    expect(screen.getByText("Verification: Unverified → Disputed")).toBeInTheDocument()
-    expect(screen.getByText("Reason: Org chart says otherwise")).toBeInTheDocument()
+  it("omits verification changes from the visible history", () => {
+    renderList({ items: [
+      entry({ change: "dimension_change", field_keys: ["verification"], prior: { verification: "unverified" }, note: "Org chart says otherwise" }),
+      entry(),
+    ] })
+    expect(screen.getAllByRole("listitem")).toHaveLength(1)
+    expect(screen.queryByText(/Org chart says otherwise/)).not.toBeInTheDocument()
   })
 
   it("value entries keep Unknown, Empty and None distinct", () => {

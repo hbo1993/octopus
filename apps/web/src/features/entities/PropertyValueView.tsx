@@ -1,18 +1,9 @@
 import type { Member, PropertyDef, PropertyValue } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
-import { formatMoney } from "@/lib/currencies"
 import { isSafeUrl } from "@/lib/url"
 
-import { formatDateValue } from "./dates"
 import { STATE_LABEL } from "./draft"
-
-type Bound = { date?: string; precision?: string; status?: string }
-
-function boundText(bound: Bound | undefined, side: "start" | "end"): string {
-  if (bound?.status === "open") return "Open-ended"
-  if (bound?.status === "unknown" || !bound?.date) return `Unknown ${side}`
-  return formatDateValue(bound.date, bound.precision ?? "day")
-}
+import { propertyText } from "./propertyText"
 
 function OptionBadge({ def, optionKey }: { def: PropertyDef; optionKey: string }) {
   const option = def.options.find((o) => o.key === optionKey)
@@ -49,27 +40,14 @@ export function PropertyValueView({
   const v = value.value
   switch (def.datatype) {
     case "boolean":
-      return <span>{v === true ? "Yes" : v === false ? "No" : String(v)}</span>
+      return <span>{propertyText(def, v)}</span>
     case "percentage":
-      return <span className="tabular">{String(v)}%</span>
     case "number":
-      return <span className="tabular">{String(v)}</span>
-    case "date": {
-      const d = v as { date?: string; precision?: string }
-      return <span>{formatDateValue(d.date ?? "", d.precision ?? "day")}</span>
-    }
-    case "money": {
-      const m = v as { amount?: string; currency?: string }
-      return <span className="tabular">{formatMoney(String(m.amount), String(m.currency))}</span>
-    }
-    case "date_range": {
-      const r = v as { from?: Bound; to?: Bound }
-      return (
-        <span>
-          {boundText(r.from, "start")} – {boundText(r.to, "end")}
-        </span>
-      )
-    }
+    case "money":
+      return <span className="tabular">{propertyText(def, v)}</span>
+    case "date":
+    case "date_range":
+      return <span>{propertyText(def, v)}</span>
     case "user_ref": {
       // A former member's name is not returned (plan decision 7); never show the raw ID.
       if (value.former_member)

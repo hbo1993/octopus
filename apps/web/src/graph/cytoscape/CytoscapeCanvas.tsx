@@ -71,6 +71,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   const ehRef = useRef<EdgeHandlesInstance | null>(null)
   const latest = useRef(props)
   const lastRunToken = useRef<number | undefined>(undefined)
+  const lastFitRevision = useRef<string | undefined>(undefined)
   const runningLayout = useRef<Layouts | null>(null)
   const layoutRan = useRef(false)
 
@@ -103,10 +104,19 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         return
       }
       const id = target.id() as string
-      const shift = (event.originalEvent as MouseEvent | undefined)?.shiftKey
+      const pointer = event.originalEvent as MouseEvent | undefined
+      const shift = pointer?.shiftKey || pointer?.metaKey || pointer?.ctrlKey
       on.select(shift ? (selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]) : [id])
+      if (!shift && latest.current.interaction.openOnTap && (target.isNode() || target.data("association"))) on.activate(id)
     })
-    cy.on("dbltap", "node", (event) => latest.current.on.activate(event.target.id()))
+    cy.on("cxttap", "node", (event) => {
+      if (event.target.hasClass("eh-ghost-node")) return
+      const pointer = event.originalEvent as MouseEvent | undefined
+      if (pointer) latest.current.on.nodeMenu?.(event.target.id(), { x: pointer.clientX, y: pointer.clientY })
+    })
+    cy.on("dbltap", "node", (event) => {
+      if (!latest.current.interaction.openOnTap) latest.current.on.activate(event.target.id())
+    })
     cy.on("mouseover", "node", (event) => {
       if (!event.target.hasClass("eh-ghost-node")) latest.current.on.hover?.(event.target.id())
     })
@@ -117,7 +127,9 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       const node = event.target as NodeSingular
       if (!latest.current.interaction.dragPin) return
       node.addClass("pinned")
-      latest.current.on.positionsChanged({ [node.id()]: { ...roundPos(node.position()), pinned: true } })
+      const { on } = latest.current
+      const commitMove = on.nodesMoved ?? on.positionsChanged
+      commitMove({ [node.id()]: { ...roundPos(node.position()), pinned: true } })
     })
     // Lasso (⇧-drag box): Cytoscape emits `boxend`, then `box` on each enclosed element, synchronously.
     // Element selection stays off (autounselectify), so collect ids and report them once.
@@ -179,6 +191,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       runningLayout.current = null
       running?.stop()
       lastRunToken.current = undefined
+      lastFitRevision.current = undefined
       ehRef.current?.destroy()
       ehRef.current = null
       cy.destroy()
@@ -299,6 +312,8 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       if (toAdd.length) cy.add(toAdd)
     })
 
+    const fitRequested = layout.fitRevision !== undefined && layout.fitRevision !== lastFitRevision.current && cy.nodes().length > 0
+    if (fitRequested) lastFitRevision.current = layout.fitRevision
     const runLayout = layout.runToken !== undefined && layout.runToken !== lastRunToken.current
     if (runLayout && layout.strategy === "organic" && cy.nodes().length > 0) {
       lastRunToken.current = layout.runToken
@@ -389,7 +404,8 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       })
       if (Object.keys(delta).length) on.positionsChanged(delta)
     }
-  }, [elements, layout.runToken, layout.strategy, layout.seed, layout.animate, maxVisible])
+    if (fitRequested) cy.fit(undefined, FIT_PADDING)
+  }, [elements, layout.runToken, layout.fitRevision, layout.strategy, layout.seed, layout.animate, maxVisible])
 
   // Positions pushed from outside (e.g. restored session); only moves nodes whose stored position differs.
   const { positions } = props

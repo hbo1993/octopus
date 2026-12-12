@@ -15,6 +15,7 @@ export type CanvasClaimMark = "pending" | "disputed" | "internal"
 export interface CanvasNode {
   id: string
   label: string
+  secondaryLabel?: string
   typeKey: string
   /** Node type colour from the ontology; null falls back to the Unit8 accent. */
   color: string | null
@@ -34,6 +35,7 @@ export interface CanvasNode {
 }
 
 export interface CanvasEdge {
+  color?: string
   id: string
   source: string
   target: string
@@ -51,6 +53,8 @@ export interface GraphLayout {
   strategy: "organic" | "incremental"
   /** The layout algorithm runs only when this value changes. */
   runToken?: number
+  /** Fit the Cytoscape viewport after placing nodes on mount or when this value changes. */
+  fitRevision?: string
   /** Seed for reproducible organic layouts (same seed + same elements → same layout). */
   seed?: number
   /** false = apply the final layout without animating (benchmarks). Reduced motion always disables it. Default true. */
@@ -68,7 +72,10 @@ export interface GraphCanvasCallbacks {
   activate(id: string): void
   connectRequest(sourceId: string, targetId: string): void
   positionsChanged(delta: Record<string, StoredPosition>): void
+  /** Positions committed by a deliberate drag, separate from automatic placement. */
+  nodesMoved?(delta: Record<string, StoredPosition>): void
   expandRequest(id: string): void
+  nodeMenu?(id: string, client: { x: number; y: number }): void
   keyCommand(command: KeyCommand): void
   /**
    * An organic layout (runToken change) has finished: final positions applied and reported, viewport
@@ -91,6 +98,8 @@ export interface GraphCanvasProps {
   /** Keyboard-active element (node or edge). */
   activeId?: string
   interaction: {
+    /** Open details on a single pointer tap. */
+    openOnTap?: boolean
     /** Drag-to-connect allowed (editors only). */
     connect: boolean
     /** Dragging a node moves and pins it. */

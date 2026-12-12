@@ -1,15 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { LogOut, Monitor, Moon, Sun } from "lucide-react"
+import { Link } from "@tanstack/react-router"
+import { ClipboardList, Columns3, Link2, LogOut, Monitor, Moon, ScrollText, Shapes, Sun, Users } from "lucide-react"
 import { toast } from "sonner"
 
 import { setCsrfToken } from "@/api/client"
 import { errorMessage } from "@/api/problem"
-import type { Me } from "@/api/types"
+import type { Me, Workspace } from "@/api/types"
 import { useTheme, type ThemePreference } from "@/app/theme"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -22,6 +24,14 @@ import { logout } from "@/features/session/api"
 import { lastWorkspace } from "@/features/workspaces/api"
 import { clearGraphSession } from "@/graph/positions"
 
+const adminLinks = [
+  { label: "Node types", to: "/w/$workspaceId/admin/node-types", icon: Shapes },
+  { label: "Relationship types", to: "/w/$workspaceId/admin/relationship-types", icon: Link2 },
+  { label: "Groups", to: "/w/$workspaceId/admin/groups", icon: Columns3 },
+  { label: "Members", to: "/w/$workspaceId/admin/members", icon: Users },
+  { label: "Audit log", to: "/w/$workspaceId/admin/audit", icon: ScrollText },
+] as const
+
 function initials(me: Me) {
   const source = me.display_name || me.email
   return source
@@ -32,7 +42,7 @@ function initials(me: Me) {
     .join("")
 }
 
-export function UserMenu({ me }: { me: Me }) {
+export function UserMenu({ me, workspace }: { me: Me; workspace?: Pick<Workspace, "id" | "role"> }) {
   const queryClient = useQueryClient()
   const { preference, setPreference } = useTheme()
 
@@ -73,6 +83,34 @@ export function UserMenu({ me }: { me: Me }) {
           <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {workspace ? (
+          <>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Workspace</DropdownMenuLabel>
+            <DropdownMenuGroup aria-label="Workspace">
+              <DropdownMenuItem asChild>
+                <Link to="/w/$workspaceId/change-sets" params={{ workspaceId: workspace.id }}>
+                  <ClipboardList aria-hidden /> Change sets
+                </Link>
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            {workspace.role === "admin" ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Administration</DropdownMenuLabel>
+                <DropdownMenuGroup aria-label="Administration">
+                  {adminLinks.map(({ label, to, icon: Icon }) => (
+                    <DropdownMenuItem key={to} asChild>
+                      <Link to={to} params={{ workspaceId: workspace.id }}>
+                        <Icon aria-hidden /> {label}
+                      </Link>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </>
+            ) : null}
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           Theme <DropdownMenuShortcut>⌘⇧L</DropdownMenuShortcut>
         </DropdownMenuLabel>

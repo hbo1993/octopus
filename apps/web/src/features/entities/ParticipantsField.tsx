@@ -171,7 +171,7 @@ function RolePicker({
                       type="button"
                       className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                       onClick={() => {
-                        onChange({ id: n.id, display_name: n.display_name, type: { id: n.type.id, label: n.type.label }, distribution: n.distribution })
+                        onChange({ id: n.id, display_name: n.display_name, type: { id: n.type.id, label: n.type.label } })
                         setSearch("")
                       }}
                     >

@@ -42,7 +42,32 @@ from octopus.modules.graph.commands import (
     handle_update_relationship,
 )
 from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence, list_evidence
+from octopus.modules.graph.groups import (
+    CreateGroup,
+    GroupDefinitionIn,
+    GroupDefinitionOut,
+    UpdateGroup,
+    create_group,
+    list_groups,
+    update_group,
+)
 from octopus.modules.graph.history import claim_history
+from octopus.modules.graph.opportunities import (
+    MedpiccUpdate,
+    SetMedpiccTags,
+    get_medpicc_assignment,
+    handle_set_medpicc_tags,
+)
+from octopus.modules.graph.opportunity_details import (
+    CreateOpportunity,
+    OpportunityCreateIn,
+    OpportunityDetails,
+    OpportunityUpdateIn,
+    UpdateOpportunity,
+    get_opportunity,
+    handle_create_opportunity,
+    handle_update_opportunity,
+)
 from octopus.modules.graph.schemas import (
     AttachEvidenceIn,
     ClaimChangeOut,
@@ -62,6 +87,7 @@ from octopus.modules.graph.schemas import (
     EvidenceOut,
     GraphEdges,
     GraphPaths,
+    MedpiccAssignment,
     Neighbourhood,
     NodeImpact,
     NodeOut,
@@ -93,8 +119,11 @@ router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["graph"])
 async def list_nodes(
     ctx: Member,
     type: Annotated[str | None, Query(max_length=63), NoControl] = None,
-    q: Annotated[str | None, Query(max_length=200), NoControl] = None,
+    q: Annotated[
+        str | None, Query(max_length=200, description="Match entity names or aliases."), NoControl
+    ] = None,
     include_archived: Annotated[bool, Query()] = False,
+    exclude_opportunities: bool = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=600), NoControl] = None,
     with_properties: Annotated[
@@ -123,6 +152,7 @@ async def list_nodes(
         type_key=type,
         q=q,
         include_archived=include_archived,
+        exclude_opportunities=exclude_opportunities,
         limit=limit,
         cursor=cursor,
         with_properties=with_properties,
@@ -151,6 +181,28 @@ async def get_node(node_id: UUID, ctx: Member) -> NodeOut:
     return await queries.get_node(ctx, node_id)
 
 
+@router.get("/groups")
+async def get_groups(ctx: Member) -> list[GroupDefinitionOut]:
+    return await list_groups(ctx)
+
+
+@router.post("/groups", status_code=201, dependencies=[CsrfProtected])
+async def post_group(body: GroupDefinitionIn, ctx: Member) -> GroupDefinitionOut:
+    out: GroupDefinitionOut = (
+        await dispatch(ctx, CreateGroup(definition=body), create_group)
+    ).value
+    return out
+
+
+@router.patch("/groups/{group_id}", dependencies=[CsrfProtected])
+async def patch_group(
+    group_id: UUID, body: GroupDefinitionIn, request: Request, ctx: Member
+) -> GroupDefinitionOut:
+    cmd = UpdateGroup(group_id=group_id, expected_version=parse_if_match(request), definition=body)
+    out: GroupDefinitionOut = (await dispatch(ctx, cmd, update_group)).value
+    return out
+
+
 @router.post("/nodes", status_code=201, dependencies=[CsrfProtected])
 async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
     cmd = CreateNode(
@@ -160,6 +212,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         properties=body.properties,
         mode=body.mode,
         aliases=body.aliases,
+        groups=body.groups,
         distribution=body.distribution,
         claim=body.claim,
         property_validity=body.property_validity,
@@ -178,6 +231,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         properties=body.properties,
         mode=body.mode,
         aliases=body.aliases,
+        groups=body.groups,
         distribution=body.distribution,
         property_validity=body.property_validity,
     )
@@ -423,9 +477,50 @@ async def get_neighbourhood(
     depth: Annotated[int, Query(ge=1, le=2)] = 1,
     types: Annotated[str | None, Query(max_length=3200), NoControl] = None,
     limit: Annotated[int, Query(ge=1, le=300)] = 300,
+    opportunity_id: UUID | None = None,
+    medpicc_overview: bool = False,
 ) -> Neighbourhood:
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
-    return await queries.get_neighbourhood(ctx, focus, depth=depth, type_keys=keys, limit=limit)
+    return await queries.get_neighbourhood(
+        ctx,
+        focus,
+        depth=depth,
+        type_keys=keys,
+        limit=limit,
+        opportunity_id=opportunity_id,
+        medpicc_overview=medpicc_overview,
+    )
+
+
+@router.post("/opportunities", status_code=201, dependencies=[CsrfProtected])
+async def create_opportunity(ctx: Member, body: OpportunityCreateIn) -> OpportunityDetails:
+    return (await dispatch(ctx, CreateOpportunity(body=body), handle_create_opportunity)).value
+
+
+@router.get("/opportunities/{opportunity_id}")
+async def read_opportunity(ctx: Member, opportunity_id: UUID) -> OpportunityDetails:
+    return await get_opportunity(ctx, opportunity_id)
+
+
+@router.patch("/opportunities/{opportunity_id}", dependencies=[CsrfProtected])
+async def update_opportunity(
+    ctx: Member, opportunity_id: UUID, body: OpportunityUpdateIn
+) -> OpportunityDetails:
+    cmd = UpdateOpportunity(opportunity_id=opportunity_id, body=body)
+    return (await dispatch(ctx, cmd, handle_update_opportunity)).value
+
+
+@router.get("/opportunities/{opportunity_id}/medpicc/{node_id}")
+async def read_medpicc(opportunity_id: UUID, node_id: UUID, ctx: Member) -> MedpiccAssignment:
+    return await get_medpicc_assignment(ctx, opportunity_id, node_id)
+
+
+@router.patch("/opportunities/{opportunity_id}/medpicc/{node_id}", dependencies=[CsrfProtected])
+async def set_medpicc(
+    opportunity_id: UUID, node_id: UUID, body: MedpiccUpdate, ctx: Member
+) -> MedpiccAssignment:
+    cmd = SetMedpiccTags(opportunity_id=opportunity_id, node_id=node_id, update=body)
+    return (await dispatch(ctx, cmd, handle_set_medpicc_tags)).value
 
 
 @router.get("/graph/paths")
@@ -436,12 +531,13 @@ async def get_graph_paths(
     max_length: Annotated[int, Query(ge=1, le=4)] = 4,
     limit: Annotated[int, Query(ge=1, le=5)] = 3,
     types: Annotated[str | None, Query(max_length=3200), NoControl] = None,
+    as_of: date | None = None,
 ) -> GraphPaths:
     """Up to ``limit`` shortest connections between two entities (plan M1.5 decision 6). An
     empty result with ``truncated`` means "not found within the search limits"."""
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
     return await queries.find_paths(
-        ctx, from_id, to_id, max_length=max_length, limit=limit, type_keys=keys
+        ctx, from_id, to_id, max_length=max_length, limit=limit, type_keys=keys, as_of=as_of
     )
 
 

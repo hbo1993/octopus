@@ -27,8 +27,11 @@ class Env:
             h["If-Match"] = f'"{version}"'
         return await self.client.post(f"{self.root}{path}", json=body, headers=h)
 
-    async def node(self, name: str) -> str:
-        r = await self.post("/nodes", {"node_type_key": self.person["key"], "display_name": name})
+    async def node(self, name: str, *groups: str) -> str:
+        r = await self.post(
+            "/nodes",
+            {"node_type_key": self.person["key"], "display_name": name, "groups": list(groups)},
+        )
         assert r.status_code == 201, r.text
         return r.json()["id"]
 
@@ -145,11 +148,174 @@ async def test_type_filter(env: Env) -> None:
     assert [e["type_key"] for e in body["edges"]] == ["works"]
 
 
+async def test_graph_secondary_display_property_is_scoped_and_optional(env: Env) -> None:
+    type_path = f"/node-types/{env.person['id']}"
+    prop = await env.post(
+        f"{type_path}/properties", {"label": "Function", "datatype": "short_text"}
+    )
+    assert prop.status_code == 201, prop.text
+    assert prop.json()["key"] == "function"
+    created = await env.post(
+        "/nodes",
+        {
+            "node_type_key": "person",
+            "display_name": "Demo Engineer",
+            "properties": {"function": {"state": "value", "value": "Delivery Lead"}},
+        },
+    )
+    assert created.status_code == 201, created.text
+    entity = created.json()["id"]
+    without_value = await env.node("Demo Analyst")
+    rt = await env.rel_type("Knows")
+    await env.link(rt["key"], entity, without_value)
+
+    types = await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)
+    version = next(row["version"] for row in types.json() if row["id"] == env.person["id"])
+
+    async def set_secondary(prop_id: str | None, version: int):
+        return await env.client.patch(
+            f"{env.root}{type_path}",
+            headers={**env.admin.headers, "If-Match": f'"{version}"'},
+            json={"secondary_display_property_id": prop_id},
+        )
+
+    invalid = await set_secondary(str(uuid.uuid4()), version)
+    assert invalid.status_code == 422
+    configured = await set_secondary(prop.json()["id"], version)
+    assert configured.status_code == 200, configured.text
+    graph = (await env.nb(entity)).json()
+    titles = {node["id"]: node["secondary_display"] for node in graph["nodes"]}
+    assert titles == {
+        entity: {"property_id": prop.json()["id"], "value": "Delivery Lead"},
+        without_value: None,
+    }
+    cleared = await set_secondary(None, configured.json()["version"])
+    assert cleared.status_code == 200, cleared.text
+    assert all(node["secondary_display"] is None for node in (await env.nb(entity)).json()["nodes"])
+
+
+async def test_medpicc_stakeholder_edges_follow_the_opportunity_assignments(env: Env) -> None:
+    kind = await env.post("/node-types", {"label": "Opportunity"})
+    assert kind.status_code == 201, kind.text
+    one, two = [
+        (await env.post("/nodes", {"node_type_key": "opportunity", "display_name": name})).json()[
+            "id"
+        ]
+        for name in ("First opportunity", "Second opportunity")
+    ]
+    person, other = [await env.node(name) for name in ("Demo Champion A", "Demo Champion B")]
+    path = f"/opportunities/{one}/medpicc/{person}"
+    body = {"tags": ["champion", "economic_buyer"], "expected_version": 0}
+    first = await env.client.patch(env.root + path, json=body, headers=env.admin.headers)
+    assert first.status_code == 200, first.text
+    assert first.json() == {"tags": body["tags"], "version": 1}
+    stale = await env.client.patch(env.root + path, json=body, headers=env.admin.headers)
+    assert stale.status_code == 409
+    second = await env.client.patch(
+        f"{env.root}/opportunities/{two}/medpicc/{other}", json=body, headers=env.admin.headers
+    )
+    assert second.status_code == 200, second.text
+    graph = (await env.nb(one, opportunity_id=one)).json()
+    assert ids(graph) == {one, person}
+    assert graph["medpicc"] == {person: first.json()}
+    assert {
+        (item["source_id"], item["target_id"], item["stakeholder_role"]) for item in graph["edges"]
+    } == {(one, person, "champion"), (one, person, "economic_buyer")}
+    merged = await env.client.get(
+        f"{env.root}/graph/edges", params={"ids": f"{one},{person}"}, headers=env.admin.cookies
+    )
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["edges"] == graph["edges"]
+    filtered = await env.nb(person, types="medpicc:champion")
+    assert filtered.status_code == 200, filtered.text
+    assert ids(filtered.json()) == {one, person}
+    assert [item["stakeholder_role"] for item in filtered.json()["edges"]] == ["champion"]
+    assert (await env.nb(two, opportunity_id=two)).json()["medpicc"] == {other: second.json()}
+    assert (await env.nb(one)).json()["medpicc"] == {}
+    connected = await env.node("Untagged contact")
+    isolated = await env.node("Isolated untagged contact")
+    relationship = await env.rel_type("Coordinates")
+    edge = await env.link(relationship["key"], two, connected)
+    extra = await env.client.patch(
+        f"{env.root}/opportunities/{two}/medpicc/{person}",
+        json={"tags": ["champion", "competition"], "expected_version": 0},
+        headers=env.admin.headers,
+    )
+    assert extra.status_code == 200, extra.text
+    overview = await env.nb(one, medpicc_overview=True)
+    assert overview.status_code == 200, overview.text
+    summary = overview.json()
+    assert ids(summary) == {one, two, person, other, connected, isolated}
+    assert set(summary["medpicc"][person]["tags"]) == {"champion", "competition", "economic_buyer"}
+    assert set(summary["medpicc"][other]["tags"]) == set(body["tags"])
+    assert [item["id"] for item in summary["edges"] if "stakeholder_role" not in item] == [edge]
+    assert {
+        (item["source_id"], item["target_id"], item["stakeholder_role"])
+        for item in summary["edges"]
+        if "stakeholder_role" in item
+    } == {
+        (one, person, "champion"),
+        (one, person, "economic_buyer"),
+        (two, other, "champion"),
+        (two, other, "economic_buyer"),
+        (two, person, "champion"),
+    }
+    assert (await env.nb(person, opportunity_id=person)).status_code == 404
+
+    viewer = await create_test_session("medpicc-viewer@synthetic.test")
+    assert (
+        await env.post("/members", {"email": viewer.email, "role": "viewer", "reason": "Read tags"})
+    ).status_code == 201
+    denied = await env.client.patch(env.root + path, json=body, headers=viewer.headers)
+    assert denied.status_code == 403
+    assert (await env.nb(one, who=viewer, opportunity_id=one)).json()["medpicc"] == {
+        person: first.json()
+    }
+    untagged = await env.client.patch(
+        env.root + path, json={"tags": [], "expected_version": 1}, headers=env.admin.headers
+    )
+    assert untagged.json() == {"tags": [], "version": 2}
+    cleared = (await env.nb(one, opportunity_id=one)).json()
+    assert cleared["medpicc"] == {}
+    assert cleared["edges"] == []
+
+
+async def test_neighbour_counts_are_distinct_and_independent_of_graph_filters(env: Env) -> None:
+    for group in ("Delivery", "Training", "Client"):
+        response = await env.post("/groups", {"name": group})
+        assert response.status_code == 201
+    knows = await env.rel_type("Knows")
+    works = await env.rel_type("Works")
+    navigation = await env.rel_type("Present on map")
+    focus = await env.node("Focus", "Delivery", "Training")
+    shared = await env.node("Shared", "Training")
+    external = await env.node("External", "Client")
+    ungrouped = await env.node("Ungrouped")
+    map_entry = await env.node("Map entry", "Client")
+
+    await env.link(knows["key"], focus, shared)
+    await env.link(works["key"], shared, focus)  # Same neighbour, different type and direction.
+    await env.link(works["key"], external, focus)
+    await env.link(works["key"], focus, ungrouped)
+    await env.link(navigation["key"], map_entry, focus)
+
+    response = await env.nb(focus, types=knows["key"], limit=2)
+    assert response.status_code == 200, response.text
+    nodes = {node["id"]: node for node in response.json()["nodes"]}
+    assert set(nodes) == {focus, shared}
+    assert nodes[focus]["neighbour_count"] == 3
+    assert nodes[focus]["cross_group_neighbour_count"] == 1
+    assert nodes[shared]["neighbour_count"] == 1
+    assert nodes[shared]["cross_group_neighbour_count"] == 0
+
+
 async def test_neighbourhood_caps_and_hub_guard(env: Env) -> None:
     rt = await env.rel_type("Knows")
     focus = await env.node("Focus")
     await env.bulk(rt["id"], focus, 350, "N")
-    body = (await env.nb(focus)).json()
+    response = await env.nb(focus)
+    assert response.status_code == 200, response.text
+    body = response.json()
     assert len(body["nodes"]) == 300 and body["truncated"] is True
     assert body["total_nodes"] == 351
     assert body["nodes"][0]["id"] == focus
@@ -279,3 +445,70 @@ async def test_traversal_timeout_is_503_without_detail(
     r = await env.nb(a)
     assert r.status_code == 503 and r.json()["type"] == "traversal_timeout"
     assert set(r.json()) == {"type", "title", "status"}
+
+
+async def test_opportunity_form_creates_and_updates_the_same_graph_assignments(env: Env) -> None:
+    champion = await env.node("Demo Champion")
+    buyer = await env.node("Demo Buyer")
+    editor = await create_test_session("opportunity-editor@synthetic.test")
+    assert (
+        await env.post("/members", {"email": editor.email, "role": "editor", "reason": "Test"})
+    ).status_code == 201
+
+    payload = {
+        "display_name": "Education expansion",
+        "notes": {"metrics": "Cut onboarding time by 30%", "identify_pain": "Manual reviews"},
+        "champion": [champion],
+        "economic_buyer": [buyer],
+    }
+    path = f"{env.root}/opportunities"
+    created = await env.client.post(path, json=payload, headers=editor.headers)
+    assert created.status_code == 201, created.text
+    opportunity = created.json()
+    opportunity_id = opportunity["id"]
+    detail_path = f"{path}/{opportunity_id}"
+    assert opportunity["champion"] == [{"id": champion, "display_name": "Demo Champion"}]
+    assert opportunity["notes"]["metrics"] == payload["notes"]["metrics"]
+    graph = await env.nb(opportunity_id, opportunity_id=opportunity_id)
+    assert graph.status_code == 200, graph.text
+    assert graph.json()["medpicc"][buyer]["tags"] == ["economic_buyer"]
+    assert graph.json()["medpicc"][champion]["tags"] == ["champion"]
+
+    assignment = await env.client.patch(
+        f"{detail_path}/medpicc/{champion}",
+        json={"tags": ["champion", "decision_process"], "expected_version": 1},
+        headers=editor.headers,
+    )
+    assert assignment.status_code == 200, assignment.text
+    update = {
+        **payload,
+        "display_name": "Education expansion revised",
+        "champion": [],
+        "expected_version": opportunity["version"],
+        "expected_node_version": opportunity["node_version"],
+        "previous_champion": [champion],
+        "previous_economic_buyer": [buyer],
+    }
+    saved = await env.client.patch(detail_path, json=update, headers=editor.headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["display_name"] == update["display_name"]
+    assert saved.json()["champion"] == []
+    graph = (await env.nb(opportunity_id, opportunity_id=opportunity_id)).json()
+    assert graph["medpicc"][champion]["tags"] == ["decision_process"]
+    assert (
+        await env.client.patch(detail_path, json=update, headers=editor.headers)
+    ).status_code == 409
+    entities = await env.client.get(
+        f"{env.root}/nodes", params={"exclude_opportunities": True}, headers=editor.cookies
+    )
+    assert {item["id"] for item in entities.json()["items"]} == {champion, buyer}
+    rejected = await env.client.post(
+        path,
+        json={**payload, "display_name": "Invalid stakeholder", "champion": [str(uuid.uuid4())]},
+        headers=editor.headers,
+    )
+    assert rejected.status_code == 404, rejected.text
+    listed = await env.client.get(
+        f"{env.root}/nodes", params={"type": "opportunity"}, headers=editor.cookies
+    )
+    assert [item["id"] for item in listed.json()["items"]] == [opportunity_id]

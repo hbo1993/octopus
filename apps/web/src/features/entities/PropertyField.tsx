@@ -16,7 +16,6 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CURRENCY_CODES } from "@/lib/currencies"
 import { cn } from "@/lib/utils"
-import { PERSONAL_DATA_REMINDER } from "@/features/ontology/PropertyDefDialog"
 
 import { DateRangeRows, DateWithPrecision } from "./DateRangeRows"
 import { BLANK_DATE, NATIVE_SELECT, type Bound, type DateValue } from "./dates"
@@ -341,8 +340,7 @@ export function PropertyField({
   const visibleError = error && (showError || touched) ? error : undefined
   const state = draft === null ? "unknown" : draft.state
   const showsControl = state === "unknown" || state === "value"
-  const showReminder = def.is_personal_data && def.datatype === "long_text"
-  const describedBy = [def.description || showReminder ? hintId : null, visibleError ? errorId : null].filter(Boolean).join(" ") || undefined
+  const describedBy = [def.description ? hintId : null, visibleError ? errorId : null].filter(Boolean).join(" ") || undefined
   // Without members there is no control to label: the group carries the load error instead.
   const noPicker = showsControl && membersUnavailable(def, stored, members)
 
@@ -358,7 +356,6 @@ export function PropertyField({
           {def.label}
         </Label>
         {def.required_for_complete ? <Badge variant="secondary">Required</Badge> : null}
-        {def.is_personal_data ? <Badge variant="outline">Personal data</Badge> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost" size="icon-xs" className="ml-auto" aria-label={`Value state of ${def.label}`}>
@@ -396,9 +393,9 @@ export function PropertyField({
         <p className="text-sm italic text-muted-foreground">{state === "empty" ? STATE_LABEL.empty : STATE_LABEL.none}</p>
       )}
       {state === "unknown" && !visibleError ? <p className="text-xs text-muted-foreground">{unknownHint}</p> : null}
-      {def.description || showReminder ? (
+      {def.description ? (
         <p id={hintId} className="text-xs text-muted-foreground">
-          {[def.description, showReminder ? PERSONAL_DATA_REMINDER : null].filter(Boolean).join(" ")}
+          {def.description}
         </p>
       ) : null}
       {visibleError ? (
