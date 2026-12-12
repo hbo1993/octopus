@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, unwrap } from "@/api/client"
 import type { components } from "@/api/schema"
 import { useInvalidateClaimOwners } from "@/features/claims/api"
+import { ontologyKeys } from "@/features/ontology/api"
+import { taskKey } from "@/features/tasks/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 
 type Schemas = components["schemas"]
@@ -41,6 +43,17 @@ export function useChangeSetActions(workspaceId: string) {
     queryClient.setQueryData([...collectionKey(workspaceId), changeSet.id], changeSet)
     void queryClient.invalidateQueries({ queryKey: collectionKey(workspaceId) })
   }
+  const refreshApplied = (changeSet: ChangeSet) => {
+    refresh(changeSet)
+    invalidateGraph()
+    void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
+    if (changeSet.items.some((item) => item.action === "create_opportunity" || item.action === "update_opportunity") ||
+        changeSet.reverts_id) {
+      void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "opportunity"] })
+      void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "medpicc"] })
+      void queryClient.invalidateQueries({ queryKey: ontologyKeys.nodeTypes(workspaceId) })
+    }
+  }
   const stage = useMutation({
     mutationFn: (body: Schemas["StageIn"]) =>
       unwrap(api.POST(collection, { params: { path: { workspace_id: workspaceId } }, body })),
@@ -55,19 +68,13 @@ export function useChangeSetActions(workspaceId: string) {
     mutationFn: ({ id, body }: { id: string; body: Schemas["ApplyIn"] }) =>
       unwrap(api.POST("/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}/apply",
         { params: paramsFor(workspaceId, id), body })),
-    onSuccess: (changeSet) => {
-      refresh(changeSet)
-      invalidateGraph()
-    },
+    onSuccess: refreshApplied,
   })
   const undo = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Schemas["UndoIn"] }) =>
       unwrap(api.POST("/api/v1/workspaces/{workspace_id}/change-sets/{change_set_id}/undo",
         { params: paramsFor(workspaceId, id), body })),
-    onSuccess: (changeSet) => {
-      refresh(changeSet)
-      invalidateGraph()
-    },
+    onSuccess: refreshApplied,
   })
   return { stage, edit, apply, undo }
 }

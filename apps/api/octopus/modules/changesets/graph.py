@@ -5,13 +5,18 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from octopus.modules.changesets.deals import apply_deal_item, check_opportunity, undo_deal_item
 from octopus.modules.changesets.schemas import (
     AddNode,
+    AddOpportunity,
     AddRelationship,
+    AddTask,
     ArchiveEffect,
     ChangeItem,
     Compensation,
     EditNodeFields,
+    EditOpportunity,
+    EditTaskStatus,
     Effect,
     ExistingNode,
     NodeFields,
@@ -20,7 +25,9 @@ from octopus.modules.changesets.schemas import (
     RenameNode,
     RestoreName,
     RestoreNodeFields,
+    RestoreOpportunity,
     RestoreRole,
+    RestoreTask,
     RestoreValidity,
     SetRole,
     SetValidity,
@@ -43,6 +50,7 @@ from octopus.modules.graph.commands import (
 )
 from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence
 from octopus.modules.graph.groups import resolve_groups
+from octopus.modules.graph.opportunity_details import OpportunityDetails
 from octopus.modules.graph.queries import fetch_node, fetch_relationship
 from octopus.modules.graph.rules import (
     Candidate,
@@ -67,6 +75,7 @@ from octopus.modules.ontology.compiler import (
     get_compiled,
 )
 from octopus.modules.ontology.queries import fetch_node_type
+from octopus.modules.tasks.service import TaskOut, fetch_task
 from octopus.platform.errors import (
     ConfirmationRequired,
     NotFound,
@@ -76,6 +85,12 @@ from octopus.platform.errors import (
 
 
 def node_refs(item: ChangeItem) -> list[NodeRef]:
+    if isinstance(item, AddTask):
+        return [ref for ref in (item.assignee, item.related) if ref is not None]
+    if isinstance(item, AddOpportunity):
+        return [*item.champion, *item.economic_buyer]
+    if isinstance(item, EditOpportunity):
+        return [item.node, *item.champion, *item.economic_buyer]
     if isinstance(item, AddRelationship):
         return [ref for ref in (item.source, item.target, item.context) if ref is not None]
     if isinstance(item, (RenameNode, SetRole, EditNodeFields)):
@@ -137,6 +152,8 @@ async def inspect_references(
 ) -> tuple[Distribution, ReferenceLabels]:
     nodes: dict[UUID, NodeOut] = {}
     relationships: dict[UUID, RelationshipOut] = {}
+    opportunities: dict[UUID, OpportunityDetails] = {}
+    tasks: dict[UUID, TaskOut] = {}
     for item in items:
         for ref in node_refs(item):
             if isinstance(ref, ExistingNode):
@@ -152,6 +169,13 @@ async def inspect_references(
                 )
             if rel.version != item.version:
                 raise VersionConflict("A relationship in this proposal has changed.")
+        if isinstance(item, EditOpportunity):
+            opportunities[item.node.id] = await check_opportunity(session, ws, item)
+        if isinstance(item, EditTaskStatus):
+            task = await fetch_task(session, ws, item.task_id)
+            if task.version != item.version:
+                raise VersionConflict("A task in this proposal has changed.")
+            tasks[task.id] = task
     properties: list[Distribution] = []
     node_fields: dict[UUID, NodeFields] = {}
     for item in items:
@@ -184,6 +208,8 @@ async def inspect_references(
             if isinstance(item, SetRole)
         },
         node_fields=node_fields,
+        opportunities=opportunities,
+        tasks=tasks,
     )
     overlap_distribution: Distribution = "standard"
     if preview:
@@ -358,6 +384,8 @@ async def apply_item(
 ) -> tuple[Effect, Compensation | None]:
     ws = ctx.workspace_id
     assert ws is not None
+    if isinstance(item, AddOpportunity | EditOpportunity | AddTask | EditTaskStatus):
+        return await apply_deal_item(session, ctx, source, item, temporary)
     if isinstance(item, AddNode):
         cmd = CreateNode.model_validate(item.node.model_dump())
         result = await dispatch_reviewed(session, ctx, cmd, handle_create_node, source=source)
@@ -505,6 +533,8 @@ async def undo_item(
 ) -> Effect:
     ws = ctx.workspace_id
     assert ws is not None
+    if isinstance(item, RestoreOpportunity | RestoreTask):
+        return await undo_deal_item(session, ctx, item)
     source = "change_set_undo"
     if isinstance(item, RestoreName):
         result = await dispatch_reviewed(

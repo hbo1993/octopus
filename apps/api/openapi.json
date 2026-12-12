@@ -80,6 +80,73 @@
         "title": "AddNode",
         "type": "object"
       },
+      "AddOpportunity": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "create_opportunity",
+            "title": "Action",
+            "type": "string"
+          },
+          "champion": {
+            "items": {
+              "$ref": "#/components/schemas/NodeRef"
+            },
+            "maxItems": 100,
+            "title": "Champion",
+            "type": "array"
+          },
+          "display_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "economic_buyer": {
+            "items": {
+              "$ref": "#/components/schemas/NodeRef"
+            },
+            "maxItems": 100,
+            "title": "Economic Buyer",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/OpportunityNotes"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "display_name",
+          "id",
+          "action"
+        ],
+        "title": "AddOpportunity",
+        "type": "object"
+      },
       "AddParticipantDefIn": {
         "additionalProperties": false,
         "description": "A participant role of an association type, bound to one relationship type whose source is\nthe association. The type must be an association (``not_an_association``); the relationship\ntype must be active, not symmetric (``participant_type_symmetric``) and its source must be\nany type or include this type (``participant_source_mismatch``). Role key, display slot and\nrelationship type are unique per type; at most 20 roles per type (``too_many_participants``).\nThe role key and the relationship type are immutable.",
@@ -376,6 +443,83 @@
         "title": "AddRelationship",
         "type": "object"
       },
+      "AddTask": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "create_task",
+            "title": "Action",
+            "type": "string"
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "$ref": "#/components/schemas/TaskTitle"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "title"
+        ],
+        "title": "AddTask",
+        "type": "object"
+      },
       "Advice": {
         "properties": {
           "actions": {
@@ -646,7 +790,8 @@
           "kind": {
             "enum": [
               "node",
-              "relationship"
+              "relationship",
+              "task"
             ],
             "title": "Kind",
             "type": "string"
@@ -975,11 +1120,15 @@
         "discriminator": {
           "mapping": {
             "create_node": "#/components/schemas/AddNode",
+            "create_opportunity": "#/components/schemas/AddOpportunity",
             "create_relationship": "#/components/schemas/AddRelationship",
+            "create_task": "#/components/schemas/AddTask",
             "edit_node_fields": "#/components/schemas/EditNodeFields",
             "rename_node": "#/components/schemas/RenameNode",
             "set_node_role": "#/components/schemas/SetRole",
-            "set_relationship_validity": "#/components/schemas/SetValidity"
+            "set_relationship_validity": "#/components/schemas/SetValidity",
+            "update_opportunity": "#/components/schemas/EditOpportunity",
+            "update_task_status": "#/components/schemas/EditTaskStatus"
           },
           "propertyName": "action"
         },
@@ -1001,6 +1150,18 @@
           },
           {
             "$ref": "#/components/schemas/SetValidity"
+          },
+          {
+            "$ref": "#/components/schemas/AddOpportunity"
+          },
+          {
+            "$ref": "#/components/schemas/EditOpportunity"
+          },
+          {
+            "$ref": "#/components/schemas/AddTask"
+          },
+          {
+            "$ref": "#/components/schemas/EditTaskStatus"
           }
         ]
       },
@@ -1600,7 +1761,9 @@
             "archive": "#/components/schemas/ArchiveEffect",
             "restore_name": "#/components/schemas/RestoreName",
             "restore_node_fields": "#/components/schemas/RestoreNodeFields",
+            "restore_opportunity": "#/components/schemas/RestoreOpportunity",
             "restore_role": "#/components/schemas/RestoreRole",
+            "restore_task": "#/components/schemas/RestoreTask",
             "restore_validity": "#/components/schemas/RestoreValidity"
           },
           "propertyName": "action"
@@ -1620,6 +1783,12 @@
           },
           {
             "$ref": "#/components/schemas/RestoreNodeFields"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreOpportunity"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreTask"
           }
         ]
       },
@@ -2496,6 +2665,156 @@
         "title": "EditNodeFields",
         "type": "object"
       },
+      "EditOpportunity": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "update_opportunity",
+            "title": "Action",
+            "type": "string"
+          },
+          "champion": {
+            "items": {
+              "$ref": "#/components/schemas/NodeRef"
+            },
+            "maxItems": 100,
+            "title": "Champion",
+            "type": "array"
+          },
+          "display_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "economic_buyer": {
+            "items": {
+              "$ref": "#/components/schemas/NodeRef"
+            },
+            "maxItems": 100,
+            "title": "Economic Buyer",
+            "type": "array"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/ExistingNode"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/OpportunityNotes"
+          },
+          "previous_champion": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Previous Champion",
+            "type": "array"
+          },
+          "previous_economic_buyer": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Previous Economic Buyer",
+            "type": "array"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "display_name",
+          "id",
+          "action",
+          "node",
+          "expected_version",
+          "previous_champion",
+          "previous_economic_buyer"
+        ],
+        "title": "EditOpportunity",
+        "type": "object"
+      },
+      "EditTaskStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "update_task_status",
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "task_id",
+          "version",
+          "status"
+        ],
+        "title": "EditTaskStatus",
+        "type": "object"
+      },
       "Effect": {
         "additionalProperties": false,
         "properties": {
@@ -2507,7 +2826,8 @@
           "kind": {
             "enum": [
               "node",
-              "relationship"
+              "relationship",
+              "task"
             ],
             "title": "Kind",
             "type": "string"
@@ -4974,6 +5294,16 @@
             "title": "Nodes",
             "type": "object"
           },
+          "opportunities": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OpportunityDetails"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Opportunities",
+            "type": "object"
+          },
           "overlapping_relationships": {
             "additionalProperties": {
               "items": {
@@ -5041,6 +5371,16 @@
               "format": "uuid"
             },
             "title": "Role Values",
+            "type": "object"
+          },
+          "tasks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Tasks",
             "type": "object"
           }
         },
@@ -5452,7 +5792,8 @@
           "kind": {
             "enum": [
               "node",
-              "relationship"
+              "relationship",
+              "task"
             ],
             "title": "Kind",
             "type": "string"
@@ -5522,7 +5863,8 @@
           "kind": {
             "enum": [
               "node",
-              "relationship"
+              "relationship",
+              "task"
             ],
             "title": "Kind",
             "type": "string"
@@ -5576,6 +5918,45 @@
         "title": "RestoreNodeFields",
         "type": "object"
       },
+      "RestoreOpportunity": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "restore_opportunity",
+            "default": "restore_opportunity",
+            "title": "Action",
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/OpportunityUpdateIn"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship",
+              "task"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "body"
+        ],
+        "title": "RestoreOpportunity",
+        "type": "object"
+      },
       "RestoreRole": {
         "additionalProperties": false,
         "properties": {
@@ -5611,7 +5992,8 @@
           "kind": {
             "enum": [
               "node",
-              "relationship"
+              "relationship",
+              "task"
             ],
             "title": "Kind",
             "type": "string"
@@ -5664,6 +6046,45 @@
         "title": "RestoreRole",
         "type": "object"
       },
+      "RestoreTask": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "restore_task",
+            "default": "restore_task",
+            "title": "Action",
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/TaskUpdateIn"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship",
+              "task"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "body"
+        ],
+        "title": "RestoreTask",
+        "type": "object"
+      },
       "RestoreValidity": {
         "additionalProperties": false,
         "properties": {
@@ -5681,7 +6102,8 @@
           "kind": {
             "enum": [
               "node",
-              "relationship"
+              "relationship",
+              "task"
             ],
             "title": "Kind",
             "type": "string"
@@ -5983,6 +6405,220 @@
           "reverts_id"
         ],
         "title": "Summary",
+        "type": "object"
+      },
+      "TaskInput": {
+        "additionalProperties": false,
+        "properties": {
+          "assignee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "related_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Node Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus",
+            "default": "open"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TaskTitle"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "TaskInput",
+        "type": "object"
+      },
+      "TaskOut": {
+        "additionalProperties": false,
+        "properties": {
+          "assignee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "assignee_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Name"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "related_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Node Id"
+          },
+          "related_node_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Node Name"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus",
+            "default": "open"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TaskTitle"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "id",
+          "version",
+          "assignee_name",
+          "related_node_name"
+        ],
+        "title": "TaskOut",
+        "type": "object"
+      },
+      "TaskStatus": {
+        "enum": [
+          "open",
+          "in_progress",
+          "done",
+          "archived"
+        ],
+        "type": "string"
+      },
+      "TaskTitle": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "TaskUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "assignee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "related_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Node Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus",
+            "default": "open"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TaskTitle"
+          }
+        },
+        "required": [
+          "title",
+          "expected_version"
+        ],
+        "title": "TaskUpdateIn",
         "type": "object"
       },
       "TemporaryNode": {
@@ -11326,6 +11962,167 @@
         "summary": "Restore Relationship",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/tasks": {
+      "get": {
+        "operationId": "get_tasks_api_v1_workspaces__workspace_id__tasks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskOut"
+                  },
+                  "title": "Response Get Tasks Api V1 Workspaces  Workspace Id  Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tasks",
+        "tags": [
+          "tasks"
+        ]
+      },
+      "post": {
+        "operationId": "create_task_api_v1_workspaces__workspace_id__tasks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}": {
+      "patch": {
+        "operationId": "update_task_api_v1_workspaces__workspace_id__tasks__task_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Task",
+        "tags": [
+          "tasks"
         ]
       }
     },

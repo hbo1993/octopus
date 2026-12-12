@@ -19,6 +19,7 @@ from octopus.modules.changesets.graph import (
 )
 from octopus.modules.changesets.schemas import (
     AddNode,
+    AddOpportunity,
     Application,
     ApplyIn,
     ChangeItem,
@@ -26,6 +27,8 @@ from octopus.modules.changesets.schemas import (
     Compensation,
     EditIn,
     EditNodeFields,
+    EditOpportunity,
+    EditTaskStatus,
     Effect,
     RenameNode,
     SetRole,
@@ -200,20 +203,28 @@ def _validate_items(items: list[ChangeItem]) -> None:
     _unique(
         [
             ("node", item.node.id)
-            if isinstance(item, (RenameNode, SetRole, EditNodeFields))
+            if isinstance(item, (RenameNode, SetRole, EditNodeFields, EditOpportunity))
+            else ("task", item.task_id)
+            if isinstance(item, EditTaskStatus)
             else ("relationship", item.relationship_id)
             for item in items
-            if isinstance(item, (RenameNode, SetRole, EditNodeFields, SetValidity))
+            if isinstance(
+                item,
+                (RenameNode, SetRole, EditNodeFields, EditOpportunity, EditTaskStatus, SetValidity),
+            )
         ],
         "duplicate_edit",
         "A change set can update each existing record once.",
     )
-    additions = {item.id for item in items if isinstance(item, AddNode)}
+    additions = {item.id for item in items if isinstance(item, AddNode | AddOpportunity)}
     if any(_dependencies(item) - additions for item in items):
         raise ValidationFailed(
             "A temporary reference must point to a new entity in this set.",
             code="unknown_temporary_node",
         )
+    entities = {item.id for item in items if isinstance(item, AddNode)}
+    if any(_dependencies(item) - entities for item in items if isinstance(item, AddOpportunity)):
+        raise ValidationFailed("A new opportunity's temporary stakeholders must be new entities.")
 
 
 def _floor(*values: Distribution) -> Distribution:
@@ -381,12 +392,13 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
         raise ValidationFailed("An approval refers to an unknown item.", code="unknown_item")
 
     approved_ids = set(requested)
-    blocked = [
-        item.id
-        for item in out.items
-        if item.id in approved_ids and _dependencies(item) - approved_ids
-    ]
-    items = [item for item in out.items if item.id in approved_ids and item.id not in blocked]
+    eligible = approved_ids.copy()
+    while blocked_now := {
+        item.id for item in out.items if item.id in eligible and _dependencies(item) - eligible
+    }:
+        eligible -= blocked_now
+    blocked = [item.id for item in out.items if item.id in approved_ids - eligible]
+    items = [item for item in out.items if item.id in eligible]
     if items:
         if out.source in _AI_SOURCES:
             flag = (
@@ -416,7 +428,12 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
     effects: list[Effect] = []
     compensation: list[Compensation] = []
     # Only new entities can be dependency targets. Create those before any relationship using them.
-    ordered = sorted(items, key=lambda item: not isinstance(item, AddNode))
+    ordered = sorted(
+        items,
+        key=lambda item: (
+            0 if isinstance(item, AddNode) else 1 if isinstance(item, AddOpportunity) else 2
+        ),
+    )
     for item in ordered:
         claim_origin = "ai_inferred" if out.source == "ai_inference" else "manual"
         span = item.source_span

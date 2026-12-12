@@ -39,6 +39,11 @@ export function InlineChangeSet({ workspaceId, changeSetId, canApply, onApplied 
       ) : null}
       {status && status !== "draft" ? <p role="status" className="text-sm font-semibold">{messages[status]}</p> : null}
       <div className="flex flex-wrap gap-2">
+        {status === "applied" && proposal?.application?.effects.some((effect) => effect.kind === "task") ? (
+          <Button variant="outline" asChild size="sm">
+            <Link to="/w/$workspaceId/tasks" params={{ workspaceId }}>Open Tasks</Link>
+          </Button>
+        ) : null}
         {proposal && status === "draft" && canApply ? (
           <Button size="sm" disabled={apply.isPending} onClick={() => apply.mutate(
             { id: proposal.id, body: { fingerprint: proposal.fingerprint, approve: proposal.items.map((item) => item.id) } },
