@@ -1636,6 +1636,24 @@ export interface components {
              */
             kind: "draft";
         };
+        /** ChatDraftExplanation */
+        ChatDraftExplanation: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "draft_explanation";
+            /** Message */
+            message: string;
+            /** Open Questions */
+            open_questions?: string[];
+            /** Passages */
+            passages?: string[];
+            /** Sources */
+            sources?: components["schemas"]["DraftGraphSource"][];
+            /** Title */
+            title: string;
+        };
         /** ChatIn */
         ChatIn: {
             /**
@@ -1643,6 +1661,7 @@ export interface components {
              * @default false
              */
             allow_model_capture: boolean;
+            draft_context?: components["schemas"]["DraftContext"] | null;
             /** Focus Node Id */
             focus_node_id?: string | null;
             /**
@@ -1658,7 +1677,7 @@ export interface components {
              */
             request_id: string;
         };
-        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"];
+        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatDraftExplanation"];
         /** Citation */
         Citation: {
             /**
@@ -2097,6 +2116,25 @@ export interface components {
              * Format: uuid
              */
             focus_node_id: string;
+        };
+        /** DraftContext */
+        DraftContext: {
+            /**
+             * Change Set Id
+             * Format: uuid
+             */
+            change_set_id: string;
+            fingerprint: components["schemas"]["Fingerprint"];
+        };
+        /** DraftGraphSource */
+        DraftGraphSource: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
         };
         /** DraftIn */
         DraftIn: {
@@ -3276,6 +3314,7 @@ export interface components {
             distribution: "standard" | "internal_only";
             /** Evidence Node Ids */
             evidence_node_ids?: string[];
+            fingerprint: components["schemas"]["Fingerprint"];
             /**
              * Ignored Lines
              * @default 0

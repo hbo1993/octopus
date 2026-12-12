@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from octopus.modules.changesets.schemas import Fingerprint
 from octopus.modules.graph.schemas import ClaimType, Distribution, Verification
 from octopus.platform.text import NoControlMultiline
 
@@ -105,13 +106,22 @@ class DraftIn(BaseModel):
 
 class ProposalReceipt(BaseModel):
     change_set_id: UUID
+    fingerprint: Fingerprint
     distribution: Distribution
     ignored_lines: int = 0
     evidence_node_ids: list[UUID] = Field(default_factory=list)
 
 
+class DraftContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    change_set_id: UUID
+    fingerprint: Fingerprint
+
+
 class ChatIn(DraftIn):
     focus_node_id: UUID | None = None
+    draft_context: DraftContext | None = None
 
 
 class ChatAnswer(BaseModel):
@@ -129,4 +139,20 @@ class ChatClarification(BaseModel):
     message: str
 
 
-type ChatOut = Annotated[ChatAnswer | ChatDraft | ChatClarification, Field(discriminator="kind")]
+class DraftGraphSource(BaseModel):
+    id: UUID
+    label: str
+
+
+class ChatDraftExplanation(BaseModel):
+    kind: Literal["draft_explanation"] = "draft_explanation"
+    title: str
+    message: str
+    passages: list[str] = Field(default_factory=list)
+    sources: list[DraftGraphSource] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
+
+
+type ChatOut = Annotated[
+    ChatAnswer | ChatDraft | ChatClarification | ChatDraftExplanation, Field(discriminator="kind")
+]
