@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ArrowUpRight, Network, PanelRightClose, Send } from "lucide-react"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage, isApiError } from "@/api/problem"
@@ -19,6 +19,22 @@ type Citation = components["schemas"]["Citation"]
 type Advice = NonNullable<Answer["advice"]>
 
 const providerLabel = { fake: "Local fake provider", anthropic: "Claude", disabled: "AI disabled" }
+
+const panelWidthKey = "octopus.ai.panel-width"
+const defaultWidth = 352
+const minWidth = 280
+const maxWidth = 720
+const widthStep = 24
+
+function readPanelWidth() {
+  try {
+    const savedWidth = Number(localStorage.getItem(panelWidthKey))
+    if (savedWidth >= minWidth && savedWidth <= maxWidth) return savedWidth
+  } catch {
+    // Local storage can be unavailable in private or restricted contexts.
+  }
+  return defaultWidth
+}
 
 type ChatRequest = components["schemas"]["ChatIn"]
 type ChatResult = components["schemas"]["ChatOut"]
@@ -45,7 +61,7 @@ function SourceLink({ workspaceId, citation }: { workspaceId: string; citation: 
       }}
       className="inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent"
     >
-      <span className="break-words">{citation.label}</span>
+      <span className="min-w-0">{citation.label}</span>
       <ArrowUpRight aria-hidden className="size-3 shrink-0" />
     </Link>
   )
@@ -55,7 +71,7 @@ function Sources({ workspaceId, citations }: { workspaceId: string; citations: C
   return (
     <ul className="flex flex-wrap gap-2" aria-label="Sources">
       {citations.map((citation) => (
-        <li key={citation.id} className="flex max-w-full flex-wrap items-center gap-2">
+        <li key={citation.id} className="flex min-w-0 max-w-full items-center">
           <SourceLink workspaceId={workspaceId} citation={citation} />
         </li>
       ))}
@@ -70,7 +86,7 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
         <h3 className="text-sm font-semibold">Recommended next steps</h3>
         <ol className="grid list-decimal gap-3 pl-5">
           {advice.actions.map((action) => (
-            <li key={action.action} className="space-y-2 break-words border-t pt-3 text-sm">
+            <li key={action.action} className="space-y-2 border-t pt-3 text-sm">
               <p className="font-medium">{action.action}</p>
               <p>{action.rationale}</p>
               {action.preconditions.length > 0 ? (
@@ -91,7 +107,7 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
           <h3 className="text-sm font-semibold">Unknowns</h3>
           <dl className="grid gap-2 text-sm">
             {advice.unknowns.map((unknown) => (
-              <div key={unknown.question} className="break-words">
+              <div key={unknown.question}>
                 <dt>{unknown.question}</dt>
                 <dd className="text-muted-foreground">{unknown.resolution}</dd>
               </div>
@@ -103,7 +119,7 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
         {advice.assumptions.length > 0 ? (
           <div className="grid gap-2">
             <h3 className="font-semibold">Assumptions</h3>
-            <ul className="list-disc space-y-1 break-words pl-5">
+            <ul className="list-disc space-y-1 pl-5">
               {advice.assumptions.map((assumption) => <li key={assumption}>{assumption}</li>)}
             </ul>
           </div>
@@ -113,7 +129,7 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
             <h3 className="font-semibold">Alternatives</h3>
             <dl className="grid gap-2">
               {advice.alternatives.map((alternative) => (
-                <div key={alternative.option} className="break-words">
+                <div key={alternative.option}>
                   <dt>{alternative.option}</dt>
                   <dd className="text-muted-foreground">{alternative.tradeoff}</dd>
                 </div>
@@ -124,7 +140,7 @@ function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: A
         {advice.would_change_if.length > 0 ? (
           <div className="grid gap-2">
             <h3 className="font-semibold">What would change this advice</h3>
-            <ul className="list-disc space-y-1 break-words pl-5">
+            <ul className="list-disc space-y-1 pl-5">
               {advice.would_change_if.map((condition) => <li key={condition}>{condition}</li>)}
             </ul>
           </div>
@@ -145,14 +161,14 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
         <h2 className="text-base font-semibold">{headings[answer.kind]}</h2>
         {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
       </div>
-      {answer.scope.focus_name ? <p className="break-words text-xs text-muted-foreground">Asked about {answer.scope.focus_name}</p> : null}
-      <p className="break-words text-sm">{answer.summary}</p>
+      {answer.scope.focus_name ? <p className="text-xs text-muted-foreground">Asked about {answer.scope.focus_name}</p> : null}
+      <p className="whitespace-pre-wrap text-sm">{answer.summary}</p>
       {answer.advice ? <AdviceDetails workspaceId={workspaceId} advice={answer.advice} /> : null}
       {answer.findings.length > 0 ? (
         <ul className="grid gap-3">
           {answer.findings.map((finding) => (
             <li key={finding.citations[0]?.id ?? finding.statement} className="grid gap-2 border-t pt-3">
-              <p className="break-words text-sm font-medium">{finding.statement}</p>
+              <p className="whitespace-pre-wrap text-sm font-medium">{finding.statement}</p>
               <Sources workspaceId={workspaceId} citations={finding.citations} />
             </li>
           ))}
@@ -205,6 +221,37 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
   const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult }[]>([])
   const [input, setInput] = useState("")
+  const panel = useRef<HTMLElement>(null)
+  const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+  const [preferredWidth, setPreferredWidth] = useState(readPanelWidth)
+  const [availableWidth, setAvailableWidth] = useState(maxWidth)
+  const width = Math.min(preferredWidth, availableWidth)
+
+  useEffect(() => {
+    const container = panel.current?.parentElement
+    if (!container || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(([entry]) => {
+      const containerWidth = entry.contentRect.width
+      if (containerWidth > 0) {
+        setAvailableWidth(Math.max(minWidth, Math.min(maxWidth, Math.floor(containerWidth * 0.6))))
+      }
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(panelWidthKey, String(preferredWidth))
+    } catch {
+      // The panel can still be resized for the current session.
+    }
+  }, [preferredWidth])
+
+  function resizePanel(nextWidth: number) {
+    setPreferredWidth(Math.max(minWidth, Math.min(availableWidth, Math.round(nextWidth))))
+  }
+
   const scope = { path: { workspace_id: workspaceId } }
   const synthetic = workspace.data?.data_flag === "synthetic"
   const status = useQuery({
@@ -259,8 +306,9 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
   }
 
   return (
-    <aside id="octopus-ai" aria-labelledby="octopus-ai-title" hidden={!open}
-      className={cn("absolute inset-y-0 right-0 z-20 min-h-0 w-full max-w-96 shrink-0 flex-col border-l bg-card shadow-lg lg:static lg:w-[22rem] lg:shadow-none",
+    <aside ref={panel} id="octopus-ai" aria-labelledby="octopus-ai-title" hidden={!open}
+      style={{ "--ai-panel-width": `${width}px` } as CSSProperties}
+      className={cn("absolute inset-y-0 right-0 z-20 min-h-0 min-w-0 w-full max-w-96 shrink-0 flex-col border-l bg-card wrap-anywhere shadow-lg lg:relative lg:w-(--ai-panel-width) lg:max-w-[60%] lg:shadow-none",
         open ? "flex" : "hidden")}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) {
@@ -268,6 +316,45 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
           onClose()
         }
       }}>
+      <div role="separator" tabIndex={0} aria-label="Resize Octopus AI panel" aria-orientation="vertical"
+        aria-valuemin={minWidth} aria-valuemax={availableWidth} aria-valuenow={width}
+        className="group absolute inset-y-0 left-0 z-10 hidden w-3 -translate-x-1/2 cursor-col-resize touch-none items-center justify-center focus-visible:bg-accent focus-visible:outline-none lg:flex"
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return
+          event.preventDefault()
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: width }
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current
+          if (start?.pointerId === event.pointerId) {
+            resizePanel(start.startWidth + start.startX - event.clientX)
+          }
+        }}
+        onLostPointerCapture={(event) => {
+          if (drag.current?.pointerId === event.pointerId) drag.current = null
+        }}
+        onKeyDown={(event) => {
+          switch (event.key) {
+            case "ArrowLeft":
+              resizePanel(width + widthStep)
+              break
+            case "ArrowRight":
+              resizePanel(width - widthStep)
+              break
+            case "Home":
+              resizePanel(minWidth)
+              break
+            case "End":
+              resizePanel(availableWidth)
+              break
+            default: return
+          }
+          event.preventDefault()
+          event.stopPropagation()
+        }}>
+        <span aria-hidden className="h-8 w-1 rounded-full bg-muted-foreground/40 group-hover:bg-primary group-focus-visible:bg-primary" />
+      </div>
       <header className="grid shrink-0 gap-2 border-b px-3 py-2.5">
         <div className="flex items-center gap-2">
           <h2 id="octopus-ai-title" tabIndex={-1} className="mr-auto text-base font-semibold">Octopus AI</h2>
@@ -276,9 +363,9 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
             <PanelRightClose aria-hidden />
           </Button>
         </div>
-        <div className="flex min-w-0 items-center gap-2 text-xs" aria-label="Question scope">
-          <Badge variant="secondary" className="min-w-0 max-w-full">
-            <span className="truncate">{focus ? focusName ?? "Selected entity" : "Whole workspace"}</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs" aria-label="Question scope">
+          <Badge variant="secondary" className="h-auto min-h-5 min-w-0 max-w-full whitespace-normal">
+            {focus ? focusName ?? "Selected entity" : "Whole workspace"}
           </Badge>
           {selection ? (
             <button type="button" className="shrink-0 rounded underline underline-offset-2" disabled={pending}
@@ -306,13 +393,13 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
           <div role="log" aria-label="Octopus AI conversation" className="grid gap-4">
             {turns.map(({ id, message, result }) => (
               <div key={id} className="grid gap-2">
-                <p className="max-w-[90%] justify-self-end whitespace-pre-wrap break-words rounded-lg bg-muted px-3 py-2 text-sm">{message}</p>
+                <p className="max-w-[90%] justify-self-end whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{message}</p>
                 {result.kind === "answer" ? (
                   <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
                 ) : result.kind === "draft" ? (
                   <DraftCard workspaceId={workspaceId} draft={result.draft} />
                 ) : (
-                  <p className="rounded-lg border bg-background p-3 text-sm">{result.message}</p>
+                  <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>
                 )}
               </div>
             ))}
@@ -325,7 +412,7 @@ export function AiPanel({ workspaceId, selection, open, onClose }: {
             </p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((example) => (
-                <Button key={example} type="button" variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal text-left"
+                <Button key={example} type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full justify-start py-1.5 text-left whitespace-normal"
                   disabled={pending} onClick={() => setInput(example)}>{example}</Button>
               ))}
             </div>
