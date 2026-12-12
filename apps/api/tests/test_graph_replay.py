@@ -101,6 +101,14 @@ async def test_explicit_dates_override_creation_time_for_replay(env: Env) -> Non
         assert view.status_code == 200, view.text
         assert (len(view.json()["nodes"]), len(view.json()["edges"])) == expected, (at, view.json())
 
+    timeline = await env.client.get(f"{env.root}/graph/replay/timeline", headers=env.viewer.cookies)
+    assert timeline.status_code == 200, timeline.text
+    days = {step["day"]: step for step in timeline.json()["steps"]}
+    assert days["2020-01-01"]["daily_nodes"] == 2
+    assert days["2020-01-01"]["daily_relationships"] == 0
+    assert days["2020-01-02"]["daily_relationships"] == 1
+    assert days["2020-01-04"]["daily_relationships"] == 1
+
 
 async def test_replays_medpicc_changes(env: Env) -> None:
     person = await env.node_type("Person")

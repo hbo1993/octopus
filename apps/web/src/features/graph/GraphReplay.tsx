@@ -13,16 +13,18 @@ import type { Positions } from "@/graph/positions"
 import { seedFromString } from "@/graph/seed"
 
 import { graphKeys } from "./keys"
+import { ReplayHistogram } from "./ReplayHistogram"
+import { replayDemoSnapshot, replayDemoSteps } from "./replayDemo"
 import { relationshipColorFor, toCanvasElements } from "./view"
 
 type Snapshot = components["schemas"]["ReplaySnapshot"]
 const formatStep = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" })
 const empty: Snapshot = { nodes: [], edges: [], attributes: {}, truncated: false }
 
-function useSnapshot(workspaceId: string, at: string | undefined, retain = false) {
+function useSnapshot(workspaceId: string, at: string | undefined, demo: boolean, retain = false) {
   return useQuery({
-    queryKey: [...graphKeys.all(workspaceId), "replay", "snapshot", at],
-    queryFn: () => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/graph/replay/snapshot", {
+    queryKey: [...graphKeys.all(workspaceId), "replay", demo ? "demo" : "snapshot", at],
+    queryFn: () => demo ? replayDemoSnapshot(at!) : unwrap(api.GET("/api/v1/workspaces/{workspace_id}/graph/replay/snapshot", {
       params: { path: { workspace_id: workspaceId }, query: { at: at! } },
     })),
     enabled: !!at,
@@ -64,21 +66,36 @@ function compare(before: Snapshot, after: Snapshot) {
 }
 
 export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onExit: () => void }) {
+  const [demo, setDemo] = useState(false)
+  return <ReplayPlayer key={String(demo)} workspaceId={workspaceId} demo={demo}
+    onToggleDemo={() => setDemo(!demo)} onExit={onExit} />
+}
+
+function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
+  workspaceId: string
+  demo: boolean
+  onToggleDemo: () => void
+  onExit: () => void
+}) {
   const timeline = useInfiniteQuery({
     queryKey: [...graphKeys.all(workspaceId), "replay", "timeline"],
+    enabled: !demo,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/graph/replay/timeline", {
       params: { path: { workspace_id: workspaceId }, query: { before: pageParam } },
     })),
     getNextPageParam: (last) => last.next_before ?? undefined,
   })
-  const steps = useMemo(() => timeline.data?.pages.flatMap((page) => page.steps).reverse() ?? [], [timeline.data])
+  const steps = useMemo(() => demo ? replayDemoSteps :
+    timeline.data?.pages.flatMap((page) => page.steps).reverse() ?? [], [demo, timeline.data])
   const [openedAt] = useState(Date.now)
   const [active, setActive] = useState<string>()
   const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
   const [selection, setSelection] = useState<string[]>([])
   const [positions, setPositions] = useState<Positions>({})
-  const at = active ?? steps.findLast((step) => Date.parse(step.at) <= openedAt)?.at ?? steps[0]?.at
+  const at = active ?? (demo ? steps[0]?.at :
+    steps.findLast((step) => Date.parse(step.at) <= openedAt)?.at ?? steps[0]?.at)
   const index = steps.findIndex((step) => step.at === at)
   const previousAt = index < 0 && at
     ? steps.findLast((step) => Date.parse(step.at) < Date.parse(at))?.at
@@ -86,8 +103,8 @@ export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onEx
   const nextAt = index < 0 && at
     ? steps.find((step) => Date.parse(step.at) > Date.parse(at))?.at
     : steps[index + 1]?.at
-  const current = useSnapshot(workspaceId, at, true)
-  const previous = useSnapshot(workspaceId, previousAt)
+  const current = useSnapshot(workspaceId, at, demo, true)
+  const previous = useSnapshot(workspaceId, previousAt, demo)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
   const historical = current.data ?? empty
@@ -116,9 +133,9 @@ export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onEx
 
   useEffect(() => {
     if (!playing || !nextAt || !current.isSuccess || current.isPlaceholderData) return
-    const timer = window.setTimeout(() => setActive(nextAt), 950)
+    const timer = window.setTimeout(() => setActive(nextAt), 1600 / speed)
     return () => window.clearTimeout(timer)
-  }, [playing, nextAt, current.isSuccess, current.isPlaceholderData])
+  }, [playing, nextAt, speed, current.isSuccess, current.isPlaceholderData])
 
   const go = (when: string | undefined) => {
     setPlaying(false)
@@ -130,21 +147,33 @@ export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onEx
       <header className="grid shrink-0 gap-2 border-b bg-card px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onExit}><ArrowLeft aria-hidden /> Back to live graph</Button>
+          <Button variant={demo ? "secondary" : "outline"} size="sm" onClick={onToggleDemo}>
+            {demo ? "My graph history" : "Try replay demo"}
+          </Button>
           <Button variant="outline" size="icon-sm" aria-label="Previous change" onClick={() => go(previousAt)} disabled={!previousAt}>
             <ChevronLeft aria-hidden />
           </Button>
           <Button variant="outline" size="icon-sm" aria-label={playing && nextAt ? "Pause replay" : "Play replay"} disabled={steps.length < 2}
             onClick={() => {
-              if (!nextAt) {
-                setActive(steps[0]?.at)
-                setPlaying(true)
-              } else setPlaying(!playing)
+              if (playing && nextAt) {
+                setPlaying(false)
+                return
+              }
+              if (!active || !nextAt) setActive(steps[0]?.at)
+              setPlaying(true)
             }}>
             {playing && nextAt ? <Pause aria-hidden /> : <Play aria-hidden />}
           </Button>
           <Button variant="outline" size="icon-sm" aria-label="Next change" onClick={() => go(nextAt)} disabled={!nextAt}>
             <ChevronRight aria-hidden />
           </Button>
+          <label className="flex items-center gap-1.5 text-xs">
+            Speed
+            <select aria-label="Playback speed" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}
+              className="h-8 rounded-md border bg-background px-2">
+              {[0.25, 0.5, 1, 2, 4].map((rate) => <option key={rate} value={rate}>{rate}×</option>)}
+            </select>
+          </label>
           <time className="text-sm font-medium tabular-nums" dateTime={at}>
             {at ? `${formatStep.format(new Date(at))} UTC` : "Graph history"}
           </time>
@@ -156,6 +185,8 @@ export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onEx
               }} className="h-8 w-auto" />
           </label>
         </div>
+        {demo ? <p className="text-xs font-medium">Demo · Project Atlas</p> : null}
+        <ReplayHistogram steps={steps} day={at?.slice(0, 10)} onPick={go} />
         {steps.length > 1 ? <input aria-label="Graph timeline" type="range" min={0} max={steps.length - 1}
           value={index >= 0 ? index : Math.max(0, steps.findIndex((step) => step.at === previousAt))}
           aria-valuetext={at ? `${formatStep.format(new Date(at))} UTC` : undefined}
@@ -163,13 +194,15 @@ export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onEx
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span role="status">{current.isFetching ? "Loading graph…" :
             `${historical.nodes.length} ${historical.nodes.length === 1 ? "entity" : "entities"} · ${historical.edges.length} ${historical.edges.length === 1 ? "relationship" : "relationships"}`}</span>
-          {timeline.hasNextPage ? <Button variant="ghost" size="sm" disabled={timeline.isFetchingNextPage}
+          {steps.length > 1 && index >= 0 ? <span>Step {index + 1} of {steps.length}</span> : null}
+          {!demo && !timeline.isPending && steps.length === 1 ? <span>One recorded step. Try the replay demo to see a longer history.</span> : null}
+          {!demo && timeline.hasNextPage ? <Button variant="ghost" size="sm" disabled={timeline.isFetchingNextPage}
             onClick={() => void timeline.fetchNextPage()}>Load earlier changes</Button> : null}
         </div>
       </header>
-      {timeline.isError ? <ErrorState error={timeline.error} onRetry={() => void timeline.refetch()} /> :
+      {!demo && timeline.isError ? <ErrorState error={timeline.error} onRetry={() => void timeline.refetch()} /> :
         current.isError ? <ErrorState error={current.error} onRetry={() => void current.refetch()} /> :
-        timeline.isPending || (!!at && current.isPending) ? <PageSkeleton /> : (
+        (!demo && timeline.isPending) || (!!at && current.isPending) ? <PageSkeleton /> : (
           <div className="relative flex min-h-0 flex-1 flex-col">
             {historical.truncated ? <p className="px-3 py-1 text-xs text-muted-foreground">This snapshot exceeds the display limit of 300 entities or 5,000 relationships.</p> : null}
             {historical.nodes.length ? (

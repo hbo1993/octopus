@@ -6138,11 +6138,32 @@
           "changes": {
             "title": "Changes",
             "type": "integer"
+          },
+          "daily_nodes": {
+            "title": "Daily Nodes",
+            "type": "integer"
+          },
+          "daily_other": {
+            "title": "Daily Other",
+            "type": "integer"
+          },
+          "daily_relationships": {
+            "title": "Daily Relationships",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
           }
         },
         "required": [
           "at",
-          "changes"
+          "changes",
+          "day",
+          "daily_nodes",
+          "daily_relationships",
+          "daily_other"
         ],
         "title": "ReplayStep",
         "type": "object"

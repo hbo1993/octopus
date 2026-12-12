@@ -28,6 +28,10 @@ STEP_LIMIT = 500
 class ReplayStep(BaseModel):
     at: datetime
     changes: int
+    day: date
+    daily_nodes: int
+    daily_relationships: int
+    daily_other: int
 
 
 class ReplayTimeline(BaseModel):
@@ -131,7 +135,7 @@ _OPPORTUNITIES = text("""
 
 _TIMELINE = text("""
     WITH edge_boundaries AS (
-        SELECT (revision.state->>'valid_from')::date AS begins,
+        SELECT r.id, (revision.state->>'valid_from')::date AS begins,
                (revision.state->>'valid_to')::date AS ends,
                greatest(
                    COALESCE(source.starts_on::timestamp AT TIME ZONE 'UTC', source.created_at),
@@ -142,41 +146,61 @@ _TIMELINE = text("""
         JOIN node source ON (source.workspace_id, source.id) = (r.workspace_id, r.source_id)
         JOIN node target ON (target.workspace_id, target.id) = (r.workspace_id, r.target_id)
         WHERE revision.workspace_id = :ws
-    ), events AS (
-        SELECT at FROM graph_revision WHERE workspace_id = :ws
-        UNION ALL
-        SELECT at FROM opportunity_revision WHERE workspace_id = :ws
-        UNION ALL
-        SELECT (state->>'starts_on')::date::timestamp AT TIME ZONE 'UTC'
+    ), events(at, kind, owner, field) AS (
+        SELECT at, CASE WHEN node_id IS NOT NULL THEN 'node' ELSE 'relationship' END,
+            COALESCE(node_id, relationship_id), NULL::uuid
+          FROM graph_revision WHERE workspace_id = :ws
+        UNION
+        SELECT at, 'other', opportunity_id, subject_id
+          FROM opportunity_revision WHERE workspace_id = :ws
+        UNION
+        SELECT (state->>'starts_on')::date::timestamp AT TIME ZONE 'UTC', 'node', node_id, NULL
           FROM graph_revision WHERE workspace_id = :ws AND state->>'starts_on' IS NOT NULL
-        UNION ALL
-        SELECT begins::timestamp AT TIME ZONE 'UTC' FROM edge_boundaries
+        UNION
+        SELECT begins::timestamp AT TIME ZONE 'UTC', 'relationship', id, NULL
+          FROM edge_boundaries
           WHERE begins::timestamp AT TIME ZONE 'UTC' >= endpoints_start
-        UNION ALL
-        SELECT (ends + 1)::timestamp AT TIME ZONE 'UTC' FROM edge_boundaries
+        UNION
+        SELECT (ends + 1)::timestamp AT TIME ZONE 'UTC', 'relationship', id, NULL
+          FROM edge_boundaries
           WHERE ends < DATE '9999-12-31'
             AND (ends + 1)::timestamp AT TIME ZONE 'UTC' > endpoints_start
-        UNION ALL
-        SELECT (state->>'archived_at')::timestamptz
+        UNION
+        SELECT (state->>'archived_at')::timestamptz,
+           CASE WHEN node_id IS NOT NULL THEN 'node' ELSE 'relationship' END,
+           COALESCE(node_id, relationship_id), NULL
           FROM graph_revision WHERE workspace_id = :ws AND baseline
           AND state->>'archived_at' IS NOT NULL
-        UNION ALL
-        SELECT created_at FROM claim_history WHERE workspace_id = :ws
+        UNION
+        SELECT created_at, CASE WHEN node_id IS NOT NULL THEN 'node' ELSE 'relationship' END,
+           COALESCE(node_id, relationship_id), NULL FROM claim_history WHERE workspace_id = :ws
           AND (prior ? 'display_name' OR prior ? 'validity')
-        UNION ALL
-        SELECT created_at FROM property_value WHERE workspace_id = :ws
-        UNION ALL
-        SELECT updated_at FROM property_value WHERE workspace_id = :ws AND lifecycle <> 'active'
-        UNION ALL
-        SELECT valid_from::timestamp AT TIME ZONE 'UTC' FROM property_value
-          WHERE workspace_id = :ws AND valid_from IS NOT NULL
-        UNION ALL
-        SELECT (valid_to + 1)::timestamp AT TIME ZONE 'UTC' FROM property_value
-          WHERE workspace_id = :ws AND valid_to < DATE '9999-12-31'
+          AND COALESCE(node_id, relationship_id) IS NOT NULL
+        UNION
+        SELECT created_at, 'other', node_id, property_def_id
+          FROM property_value WHERE workspace_id = :ws
+        UNION
+        SELECT updated_at, 'other', node_id, property_def_id
+          FROM property_value WHERE workspace_id = :ws AND lifecycle <> 'active'
+        UNION
+        SELECT valid_from::timestamp AT TIME ZONE 'UTC', 'other', node_id, property_def_id
+          FROM property_value WHERE workspace_id = :ws AND valid_from IS NOT NULL
+        UNION
+        SELECT (valid_to + 1)::timestamp AT TIME ZONE 'UTC', 'other', node_id, property_def_id
+          FROM property_value WHERE workspace_id = :ws AND valid_to < DATE '9999-12-31'
+    ), moments AS (
+        SELECT at, (at AT TIME ZONE 'UTC')::date AS day, count(*) AS changes,
+            count(*) FILTER (WHERE kind = 'node') AS nodes,
+            count(*) FILTER (WHERE kind = 'relationship') AS relationships,
+            count(*) FILTER (WHERE kind = 'other') AS other
+        FROM events GROUP BY at
+    ), daily AS (
+        SELECT at, day, changes, sum(nodes) OVER (PARTITION BY day) AS daily_nodes,
+            sum(relationships) OVER (PARTITION BY day) AS daily_relationships,
+            sum(other) OVER (PARTITION BY day) AS daily_other FROM moments
     )
-    SELECT at, count(*) AS changes FROM events
-    WHERE CAST(:before AS timestamptz) IS NULL OR at < :before
-    GROUP BY at ORDER BY at DESC LIMIT :limit
+    SELECT * FROM daily WHERE CAST(:before AS timestamptz) IS NULL OR at < :before
+    ORDER BY at DESC LIMIT :limit
 """)
 
 
