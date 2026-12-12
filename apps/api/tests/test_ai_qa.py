@@ -76,7 +76,8 @@ async def test_cited_qa_and_unsupported_answers(client: AsyncClient) -> None:
     assert path.status_code == 200, path.text
     assert path.json()["connection"]["from_id"]
     assert path.json()["connection"]["as_of"]
-    assert "possible connection" in path.json()["summary"]
+    assert path.json()["summary"] == ""
+    assert any("validity dates uncertain" in row["statement"] for row in path.json()["findings"])
     assert all(row["citations"] for row in path.json()["findings"])
 
     for question, kind in (

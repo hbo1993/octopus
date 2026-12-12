@@ -187,7 +187,7 @@ async def _entity_read(
         )
     evidence.truncated = len(relationships) > available
     evidence.summary = (
-        "The workspace graph records these claims."
+        ""
         if evidence.findings
         else "The workspace graph has no matching relationship in this view. The answer is unknown."
     )
@@ -251,11 +251,7 @@ async def _connection(
             )
         )
     evidence.connection = ConnectionView(from_id=first, to_id=second, as_of=today)
-    evidence.summary = (
-        "The workspace graph records a possible connection. Some validity dates are uncertain."
-        if "possible" in certainty
-        else "The workspace graph records this connection."
-    )
+    evidence.summary = ""
 
 
 async def _lead_connection(
@@ -274,15 +270,13 @@ async def _lead_connection(
         return
     destination = await _resolve(ctx, evidence, plan.destination, None)
     if destination is None:
-        evidence.summary = "The lead is recorded below. I couldn't identify the connection target."
+        evidence.summary = "I couldn't identify the connection target."
     elif destination.id == lead:
         evidence.summary = "The named connection target is the recorded lead."
     elif len(evidence.findings) + 4 <= MAX_FINDINGS:
         await _connection(ctx, lead, destination.id, evidence, today)
     else:
-        evidence.summary = (
-            "The lead is recorded below. Ask about the connection in a separate question."
-        )
+        evidence.summary = "Ask about the connection in a separate question."
 
 
 async def _opportunity_read(
@@ -345,7 +339,7 @@ def _recommend(findings: list[Finding]) -> Advice:
         actions=[
             AdviceAction(
                 action="Confirm who owns the next decision and record that owner in the graph.",
-                rationale=f"Use this recorded claim as a starting point. {support.statement}",
+                rationale=support.statement,
                 preconditions=[
                     "Confirm the current validity and verification of the cited claim.",
                     "Ask the team to identify the decision or deliverable that needs an owner.",
@@ -444,7 +438,7 @@ async def _answer(
     elif isinstance(plan, OpportunityRead):
         follow_up_node_id = await _opportunity_read(ctx, plan, evidence, focus)
         if evidence.findings:
-            evidence.summary = "These details are recorded on the opportunity."
+            evidence.summary = ""
 
     findings: list[Finding] = []
     summary = evidence.summary
@@ -487,8 +481,6 @@ async def _answer(
     # Keep a synthetic-only, current member check at the point of response release.
     await _require_synthetic(ctx)
     advice = _recommend(findings) if advice_prompt and findings else None
-    if advice:
-        summary = "Here is a suggested next step based on the recorded claims."
     return AskOut(
         scope=scope,
         kind="advice" if advice else "answer" if findings else "decline" if decline else "unknown",

@@ -70,6 +70,12 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   const answer = page.getByRole("region", { name: "Graph answer" }).last()
   await expect(answer.getByText(/Education Ontology led by Demo PM/).first()).toBeVisible()
   const citation = answer.getByRole("link", { name: /Education Ontology led by Demo PM/ })
+  await expect(answer.getByText(/Education Ontology led by Demo PM/)).toHaveCount(1)
+  await expect(answer).not.toContainText("The workspace graph records")
+  const evidenceFrame = page.locator("[data-ai-graph-frame]")
+  await expect(evidenceFrame).toBeVisible()
+  await expect(evidenceFrame).toHaveCSS("background-image", /linear-gradient/)
+  await expect(evidenceFrame).toHaveCSS("pointer-events", "none")
   const citationId = new URL((await citation.getAttribute("href"))!, baseURL).searchParams.get("citation")
   expect(citationId).toBeTruthy()
   await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().highlighted)).toContain(citationId)
@@ -90,7 +96,8 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await expect(answer.getByText(/Demo FDE A .* Demo FDE B/).first()).toBeVisible()
   await expect(page).toHaveURL(graphUrl)
   await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
-  await expect(page.getByText("Octopus AI evidence highlighted")).toBeVisible()
+  await expect(evidenceFrame).toBeVisible()
+  await expect(answer).not.toContainText("possible connection")
   await expect(answer.getByRole("button", { name: "Show on graph" })).toHaveCount(0)
   const connection = answer.getByRole("link", { name: /Demo FDE A .* Demo FDE B/ })
   const edgeId = new URL((await connection.getAttribute("href"))!, baseURL).searchParams.get("citation")
@@ -133,7 +140,7 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
 
   const longText = "LongUnbrokenGraphReference".repeat(20)
   const result = await (await firstReply).json()
-  result.answer.summary = longText
+  result.answer.summary = ""
   result.answer.findings[0].statement = longText
   result.answer.findings[0].citations[0].label = longText
   await page.route("**/ai/chat", (route) => route.fulfill({ json: result }))

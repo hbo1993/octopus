@@ -16,6 +16,28 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.ai-graph-frame {
+  padding: 3px;
+  border-radius: 0.5rem;
+  background: linear-gradient(125deg, #3b82f6, #a855f7, #ec4899, #f59e0b, #22c55e, #38bdf8);
+  background-size: 180% 180%;
+  background-position: 40% 60%;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ai-graph-frame {
+    animation: ai-graph-frame-reveal 1.5s ease-out;
+  }
+}
+
+@keyframes ai-graph-frame-reveal {
+  0% { opacity: 0; background-position: 0% 20%; }
+  22% { opacity: 1; }
+  100% { background-position: 40% 60%; }
+}
+
 /*
  * Octopus tokens — Unit8 visual identity: light grey paper (#F3F3F3), white cards,
  * black chrome, one blue accent (#1343F0). Ontology colours stay free to carry meaning.

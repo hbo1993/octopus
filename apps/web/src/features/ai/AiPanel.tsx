@@ -63,7 +63,7 @@ function requestError(error: unknown) {
   return isApiError(error) ? error.detail || errorMessage(error) : errorMessage(error)
 }
 
-function SourceLink({ workspaceId, citation }: { workspaceId: string; citation: Citation }) {
+function SourceLink({ workspaceId, citation, inline = false }: { workspaceId: string; citation: Citation; inline?: boolean }) {
   return (
     <Link
       to="/w/$workspaceId/graph"
@@ -72,11 +72,34 @@ function SourceLink({ workspaceId, citation }: { workspaceId: string; citation: 
         focus: citation.focus_node_id,
         citation: citation.kind === "relationship" ? citation.id : undefined,
       }}
-      className="inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent"
+      className={cn(
+        inline
+          ? "text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-primary"
+          : "inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent",
+      )}
     >
       <span className="min-w-0">{citation.label}</span>
-      <ArrowUpRight aria-hidden className="size-3 shrink-0" />
+      {inline ? null : <ArrowUpRight aria-hidden className="size-3 shrink-0" />}
     </Link>
+  )
+}
+
+function AnswerFindings({ workspaceId, findings }: { workspaceId: string; findings: Answer["findings"] }) {
+  return (
+    <ul className="grid gap-2">
+      {findings.map((finding) => {
+        const source = finding.citations.find((citation) => citation.label === finding.statement)
+        const others = finding.citations.filter((citation) => citation !== source)
+        return (
+          <li key={finding.citations.map((citation) => citation.id).join(":") || finding.statement} className="grid gap-1.5">
+            <p className="whitespace-pre-wrap text-sm font-medium">
+              {source ? <SourceLink workspaceId={workspaceId} citation={source} inline /> : finding.statement}
+            </p>
+            {others.length ? <Sources workspaceId={workspaceId} citations={others} /> : null}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -92,73 +115,80 @@ function Sources({ workspaceId, citations }: { workspaceId: string; citations: C
   )
 }
 
-function AdviceDetails({ workspaceId, advice }: { workspaceId: string; advice: Advice }) {
+function AdviceDetails({ workspaceId, advice, findings }: {
+  workspaceId: string
+  advice: Advice
+  findings: Answer["findings"]
+}) {
+  const moreFindings = findings.filter((finding) => !advice.actions.some((action) => action.rationale === finding.statement))
+
   return (
     <>
-      <div className="grid gap-3">
-        <h3 className="text-sm font-semibold">Recommended next steps</h3>
-        <ol className="grid list-decimal gap-3 pl-5">
-          {advice.actions.map((action) => (
-            <li key={action.action} className="space-y-2 border-t pt-3 text-sm">
-              <p className="font-medium">{action.action}</p>
-              <p>{action.rationale}</p>
-              {action.preconditions.length > 0 ? (
-                <div className="space-y-1 text-muted-foreground">
-                  <p>Preconditions</p>
-                  <ul className="list-disc space-y-1 pl-4">
-                    {action.preconditions.map((precondition) => <li key={precondition}>{precondition}</li>)}
-                  </ul>
-                </div>
-              ) : null}
-              {action.citations.length > 0 ? <Sources workspaceId={workspaceId} citations={action.citations} /> : null}
-            </li>
+      <h3 className="sr-only">Recommended next steps</h3>
+      <ol className="grid gap-3">
+        {advice.actions.map((action) => (
+          <li key={action.action} className="space-y-2 text-sm">
+            <p className="font-medium">{action.action}</p>
+            <AnswerFindings workspaceId={workspaceId} findings={[{ statement: action.rationale, citations: action.citations }]} />
+          </li>
+        ))}
+      </ol>
+      <details>
+        <summary className="w-fit cursor-pointer rounded text-xs text-muted-foreground hover:text-foreground">Recommendation details</summary>
+        <div className="mt-3 grid gap-3 text-sm">
+          {advice.actions.filter((action) => action.preconditions.length > 0).map((action) => (
+            <div key={action.action} className="space-y-1">
+              <h3 className="font-semibold">Preconditions</h3>
+              <ul className="list-disc space-y-1 pl-4">
+                {action.preconditions.map((precondition) => <li key={precondition}>{precondition}</li>)}
+              </ul>
+            </div>
           ))}
-        </ol>
-      </div>
-      {advice.unknowns.length > 0 ? (
-        <div className="grid gap-2">
-          <h3 className="text-sm font-semibold">Unknowns</h3>
-          <dl className="grid gap-2 text-sm">
-            {advice.unknowns.map((unknown) => (
-              <div key={unknown.question}>
-                <dt>{unknown.question}</dt>
-                <dd className="text-muted-foreground">{unknown.resolution}</dd>
-              </div>
-            ))}
-          </dl>
+          {advice.unknowns.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">Unknowns</h3>
+              <dl className="grid gap-2">
+                {advice.unknowns.map((unknown) => (
+                  <div key={unknown.question}>
+                    <dt>{unknown.question}</dt>
+                    <dd className="text-muted-foreground">{unknown.resolution}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
+          {advice.assumptions.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">Assumptions</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                {advice.assumptions.map((assumption) => <li key={assumption}>{assumption}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {advice.alternatives.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">Alternatives</h3>
+              <dl className="grid gap-2">
+                {advice.alternatives.map((alternative) => (
+                  <div key={alternative.option}>
+                    <dt>{alternative.option}</dt>
+                    <dd className="text-muted-foreground">{alternative.tradeoff}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
+          {advice.would_change_if.length > 0 ? (
+            <div className="grid gap-2">
+              <h3 className="font-semibold">What would change this advice</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                {advice.would_change_if.map((condition) => <li key={condition}>{condition}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {moreFindings.length ? <AnswerFindings workspaceId={workspaceId} findings={moreFindings} /> : null}
         </div>
-      ) : null}
-      <div className="grid gap-3 text-sm">
-        {advice.assumptions.length > 0 ? (
-          <div className="grid gap-2">
-            <h3 className="font-semibold">Assumptions</h3>
-            <ul className="list-disc space-y-1 pl-5">
-              {advice.assumptions.map((assumption) => <li key={assumption}>{assumption}</li>)}
-            </ul>
-          </div>
-        ) : null}
-        {advice.alternatives.length > 0 ? (
-          <div className="grid gap-2">
-            <h3 className="font-semibold">Alternatives</h3>
-            <dl className="grid gap-2">
-              {advice.alternatives.map((alternative) => (
-                <div key={alternative.option}>
-                  <dt>{alternative.option}</dt>
-                  <dd className="text-muted-foreground">{alternative.tradeoff}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ) : null}
-        {advice.would_change_if.length > 0 ? (
-          <div className="grid gap-2">
-            <h3 className="font-semibold">What would change this advice</h3>
-            <ul className="list-disc space-y-1 pl-5">
-              {advice.would_change_if.map((condition) => <li key={condition}>{condition}</li>)}
-            </ul>
-          </div>
-        ) : null}
-      </div>
+      </details>
     </>
   )
 }
@@ -170,24 +200,13 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
 
   return (
     <section aria-label="Graph answer" className="grid gap-3 rounded-lg border bg-background p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold">{headings[answer.kind]}</h2>
-        {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
-      </div>
-      {answer.scope.focus_name ? <p className="text-xs text-muted-foreground">Asked about {answer.scope.focus_name}</p> : null}
-      <p className="whitespace-pre-wrap text-sm">{answer.summary}</p>
-      {answer.advice ? <AdviceDetails workspaceId={workspaceId} advice={answer.advice} /> : null}
-      {answer.findings.length > 0 ? (
-        <ul className="grid gap-3">
-          {answer.findings.map((finding) => (
-            <li key={finding.citations[0]?.id ?? finding.statement} className="grid gap-2 border-t pt-3">
-              <p className="whitespace-pre-wrap text-sm font-medium">{finding.statement}</p>
-              <Sources workspaceId={workspaceId} citations={finding.citations} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <h2 className={answer.findings.length ? "sr-only" : "text-sm font-semibold"}>{headings[answer.kind]}</h2>
+      {answer.advice ? <AdviceDetails workspaceId={workspaceId} advice={answer.advice} findings={answer.findings} /> : null}
+      {answer.findings.length > 0 && !answer.advice ? <AnswerFindings workspaceId={workspaceId} findings={answer.findings} /> : null}
+      {answer.summary ? <p className="whitespace-pre-wrap text-sm">{answer.summary}</p> : null}
       {answer.truncated ? <p className="text-xs text-muted-foreground">The search reached its limit. The graph may contain more matches.</p> : null}
+      {answer.scope.focus_name ? <p className="sr-only">Asked about {answer.scope.focus_name}</p> : null}
+      {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
     </section>
   )
 }
@@ -299,7 +318,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   useEffect(() => {
     if (!open || turns.length === 0) return
     const viewport = messages.current
-    const latest = viewport?.querySelector("[role=log]")?.lastElementChild
+    const latest = viewport?.querySelector("[role=log]")?.lastElementChild?.querySelector("[data-ai-reply]")
     if (viewport && latest) {
       viewport.scrollTo?.({ top: viewport.scrollTop + latest.getBoundingClientRect().top - viewport.getBoundingClientRect().top })
     }
@@ -432,13 +451,15 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
             {turns.map(({ id, message, result }) => (
               <div key={id} className="grid gap-2">
                 <p className="max-w-[90%] justify-self-end whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{message}</p>
-                {result.kind === "answer" ? (
-                  <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
-                ) : result.kind === "draft" ? (
-                  <DraftCard workspaceId={workspaceId} draft={result.draft} />
-                ) : (
-                  <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>
-                )}
+                <div data-ai-reply>
+                  {result.kind === "answer" ? (
+                    <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
+                  ) : result.kind === "draft" ? (
+                    <DraftCard workspaceId={workspaceId} draft={result.draft} />
+                  ) : (
+                    <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>
+                  )}
+                </div>
               </div>
             ))}
           </div>

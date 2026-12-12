@@ -880,7 +880,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
       ) : null}
 
       <GraphLegend nodes={legend} relationships={relLegend} icons={iconByTypeId} filters={filters} onChange={applyFilters}>
-        {answerHighlights.size ? <span>Octopus AI evidence highlighted</span> : null}
         {!columnLayout && anyCollapsed ? <span>⬡ association drawn as an edge</span> : null}
         {pathFiltered ? <span>Filters hide part of the highlighted path.</span> :
           path ? <span>Highlighted: path; others dimmed</span> : null}
@@ -957,6 +956,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
               {fullView.edges.size ? "No relationships match the current filters." : `No relationships recorded for ${focusName} yet.`}
             </p>
+          ) : null}
+          {answerEvidence && answerHighlights.size ? (
+            <div key={answerEvidence.id} aria-hidden="true" data-ai-graph-frame
+              className="ai-graph-frame pointer-events-none absolute inset-0 z-[1]" />
           ) : null}
         </div>
 
