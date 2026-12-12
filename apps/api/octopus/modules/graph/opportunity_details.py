@@ -168,7 +168,7 @@ async def _save(
     for node_id in sorted(edited | champions | buyers):
         row = current.get(node_id)
         previous: list[MedpiccTag] = row.tags if row else []
-        tags = [
+        tags: list[MedpiccTag] = [
             tag
             for tag in previous
             if (tag != "champion" or node_id in champions)
