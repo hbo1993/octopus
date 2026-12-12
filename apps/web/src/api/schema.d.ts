@@ -1464,7 +1464,7 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
-        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["SetValidity"];
+        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"];
         /** ChangeRoleIn */
         ChangeRoleIn: {
             /**
@@ -1746,7 +1746,7 @@ export interface components {
              */
             target_id: string;
         };
-        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreRole"] | components["schemas"]["RestoreValidity"];
+        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreRole"] | components["schemas"]["RestoreValidity"] | components["schemas"]["RestoreNodeFields"];
         /** ConnectionView */
         ConnectionView: {
             /**
@@ -2052,6 +2052,30 @@ export interface components {
         EditIn: {
             fingerprint: components["schemas"]["Fingerprint"];
             items: components["schemas"]["Items"];
+        };
+        /** EditNodeFields */
+        EditNodeFields: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "edit_node_fields";
+            /** Display Name */
+            display_name?: string | null;
+            /** Groups */
+            groups?: string[] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            node: components["schemas"]["ExistingNode"];
+            /** Properties */
+            properties?: {
+                [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
+            };
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
         };
         /** Effect */
         Effect: {
@@ -2560,6 +2584,17 @@ export interface components {
              */
             property_validity?: {
                 [key: string]: components["schemas"]["Validity"];
+            };
+        };
+        /** NodeFields */
+        NodeFields: {
+            /** Display Name */
+            display_name?: string | null;
+            /** Groups */
+            groups?: string[] | null;
+            /** Properties */
+            properties?: {
+                [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };
         };
         /**
@@ -3084,6 +3119,10 @@ export interface components {
         Rationale: string;
         /** ReferenceLabels */
         ReferenceLabels: {
+            /** Node Fields */
+            node_fields?: {
+                [key: string]: components["schemas"]["NodeFields"];
+            };
             /** Nodes */
             nodes: {
                 [key: string]: string;
@@ -3262,6 +3301,35 @@ export interface components {
              * @enum {string}
              */
             kind: "node" | "relationship";
+            /** Saved As Draft */
+            saved_as_draft: boolean;
+            version: components["schemas"]["Version"];
+        };
+        /** RestoreNodeFields */
+        RestoreNodeFields: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore_node_fields";
+            /** Display Name */
+            display_name?: string | null;
+            /** Groups */
+            groups?: string[] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            /** Properties */
+            properties?: {
+                [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
+            };
             /** Saved As Draft */
             saved_as_draft: boolean;
             version: components["schemas"]["Version"];
