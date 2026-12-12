@@ -6,6 +6,7 @@ import { api, unwrap } from "@/api/client"
 import { ErrorState, PageSkeleton } from "@/components/states/States"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ValueChange } from "@/components/ValueChange"
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { GraphCanvas } from "@/graph/GraphCanvas"
@@ -14,7 +15,7 @@ import { seedFromString } from "@/graph/seed"
 
 import { graphKeys } from "./keys"
 import { ReplayHistogram, type ReplayHover } from "./ReplayHistogram"
-import { compareSnapshots, emptySnapshot, endOfPreviousDay, summarizeChanges } from "./replayChanges"
+import { compareSnapshots, emptySnapshot, endOfPreviousDay, summarizeChanges, type ReplayChange } from "./replayChanges"
 import { replayDemoSnapshot, replayDemoSteps } from "./replayDemo"
 import { relationshipColorFor, toCanvasElements } from "./view"
 
@@ -33,6 +34,32 @@ function useSnapshot(workspaceId: string, at: string | undefined, demo: boolean,
   })
 }
 
+function ReplayChangeRow({ change }: { change: ReplayChange }) {
+  const { action, label, values } = change
+  return (
+    <li className="grid gap-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={action === "Added" ? "font-medium text-emerald-700 dark:text-emerald-300" :
+          action === "Removed" ? "font-medium text-red-700 dark:text-red-300" :
+          "font-medium text-amber-800 dark:text-amber-300"}>{action}</span>
+        {action === "Updated" ? <span className="font-medium">{label}</span> :
+          <ValueChange before={action === "Removed" ? label : undefined}
+            after={action === "Added" ? label : undefined} afterLabel="New value" />}
+      </div>
+      {values?.length ? (
+        <dl className="grid gap-1">
+          {values.map(({ field, before, after }) => (
+            <div key={field} className="flex flex-wrap items-center gap-1.5">
+              <dt className="text-muted-foreground">{field}</dt>
+              <dd><ValueChange before={before} after={after} afterLabel="New value" /></dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </li>
+  )
+}
+
 function ReplayDayDetails({ workspaceId, demo, inspect, summary = false }: {
   workspaceId: string
   demo: boolean
@@ -47,7 +74,7 @@ function ReplayDayDetails({ workspaceId, demo, inspect, summary = false }: {
     ? compareSnapshots(before.data, after.data).filter((change) => !inspect.category || change.category === inspect.category ||
       (inspect.category === "attributes" && change.medpicc))
     : [], [before.data, after.data, inspect.category])
-  const sentences = summary ? summarizeChanges(changes) : []
+  const recap = summary ? summarizeChanges(changes) : ""
   const date = formatDay.format(new Date(inspect.day))
   return (
     <section aria-label={summary ? "Octopus AI timeline summary" : "Day highlights"}
@@ -60,15 +87,14 @@ function ReplayDayDetails({ workspaceId, demo, inspect, summary = false }: {
           Retry loading changes
         </Button>
       ) : changes.length ? (
-        <ul className="grid max-h-28 gap-1 overflow-auto" aria-label={summary ? "Summary findings" : "Highlights"}>
-          {summary ? sentences.map((sentence) => <li key={sentence}>{sentence}</li>) :
-            changes.slice(0, 5).map(({ id, category, action, label, detail }) => (
-              <li key={`${id}:${category}:${detail ?? ""}`}>
-                <span className="font-medium">{action} · {label}</span>{detail ? <span> · {detail}</span> : null}
-              </li>
+        summary ? <p className="max-h-28 overflow-auto text-sm leading-relaxed">{recap}</p> : (
+          <ul className="grid max-h-28 gap-2 overflow-auto" aria-label="Highlights">
+            {changes.slice(0, 5).map((change) => (
+              <ReplayChangeRow key={`${change.id}:${change.category}`} change={change} />
             ))}
-          {!summary && changes.length > 5 ? <li>+{changes.length - 5} more</li> : null}
-        </ul>
+            {changes.length > 5 ? <li>+{changes.length - 5} more</li> : null}
+          </ul>
+        )
       ) : <p>No lasting {inspect.category === "attributes" ? "attribute" : inspect.category === "entities" ? "entity" :
         inspect.category === "relationships" ? "relationship" : "graph"} changes visible in these snapshots.</p>}
       {!pending && !failed ? <p className="text-muted-foreground">
@@ -273,12 +299,9 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
             {changes.length ? <details className="shrink-0 border-t bg-card p-2 text-xs">
               <summary className="cursor-pointer font-medium">{changes.length} {changes.length === 1 ? "change" : "changes"} from previous step</summary>
               <ul className="my-1 max-h-32 overflow-auto">
-                {changes.map(({ id, category, action, label, detail }) => <li key={`${id}:${category}:${detail ?? ""}`} className="flex items-baseline gap-1.5 py-0.5">
-                  <span className={action === "Added" ? "font-medium text-emerald-700 dark:text-emerald-300" :
-                    action === "Removed" ? "font-medium text-red-700 dark:text-red-300" :
-                    "font-medium text-amber-800 dark:text-amber-300"}>{action}</span>
-                  <span>{label}{detail ? ` · ${detail}` : ""}</span>
-                </li>)}
+                {changes.map((change) => (
+                  <ReplayChangeRow key={`${change.id}:${change.category}`} change={change} />
+                ))}
               </ul>
             </details> : null}
           </div>
