@@ -44,7 +44,7 @@ In a synthetic workspace, **Octopus AI** opens beside the graph on desktop and i
 
 Try **What should we do next for Education Ontology?** for a cited recommendation. In **Propose a change**, enter **Create a Person named Delivery Lead** and review the resulting Change Set. In **Capture notes**, prefix supported action lines with **Decision:**. Each captured item carries its source quote, and an editor or administrator approves the changes.
 
-The opt-in Anthropic pilot uses `OCTOPUS_LLM=anthropic`, a synthetic-only `OCTOPUS_ANTHROPIC_API_KEY`, and the account's `OCTOPUS_ANTHROPIC_MODEL` Sonnet model ID. The adapter selects from Standard synthetic graph findings. Internal Only answers stay local.
+The opt-in Anthropic pilot uses `OCTOPUS_LLM=anthropic`, a synthetic-only `OCTOPUS_ANTHROPIC_API_KEY`, and the account's `OCTOPUS_ANTHROPIC_MODEL` Sonnet model ID. The adapter selects from Standard synthetic graph findings. Internal Only answers stay local. To review informal meeting notes with Claude, enable **Send synthetic notes to Claude when local capture finds no changes** in the chat composer. For example, paste *The meeting confirmed that Demo PM has assumed the Delivery Coordinator role.* Review the exact excerpt and the proposed update before approving it.
 
 Run the pilot smoke with `uv --directory apps/api run python scripts/evaluate_ai.py` against the local app. Use `--url` for a different local web port and `--provider anthropic` to explicitly exercise a configured synthetic-only account. The smoke scores a small set of bundled demo cases. The full model-scored release targets are in `evals/thresholds.yaml`.
 

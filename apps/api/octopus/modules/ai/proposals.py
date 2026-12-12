@@ -11,6 +11,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import ValidationError
 
+from octopus.modules.ai.provider import LLMProvider
 from octopus.modules.ai.schemas import DraftIn, ProposalReceipt
 from octopus.modules.changesets.schemas import (
     AddNode,
@@ -129,6 +130,8 @@ _ROLE_NOTE = re.compile(
 _SENTENCE = re.compile(r".+?(?:[.!?](?=\s|$)|$)")
 _BULLET = re.compile(r"^(?:[-*•]|\d+[.)])\s+")
 _MAX_NOTE_ITEMS = 10
+_MAX_MODEL_EXCERPTS = 24
+_MODEL_CAPTURE_RATIONALE = "Extracted by Claude from the source passage."
 _REQUEST_HELP = (
     "Name the entities and the changes to review. For example: Create a Person named "
     "Delivery Lead, add it to group Delivery Partner A, and connect it to Education Ontology "
@@ -972,11 +975,75 @@ def _resolve_note_conflicts(
     return [item for item in unique if item.id not in blocked], conflicts
 
 
+def _in_excerpt(value: str, quote: str) -> bool:
+    return not has_invalid_characters(value) and bool(
+        re.search(rf"(?<!\w){re.escape(value)}(?!\w)", quote)
+    )
+
+
+async def _extract_with_provider(
+    ctx: WorkspaceContext,
+    provider: LLMProvider,
+    notes: list[tuple[str, SourceSpan, bool]],
+    proposal_id: UUID,
+) -> tuple[list[ChangeItem], list[CaptureConflict]]:
+    spans = [
+        span for statement, span, explicit in notes if not explicit and not statement.endswith("?")
+    ][:_MAX_MODEL_EXCERPTS]
+    if not spans:
+        return [], []
+    lines: list[tuple[str, SourceSpan, bool]] = []
+    tasks: list[AddTask] = []
+    seen: set[tuple[str, ...]] = set()
+    candidates = await provider.extract_notes([span.quote for span in spans])
+    for candidate in candidates[:_MAX_NOTE_ITEMS]:
+        if not 0 <= candidate.index < len(spans):
+            continue
+        span = spans[candidate.index]
+        kind, subject, value = candidate.kind, candidate.subject, candidate.value
+        parts = (subject, value, candidate.related or "", candidate.due or "")
+        key = (kind, *parts)
+        if key in seen or any(part and not _in_excerpt(part, span.quote) for part in parts):
+            continue
+        seen.add(key)
+        if kind == "task":
+            if candidate.due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", candidate.due):
+                continue
+            try:
+                tasks.append(
+                    AddTask(
+                        id=uuid5(proposal_id, f"model-task/{len(tasks)}"),
+                        action="create_task",
+                        title=value,
+                        assignee=await _node(ctx, subject),
+                        related=await _node(ctx, candidate.related) if candidate.related else None,
+                        due_on=_task_due_on(candidate.due),
+                        source_span=span,
+                    )
+                )
+            except (ValidationError, ValidationFailed):
+                continue
+        elif candidate.related or candidate.due:
+            continue
+        elif kind == "role":
+            lines.append((f"{subject} is now the {value}", span, False))
+        elif kind in ("opportunity pain", "potential sponsor", "upcoming decision"):
+            signal = "pain" if kind == "opportunity pain" else kind
+            lines.append((f"{subject} {signal}: {value}", span, False))
+        else:
+            lines.append((f"{subject}'s {kind} is {value}", span, False))
+    items, conflicts = await _capture_items(ctx, lines, proposal_id) if lines else ([], [])
+    return [
+        item.model_copy(update={"rationale": _MODEL_CAPTURE_RATIONALE}) for item in [*items, *tasks]
+    ], conflicts
+
+
 async def stage_request(
     ctx: WorkspaceContext,
     body: DraftIn,
     *,
     capture: bool,
+    note_provider: LLMProvider | None = None,
 ) -> ProposalReceipt:
     workspace = await get_workspace(ctx)
     if workspace.data_flag != "synthetic" or workspace.role not in ("admin", "editor"):
@@ -1005,6 +1072,15 @@ async def stage_request(
             if capture
             else (await _parse_actions(ctx, body.request, proposal_id), [])
         )
+        if (
+            capture
+            and note_provider
+            and body.allow_model_capture
+            and not body.internal_only
+            and not items
+            and not conflicts
+        ):
+            items, conflicts = await _extract_with_provider(ctx, note_provider, notes, proposal_id)
     except ValidationError:
         raise ValidationFailed("A proposed name, group, or attribute is invalid.") from None
     if not items:

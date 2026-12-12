@@ -55,7 +55,7 @@ export function InlineChangeSet({ workspaceId, changeSetId, canApply, onApplied 
                   Include in approval
                 </label>
               ) : null}
-              {item.rationale && proposal.source === "ai_command" && item.action === "create_relationship" ? (
+              {item.rationale && (proposal.source === "capture_text" || (proposal.source === "ai_command" && item.action === "create_relationship")) ? (
                 <p className="text-xs text-muted-foreground">{item.rationale}</p>
               ) : null}
             </li>
