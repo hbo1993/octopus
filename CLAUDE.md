@@ -6,7 +6,7 @@
 - This is an existing FastAPI and PostgreSQL application with a React and Cytoscape frontend. Run `./start_octopus.sh` with synthetic data. The default local AI provider needs no credentials.
 - The pilot supports cited graph answers, reviewed graph actions, tasks, MEDPICC opportunities, source-backed note capture, draft follow-ups, and graph time travel. Read current code and tests for implementation details. Older milestone reports describe the feature state when they were written.
 - Every graph write produced by the current chat or capture flow is staged for human approval. A chat follow-up may revise the user's own draft. The design policy below describes additional direct execution categories for later work.
-- Replay uses explicit business dates and falls back to the creation timestamp for undated starts. Timeline summaries compare start- and end-of-day snapshots locally. Historical reconstruction before the replay migrations is limited to retained data, and permanent deletion removes the record from replay.
+- Replay uses explicit business dates and falls back to the creation timestamp for undated starts. Timeline summaries compare recorded steps locally. Histogram hover previews compare the start and end of each day. Historical reconstruction before the replay migrations is limited to retained data, and permanent deletion removes the record from replay.
 
 ## Mission and source of truth
 Octopus is a configurable, graph-first engagement intelligence workspace for consulting teams and FDEs. The DGE engagement is a synthetic reference scenario, not a hardcoded product domain.

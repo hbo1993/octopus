@@ -14,7 +14,7 @@ from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.replay import ReplaySnapshot, fetch_replay_moments, fetch_replay_snapshot
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.db import workspace_session
-from octopus.platform.errors import ForbiddenAction
+from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed
 
 _DAY = re.compile(r"what changed (?:on )?(.+)", re.IGNORECASE)
 _SINCE_LOGIN = re.compile(
@@ -192,35 +192,84 @@ async def timeline_answer(
             return ChatClarification(message="Give a date, for example “What changed on April 13?”")
         if day > now.date():
             return ChatClarification(message="Choose today or a past date to see recorded changes.")
-        start = datetime.combine(day, time.min, tzinfo=UTC) - _START
-        end = min(start + timedelta(days=1) + _START, now)
-        title = f"Changes on {day:%B} {day.day}, {day.year}"
+        return await summarize_timeline_day(ctx, day, now=now)
 
+    return await _bounded_timeline(ctx, ws, start, end, title, since_login=is_login)
+
+
+async def summarize_timeline_day(
+    ctx: WorkspaceContext, day: date, *, now: datetime | None = None
+) -> ChatTimeline:
+    if ctx.workspace_id is None:
+        raise NotFound()
+    if day <= date.min or day >= date.max:
+        raise ValidationFailed("Choose a valid timeline date.")
+    now = now or datetime.now(UTC)
+    midnight = datetime.combine(day, time.min, tzinfo=UTC)
+    title = f"Changes on {day:%B} {day.day}, {day.year}"
+    if midnight > now:
+        return ChatTimeline(title=title, message="No recorded changes for that date yet.")
+    return await _bounded_timeline(
+        ctx,
+        ctx.workspace_id,
+        midnight - _START,
+        min(midnight + timedelta(days=1), now),
+        title,
+        since_login=False,
+    )
+
+
+async def _bounded_timeline(
+    ctx: WorkspaceContext,
+    ws: UUID,
+    start: datetime | None,
+    end: datetime,
+    title: str,
+    *,
+    since_login: bool,
+) -> ChatTimeline:
     try:
         async with timeout(8):
-            return await _read_timeline(ctx, ws, start, end, title, since_login=is_login)
+            return await _read_timeline(ctx, ws, start, end, title, since_login=since_login)
     except TimeoutError:
-        raise AiUnavailable("The timeline took too long. Try asking about a single day.") from None
+        raise AiUnavailable("The timeline took too long. Try a smaller range.") from None
 
 
 def _recap(changes: list[TimelineChange]) -> str:
+    added: set[tuple[str, UUID]] = set()
     removed: set[tuple[str, UUID]] = set()
+    temporary: set[tuple[str, UUID]] = set()
     reappeared: set[tuple[str, UUID]] = set()
     for change in changes:
         key = (change.kind, change.id)
         if change.action == "removed":
+            if key in added:
+                temporary.add(key)
             removed.add(key)
-        elif change.action == "added" and key in removed:
-            reappeared.add(key)
+        elif change.action == "added":
+            if key in removed:
+                reappeared.add(key)
+            added.add(key)
 
     count = len(changes)
     lines = [f"I found {count} {'change' if count == 1 else 'changes'} in the visible graph."]
+    if temporary:
+        if len(temporary) == 1:
+            lines.append("One item appeared and was later removed from view during this period.")
+        else:
+            lines.append(f"{len(temporary)} items appeared and were later removed from view.")
     if reappeared:
         if len(reappeared) == 1:
             lines.append("One item disappeared and later reappeared during this period.")
         else:
             lines.append(f"{len(reappeared)} items disappeared and later reappeared.")
-    elif example := next((change for change in reversed(changes) if change.kind == "node"), None):
+    if (
+        not temporary
+        and not reappeared
+        and (
+            example := next((change for change in reversed(changes) if change.kind == "node"), None)
+        )
+    ):
         description = {
             "added": "appeared in the graph",
             "removed": "disappeared from view",

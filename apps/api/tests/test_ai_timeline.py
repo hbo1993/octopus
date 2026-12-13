@@ -50,6 +50,16 @@ async def test_timeline_replays_same_day_reversals_and_follows_up(env: Env) -> N
     assert changes[0]["at"] == edge["created_at"]
     removed = changes[1]
     assert datetime.fromisoformat(removed["view_at"]) < datetime.fromisoformat(removed["at"])
+    recap_path = f"{env.root}/ai/timeline/recap"
+    recap = await env.client.get(recap_path, headers=env.viewer.cookies, params={"day": str(today)})
+    assert recap.status_code == 200, recap.text
+    assert recap.headers["cache-control"] == "no-store"
+    assert recap.json() == answer
+    history = await env.client.get(f"{env.root}/ai/chat/history", headers=env.viewer.cookies)
+    assert history.json()["turns"] == []
+    stranger = await create_test_session("timeline-stranger@synthetic.test")
+    denied = await env.client.get(recap_path, headers=stranger.cookies, params={"day": str(today)})
+    assert denied.status_code == 404
     earlier = await ask("What changed just before that?", timeline_before=answer["previous_before"])
     assert [(change["action"], change["label"]) for change in earlier["changes"]] == [
         ("added", "Earlier Contact")

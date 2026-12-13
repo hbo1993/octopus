@@ -2,7 +2,7 @@
 
 import re
 from asyncio import timeout
-from datetime import datetime
+from datetime import date, datetime
 from typing import cast
 
 from fastapi import APIRouter, Request, Response
@@ -28,13 +28,14 @@ from octopus.modules.ai.schemas import (
     ChatHistory,
     ChatIn,
     ChatOut,
+    ChatTimeline,
     ChatTurn,
     DraftIn,
     ProposalReceipt,
     ProviderMode,
 )
 from octopus.modules.ai.service import AiUnavailable, answer_question
-from octopus.modules.ai.timeline import timeline_answer
+from octopus.modules.ai.timeline import summarize_timeline_day, timeline_answer
 from octopus.modules.identity.deps import CsrfProtected, CurrentSession
 from octopus.modules.workspaces.api import Member
 from octopus.modules.workspaces.queries import get_workspace
@@ -110,6 +111,12 @@ async def capture(
     body: DraftIn, ctx: Member, request: Request, response: Response
 ) -> ProposalReceipt:
     return await _draft(body, ctx, request, response, capture=True)
+
+
+@router.get("/timeline/recap")
+async def timeline_recap(day: date, ctx: Member, response: Response) -> ChatTimeline:
+    response.headers["Cache-Control"] = "no-store"
+    return await summarize_timeline_day(ctx, day)
 
 
 @router.get("/chat/history")
