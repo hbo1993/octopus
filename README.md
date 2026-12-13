@@ -52,6 +52,14 @@ The opt-in Anthropic pilot uses `OCTOPUS_LLM=anthropic`, a synthetic-only `OCTOP
 
 Run the pilot smoke with `uv --directory apps/api run python scripts/evaluate_ai.py` against the local app. Use `--url` for a different local web port and `--provider anthropic` to explicitly exercise a configured synthetic-only account. The smoke scores a small set of bundled demo cases. The full model-scored release targets are in `evals/thresholds.yaml`.
 
+### Start a project from a brief
+
+In a synthetic workspace, open **Octopus AI → Start a project**. Paste a brief or import a `.txt` or `.md` file of up to 60,000 characters. **Load sample brief** works with the local provider. For unstructured prose, configure Anthropic and opt in under **Send this synthetic brief to Claude to analyze prose**. Briefs marked **Internal Only** stay local.
+
+Review entity matches, roles, relationship direction, and the source passages. Administrators can confirm proposed types in the existing ontology forms. After saving types, reanalyze the brief with **Stage compatible new records in a Change Set** checked. A Change Set holds up to 20 changes and requires approval before the graph records are created.
+
+Run the project kickoff smoke with `uv --directory apps/api run python scripts/evaluate_kickoff.py`. It checks identity and alias resolution, project-specific roles, directed links, missing types, ambiguous names, and exact source quotes on five bundled synthetic briefs. Run with `--provider anthropic` against a local app configured for Claude to score the prose versions, including a role stated under a project heading later in a long brief. Every case runs as a preview in a fresh synthetic workspace.
+
 Stop with `Ctrl-C` and `make down`. `make reset-db` deletes the local database volume.
 
 ## Tests

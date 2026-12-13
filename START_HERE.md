@@ -11,6 +11,8 @@ Octopus is a graph-first workspace for consulting teams. The current build is a 
 5. Open **Time travel → Try replay demo** for the seven-step Project Atlas story. Play at different speeds, hover or select a histogram bar, and try **Summarize with Octopus AI** on April 13. The example is separate from workspace data.
 6. Try **Summarize the Education Ontology Extension opportunity**, followed by **What tasks are linked to it?**. Open **Account → Roadmap** to see the pilot's current scope and priorities.
 
+For a new engagement, open **Octopus AI → Start a project** in a synthetic workspace. Load the sample or paste up to 60,000 characters. The local provider reads the sample's Entity and Link format. With Anthropic configured, explicitly opt in to analyze unstructured synthetic text. Review the exact source passages, resolve uncertain matches, and have an administrator confirm proposed types. Analyze again after schema changes and choose **Stage compatible new records in a Change Set** to review graph creation.
+
 The default `OCTOPUS_LLM=fake` supports the local examples. The Anthropic integration is optional and the README lists its configuration.
 
 ## Find the implementation
@@ -21,6 +23,7 @@ The default `OCTOPUS_LLM=fake` supports the local examples. The Anthropic integr
 | Nodes, relationships, groups, and MEDPICC | [Graph module](apps/api/octopus/modules/graph/), [ontology](apps/api/octopus/modules/ontology/), [group and opportunity UI](apps/web/src/features/) |
 | Canvas, graph state, and inspectors | [Graph feature](apps/web/src/features/graph/), [canvas adapter](apps/web/src/graph/) |
 | Chat routing, provider, and capture | [AI API](apps/api/octopus/modules/ai/api.py), [proposal parser](apps/api/octopus/modules/ai/proposals.py), [follow-ups](apps/api/octopus/modules/ai/followups.py), [private chat history](apps/api/octopus/modules/ai/conversations.py), [timeline questions](apps/api/octopus/modules/ai/timeline.py), [AI panel](apps/web/src/features/ai/) |
+| Project kickoff and evaluation | [Kickoff service](apps/api/octopus/modules/ai/project_kickoff.py), [model instructions](apps/api/octopus/modules/ai/project_provider.py), [kickoff UI](apps/web/src/features/ai/ProjectKickoff.tsx), [synthetic evaluation cases](fixtures/synthetic/project-kickoff/smoke.json) |
 | Review, approval, and compensation | [Change Set service](apps/api/octopus/modules/changesets/service.py), [Change Set UI](apps/web/src/features/changesets/) |
 | Time travel | [Replay queries](apps/api/octopus/modules/graph/replay.py), [graph replay UI](apps/web/src/features/graph/GraphReplay.tsx), [Atlas demo](apps/web/src/features/graph/replayDemo.ts) |
 | Persistent data and API contracts | [Alembic migrations](apps/api/migrations/versions/), [OpenAPI](apps/api/openapi.json), [generated web types](apps/web/src/api/schema.d.ts) |

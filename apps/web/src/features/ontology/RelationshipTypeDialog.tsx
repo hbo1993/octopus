@@ -45,15 +45,23 @@ const LABEL_MAX = 120
 const DESCRIPTION_MAX = 2000
 const MAX_ENDPOINTS = 100
 
+type RelationshipSuggestion = {
+  label: string
+  sourceIds: string[]
+  targetIds: string[]
+}
+
 export function RelationshipTypeDialog({
   workspaceId,
   relationshipType,
+  suggestion,
   open,
   onOpenChange,
 }: {
   workspaceId: string
   /** Present = edit mode (loosening only). */
   relationshipType?: RelationshipType
+  suggestion?: RelationshipSuggestion
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -64,6 +72,7 @@ export function RelationshipTypeDialog({
         <RelationshipTypeForm
           workspaceId={workspaceId}
           relationshipType={relationshipType}
+          suggestion={suggestion}
           close={() => onOpenChange(false)}
         />
       </DialogContent>
@@ -84,10 +93,12 @@ function parseMax(value: string): number | null {
 function RelationshipTypeForm({
   workspaceId,
   relationshipType,
+  suggestion,
   close,
 }: {
   workspaceId: string
   relationshipType?: RelationshipType
+  suggestion?: RelationshipSuggestion
   close: () => void
 }) {
   const editing = relationshipType !== undefined
@@ -97,15 +108,19 @@ function RelationshipTypeForm({
   const update = useUpdateRelationshipType(workspaceId)
   const mutation = editing ? update : create
 
-  const [label, setLabel] = useState(relationshipType?.label ?? "")
+  const [label, setLabel] = useState(relationshipType?.label ?? suggestion?.label ?? "")
   const [description, setDescription] = useState(relationshipType?.description ?? "")
   const [color, setColor] = useState<string | null>(relationshipType?.color ?? null)
-  const [forward, setForward] = useState(relationshipType?.forward_label ?? "")
+  const [forward, setForward] = useState(relationshipType?.forward_label ?? suggestion?.label ?? "")
   const [inverse, setInverse] = useState(relationshipType?.inverse_label ?? "")
   const [symmetric, setSymmetric] = useState(relationshipType?.is_symmetric ?? false)
   const [selfLoop, setSelfLoop] = useState(relationshipType?.allow_self_loop ?? false)
-  const [source, setSource] = useState<EndpointSelection>(initialSelection(relationshipType?.source_types))
-  const [target, setTarget] = useState<EndpointSelection>(initialSelection(relationshipType?.target_types))
+  const [source, setSource] = useState<EndpointSelection>(
+    suggestion ? { any: false, ids: suggestion.sourceIds } : initialSelection(relationshipType?.source_types),
+  )
+  const [target, setTarget] = useState<EndpointSelection>(
+    suggestion ? { any: false, ids: suggestion.targetIds } : initialSelection(relationshipType?.target_types),
+  )
   const [context, setContext] = useState<EndpointSelection>({
     any: false,
     ids: relationshipType?.context_types?.map((t) => t.id) ?? [],

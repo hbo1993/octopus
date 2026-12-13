@@ -142,6 +142,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/project-kickoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Project Kickoff */
+        post: operations["project_kickoff_api_v1_workspaces__workspace_id__ai_project_kickoff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/ai/propose": {
         parameters: {
             query?: never;
@@ -2712,6 +2729,48 @@ export interface components {
             property_key: string | null;
         };
         Items: components["schemas"]["ChangeItem"][];
+        /** KickoffIn */
+        KickoffIn: {
+            /** Brief */
+            brief: string;
+            /**
+             * Internal Only
+             * @default false
+             */
+            internal_only: boolean;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Stage Records
+             * @default false
+             */
+            stage_records: boolean;
+            /**
+             * Use Claude
+             * @default false
+             */
+            use_claude: boolean;
+        };
+        /** KickoffOut */
+        KickoffOut: {
+            draft: components["schemas"]["ProposalReceipt"] | null;
+            /** Entities */
+            entities: components["schemas"]["ProjectEntity"][];
+            /** Links */
+            links: components["schemas"]["ProjectLink"][];
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "local" | "claude";
+            /** Review */
+            review: string[];
+            /** Sections */
+            sections: number;
+        };
         /** MeOut */
         MeOut: {
             /** Can Create Workspaces */
@@ -3360,6 +3419,41 @@ export interface components {
             relationship_id: string;
             /** Role Key */
             role_key: string;
+        };
+        /** ProjectEntity */
+        ProjectEntity: {
+            /** Description */
+            description: string;
+            /** Entity Type */
+            entity_type: string;
+            /** Existing Id */
+            existing_id?: string | null;
+            /** Name */
+            name: string;
+            source: components["schemas"]["SourceSpan"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "reuse" | "create" | "new_type" | "review";
+        };
+        /** ProjectLink */
+        ProjectLink: {
+            /** Detail */
+            detail?: string | null;
+            evidence: components["schemas"]["SourceSpan"];
+            /** Relationship */
+            relationship: string;
+            /** Source */
+            source: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "reuse" | "create" | "new_type" | "review";
+            supporting_source?: components["schemas"]["SourceSpan"] | null;
+            /** Target */
+            target: string;
         };
         /** PropertyDefOut */
         PropertyDefOut: {
@@ -4643,6 +4737,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_kickoff_api_v1_workspaces__workspace_id__ai_project_kickoff_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KickoffIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KickoffOut"];
                 };
             };
             /** @description Validation Error */

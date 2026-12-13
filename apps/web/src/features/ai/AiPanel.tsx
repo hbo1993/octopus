@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils"
 
 import { InlineChangeSet } from "./InlineChangeSet"
 import { OctopusAiIcon } from "./OctopusAiIcon"
+import { ProjectKickoff } from "./ProjectKickoff"
 import { answerCitations, type AnswerEvidence } from "./answerEvidence"
 
 type Answer = components["schemas"]["AskOut"]
@@ -580,6 +581,11 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
           </span>
           Follow answers on graph
         </button>
+        {available && canDraft ? (
+          <div>
+            <ProjectKickoff workspaceId={workspaceId} claude={provider === "anthropic"} admin={workspace.data?.role === "admin"} />
+          </div>
+        ) : null}
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs" aria-label="Question scope">
           <Badge variant="secondary" className="h-auto min-h-5 min-w-0 max-w-full whitespace-normal">
             {focus ? focusName ?? "Selected entity" : "Whole workspace"}

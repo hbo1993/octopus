@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictInt, Validat
 
 from octopus.modules.ai.fake import FakeProvider
 from octopus.modules.ai.note_provider import NoteCandidate, NoteExtraction, NoteKind
+from octopus.modules.ai.project_provider import PROJECT_SCHEMA, PROJECT_SYSTEM, ProjectExtraction
 from octopus.modules.ai.provider import ReadPlan
 from octopus.modules.ai.schemas import Finding
 
@@ -154,6 +155,28 @@ class AnthropicProvider:
         result = await self._structured_text(payload)
         try:
             return NoteExtraction.model_validate_json(result).changes if result is not None else []
+        except ValidationError:
+            raise ProviderUnavailable() from None
+
+    async def extract_project(self, section: str, ontology: dict[str, object]) -> ProjectExtraction:
+        result = await self._structured_text(
+            {
+                "model": self._model,
+                "max_tokens": 6000,
+                "system": PROJECT_SYSTEM,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": json.dumps({"ontology": ontology, "brief": section}),
+                    }
+                ],
+                "output_config": {"format": {"type": "json_schema", "schema": PROJECT_SCHEMA}},
+            }
+        )
+        if result is None:
+            raise ProviderUnavailable()
+        try:
+            return ProjectExtraction.model_validate_json(result)
         except ValidationError:
             raise ProviderUnavailable() from None
 
