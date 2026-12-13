@@ -175,7 +175,7 @@ export function GraphPage({
         {!replay && !graphFocus ? opportunityPicker : null}
         {!replay ? <Button type="button" size="sm" variant="outline" className="shrink-0"
           onClick={() => setReplayWorkspace(workspaceId)}><History aria-hidden /> Time travel</Button> : null}
-        {canUseAi && !replay ? (
+        {canUseAi ? (
           <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
             aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
             onClick={() => {
@@ -192,7 +192,7 @@ export function GraphPage({
       </header>
       <div className="relative flex min-h-0 flex-1">
         {replay ? <div className="min-w-0 flex-1">
-          <GraphReplay key={`${replayAt ?? ""}:${replayItem ?? ""}`} workspaceId={workspaceId}
+          <GraphReplay initialFilters={filters} initialLayout={columnLayout === "medpicc" ? undefined : columnLayout} key={`${replayAt ?? ""}:${replayItem ?? ""}`} workspaceId={workspaceId}
             initialAt={replayAt} initialItem={replayItem} onExit={() => {
               setReplayWorkspace(undefined)
               if (replayAt) go({ focus, depth, path: path && pathParam(...path), asOf, citation, assistant }, true)
@@ -208,8 +208,8 @@ export function GraphPage({
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
         </div>
-        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi && !replay} onClose={closeAi}
-          onAnswerEvidence={(answer) => setEvidenceView({ context: evidenceContext, answer })} /> : null}
+        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi}
+          historical={replay} onAnswerEvidence={(answer) => { if (!replay) setEvidenceView({ context: evidenceContext, answer }) }} /> : null}
       </div>
     </div>
   )
