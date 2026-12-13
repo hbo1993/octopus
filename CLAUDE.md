@@ -47,6 +47,7 @@ Octopus is a configurable, graph-first engagement intelligence workspace for con
 - Security is never traded for speed: workspace isolation, authn/authz, data integrity, Internal Only rules, safe Change Set execution, AI execution boundaries and synthetic-data-only remain mandatory.
 
 ## Engineering workflow
+- Every change set must update the [in-app roadmap](apps/web/src/features/roadmap/ROADMAP.md) in the same pull request. Follow the [roadmap directive](AGENTS.md#in-app-roadmap) for entries and status.
 - For significant changes: inspect → short plan → implement in small vertical slices → focused test → (review only where the Lean rules require it) → document.
 - Use installed Superpowers, Context7, Frontend Design, Playwright, security and review capabilities when relevant and available; verify actual plugin availability and use only approved integrations.
 - Delegate focused tasks to project subagents. Keep the main agent responsible for integration and final verification. Avoid concurrent edits to the same files.
