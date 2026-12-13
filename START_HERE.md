@@ -19,7 +19,7 @@ The default `OCTOPUS_LLM=fake` supports the local examples. The Anthropic integr
 | Workspace, roles, data boundaries | [Workspace module](apps/api/octopus/modules/workspaces/), [command bus and policy](apps/api/octopus/modules/commands/), [security design](docs/SECURITY.md) |
 | Nodes, relationships, groups, and MEDPICC | [Graph module](apps/api/octopus/modules/graph/), [ontology](apps/api/octopus/modules/ontology/), [group and opportunity UI](apps/web/src/features/) |
 | Canvas, graph state, and inspectors | [Graph feature](apps/web/src/features/graph/), [canvas adapter](apps/web/src/graph/) |
-| Chat routing, provider, and capture | [AI API](apps/api/octopus/modules/ai/api.py), [proposal parser](apps/api/octopus/modules/ai/proposals.py), [follow-ups](apps/api/octopus/modules/ai/followups.py), [AI panel](apps/web/src/features/ai/) |
+| Chat routing, provider, and capture | [AI API](apps/api/octopus/modules/ai/api.py), [proposal parser](apps/api/octopus/modules/ai/proposals.py), [follow-ups](apps/api/octopus/modules/ai/followups.py), [private chat history](apps/api/octopus/modules/ai/conversations.py), [AI panel](apps/web/src/features/ai/) |
 | Review, approval, and compensation | [Change Set service](apps/api/octopus/modules/changesets/service.py), [Change Set UI](apps/web/src/features/changesets/) |
 | Time travel | [Replay queries](apps/api/octopus/modules/graph/replay.py), [graph replay UI](apps/web/src/features/graph/GraphReplay.tsx), [Atlas demo](apps/web/src/features/graph/replayDemo.ts) |
 | Persistent data and API contracts | [Alembic migrations](apps/api/migrations/versions/), [OpenAPI](apps/api/openapi.json), [generated web types](apps/web/src/api/schema.d.ts) |

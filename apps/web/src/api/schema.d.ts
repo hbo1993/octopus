@@ -124,6 +124,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/chat/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chat History */
+        get: operations["chat_history_api_v1_workspaces__workspace_id__ai_chat_history_get"];
+        put?: never;
+        post?: never;
+        /** Reset Chat History */
+        delete: operations["reset_chat_history_api_v1_workspaces__workspace_id__ai_chat_history_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/ai/propose": {
         parameters: {
             query?: never;
@@ -1688,6 +1706,13 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ChatHistory */
+        ChatHistory: {
+            /** Generation */
+            generation: number;
+            /** Turns */
+            turns: components["schemas"]["ChatTurn"][];
+        };
         /** ChatIn */
         ChatIn: {
             /**
@@ -1698,6 +1723,8 @@ export interface components {
             draft_context?: components["schemas"]["DraftContext"] | null;
             /** Focus Node Id */
             focus_node_id?: string | null;
+            /** History Generation */
+            history_generation?: number | null;
             /**
              * Internal Only
              * @default false
@@ -1710,8 +1737,23 @@ export interface components {
              * Format: uuid
              */
             request_id: string;
+            /** Selection Id */
+            selection_id?: string | null;
         };
         ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatDraftExplanation"];
+        /** ChatTurn */
+        ChatTurn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message */
+            message: string;
+            result: components["schemas"]["ChatOut"];
+            /** Selection */
+            selection?: string | null;
+        };
         /** Citation */
         Citation: {
             /**
@@ -4467,6 +4509,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_history_api_v1_workspaces__workspace_id__ai_chat_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_chat_history_api_v1_workspaces__workspace_id__ai_chat_history_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatHistory"];
                 };
             };
             /** @description Validation Error */
