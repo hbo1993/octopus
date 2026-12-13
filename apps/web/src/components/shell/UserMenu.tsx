@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ClipboardList, Columns3, Link2, LogOut, Monitor, Moon, ScrollText, Shapes, Sun, Users } from "lucide-react"
+import { ClipboardList, Columns3, Link2, LogOut, Map, Monitor, Moon, ScrollText, Shapes, Sun, Users } from "lucide-react"
 import { toast } from "sonner"
 
 import { setCsrfToken } from "@/api/client"
@@ -111,6 +111,18 @@ export function UserMenu({ me, workspace }: { me: Me; workspace?: Pick<Workspace
             <DropdownMenuSeparator />
           </>
         ) : null}
+        <DropdownMenuItem asChild>
+          {workspace ? (
+            <Link to="/w/$workspaceId/roadmap" params={{ workspaceId: workspace.id }}>
+              <Map aria-hidden /> Roadmap
+            </Link>
+          ) : (
+            <Link to="/roadmap">
+              <Map aria-hidden /> Roadmap
+            </Link>
+          )}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           Theme <DropdownMenuShortcut>⌘⇧L</DropdownMenuShortcut>
         </DropdownMenuLabel>
