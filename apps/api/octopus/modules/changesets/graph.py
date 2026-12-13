@@ -88,7 +88,12 @@ def node_refs(item: ChangeItem) -> list[NodeRef]:
     if isinstance(item, AddTask):
         return [ref for ref in (item.assignee, item.related) if ref is not None]
     if isinstance(item, AddOpportunity):
-        return [*item.champion, *item.economic_buyer]
+        refs = [*item.champion, *item.economic_buyer]
+        if item.suggestion:
+            refs.append(item.suggestion.topic)
+            if item.suggestion.sponsor:
+                refs.append(item.suggestion.sponsor)
+        return refs
     if isinstance(item, EditOpportunity):
         return [item.node, *item.champion, *item.economic_buyer]
     if isinstance(item, AddRelationship):
@@ -360,7 +365,9 @@ async def _attach_capture_quote(
     item: ChangeItem,
     target: ClaimRef,
 ) -> None:
-    if ctx.claim_origin == "ai_extracted" and item.source_span:
+    if ctx.claim_origin not in ("ai_extracted", "ai_inferred") or not item.source_span:
+        return
+    for span in [item.source_span, *item.supporting_spans]:
         await dispatch_reviewed(
             session,
             ctx,
@@ -368,7 +375,7 @@ async def _attach_capture_quote(
                 target=target,
                 source_type="meeting_record",
                 title="Meeting note excerpt",
-                body=item.source_span.quote,
+                body=span.quote,
             ),
             handle_attach_evidence,
             source=source,
@@ -385,12 +392,18 @@ async def apply_item(
     ws = ctx.workspace_id
     assert ws is not None
     if isinstance(item, AddOpportunity | EditOpportunity | AddTask | EditTaskStatus):
-        return await apply_deal_item(session, ctx, source, item, temporary)
+        effect, inverse = await apply_deal_item(session, ctx, source, item, temporary)
+        if isinstance(item, AddOpportunity):
+            await _attach_capture_quote(
+                session, ctx, source, item, ClaimRef(kind="node", id=effect.id)
+            )
+        return effect, inverse
     if isinstance(item, AddNode):
         cmd = CreateNode.model_validate(item.node.model_dump())
         result = await dispatch_reviewed(session, ctx, cmd, handle_create_node, source=source)
         node: NodeOut = result.value
         temporary[item.id] = node.id
+        await _attach_capture_quote(session, ctx, source, item, ClaimRef(kind="node", id=node.id))
         return (
             Effect(kind="node", id=node.id, version=node.version),
             ArchiveEffect(kind="node", id=node.id, version=node.version),

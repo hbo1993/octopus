@@ -74,6 +74,12 @@ class Item(Input):
     id: UUID
     rationale: Rationale | None = None
     source_span: SourceSpan | None = None
+    supporting_spans: list[SourceSpan] = Field(default_factory=list, max_length=10)
+
+
+class CaptureConflict(Input):
+    message: Rationale
+    quotes: Annotated[list[SourceSpan], Field(min_length=2, max_length=10)]
 
 
 class NodeDraft(CreateNodeIn):
@@ -136,8 +142,15 @@ class OpportunityFields(Input):
     economic_buyer: list[NodeRef] = Field(default_factory=list, max_length=100)
 
 
+class OpportunitySuggestion(Input):
+    topic: ExistingNode
+    sponsor: ExistingNode | None = None
+    open_questions: Annotated[list[Title], Field(min_length=1, max_length=5)]
+
+
 class AddOpportunity(Item, OpportunityFields):
     action: Literal["create_opportunity"]
+    suggestion: OpportunitySuggestion | None = None
 
 
 class EditOpportunity(Item, OpportunityFields):
@@ -279,6 +292,7 @@ class ReferenceLabels(Input):
     tasks: dict[UUID, TaskOut] = Field(default_factory=dict)
     relationship_validities: dict[UUID, Validity] = Field(default_factory=dict)
     overlapping_relationships: dict[UUID, list[UUID]] = Field(default_factory=dict)
+    capture_conflicts: list[CaptureConflict] = Field(default_factory=list)
 
 
 class Summary(BaseModel):

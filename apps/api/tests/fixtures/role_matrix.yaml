@@ -80,6 +80,12 @@ commands:
     viewer: deny
     editor: allow
     admin: allow
+  change_set.revise_task_draft:
+    requires: workspace_role
+    ai: changeset_only
+    viewer: deny
+    editor: allow
+    admin: allow
   change_set.apply:
     requires: workspace_role
     ai: manual_only

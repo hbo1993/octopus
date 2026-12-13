@@ -70,6 +70,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -137,6 +145,24 @@
                 "type": "null"
               }
             ]
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpportunitySuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -419,6 +445,14 @@
               }
             ]
           },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
+          },
           "target": {
             "$ref": "#/components/schemas/NodeRef"
           },
@@ -507,6 +541,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           },
           "title": {
             "$ref": "#/components/schemas/TaskTitle"
@@ -1116,6 +1158,29 @@
         "title": "AuditPage",
         "type": "object"
       },
+      "CaptureConflict": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/Rationale"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "minItems": 2,
+            "title": "Quotes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "message",
+          "quotes"
+        ],
+        "title": "CaptureConflict",
+        "type": "object"
+      },
       "ChangeItem": {
         "discriminator": {
           "mapping": {
@@ -1371,9 +1436,69 @@
         "title": "ChatDraft",
         "type": "object"
       },
+      "ChatDraftExplanation": {
+        "properties": {
+          "kind": {
+            "const": "draft_explanation",
+            "default": "draft_explanation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "open_questions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "passages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Passages",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/DraftGraphSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message"
+        ],
+        "title": "ChatDraftExplanation",
+        "type": "object"
+      },
       "ChatIn": {
         "additionalProperties": false,
         "properties": {
+          "allow_model_capture": {
+            "default": false,
+            "title": "Allow Model Capture",
+            "type": "boolean"
+          },
+          "draft_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "focus_node_id": {
             "anyOf": [
               {
@@ -1415,7 +1540,8 @@
           "mapping": {
             "answer": "#/components/schemas/ChatAnswer",
             "clarification": "#/components/schemas/ChatClarification",
-            "draft": "#/components/schemas/ChatDraft"
+            "draft": "#/components/schemas/ChatDraft",
+            "draft_explanation": "#/components/schemas/ChatDraftExplanation"
           },
           "propertyName": "kind"
         },
@@ -1428,6 +1554,9 @@
           },
           {
             "$ref": "#/components/schemas/ChatClarification"
+          },
+          {
+            "$ref": "#/components/schemas/ChatDraftExplanation"
           }
         ]
       },
@@ -1947,6 +2076,19 @@
             "maxProperties": 100,
             "title": "Property Validity",
             "type": "object"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional graph timeline start. Defaults to the creation timestamp.",
+            "title": "Starts On"
           }
         },
         "required": [
@@ -2458,9 +2600,52 @@
         "title": "DemoSeedOut",
         "type": "object"
       },
+      "DraftContext": {
+        "additionalProperties": false,
+        "properties": {
+          "change_set_id": {
+            "format": "uuid",
+            "title": "Change Set Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          }
+        },
+        "required": [
+          "change_set_id",
+          "fingerprint"
+        ],
+        "title": "DraftContext",
+        "type": "object"
+      },
+      "DraftGraphSource": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "DraftGraphSource",
+        "type": "object"
+      },
       "DraftIn": {
         "additionalProperties": false,
         "properties": {
+          "allow_model_capture": {
+            "default": false,
+            "title": "Allow Model Capture",
+            "type": "boolean"
+          },
           "internal_only": {
             "default": false,
             "title": "Internal Only",
@@ -2655,6 +2840,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -2746,6 +2939,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -2795,6 +2996,14 @@
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           },
           "task_id": {
             "format": "uuid",
@@ -3953,6 +4162,19 @@
             "maxProperties": 100,
             "title": "Property Validity",
             "type": "object"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional graph timeline start. Defaults to the creation timestamp.",
+            "title": "Starts On"
           }
         },
         "required": [
@@ -4184,6 +4406,18 @@
             "description": "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.",
             "title": "Saved As Draft",
             "type": "boolean"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           },
           "type": {
             "$ref": "#/components/schemas/TypeRef"
@@ -4420,6 +4654,18 @@
             "description": "True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.",
             "title": "Saved As Draft",
             "type": "boolean"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           },
           "type": {
             "$ref": "#/components/schemas/TypeRef"
@@ -4665,6 +4911,18 @@
           },
           "notes": {
             "$ref": "#/components/schemas/OpportunityNotes"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           }
         },
         "required": [
@@ -4769,6 +5027,39 @@
           }
         },
         "title": "OpportunityNotes",
+        "type": "object"
+      },
+      "OpportunitySuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "open_questions": {
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExistingNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "$ref": "#/components/schemas/ExistingNode"
+          }
+        },
+        "required": [
+          "topic",
+          "open_questions"
+        ],
+        "title": "OpportunitySuggestion",
         "type": "object"
       },
       "OpportunityUpdateIn": {
@@ -5245,6 +5536,17 @@
             "title": "Distribution",
             "type": "string"
           },
+          "evidence_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Evidence Node Ids",
+            "type": "array"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Fingerprint"
+          },
           "ignored_lines": {
             "default": 0,
             "title": "Ignored Lines",
@@ -5253,6 +5555,7 @@
         },
         "required": [
           "change_set_id",
+          "fingerprint",
           "distribution"
         ],
         "title": "ProposalReceipt",
@@ -5274,6 +5577,13 @@
       "ReferenceLabels": {
         "additionalProperties": false,
         "properties": {
+          "capture_conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureConflict"
+            },
+            "title": "Capture Conflicts",
+            "type": "array"
+          },
           "node_fields": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NodeFields"
@@ -5758,6 +6068,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -5767,6 +6085,116 @@
           "display_name"
         ],
         "title": "RenameNode",
+        "type": "object"
+      },
+      "ReplaySnapshot": {
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Attributes",
+            "type": "object"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourhoodEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourhoodNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "attributes",
+          "truncated"
+        ],
+        "title": "ReplaySnapshot",
+        "type": "object"
+      },
+      "ReplayStep": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "changes": {
+            "title": "Changes",
+            "type": "integer"
+          },
+          "daily_nodes": {
+            "title": "Daily Nodes",
+            "type": "integer"
+          },
+          "daily_other": {
+            "title": "Daily Other",
+            "type": "integer"
+          },
+          "daily_relationships": {
+            "title": "Daily Relationships",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "changes",
+          "day",
+          "daily_nodes",
+          "daily_relationships",
+          "daily_other"
+        ],
+        "title": "ReplayStep",
+        "type": "object"
+      },
+      "ReplayTimeline": {
+        "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "next_before"
+        ],
+        "title": "ReplayTimeline",
         "type": "object"
       },
       "RestoreName": {
@@ -6165,6 +6593,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           }
         },
         "required": [
@@ -6213,6 +6649,14 @@
                 "type": "null"
               }
             ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
           },
           "validity": {
             "$ref": "#/components/schemas/Validity"
@@ -9041,6 +9485,119 @@
           }
         },
         "summary": "Get Graph Paths",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/graph/replay/snapshot": {
+      "get": {
+        "operationId": "replay_snapshot_api_v1_workspaces__workspace_id__graph_replay_snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplaySnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replay Snapshot",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/graph/replay/timeline": {
+      "get": {
+        "operationId": "replay_timeline_api_v1_workspaces__workspace_id__graph_replay_timeline_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayTimeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replay Timeline",
         "tags": [
           "graph"
         ]

@@ -389,6 +389,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/graph/replay/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Replay Snapshot */
+        get: operations["replay_snapshot_api_v1_workspaces__workspace_id__graph_replay_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/graph/replay/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Replay Timeline */
+        get: operations["replay_timeline_api_v1_workspaces__workspace_id__graph_replay_timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/groups": {
         parameters: {
             query?: never;
@@ -1184,6 +1218,8 @@ export interface components {
             node: components["schemas"]["NodeDraft"];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** AddOpportunity */
         AddOpportunity: {
@@ -1206,6 +1242,9 @@ export interface components {
             notes?: components["schemas"]["OpportunityNotes"];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            suggestion?: components["schemas"]["OpportunitySuggestion"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /**
          * AddParticipantDefIn
@@ -1307,6 +1346,8 @@ export interface components {
             relationship_type_key: string;
             source: components["schemas"]["NodeRef"];
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             target: components["schemas"]["NodeRef"];
             validity?: components["schemas"]["Validity"] | null;
         };
@@ -1328,6 +1369,8 @@ export interface components {
             rationale?: components["schemas"]["Rationale"] | null;
             related?: components["schemas"]["NodeRef"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             title: components["schemas"]["TaskTitle"];
         };
         /** Advice */
@@ -1541,6 +1584,12 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** CaptureConflict */
+        CaptureConflict: {
+            message: components["schemas"]["Rationale"];
+            /** Quotes */
+            quotes: components["schemas"]["SourceSpan"][];
+        };
         ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"] | components["schemas"]["AddOpportunity"] | components["schemas"]["EditOpportunity"] | components["schemas"]["AddTask"] | components["schemas"]["EditTaskStatus"];
         /** ChangeRoleIn */
         ChangeRoleIn: {
@@ -1621,8 +1670,32 @@ export interface components {
              */
             kind: "draft";
         };
+        /** ChatDraftExplanation */
+        ChatDraftExplanation: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "draft_explanation";
+            /** Message */
+            message: string;
+            /** Open Questions */
+            open_questions?: string[];
+            /** Passages */
+            passages?: string[];
+            /** Sources */
+            sources?: components["schemas"]["DraftGraphSource"][];
+            /** Title */
+            title: string;
+        };
         /** ChatIn */
         ChatIn: {
+            /**
+             * Allow Model Capture
+             * @default false
+             */
+            allow_model_capture: boolean;
+            draft_context?: components["schemas"]["DraftContext"] | null;
             /** Focus Node Id */
             focus_node_id?: string | null;
             /**
@@ -1638,7 +1711,7 @@ export interface components {
              */
             request_id: string;
         };
-        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"];
+        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatDraftExplanation"];
         /** Citation */
         Citation: {
             /**
@@ -1897,6 +1970,11 @@ export interface components {
             property_validity?: {
                 [key: string]: components["schemas"]["Validity"];
             };
+            /**
+             * Starts On
+             * @description Optional graph timeline start. Defaults to the creation timestamp.
+             */
+            starts_on?: string | null;
         };
         /** CreateNodeTypeIn */
         CreateNodeTypeIn: {
@@ -2078,8 +2156,32 @@ export interface components {
              */
             focus_node_id: string;
         };
+        /** DraftContext */
+        DraftContext: {
+            /**
+             * Change Set Id
+             * Format: uuid
+             */
+            change_set_id: string;
+            fingerprint: components["schemas"]["Fingerprint"];
+        };
+        /** DraftGraphSource */
+        DraftGraphSource: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+        };
         /** DraftIn */
         DraftIn: {
+            /**
+             * Allow Model Capture
+             * @default false
+             */
+            allow_model_capture: boolean;
             /**
              * Internal Only
              * @default false
@@ -2153,6 +2255,8 @@ export interface components {
             };
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** EditOpportunity */
         EditOpportunity: {
@@ -2182,6 +2286,8 @@ export interface components {
             previous_economic_buyer: string[];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** EditTaskStatus */
         EditTaskStatus: {
@@ -2198,6 +2304,8 @@ export interface components {
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
             status: components["schemas"]["TaskStatus"];
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             /**
              * Task Id
              * Format: uuid
@@ -2713,6 +2821,11 @@ export interface components {
             property_validity?: {
                 [key: string]: components["schemas"]["Validity"];
             };
+            /**
+             * Starts On
+             * @description Optional graph timeline start. Defaults to the creation timestamp.
+             */
+            starts_on?: string | null;
         };
         /** NodeFields */
         NodeFields: {
@@ -2829,6 +2942,8 @@ export interface components {
              * @description True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.
              */
             saved_as_draft: boolean;
+            /** Starts On */
+            starts_on?: string | null;
             type: components["schemas"]["TypeRef"];
             /**
              * Updated At
@@ -2920,6 +3035,8 @@ export interface components {
              * @description True when the last save used `mode: draft`. `is_draft` is `saved_as_draft` or incomplete (a required property is unknown; the full node lists them in `missing_required`). Lists label `saved_as_draft` Draft and other drafts Incomplete.
              */
             saved_as_draft: boolean;
+            /** Starts On */
+            starts_on?: string | null;
             type: components["schemas"]["TypeRef"];
             /**
              * Updated At
@@ -3001,6 +3118,8 @@ export interface components {
             /** Economic Buyer */
             economic_buyer?: string[];
             notes?: components["schemas"]["OpportunityNotes"];
+            /** Starts On */
+            starts_on?: string | null;
         };
         /** OpportunityDetails */
         OpportunityDetails: {
@@ -3058,6 +3177,13 @@ export interface components {
              * @default
              */
             paper_process: string;
+        };
+        /** OpportunitySuggestion */
+        OpportunitySuggestion: {
+            /** Open Questions */
+            open_questions: components["schemas"]["Title"][];
+            sponsor?: components["schemas"]["ExistingNode"] | null;
+            topic: components["schemas"]["ExistingNode"];
         };
         /** OpportunityUpdateIn */
         OpportunityUpdateIn: {
@@ -3236,6 +3362,9 @@ export interface components {
              * @enum {string}
              */
             distribution: "standard" | "internal_only";
+            /** Evidence Node Ids */
+            evidence_node_ids?: string[];
+            fingerprint: components["schemas"]["Fingerprint"];
             /**
              * Ignored Lines
              * @default 0
@@ -3247,6 +3376,8 @@ export interface components {
         Rationale: string;
         /** ReferenceLabels */
         ReferenceLabels: {
+            /** Capture Conflicts */
+            capture_conflicts?: components["schemas"]["CaptureConflict"][];
             /** Node Fields */
             node_fields?: {
                 [key: string]: components["schemas"]["NodeFields"];
@@ -3417,6 +3548,51 @@ export interface components {
             node: components["schemas"]["ExistingNode"];
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
+        };
+        /** ReplaySnapshot */
+        ReplaySnapshot: {
+            /** Attributes */
+            attributes: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Edges */
+            edges: components["schemas"]["NeighbourhoodEdge"][];
+            /** Nodes */
+            nodes: components["schemas"]["NeighbourhoodNode"][];
+            /** Truncated */
+            truncated: boolean;
+        };
+        /** ReplayStep */
+        ReplayStep: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Changes */
+            changes: number;
+            /** Daily Nodes */
+            daily_nodes: number;
+            /** Daily Other */
+            daily_other: number;
+            /** Daily Relationships */
+            daily_relationships: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
+        /** ReplayTimeline */
+        ReplayTimeline: {
+            /** Next Before */
+            next_before: string | null;
+            /** Steps */
+            steps: components["schemas"]["ReplayStep"][];
         };
         /** RestoreName */
         RestoreName: {
@@ -3572,6 +3748,8 @@ export interface components {
             /** Role */
             role: string;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
         };
         /** SetValidity */
         SetValidity: {
@@ -3592,6 +3770,8 @@ export interface components {
              */
             relationship_id: string;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
         };
@@ -4838,6 +5018,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphPaths"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_snapshot_api_v1_workspaces__workspace_id__graph_replay_snapshot_get: {
+        parameters: {
+            query: {
+                at: string;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplaySnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_timeline_api_v1_workspaces__workspace_id__graph_replay_timeline_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayTimeline"];
                 };
             };
             /** @description Validation Error */

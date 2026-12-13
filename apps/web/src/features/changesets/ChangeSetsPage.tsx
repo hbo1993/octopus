@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
+import { ValueChange } from "@/components/ValueChange"
 import { ErrorState, NotFoundState, PageSkeleton } from "@/components/states/States"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,6 +19,8 @@ import { taskStatuses } from "@/features/tasks/api"
 import { formatDate } from "@/lib/format"
 
 import { useChangeSet, useChangeSetActions, useChangeSets, type ChangeItem, type ChangeSet } from "./api"
+
+import { differsFromGraph } from "./captureReview"
 
 const statuses = { draft: "Awaiting review", applied: "Applied", rejected: "Rejected", undone: "Undone" }
 const actions = {
@@ -63,20 +66,7 @@ function field(label: string, value: ReactNode) {
 }
 
 function valueChange(label: string, before: string | undefined, after: string) {
-  if (before === after) return field(label, after)
-  return field(label, (
-    <span className="flex flex-wrap items-center gap-1.5">
-      {before !== undefined ? <>
-        <del className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-red-800 line-through dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-          <span className="sr-only">Previous value </span>{before}
-        </del>
-        <span aria-hidden="true" className="text-muted-foreground">→</span>
-      </> : null}
-      <ins className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800 no-underline dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-        <span className="sr-only">Proposed value </span>{after}
-      </ins>
-    </span>
-  ))
+  return field(label, <ValueChange before={before} after={after} />)
 }
 
 function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[string] | undefined) {
@@ -90,8 +80,61 @@ export function ProposalItemHeading({ item }: { item: ChangeItem }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ActionBadge kind={item.action.startsWith("create_") ? "new" : "change"} />
-      <h3 className="font-medium">{actions[item.action]}</h3>
+      <h3 className="font-medium">{item.action === "create_opportunity" && item.suggestion ? "Suggested opportunity" : actions[item.action]}</h3>
     </div>
+  )
+}
+
+function SourcePassages({ passages }: { passages: string[] }) {
+  if (!passages.length) return null
+  return (
+    <div aria-label="Source passages" className="grid gap-1">
+      {passages.map((quote) => (
+        <blockquote key={quote} className="wrap-anywhere whitespace-pre-wrap border-l-2 pl-2 text-xs text-muted-foreground">
+          {quote}
+        </blockquote>
+      ))}
+    </div>
+  )
+}
+
+export function ProposalItemNotes({ proposal, item }: { proposal: ChangeSet; item: ChangeItem }) {
+  const suggestion = item.action === "create_opportunity" ? item.suggestion : undefined
+  const passages = [item.source_span?.quote, ...(item.supporting_spans ?? []).map((span) => span.quote)]
+    .filter((quote): quote is string => !!quote)
+  return (
+    <>
+      {differsFromGraph(proposal, item) ? <p className="text-xs font-semibold">Differs from the current graph</p> : null}
+      {suggestion ? (
+        <div className="grid gap-1 text-xs wrap-anywhere">
+          <dl className="grid gap-1">
+            {field("Related entity", refLabel(proposal, suggestion.topic))}
+            {suggestion.sponsor ? field("Potential sponsor", refLabel(proposal, suggestion.sponsor)) : null}
+          </dl>
+          <p className="font-medium">Open questions</p>
+          <ul className="list-disc pl-4">
+            {suggestion.open_questions.map((question) => <li key={question}>{question}</li>)}
+          </ul>
+        </div>
+      ) : null}
+      <SourcePassages passages={[...new Set(passages)]} />
+    </>
+  )
+}
+
+export function ProposalConflicts({ proposal }: { proposal: ChangeSet }) {
+  const conflicts = proposal.labels.capture_conflicts
+  if (!conflicts?.length) return null
+  return (
+    <section aria-label="Conflicting notes" className="grid gap-2 rounded-md border p-2 text-sm wrap-anywhere">
+      <h3 className="font-medium">Conflicting notes</h3>
+      {conflicts.map(({ message, quotes }, index) => (
+        <div key={index} className="grid gap-1">
+          <p>{message}</p>
+          <SourcePassages passages={[...new Set(quotes.map((span) => span.quote))]} />
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -345,6 +388,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
         reload()
       } : undefined} />
       {canReview ? <p className="text-sm text-muted-foreground">Select each change to approve. Unselected changes will be rejected.</p> : null}
+      <ProposalConflicts proposal={proposal} />
       <ul className="grid gap-3">
         {proposal.items.map((item, index) => {
           const outcome = outcomes?.applied.includes(item.id) ? "Applied" : outcomes?.blocked.includes(item.id) ? "Blocked by a rejected dependency" : "Rejected"
@@ -355,12 +399,8 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                 {outcomes ? <Badge variant="outline">{outcome}</Badge> : null}
               </div>
               {item.rationale ? <p className="text-sm">{item.rationale}</p> : null}
-              {item.source_span ? (
-                <blockquote className="break-words border-l-2 pl-3 text-sm text-muted-foreground">
-                  {item.source_span.quote}
-                </blockquote>
-              ) : null}
               <ItemDetails workspaceId={workspaceId} proposal={proposal} item={item} />
+              <ProposalItemNotes proposal={proposal} item={item} />
               {canReview ? (
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-2 text-sm">

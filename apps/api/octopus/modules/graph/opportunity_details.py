@@ -1,5 +1,6 @@
 """Opportunity forms share the graph's nodes and MEDPICC assignments."""
 
+from datetime import date
 from typing import Annotated, ClassVar, Literal
 from uuid import UUID
 
@@ -21,7 +22,7 @@ from octopus.modules.graph.opportunities import (
     require_opportunity,
 )
 from octopus.modules.graph.queries import fetch_node
-from octopus.modules.graph.schemas import DisplayName, MedpiccTag
+from octopus.modules.graph.schemas import ClaimIn, DisplayName, MedpiccTag
 from octopus.modules.ontology.commands import CreateNodeType, handle_create_node_type
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import VersionConflict
@@ -54,6 +55,7 @@ class OpportunityInput(BaseModel):
 
 
 class OpportunityCreateIn(OpportunityInput):
+    starts_on: date | None = None
     acknowledge_duplicates: bool = False
 
 
@@ -82,6 +84,7 @@ class OpportunityDetails(BaseModel):
 class CreateOpportunity(Command):
     name: ClassVar[str] = "graph.create_opportunity"
     body: OpportunityCreateIn
+    claim: ClaimIn | None = None
 
 
 class UpdateOpportunity(Command):
@@ -219,7 +222,9 @@ async def handle_create_opportunity(
         CreateNode(
             node_type_key="opportunity",
             display_name=cmd.body.display_name,
+            starts_on=cmd.body.starts_on,
             acknowledge_duplicates=cmd.body.acknowledge_duplicates,
+            claim=cmd.claim,
         ),
     )
     opportunity_id = created.target_ids[0]

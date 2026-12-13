@@ -28,6 +28,7 @@ from octopus.modules.graph.opportunity_details import (
     handle_create_opportunity,
     handle_update_opportunity,
 )
+from octopus.modules.graph.schemas import ClaimIn
 from octopus.modules.tasks.service import (
     CreateTask,
     TaskInput,
@@ -99,7 +100,10 @@ async def apply_deal_item(
             result = await dispatch_reviewed(
                 session,
                 ctx,
-                CreateOpportunity(body=opportunity),
+                CreateOpportunity(
+                    body=opportunity,
+                    claim=ClaimIn(claim_type="proposal") if item.suggestion else None,
+                ),
                 handle_create_opportunity,
                 source=source,
             )
@@ -116,7 +120,7 @@ async def apply_deal_item(
             UpdateOpportunity(
                 opportunity_id=item.node.id,
                 body=OpportunityUpdateIn(
-                    **opportunity.model_dump(exclude={"acknowledge_duplicates"}),
+                    **opportunity.model_dump(exclude={"acknowledge_duplicates", "starts_on"}),
                     expected_version=item.expected_version,
                     expected_node_version=item.node.version,
                     previous_champion=item.previous_champion,
