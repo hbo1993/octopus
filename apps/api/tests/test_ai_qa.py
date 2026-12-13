@@ -220,3 +220,122 @@ async def test_provider_cannot_inject_findings(app: FastAPI, client: AsyncClient
     assert answer.json()["kind"] == "unknown"
     assert answer.json()["findings"] == []
     assert "Fabricated answer" not in answer.text
+
+
+async def test_opportunity_brief_linked_tasks_and_evidence_stay_in_workspace(
+    app: FastAPI, client: AsyncClient
+) -> None:
+    root, admin, project_id = await _seeded(client)
+    opener = await client.get(f"{root}/nodes", params={"q": "Demo PM"}, headers=admin.cookies)
+    champion_id = opener.json()["items"][0]["id"]
+    created = await client.post(
+        f"{root}/opportunities",
+        json={
+            "display_name": "Pilot Renewal",
+            "notes": {
+                "description": "Extend the scope of the pilot.",
+                "identify_pain": "Manual reviews",
+                "metrics": "Save 20 hours per month",
+                "decision_criteria": "Existing workflow support",
+                "decision_process": "Steering committee",
+                "paper_process": "Purchase order",
+                "competition": "Current tooling",
+            },
+            "champion": [champion_id],
+            "economic_buyer": [champion_id],
+        },
+        headers=admin.headers,
+    )
+    assert created.status_code == 201, created.text
+    op_id = created.json()["id"]
+    for title, node in (("Prepare scope", op_id), ("Review unrelated project", project_id)):
+        task = await client.post(
+            f"{root}/tasks",
+            json={
+                "title": title,
+                "related_node_id": node,
+                "due_on": "2027-01-15",
+                "assignee_id": champion_id,
+            },
+            headers=admin.headers,
+        )
+        assert task.status_code == 201, task.text
+    attached = await client.post(
+        f"{root}/evidence",
+        json={
+            "target": {"kind": "node", "id": op_id},
+            "source_type": "note",
+            "title": "Pilot sponsor interview",
+            "body": "Raw notes stay in the evidence inspector.",
+            "observed_on": "2026-12-01",
+            "distribution": "internal_only",
+        },
+        headers=admin.headers,
+    )
+    assert attached.status_code == 201, attached.text
+
+    viewer = await create_test_session("opportunity-viewer@synthetic.test")
+    member = await client.post(
+        f"{root}/members",
+        headers=admin.headers,
+        json={"email": viewer.email, "role": "viewer", "reason": "Opportunity read test"},
+    )
+    assert member.status_code == 201, member.text
+    app.state.llm_mode = "anthropic"
+    app.state.llm_provider = BadCitationProvider()
+
+    brief = await _ask(client, root, viewer, "Summarize the Pilot Renewal opportunity")
+    assert brief.status_code == 200, brief.text
+    data = brief.json()
+    assert data["kind"] == "answer"
+    assert data["provider"] == "fake"
+    assert data["follow_up_node_id"] == op_id
+    assert {f["statement"] for f in data["findings"]} == {
+        "Description: Extend the scope of the pilot.",
+        "Identified pain: Manual reviews",
+        "Metrics: Save 20 hours per month",
+        "Decision criteria: Existing workflow support",
+        "Decision process: Steering committee",
+        "Paper process: Purchase order",
+        "Competition: Current tooling",
+        "Champions: Demo PM",
+        "Economic buyers: Demo PM",
+    }
+    assert {c["id"] for f in data["findings"] for c in f["citations"]} == {op_id, champion_id}
+    focused = await _ask(client, root, viewer, "Summarize this opportunity", focus_node_id=op_id)
+    assert focused.json()["findings"] == data["findings"]
+    wrong_focus = await _ask(
+        client, root, viewer, "Summarize this opportunity", focus_node_id=project_id
+    )
+    assert wrong_focus.json()["kind"] == "unknown"
+
+    listed = await _ask(client, root, viewer, "What opportunities do we have?")
+    assert {f["statement"] for f in listed.json()["findings"]} == {
+        "Education Ontology Extension",
+        "Pilot Renewal",
+        "Service Operations Expansion",
+    }
+    tasks = await _ask(client, root, viewer, "What tasks are linked to it?", focus_node_id=op_id)
+    assert tasks.status_code == 200, tasks.text
+    assert [f["statement"] for f in tasks.json()["findings"]] == [
+        "Prepare scope (open, assigned to Demo PM, due 2027-01-15)"
+    ]
+    assert "Review unrelated project" in (await _ask(client, root, viewer, "List tasks")).text
+    attributes = await _ask(client, root, viewer, "Show attributes of Programme Lead")
+    assert [f["statement"] for f in attributes.json()["findings"]] == ["Role: Project Manager"]
+    evidence = await _ask(client, root, viewer, "Show evidence for Pilot Renewal")
+    assert evidence.status_code == 200, evidence.text
+    assert evidence.json()["distribution"] == "internal_only"
+    assert "Pilot sponsor interview" in evidence.text
+    assert "Raw notes stay" not in evidence.text
+
+    other = await create_test_session("opportunity-outsider@synthetic.test")
+    other_root = f"/api/v1/workspaces/{await create_ws(client, other)}"
+    assert (await _ask(client, root, other, "List opportunities")).status_code == 404
+    foreign = await _ask(
+        client, other_root, other, "Summarize this opportunity", focus_node_id=op_id
+    )
+    assert foreign.status_code == 404
+    unknown = await _ask(client, other_root, other, "Summarize the Pilot Renewal opportunity")
+    assert unknown.json()["kind"] == "unknown"
+    assert "Manual reviews" not in unknown.text

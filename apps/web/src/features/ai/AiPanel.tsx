@@ -58,6 +58,7 @@ type ChatRequest = components["schemas"]["ChatIn"]
 type ChatHistory = components["schemas"]["ChatHistory"]
 const noTurns: ChatHistory["turns"] = []
 
+const recordFollowUp = /\b(?:tasks|evidence|attributes|properties)\b.+\b(?:for|to|of|about|on) (?:it|them)[?!.]?$/i
 const followUp = /^(?:and\s+)?(?:how (?:are they|is (?:he|she|it|that person)) connected to\b|(?:what (?:do we know )?about|tell me about|describe) (?:them|it|that person)[?!.]?$|(?:who|what) does (?:he|she|it|that person)\b)/i
 
 const examples = [
@@ -95,11 +96,11 @@ function SourceLink({ workspaceId, citation, inline = false }: { workspaceId: st
 function AnswerFindings({ workspaceId, findings }: { workspaceId: string; findings: Answer["findings"] }) {
   return (
     <ul className="grid gap-2">
-      {findings.map((finding) => {
+      {findings.map((finding, index) => {
         const source = finding.citations.find((citation) => citation.label === finding.statement)
         const others = finding.citations.filter((citation) => citation !== source)
         return (
-          <li key={finding.citations.map((citation) => citation.id).join(":") || finding.statement} className="grid gap-1.5">
+          <li key={`${index}:${finding.statement}`} className="grid gap-1.5">
             <p className="whitespace-pre-wrap text-sm font-medium">
               {source ? <SourceLink workspaceId={workspaceId} citation={source} inline /> : finding.statement}
             </p>
@@ -212,7 +213,7 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
       {answer.advice ? <AdviceDetails workspaceId={workspaceId} advice={answer.advice} findings={answer.findings} /> : null}
       {answer.findings.length > 0 && !answer.advice ? <AnswerFindings workspaceId={workspaceId} findings={answer.findings} /> : null}
       {answer.summary ? <p className="whitespace-pre-wrap text-sm">{answer.summary}</p> : null}
-      {answer.truncated ? <p className="text-xs text-muted-foreground">The search reached its limit. The graph may contain more matches.</p> : null}
+      {answer.truncated ? <p className="text-xs text-muted-foreground">The search reached its limit. The workspace may contain more matches.</p> : null}
       {answer.scope.focus_name ? <p className="sr-only">Asked about {answer.scope.focus_name}</p> : null}
       {answer.provider !== configuredProvider ? <Badge variant="outline">{providerLabel[answer.provider]}</Badge> : null}
     </section>
@@ -481,7 +482,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     const last = turns.findLast((turn) => turn.result.kind !== "clarification")
     const previousAnswer = last?.result.kind === "answer" ? last.result.answer : undefined
     const followUpFocus = (last?.selection ?? undefined) === focus ? previousAnswer?.follow_up_node_id : undefined
-    const requestFocus = followUp.test(message) ? followUpFocus ?? focus : focus
+    const requestFocus = followUp.test(message) || recordFollowUp.test(message) ? followUpFocus ?? focus : focus
     const lastDraft = turns.findLast((turn) => turn.result.kind === "draft")?.result
     const draft = lastDraft?.kind === "draft" ? lastDraft.draft : undefined
     const cache = draft && queryClient.getQueryState<ChangeSet>(changeSetKey(workspaceId, draft.change_set_id))

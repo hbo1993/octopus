@@ -32,6 +32,7 @@ class LeadConnectionRead:
 
 
 type OpportunityField = Literal[
+    "description",
     "champion",
     "economic_buyer",
     "decision_criteria",
@@ -50,11 +51,20 @@ class OpportunityRead:
 
 
 @dataclass(frozen=True)
+class WorkspaceRead:
+    kind: Literal["opportunities", "opportunity", "tasks", "evidence", "attributes"]
+    name: str | None = None
+    use_focus: bool = False
+
+
+@dataclass(frozen=True)
 class NoRead:
     decline: bool = False
 
 
-type ReadPlan = EntityRead | PathRead | LeadConnectionRead | OpportunityRead | NoRead
+type ReadPlan = (
+    EntityRead | PathRead | LeadConnectionRead | OpportunityRead | WorkspaceRead | NoRead
+)
 
 
 class LLMProvider(Protocol):
