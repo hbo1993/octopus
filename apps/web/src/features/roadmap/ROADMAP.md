@@ -11,6 +11,7 @@ Octopus is available as a synthetic-data pilot. You can try the graph and Octopu
 
 ## Done
 
+- **Roadmap updates.** Every change now includes an update here so users can see what shipped and what remains planned.
 - **Project kickoff.** Review a model from a synthetic project brief, confirm missing types, and stage source-backed entities and relationships for approval.
 - **Graph workspace.** Search and filter in place, inspect node attributes, click legend filters, expand, isolate, hide, and undo view changes. The graph keeps its view while you visit other workspace pages.
 - **Groups and layout.** Define and rename reusable groups, lay them out vertically or horizontally, and order members by graph influence.
