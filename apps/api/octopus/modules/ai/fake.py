@@ -12,6 +12,7 @@ from octopus.modules.ai.provider import (
     OpportunityRead,
     PathRead,
     ReadPlan,
+    WorkspaceRead,
 )
 from octopus.modules.ai.schemas import Finding
 
@@ -57,7 +58,7 @@ _OPPORTUNITY_ROLE = re.compile(
 )
 _OPPORTUNITY_FIELD = re.compile(
     r"what (?:is|are) (?:the )?(decision criteria|decision process|"
-    r"paper process|metrics|pain|competition)(?: (?:for|of) (.+))?",
+    r"paper process|metrics|pain|competition|description)(?: (?:for|of) (.+))?",
     re.IGNORECASE,
 )
 _OPPORTUNITY_FIELDS: dict[str, OpportunityField] = {
@@ -66,10 +67,32 @@ _OPPORTUNITY_FIELDS: dict[str, OpportunityField] = {
     "paper process": "paper_process",
     "metrics": "metrics",
     "pain": "identify_pain",
+    "description": "description",
     "competition": "competition",
 }
+_OPPORTUNITIES = re.compile(
+    r"(?:list|show(?: me)?|what(?: are)?|which(?: are)?) (?:all |the |our )?opportunities"
+    r"(?: (?:are )?in (?:this|my|the) workspace| do we have)?",
+    re.IGNORECASE,
+)
+_OPPORTUNITY_OVERVIEW = re.compile(
+    r"(?:summari[sz]e|brief me on|give me an overview of|show me|tell me about|describe|"
+    r"what do we know about) (?:the )?(this opportunity|the selected opportunity|"
+    r"(?:opportunity )?.+? opportunity|opportunity .+)",
+    re.IGNORECASE,
+)
+_TASKS = re.compile(
+    r"(?:list|show(?: me)?|what are|which are|what|which) (?:the |our )?tasks"
+    r"(?: (?:are )?(?:linked to|for|on|related to) (.+))?",
+    re.IGNORECASE,
+)
+_RECORD_INFO = re.compile(
+    r"(?:list|show(?: me)?|what are|what) (?:the )?(evidence|attributes|properties)"
+    r"(?: (?:do we have )?(?:for|on|of|about) (.+))?",
+    re.IGNORECASE,
+)
 _ABOUT = re.compile(
-    r"(?:what do we know about|what about|tell me about|describe) (.+)", re.IGNORECASE
+    r"(?:what do we know about|what about|tell me about|describe|summari[sz]e) (.+)", re.IGNORECASE
 )
 _PROFILE = re.compile(
     r"\b(?:psychological profile|private motives?|personality traits?|trustworthy)\b", re.IGNORECASE
@@ -79,6 +102,7 @@ _FOCUSED = frozenset(
         "this entity",
         "this project",
         "this opportunity",
+        "the selected opportunity",
         "the selected entity",
         "the selection",
         "they",
@@ -119,6 +143,15 @@ class FakeProvider:
             )
         if field := _OPPORTUNITY_FIELD.fullmatch(question):
             return OpportunityRead(_subject(field[2]), _OPPORTUNITY_FIELDS[field[1].lower()])
+        if _OPPORTUNITIES.fullmatch(question):
+            return WorkspaceRead("opportunities")
+        if opportunity := _OPPORTUNITY_OVERVIEW.fullmatch(question):
+            return WorkspaceRead("opportunity", _subject(opportunity[1]), use_focus=True)
+        if tasks := _TASKS.fullmatch(question):
+            return WorkspaceRead("tasks", _subject(tasks[1]), use_focus=tasks[1] is not None)
+        if record := _RECORD_INFO.fullmatch(question):
+            kind = "evidence" if record[1].casefold() == "evidence" else "attributes"
+            return WorkspaceRead(kind, _subject(record[2]), use_focus=True)
         if path := _PATH.fullmatch(question):
             first, second = (path[1], path[2]) if path[1] is not None else (path[3], path[4])
             return PathRead(_name(first), _name(second))

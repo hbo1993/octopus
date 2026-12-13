@@ -18,6 +18,7 @@ from octopus.modules.ai.provider import (
     NoRead,
     OpportunityRead,
     PathRead,
+    WorkspaceRead,
 )
 from octopus.modules.ai.schemas import (
     Advice,
@@ -33,15 +34,18 @@ from octopus.modules.ai.schemas import (
 )
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph import queries
-from octopus.modules.graph.opportunity_details import get_opportunity
+from octopus.modules.graph.evidence import list_evidence
+from octopus.modules.graph.opportunity_details import STAKEHOLDER_ROLES, get_opportunity
 from octopus.modules.graph.schemas import (
     ClaimOut,
+    ClaimRef,
     Distribution,
     NodeOut,
     NodeSummary,
     RelationshipOut,
 )
 from octopus.modules.graph.validity import as_of_certainty, to_columns
+from octopus.modules.tasks.service import list_tasks
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import DomainError, ForbiddenAction, NotFound
@@ -80,6 +84,7 @@ class Retrieved:
     truncated: bool = False
     summary: str = UNSUPPORTED
     connection: ConnectionView | None = None
+    local_only: bool = False
 
     def observe(self, claim: ClaimOut) -> None:
         if claim.effective_distribution == "internal_only":
@@ -113,14 +118,16 @@ async def _resolve(
     evidence: Retrieved,
     name: str | None,
     focus: ResolvedNode | None,
+    *,
+    type_key: str | None = None,
 ) -> ResolvedNode | None:
     if name is None:
-        return focus
+        return focus if type_key is None or (focus and focus.type.key == type_key) else None
     if not name.strip() or len(name) > 200 or has_invalid_characters(name):
         return None
     page = await queries.list_nodes(
         ctx,
-        type_key=None,
+        type_key=type_key,
         q=name,
         include_archived=False,
         limit=2,
@@ -149,6 +156,9 @@ async def _entity_read(
         evidence.summary = UNKNOWN_ENTITY
         return None
     if plan.relationship_label is None:
+        if entity.type.key == "opportunity":
+            await _opportunity_overview(ctx, entity, evidence)
+            return entity.id
         evidence.findings.append(
             Finding(
                 statement=f"The graph records {entity.display_name} as {entity.type.label}.",
@@ -282,8 +292,8 @@ async def _lead_connection(
 async def _opportunity_read(
     ctx: WorkspaceContext, plan: OpportunityRead, evidence: Retrieved, focus: ResolvedNode | None
 ) -> UUID | None:
-    entity = await _resolve(ctx, evidence, plan.name, focus)
-    if entity is None or entity.type.key != "opportunity":
+    entity = await _resolve_opportunity(ctx, evidence, plan.name, focus)
+    if entity is None:
         evidence.summary = (
             "I couldn't identify an active opportunity. Select one or use its full name."
         )
@@ -322,6 +332,170 @@ async def _opportunity_read(
                 )
             )
     return entity.id
+
+
+async def _resolve_opportunity(
+    ctx: WorkspaceContext, evidence: Retrieved, name: str | None, focus: ResolvedNode | None
+) -> ResolvedNode | None:
+    entity = await _resolve(ctx, evidence, name, focus, type_key="opportunity")
+    if entity is not None or name is None:
+        return entity
+    bare_name = re.sub(r"^the ", "", name, flags=re.IGNORECASE)
+    bare_name = re.sub(r"^opportunity | opportunity$", "", bare_name, flags=re.IGNORECASE)
+    if bare_name != name:
+        return await _resolve(ctx, evidence, bare_name.strip('"“”'), focus, type_key="opportunity")
+    return None
+
+
+async def _opportunity_overview(
+    ctx: WorkspaceContext, entity: ResolvedNode, evidence: Retrieved
+) -> None:
+    evidence.local_only = True
+    evidence.summary = entity.display_name
+    opportunity = await get_opportunity(ctx, entity.id)
+    source = _node_citation(entity)
+    for field_name, value in opportunity.notes.model_dump().items():
+        if value:
+            label = (
+                "Identified pain"
+                if field_name == "identify_pain"
+                else field_name.replace("_", " ").capitalize()
+            )
+            evidence.findings.append(Finding(statement=f"{label}: {value}", citations=[source]))
+    for role in STAKEHOLDER_ROLES:
+        people = getattr(opportunity, role)
+        if not people:
+            continue
+        citations = [source]
+        for person in people[:MAX_FINDINGS]:
+            node = await queries.get_node(ctx, person.id, stable_snapshot=True)
+            evidence.observe(node.claim)
+            citations.append(_node_citation(node))
+        label = "Champions" if role == "champion" else "Economic buyers"
+        names = ", ".join(person.display_name for person in people[:MAX_FINDINGS])
+        evidence.findings.append(Finding(statement=f"{label}: {names}", citations=citations))
+        evidence.truncated |= len(people) > MAX_FINDINGS
+    if not evidence.findings:
+        evidence.findings.append(
+            Finding(
+                statement="No MEDPICC notes, champions, or economic buyers are recorded yet.",
+                citations=[source],
+            )
+        )
+
+
+async def _workspace_read(
+    ctx: WorkspaceContext, plan: WorkspaceRead, evidence: Retrieved, focus: ResolvedNode | None
+) -> UUID | None:
+    evidence.local_only = True
+    if plan.kind == "opportunities":
+        page = await queries.list_nodes(
+            ctx,
+            type_key="opportunity",
+            q=None,
+            include_archived=False,
+            limit=MAX_FINDINGS,
+            cursor=None,
+            stable_snapshot=True,
+        )
+        for node in page.items:
+            evidence.observe(node.claim)
+            evidence.findings.append(
+                Finding(statement=node.display_name, citations=[_node_citation(node)])
+            )
+        evidence.summary = (
+            "Active opportunities" if page.items else "No active opportunities are recorded."
+        )
+        evidence.truncated = page.next_cursor is not None
+        return None
+
+    if plan.kind == "opportunity":
+        opportunity = await _resolve_opportunity(ctx, evidence, plan.name, focus)
+        if opportunity is None:
+            evidence.summary = (
+                "I couldn't identify an active opportunity. Select one or use its full name."
+            )
+            return None
+        await _opportunity_overview(ctx, opportunity, evidence)
+        return opportunity.id
+
+    entity = None
+    if plan.use_focus:
+        if plan.name and re.search(r"^opportunity | opportunity$", plan.name, flags=re.IGNORECASE):
+            entity = await _resolve_opportunity(ctx, evidence, plan.name, focus)
+        else:
+            entity = await _resolve(ctx, evidence, plan.name, focus)
+        if entity is None:
+            evidence.summary = (
+                "Select a graph entity or enter its full name to look up its records."
+            )
+            return None
+
+    if plan.kind == "tasks":
+        await _read_tasks(ctx, evidence, entity)
+    elif entity and plan.kind == "evidence":
+        attached = await list_evidence(ctx, ClaimRef(kind="node", id=entity.id))
+        evidence.truncated = attached.truncated or len(attached.items) > MAX_FINDINGS
+        evidence.summary = f"Evidence for {entity.display_name}"
+        if not attached.items:
+            evidence.summary = f"No evidence is attached to {entity.display_name}."
+        for item in attached.items[:MAX_FINDINGS]:
+            label = item.title or item.source_type.replace("_", " ").capitalize()
+            target = item.target.property_key or "entity"
+            when = f", observed {item.observed_on}" if item.observed_on else ""
+            evidence.findings.append(
+                Finding(
+                    statement=f"{label} ({target}, {item.target.lifecycle}{when})",
+                    citations=[_node_citation(entity)],
+                )
+            )
+            if item.distribution == "internal_only":
+                evidence.distribution = "internal_only"
+    elif entity and plan.kind == "attributes":
+        node = await queries.get_node(ctx, entity.id, stable_snapshot=True)
+        evidence.summary = f"Attributes for {node.display_name}"
+        for key, attribute in list(node.properties.items())[:MAX_FINDINGS]:
+            evidence.observe(attribute.claim)
+            value = attribute.value if attribute.state == "value" else attribute.state.capitalize()
+            evidence.findings.append(
+                Finding(
+                    statement=f"{key.replace('_', ' ').capitalize()}: {value}",
+                    citations=[_node_citation(node)],
+                )
+            )
+        evidence.truncated = len(node.properties) > MAX_FINDINGS
+        if not node.properties:
+            evidence.summary = f"No attribute values are recorded for {node.display_name}."
+    return entity.id if entity else None
+
+
+async def _read_tasks(
+    ctx: WorkspaceContext, evidence: Retrieved, entity: ResolvedNode | None
+) -> None:
+    tasks = await list_tasks(
+        ctx, related_node_id=entity.id if entity else None, limit=MAX_FINDINGS + 1
+    )
+    evidence.truncated = len(tasks) > MAX_FINDINGS
+    suffix = f" for {entity.display_name}" if entity else " in this workspace"
+    evidence.summary = f"Tasks{suffix}" if tasks else f"No tasks are recorded{suffix}."
+    for task in tasks[:MAX_FINDINGS]:
+        subject = entity
+        if subject is None and task.related_node_id:
+            subject = await queries.get_node(ctx, task.related_node_id, stable_snapshot=True)
+        citations = []
+        if subject and subject.lifecycle == "active":
+            evidence.observe(subject.claim)
+            citations.append(_node_citation(subject))
+        details = [task.status.replace("_", " ")]
+        if task.assignee_name:
+            details.append(f"assigned to {task.assignee_name}")
+        if task.due_on:
+            details.append(f"due {task.due_on}")
+        if entity is None and task.related_node_name:
+            details.append(f"linked to {task.related_node_name}")
+        evidence.findings.append(
+            Finding(statement=f"{task.title} ({', '.join(details)})", citations=citations)
+        )
 
 
 def _path_step(rel: RelationshipOut, start: UUID) -> str:
@@ -440,13 +614,17 @@ async def _answer(
         if evidence.findings:
             evidence.summary = ""
 
+    elif isinstance(plan, WorkspaceRead):
+        follow_up_node_id = await _workspace_read(ctx, plan, evidence, focus)
+
     findings: list[Finding] = []
     summary = evidence.summary
-    # Opportunity notes are free text. Render them locally rather than sending them for selection.
+    # Workspace detail reads can contain free text, so render them locally.
     if mode == "anthropic" and (
         evidence.distribution == "internal_only"
         or not evidence.findings
         or isinstance(plan, OpportunityRead)
+        or evidence.local_only
     ):
         provider, mode = _LOCAL, "fake"
     if evidence.findings:

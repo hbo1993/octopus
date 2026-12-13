@@ -64,15 +64,25 @@ _SELECT = """
 """
 
 
-async def list_tasks(ctx: WorkspaceContext) -> list[TaskOut]:
+async def list_tasks(
+    ctx: WorkspaceContext,
+    *,
+    related_node_id: UUID | None = None,
+    limit: int | None = None,
+) -> list[TaskOut]:
     async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
         rows = (
             await session.execute(
                 text(
                     _SELECT
-                    + " AND t.status <> 'archived' ORDER BY t.due_on NULLS LAST, t.title, t.id"
+                    + """
+                    AND t.status <> 'archived'
+                    AND (CAST(:related AS uuid) IS NULL OR t.related_node_id = :related)
+                    ORDER BY t.due_on NULLS LAST, t.title, t.id
+                    LIMIT :limit
+                """
                 ),
-                {"ws": ctx.workspace_id},
+                {"ws": ctx.workspace_id, "related": related_node_id, "limit": limit},
             )
         ).mappings()
         return [TaskOut.model_validate(dict(row)) for row in rows]

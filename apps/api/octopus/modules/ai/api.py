@@ -44,7 +44,8 @@ from octopus.platform.errors import ValidationFailed
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/ai", tags=["ai"])
 _QUESTION = re.compile(
     r"^(?:please\s+|and\s+)?(?:who|what|where|when|why|how|which|is|are|does|do|did|has|have|"
-    r"can|could|would|should|tell me|show me|describe|explain|summari[sz]e|find|"
+    r"can|could|would|should|tell me|show(?: me)?|describe|explain|summari[sz]e|find|list|"
+    r"brief me on|give me an overview of|"
     r"qui|quoi|quel(?:le|les|s)?|où|quand|pourquoi|comment|est-ce que|montre|explique)\b",
     re.IGNORECASE,
 )
