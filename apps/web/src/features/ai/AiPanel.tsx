@@ -219,6 +219,42 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
   )
 }
 
+const timelineTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" })
+const timelineActions = { added: "Added", removed: "Removed", updated: "Updated", recorded: "Recorded" }
+
+function TimelineAnswer({ workspaceId, answer }: {
+  workspaceId: string
+  answer: components["schemas"]["ChatTimeline"]
+}) {
+  return (
+    <section aria-label="Timeline answer" className="grid gap-2 rounded-lg border bg-background p-3 text-sm">
+      <h3 className="font-semibold">{answer.title}</h3>
+      <p>{answer.message}</p>
+      {answer.changes?.length ? (
+        <ol className="grid gap-2">
+          {answer.changes.map((change) => (
+            <li key={`${change.at}:${change.kind}:${change.id}:${change.action}`} className="grid gap-0.5 border-l pl-2">
+              <time dateTime={change.at} className="text-xs text-muted-foreground">
+                {timelineTime.format(new Date(change.at))} UTC
+              </time>
+              <p className="text-xs">
+                <span className="mr-1 font-medium">{timelineActions[change.action]}</span>
+                <Link to="/w/$workspaceId/graph" params={{ workspaceId }}
+                  search={(previous) => ({ ...previous, replayAt: change.view_at, replayItem: change.id })}
+                  className="underline decoration-muted-foreground/50 underline-offset-4">
+                  {change.label}
+                </Link>
+              </p>
+              {change.detail ? <p className="text-xs text-muted-foreground">{change.detail}</p> : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {answer.truncated ? <p className="text-xs text-muted-foreground">This recap is partial. Ask about an earlier step or open Time travel for more history.</p> : null}
+    </section>
+  )
+}
+
 function DraftExplanation({ workspaceId, explanation }: {
   workspaceId: string
   explanation: components["schemas"]["ChatDraftExplanation"]
@@ -431,16 +467,21 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const available = synthetic && !status.isError && provider !== undefined && provider !== "disabled"
   const value = input.trim()
   const generation = history.data?.generation
-  const canSubmit = available && generation !== undefined && !history.isError && Boolean(value) && !pending
+  const ready = available && generation !== undefined && !history.isError && !pending
+  const canSubmit = ready && Boolean(value)
   const suggestions = canDraft ? examples : examples.slice(0, 2)
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!canSubmit) return
+    send(value)
+  }
+
+  function send(message: string) {
+    if (!ready || !message) return
     const last = turns.findLast((turn) => turn.result.kind !== "clarification")
     const previousAnswer = last?.result.kind === "answer" ? last.result.answer : undefined
     const followUpFocus = (last?.selection ?? undefined) === focus ? previousAnswer?.follow_up_node_id : undefined
-    const requestFocus = followUp.test(value) ? followUpFocus ?? focus : focus
+    const requestFocus = followUp.test(message) ? followUpFocus ?? focus : focus
     const lastDraft = turns.findLast((turn) => turn.result.kind === "draft")?.result
     const draft = lastDraft?.kind === "draft" ? lastDraft.draft : undefined
     const cache = draft && queryClient.getQueryState<ChangeSet>(changeSetKey(workspaceId, draft.change_set_id))
@@ -448,22 +489,24 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       change_set_id: draft.change_set_id,
       fingerprint: (!cache?.isInvalidated && cache?.data?.fingerprint) || draft.fingerprint,
     } : undefined
+    const timelineBefore = last?.result.kind === "timeline" ? last.result.previous_before : undefined
     const allowModelCapture = canDraft && provider === "anthropic" && useClaudeForNotes
     const previous = chat.variables
-    const retryId = chat.isError && previous?.request === value &&
+    const retryId = chat.isError && previous?.request === message &&
       previous.focus_node_id === requestFocus && previous.allow_model_capture === allowModelCapture &&
-      previous.history_generation === generation && previous.selection_id === focus &&
+      previous.timeline_before === timelineBefore && previous.history_generation === generation && previous.selection_id === focus &&
       previous.draft_context?.change_set_id === draftContext?.change_set_id &&
       previous.draft_context?.fingerprint === draftContext?.fingerprint
       ? previous.request_id : undefined
     chat.mutate({
-      request: value,
+      request: message,
       request_id: retryId ?? crypto.randomUUID(),
       internal_only: false,
       allow_model_capture: allowModelCapture,
       focus_node_id: requestFocus,
       draft_context: draftContext,
       history_generation: generation,
+      timeline_before: timelineBefore,
       selection_id: focus,
     })
   }
@@ -540,6 +583,12 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
           <Badge variant="secondary" className="h-auto min-h-5 min-w-0 max-w-full whitespace-normal">
             {focus ? focusName ?? "Selected entity" : "Whole workspace"}
           </Badge>
+          {available ? (
+            <button type="button" className="shrink-0 rounded underline underline-offset-2" disabled={!ready}
+              onClick={() => send("What changed since my last login?")}>
+              Since my last login
+            </button>
+          ) : null}
           {turns.length ? (
             <AlertDialog>
               <AlertDialogTrigger asChild>
@@ -597,6 +646,8 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                 <div data-ai-reply>
                   {result.kind === "answer" ? (
                     <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
+                  ) : result.kind === "timeline" ? (
+                    <TimelineAnswer workspaceId={workspaceId} answer={result} />
                   ) : result.kind === "draft_explanation" ? (
                     <DraftExplanation workspaceId={workspaceId} explanation={result} />
                   ) : result.kind === "draft" ? (

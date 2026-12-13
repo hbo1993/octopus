@@ -2,6 +2,7 @@
 
 import re
 from asyncio import timeout
+from datetime import datetime
 from typing import cast
 
 from fastapi import APIRouter, Request, Response
@@ -33,7 +34,8 @@ from octopus.modules.ai.schemas import (
     ProviderMode,
 )
 from octopus.modules.ai.service import AiUnavailable, answer_question
-from octopus.modules.identity.deps import CsrfProtected
+from octopus.modules.ai.timeline import timeline_answer
+from octopus.modules.identity.deps import CsrfProtected, CurrentSession
 from octopus.modules.workspaces.api import Member
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.errors import ValidationFailed
@@ -123,7 +125,9 @@ async def reset_chat_history(ctx: Member, response: Response) -> ChatHistory:
 
 
 @router.post("/chat", dependencies=[CsrfProtected])
-async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) -> ChatOut:
+async def chat(
+    body: ChatIn, ctx: Member, request: Request, response: Response, auth: CurrentSession
+) -> ChatOut:
     message = body.request.strip()
     if not message:
         raise ValidationFailed("Enter a message.")
@@ -132,7 +136,7 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
     if remember and (prior := await remembered_turn(ctx, body)) is not None:
         return prior
 
-    result, capture = await _respond(body, ctx, request, response, message)
+    result, capture = await _respond(body, ctx, request, response, message, auth.previous_login_at)
     if remember:
         # Raw notes and quoted excerpts stay in the review workflow.
         saved = result
@@ -162,10 +166,22 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
 
 
 async def _respond(
-    body: ChatIn, ctx: Member, request: Request, response: Response, message: str
+    body: ChatIn,
+    ctx: Member,
+    request: Request,
+    response: Response,
+    message: str,
+    previous_login: datetime | None,
 ) -> tuple[ChatOut, bool]:
     command = explicit_chat_change(message)
     single_statement = not re.search(r"[\r\n]|[.!?]\s+\S", message)
+    if (
+        command is None
+        and single_statement
+        and request.app.state.llm_mode != "disabled"
+        and (timeline := await timeline_answer(ctx, message, previous_login, body.timeline_before))
+    ):
+        return timeline, False
     if (
         command is None
         and single_statement

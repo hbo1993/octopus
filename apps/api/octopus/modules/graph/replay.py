@@ -8,6 +8,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.queries import _STAKEHOLDER_LABELS, MAX_EDGES
@@ -133,7 +134,7 @@ _OPPORTUNITIES = text("""
     ORDER BY r.opportunity_id, r.subject_id, r.at DESC, r.revision DESC
 """)
 
-_TIMELINE = text("""
+_EVENTS_SQL = """
     WITH edge_boundaries AS (
         SELECT r.id, (revision.state->>'valid_from')::date AS begins,
                (revision.state->>'valid_to')::date AS ends,
@@ -188,7 +189,13 @@ _TIMELINE = text("""
         UNION
         SELECT (valid_to + 1)::timestamp AT TIME ZONE 'UTC', 'other', node_id, property_def_id
           FROM property_value WHERE workspace_id = :ws AND valid_to < DATE '9999-12-31'
-    ), moments AS (
+    )
+"""
+
+_TIMELINE = text(
+    _EVENTS_SQL
+    + """
+    , moments AS (
         SELECT at, (at AT TIME ZONE 'UTC')::date AS day, count(*) AS changes,
             count(*) FILTER (WHERE kind = 'node') AS nodes,
             count(*) FILTER (WHERE kind = 'relationship') AS relationships,
@@ -201,7 +208,27 @@ _TIMELINE = text("""
     )
     SELECT * FROM daily WHERE CAST(:before AS timestamptz) IS NULL OR at < :before
     ORDER BY at DESC LIMIT :limit
-""")
+"""
+)
+
+
+_REPLAY_MOMENTS = text(
+    _EVENTS_SQL
+    + """
+    SELECT DISTINCT at FROM events
+    WHERE (CAST(:start AS timestamptz) IS NULL OR at > :start) AND at < :end
+    ORDER BY at DESC LIMIT :limit
+"""
+)
+
+
+async def fetch_replay_moments(
+    session: AsyncSession, ws: UUID, start: datetime | None, end: datetime, limit: int
+) -> list[datetime]:
+    rows = await session.execute(
+        _REPLAY_MOMENTS, {"ws": ws, "start": start, "end": end, "limit": limit}
+    )
+    return list(rows.scalars())
 
 
 def _utc(at: datetime) -> datetime:
@@ -246,14 +273,18 @@ def _edge_in_view(row: Any, at: datetime) -> bool:
 async def get_replay_snapshot(ctx: WorkspaceContext, at: datetime) -> ReplaySnapshot:
     if ctx.workspace_id is None:
         raise NotFound()
-    at = _utc(at)
-    params = {"ws": ctx.workspace_id, "at": at, "day": at.date(), "limit": NODE_LIMIT + 1}
     async with workspace_session(ctx.workspace_id, ctx.user_id, stable_snapshot=True) as session:
-        rows = (await session.execute(_NODES, params)).mappings().all()
-        params["ids"] = [row["id"] for row in rows[:NODE_LIMIT]]
-        edges = (await session.execute(_EDGES, params)).mappings().all()
-        values = (await session.execute(_PROPERTIES, params)).mappings().all()
-        opportunity_states = (await session.execute(_OPPORTUNITIES, params)).all()
+        return await fetch_replay_snapshot(session, ctx.workspace_id, at)
+
+
+async def fetch_replay_snapshot(session: AsyncSession, ws: UUID, at: datetime) -> ReplaySnapshot:
+    at = _utc(at)
+    params = {"ws": ws, "at": at, "day": at.date(), "limit": NODE_LIMIT + 1}
+    rows = (await session.execute(_NODES, params)).mappings().all()
+    params["ids"] = [row["id"] for row in rows[:NODE_LIMIT]]
+    edges = (await session.execute(_EDGES, params)).mappings().all()
+    values = (await session.execute(_PROPERTIES, params)).mappings().all()
+    opportunity_states = (await session.execute(_OPPORTUNITIES, params)).all()
 
     attributes: dict[UUID, dict[str, Any]] = {}
     secondary: dict[tuple[UUID, UUID], Any] = {}
@@ -299,7 +330,7 @@ async def get_replay_snapshot(ctx: WorkspaceContext, at: datetime) -> ReplaySnap
                     NeighbourhoodEdge(
                         id=uuid5(
                             NAMESPACE_URL,
-                            f"octopus:stakeholder:{ctx.workspace_id}:{source}:{target}:{role}",
+                            f"octopus:stakeholder:{ws}:{source}:{target}:{role}",
                         ),
                         source_id=source,
                         target_id=target,
