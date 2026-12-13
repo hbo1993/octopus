@@ -65,6 +65,7 @@ import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, ClassVar, Literal, cast
 from uuid import UUID, uuid4
 
@@ -148,6 +149,7 @@ class CreateNode(Command):
     ``participants`` (association types only) are created with the node, atomically."""
 
     name: ClassVar[str] = "graph.create_node"
+    starts_on: date | None = None
     node_type_key: str
     groups: GroupLabels = Field(default_factory=list)
     display_name: DisplayName | None = None
@@ -476,13 +478,14 @@ async def handle_create_node(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, distribution, created_by, updated_by, asserted_by, claim_type, "
-            "verification, origin, groups) "
+            "verification, origin, groups, starts_on) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, CAST(:dist AS distribution), "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
             "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin), "
-            "CAST(:groups AS text[]))"
+            "CAST(:groups AS text[]), :starts_on)"
         ),
         {
+            "starts_on": cmd.starts_on,
             "groups": await resolve_groups(session, ws, cmd.groups),
             "ws": ws,
             "id": node_id,

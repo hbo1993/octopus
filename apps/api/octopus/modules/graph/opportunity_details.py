@@ -1,5 +1,6 @@
 """Opportunity forms share the graph's nodes and MEDPICC assignments."""
 
+from datetime import date
 from typing import Annotated, ClassVar, Literal
 from uuid import UUID
 
@@ -54,6 +55,7 @@ class OpportunityInput(BaseModel):
 
 
 class OpportunityCreateIn(OpportunityInput):
+    starts_on: date | None = None
     acknowledge_duplicates: bool = False
 
 
@@ -220,6 +222,7 @@ async def handle_create_opportunity(
         CreateNode(
             node_type_key="opportunity",
             display_name=cmd.body.display_name,
+            starts_on=cmd.body.starts_on,
             acknowledge_duplicates=cmd.body.acknowledge_duplicates,
             claim=cmd.claim,
         ),

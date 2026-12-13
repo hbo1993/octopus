@@ -7,6 +7,10 @@
 
 ---
 
+## Current implementation
+
+[Start here](../START_HERE.md) maps the current code and verification paths. The pilot runs as a FastAPI modular monolith backed by PostgreSQL, with a React frontend and a Cytoscape canvas. Graph time travel reads retained property values and graph and opportunity revisions. Revisions are written in the same transaction as the change. The replay API serves workspace-scoped snapshots and UTC timeline events. The browser displays the replay and derives daily highlights and plain-language recaps from those snapshots.
+
 ## 1. Architectural drivers
 
 | Driver | Source | Architectural consequence |

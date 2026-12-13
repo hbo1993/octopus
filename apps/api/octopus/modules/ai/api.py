@@ -7,6 +7,7 @@ from typing import cast
 from fastapi import APIRouter, Request, Response
 
 from octopus.modules.ai.anthropic import ProviderUnavailable
+from octopus.modules.ai.followups import draft_follow_up
 from octopus.modules.ai.proposals import explicit_chat_change, stage_request
 from octopus.modules.ai.provider import LLMProvider
 from octopus.modules.ai.schemas import (
@@ -107,6 +108,14 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
         raise ValidationFailed("Enter a message.")
     command = explicit_chat_change(message)
     single_statement = not re.search(r"[\r\n]|[.!?]\s+\S", message)
+    if (
+        command is None
+        and single_statement
+        and request.app.state.llm_mode != "disabled"
+        and (follow_up := await draft_follow_up(ctx, message, body.draft_context))
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        return follow_up
     if command is None and single_statement and (_QUESTION.match(message) or message.endswith("?")):
         if len(message) > 1000:
             raise ValidationFailed("Ask a question of up to 1,000 characters.")

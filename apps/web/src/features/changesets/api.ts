@@ -18,6 +18,10 @@ function collectionKey(workspaceId: string) {
   return [...workspaceKeys.all(workspaceId), "change-sets"] as const
 }
 
+export function changeSetKey(workspaceId: string, changeSetId: string) {
+  return [...collectionKey(workspaceId), changeSetId] as const
+}
+
 function paramsFor(workspaceId: string, changeSetId: string) {
   return { path: { workspace_id: workspaceId, change_set_id: changeSetId } }
 }
@@ -31,7 +35,7 @@ export function useChangeSets(workspaceId: string) {
 
 export function useChangeSet(workspaceId: string, changeSetId: string) {
   return useQuery({
-    queryKey: [...collectionKey(workspaceId), changeSetId],
+    queryKey: changeSetKey(workspaceId, changeSetId),
     queryFn: () => unwrap(api.GET(detail, { params: paramsFor(workspaceId, changeSetId) })),
   })
 }
@@ -40,7 +44,7 @@ export function useChangeSetActions(workspaceId: string) {
   const queryClient = useQueryClient()
   const invalidateGraph = useInvalidateClaimOwners(workspaceId)
   const refresh = (changeSet: ChangeSet) => {
-    queryClient.setQueryData([...collectionKey(workspaceId), changeSet.id], changeSet)
+    queryClient.setQueryData(changeSetKey(workspaceId, changeSet.id), changeSet)
     void queryClient.invalidateQueries({ queryKey: collectionKey(workspaceId) })
   }
   const refreshApplied = (changeSet: ChangeSet) => {

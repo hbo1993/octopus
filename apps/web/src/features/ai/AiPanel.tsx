@@ -9,7 +9,7 @@ import type { components } from "@/api/schema"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import type { ChangeSet } from "@/features/changesets/api"
+import { changeSetKey, type ChangeSet } from "@/features/changesets/api"
 import { useNodesById } from "@/features/entities/api"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
@@ -213,6 +213,43 @@ function AnswerCard({ workspaceId, answer, configuredProvider }: {
   )
 }
 
+function DraftExplanation({ workspaceId, explanation }: {
+  workspaceId: string
+  explanation: components["schemas"]["ChatDraftExplanation"]
+}) {
+  return (
+    <section aria-label="Opportunity explanation" className="grid gap-2 rounded-lg border bg-background p-3 text-sm">
+      <h3 className="font-semibold">{explanation.title}</h3>
+      <p>{explanation.message}</p>
+      {explanation.passages?.map((quote) => (
+        <blockquote key={quote} className="wrap-anywhere whitespace-pre-wrap border-l-2 pl-2 text-xs text-muted-foreground">
+          {quote}
+        </blockquote>
+      ))}
+      {explanation.sources?.length ? (
+        <ul aria-label="Graph sources" className="flex flex-wrap gap-2">
+          {explanation.sources.map((source) => (
+            <li key={source.id}>
+              <Link to="/w/$workspaceId/graph" params={{ workspaceId }} search={{ focus: source.id }}
+                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-accent">
+                {source.label}<ArrowUpRight aria-hidden className="size-3 shrink-0" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {explanation.open_questions?.length ? (
+        <div className="grid gap-1 text-xs">
+          <p className="font-medium">Open questions</p>
+          <ul className="list-disc pl-4">
+            {explanation.open_questions.map((question) => <li key={question}>{question}</li>)}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 function DraftCard({ workspaceId, draft, canApply, onApplied }: {
   workspaceId: string
   draft: components["schemas"]["ProposalReceipt"]
@@ -313,9 +350,20 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
         const citations = result.draft.evidence_node_ids?.map((id) => ({ kind: "node" as const, id })) ?? []
         if (citations.length) onAnswerEvidence({ id: body.request_id, citations })
       }
+      if (result.kind === "draft_explanation" && followGraphRef.current) {
+        const citations = (result.sources ?? []).map(({ id }) => ({ kind: "node" as const, id }))
+        if (citations.length) onAnswerEvidence({ id: body.request_id, citations })
+      }
       if (result.kind === "answer" && followGraphRef.current) {
         const citations = answerCitations(result.answer)
         if (citations.length) onAnswerEvidence({ id: body.request_id, citations })
+      }
+    },
+    onError: (error, body) => {
+      if (body.draft_context && isApiError(error, "version_conflict")) {
+        void queryClient.invalidateQueries({
+          queryKey: changeSetKey(workspaceId, body.draft_context.change_set_id),
+        })
       }
     },
     gcTime: 0,
@@ -332,6 +380,17 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     }
   }, [open, turns])
 
+  const latestDraftTurns = new Map<string, { turnId: string; ignoredLines: number }>()
+  for (const { id, result } of turns) {
+    if (result.kind === "draft") {
+      const previous = latestDraftTurns.get(result.draft.change_set_id)
+      latestDraftTurns.set(result.draft.change_set_id, {
+        turnId: id,
+        ignoredLines: previous?.ignoredLines ?? result.draft.ignored_lines,
+      })
+    }
+  }
+
   const focusName = focusNode.data?.[0]?.display_name
   const canDraft = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const pending = chat.isPending
@@ -344,14 +403,23 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!canSubmit) return
-    const last = turns.at(-1)
+    const last = turns.findLast((turn) => turn.result.kind !== "clarification")
     const previousAnswer = last?.result.kind === "answer" ? last.result.answer : undefined
     const followUpFocus = last?.selection === focus ? previousAnswer?.follow_up_node_id : undefined
-    const requestFocus = followUp.test(value) ? followUpFocus ?? undefined : focus
+    const requestFocus = followUp.test(value) ? followUpFocus ?? focus : focus
+    const lastDraft = turns.findLast((turn) => turn.result.kind === "draft")?.result
+    const draft = lastDraft?.kind === "draft" ? lastDraft.draft : undefined
+    const cache = draft && queryClient.getQueryState<ChangeSet>(changeSetKey(workspaceId, draft.change_set_id))
+    const draftContext = draft ? {
+      change_set_id: draft.change_set_id,
+      fingerprint: (!cache?.isInvalidated && cache?.data?.fingerprint) || draft.fingerprint,
+    } : undefined
     const allowModelCapture = canDraft && provider === "anthropic" && useClaudeForNotes
     const previous = chat.variables
     const retryId = chat.isError && previous?.request === value &&
-      previous.focus_node_id === requestFocus && previous.allow_model_capture === allowModelCapture
+      previous.focus_node_id === requestFocus && previous.allow_model_capture === allowModelCapture &&
+      previous.draft_context?.change_set_id === draftContext?.change_set_id &&
+      previous.draft_context?.fingerprint === draftContext?.fingerprint
       ? previous.request_id : undefined
     chat.mutate({
       request: value,
@@ -359,6 +427,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       internal_only: false,
       allow_model_capture: allowModelCapture,
       focus_node_id: requestFocus,
+      draft_context: draftContext,
     })
   }
 
@@ -464,14 +533,22 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                 <div data-ai-reply>
                   {result.kind === "answer" ? (
                     <AnswerCard workspaceId={workspaceId} answer={result.answer} configuredProvider={provider} />
+                  ) : result.kind === "draft_explanation" ? (
+                    <DraftExplanation workspaceId={workspaceId} explanation={result} />
                   ) : result.kind === "draft" ? (
-                    <DraftCard workspaceId={workspaceId} draft={result.draft} canApply={canDraft}
+                    latestDraftTurns.get(result.draft.change_set_id)?.turnId === id ? (
+                    <DraftCard workspaceId={workspaceId} canApply={canDraft}
+                      draft={{
+                        ...result.draft,
+                        ignored_lines: latestDraftTurns.get(result.draft.change_set_id)?.ignoredLines ?? 0,
+                      }}
                       onApplied={(proposal) => {
                         const citations = (proposal.application?.effects ?? []).flatMap(({ kind, id }) =>
                           kind === "task" ? [] : [{ kind, id }],
                         )
                         if (followGraphRef.current && citations.length) onAnswerEvidence({ id: proposal.id, citations })
                       }} />
+                    ) : null
                   ) : (
                     <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm">{result.message}</p>
                   )}

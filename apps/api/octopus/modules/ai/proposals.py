@@ -723,7 +723,9 @@ def _ignored_lines(
     return len(nonempty_lines) - len(represented)
 
 
-def _receipt(change_set: ChangeSetOut, nonempty_lines: list[int]) -> ProposalReceipt:
+def proposal_receipt(
+    change_set: ChangeSetOut, nonempty_lines: list[int] | None = None
+) -> ProposalReceipt:
     evidence: dict[UUID, None] = {}
     for item in change_set.items:
         if isinstance(item, AddOpportunity) and item.suggestion:
@@ -732,9 +734,12 @@ def _receipt(change_set: ChangeSetOut, nonempty_lines: list[int]) -> ProposalRec
                 evidence[item.suggestion.sponsor.id] = None
     return ProposalReceipt(
         change_set_id=change_set.id,
+        fingerprint=change_set.fingerprint,
         distribution=change_set.distribution,
-        ignored_lines=_ignored_lines(
-            change_set.items, change_set.labels.capture_conflicts, nonempty_lines
+        ignored_lines=(
+            _ignored_lines(change_set.items, change_set.labels.capture_conflicts, nonempty_lines)
+            if nonempty_lines
+            else 0
         ),
         evidence_node_ids=list(evidence),
     )
@@ -1065,7 +1070,7 @@ async def stage_request(
     else:
         if existing.proposed_by != ctx.user_id or existing.source != source:
             raise NotFound()
-        return _receipt(existing, nonempty_lines)
+        return proposal_receipt(existing, nonempty_lines)
     try:
         items, conflicts = (
             await _capture_items(ctx, notes, proposal_id)
@@ -1109,4 +1114,4 @@ async def stage_request(
         capture_conflicts=conflicts,
     )
     result = await dispatch(ctx.model_copy(update={"origin": "ai"}), command, handle_stage)
-    return _receipt(result.value, nonempty_lines)
+    return proposal_receipt(result.value, nonempty_lines)
