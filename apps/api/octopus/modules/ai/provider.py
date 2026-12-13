@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from octopus.modules.ai.note_provider import NoteCandidate
 from octopus.modules.ai.schemas import Finding
 
 
@@ -61,4 +62,8 @@ class LLMProvider(Protocol):
 
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
         """Choose zero-based indexes from this turn's retrieved findings."""
+        ...
+
+    async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
+        """Extract candidates from the current synthetic note only."""
         ...

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Hexagon, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Hexagon, History, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -33,21 +33,17 @@ import { FocusPicker } from "./FocusPicker"
 import { GraphLegend } from "./GraphLegend"
 import { GraphInspector } from "./GraphInspector"
 import { GroupedGraph, type ColumnLayout } from "./GroupedGraph"
+import { GraphReplay } from "./GraphReplay"
 import { GraphStart } from "./GraphStart"
 import { NodeMenu } from "./NodeMenu"
 import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
-import { collapsible, describeNode, filterView, incidentEdges, mergeView, toCanvasElements, type GraphFilters } from "./view"
+import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
 
 export type GraphDepth = 1 | 2
-
-const relationshipPalette = [
-  "#2563eb", "#bb4141", "#168068", "#a35715", "#8351ba",
-  "#087e9e", "#ae3f81", "#587a26", "#5a5cb2", "#a24927",
-]
 
 const layoutLabels = { free: "Free layout", group: "By group", type: "By node type", medpicc: "By MEDPICC" } as const
 
@@ -114,6 +110,8 @@ export function GraphPage({
   active?: boolean
 }) {
   const go = useGraphNavigate(workspaceId, opportunityId)
+  const [replayWorkspace, setReplayWorkspace] = useState<string>()
+  const replay = replayWorkspace === workspaceId
   const workspace = useWorkspace(workspaceId)
   const canUseAi = workspace.data?.data_flag === "synthetic"
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
@@ -169,9 +167,11 @@ export function GraphPage({
     <div className="flex h-full min-h-0 flex-col">
       <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
         <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
-        <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} />
-        {!graphFocus ? opportunityPicker : null}
-        {canUseAi ? (
+        {!replay ? <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} /> : null}
+        {!replay && !graphFocus ? opportunityPicker : null}
+        {!replay ? <Button type="button" size="sm" variant="outline" className="shrink-0"
+          onClick={() => setReplayWorkspace(workspaceId)}><History aria-hidden /> Time travel</Button> : null}
+        {canUseAi && !replay ? (
           <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
             aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
             onClick={() => {
@@ -187,17 +187,20 @@ export function GraphPage({
         ) : null}
       </header>
       <div className="relative flex min-h-0 flex-1">
-        <div className="@container flex min-w-0 flex-1 flex-col">
+        {replay ? <div className="min-w-0 flex-1">
+          <GraphReplay workspaceId={workspaceId} onExit={() => setReplayWorkspace(undefined)} />
+        </div> : null}
+        <div className={cn("@container min-w-0 flex-1 flex-col", replay ? "hidden" : "flex")}>
           {graphFocus ? (
             <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
-              citation={citation} answerEvidence={evidence?.answer} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
+              citation={citation} answerEvidence={evidence?.answer} active={active && !replay} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
               opportunityPicker={opportunityPicker}
               setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
           ) : (
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
         </div>
-        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi}
+        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi && !replay} onClose={closeAi}
           onAnswerEvidence={(answer) => setEvidenceView({ context: evidenceContext, answer })} /> : null}
       </div>
     </div>
@@ -227,15 +230,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const answerRecords = useAnswerEvidence(workspaceId, answerEvidence, nodeTypes.data)
   const groups = useGroups(workspaceId, columnLayout === "group")
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
-  const relationshipColor = useMemo(() => {
-    const types = [...(relationshipTypes.data ?? [])].sort((a, b) => a.key.localeCompare(b.key))
-    const byKey = new Map(types.map((type, index) => [
-      type.key, type.color ?? relationshipPalette[index % relationshipPalette.length],
-    ]))
-    byKey.set("medpicc:champion", "#0F766E")
-    byKey.set("medpicc:economic_buyer", "#B45309")
-    return (key: string) => byKey.get(key) ?? relationshipPalette[seedFromString(key) % relationshipPalette.length]
-  }, [relationshipTypes.data])
+  const relationshipColor = useMemo(() => relationshipColorFor(relationshipTypes.data ?? []), [relationshipTypes.data])
   const medpiccOverview = !opportunityId && columnLayout === "medpicc"
   const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined)
   const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""

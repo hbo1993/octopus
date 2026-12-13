@@ -4,18 +4,23 @@ import { useState, type FormEvent, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
+import { ValueChange } from "@/components/ValueChange"
 import { ErrorState, NotFoundState, PageSkeleton } from "@/components/states/States"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useNodeTypes } from "@/features/ontology/api"
+import { noteFields } from "@/features/opportunities/medpicc"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { ValidityText } from "@/features/relationships/ValidityText"
 import { draftOf, formatValidity, toValidity, validityProblem } from "@/features/relationships/validity"
 import { useWorkspace } from "@/features/workspaces/api"
+import { taskStatuses } from "@/features/tasks/api"
 import { formatDate } from "@/lib/format"
 
 import { useChangeSet, useChangeSetActions, useChangeSets, type ChangeItem, type ChangeSet } from "./api"
+
+import { differsFromGraph } from "./captureReview"
 
 const statuses = { draft: "Awaiting review", applied: "Applied", rejected: "Rejected", undone: "Undone" }
 const actions = {
@@ -25,6 +30,10 @@ const actions = {
   set_node_role: "Change role",
   edit_node_fields: "Update entity",
   set_relationship_validity: "Change relationship dates",
+  create_opportunity: "Create opportunity",
+  update_opportunity: "Update opportunity",
+  create_task: "Create task",
+  update_task_status: "Change task status",
 }
 
 const actionBadge = {
@@ -43,6 +52,7 @@ type NodeReference = components["schemas"]["NodeRef"]
 function refLabel(proposal: ChangeSet, ref: NodeReference): string {
   if (ref.kind === "node") return proposal.labels.nodes[ref.id] ?? ref.id
   const item = proposal.items.find((item) => item.id === ref.id)
+  if (item?.action === "create_opportunity") return item.display_name
   return item?.action === "create_node" ? item.node.display_name || "New entity" : "New entity"
 }
 
@@ -56,20 +66,7 @@ function field(label: string, value: ReactNode) {
 }
 
 function valueChange(label: string, before: string | undefined, after: string) {
-  if (before === after) return field(label, after)
-  return field(label, (
-    <span className="flex flex-wrap items-center gap-1.5">
-      {before !== undefined ? <>
-        <del className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-red-800 line-through dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-          <span className="sr-only">Previous value </span>{before}
-        </del>
-        <span aria-hidden="true" className="text-muted-foreground">→</span>
-      </> : null}
-      <ins className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800 no-underline dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-        <span className="sr-only">Proposed value </span>{after}
-      </ins>
-    </span>
-  ))
+  return field(label, <ValueChange before={before} after={after} />)
 }
 
 function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[string] | undefined) {
@@ -82,9 +79,62 @@ function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[st
 export function ProposalItemHeading({ item }: { item: ChangeItem }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <ActionBadge kind={item.action === "create_node" || item.action === "create_relationship" ? "new" : "change"} />
-      <h3 className="font-medium">{actions[item.action]}</h3>
+      <ActionBadge kind={item.action.startsWith("create_") ? "new" : "change"} />
+      <h3 className="font-medium">{item.action === "create_opportunity" && item.suggestion ? "Suggested opportunity" : actions[item.action]}</h3>
     </div>
+  )
+}
+
+function SourcePassages({ passages }: { passages: string[] }) {
+  if (!passages.length) return null
+  return (
+    <div aria-label="Source passages" className="grid gap-1">
+      {passages.map((quote) => (
+        <blockquote key={quote} className="wrap-anywhere whitespace-pre-wrap border-l-2 pl-2 text-xs text-muted-foreground">
+          {quote}
+        </blockquote>
+      ))}
+    </div>
+  )
+}
+
+export function ProposalItemNotes({ proposal, item }: { proposal: ChangeSet; item: ChangeItem }) {
+  const suggestion = item.action === "create_opportunity" ? item.suggestion : undefined
+  const passages = [item.source_span?.quote, ...(item.supporting_spans ?? []).map((span) => span.quote)]
+    .filter((quote): quote is string => !!quote)
+  return (
+    <>
+      {differsFromGraph(proposal, item) ? <p className="text-xs font-semibold">Differs from the current graph</p> : null}
+      {suggestion ? (
+        <div className="grid gap-1 text-xs wrap-anywhere">
+          <dl className="grid gap-1">
+            {field("Related entity", refLabel(proposal, suggestion.topic))}
+            {suggestion.sponsor ? field("Potential sponsor", refLabel(proposal, suggestion.sponsor)) : null}
+          </dl>
+          <p className="font-medium">Open questions</p>
+          <ul className="list-disc pl-4">
+            {suggestion.open_questions.map((question) => <li key={question}>{question}</li>)}
+          </ul>
+        </div>
+      ) : null}
+      <SourcePassages passages={[...new Set(passages)]} />
+    </>
+  )
+}
+
+export function ProposalConflicts({ proposal }: { proposal: ChangeSet }) {
+  const conflicts = proposal.labels.capture_conflicts
+  if (!conflicts?.length) return null
+  return (
+    <section aria-label="Conflicting notes" className="grid gap-2 rounded-md border p-2 text-sm wrap-anywhere">
+      <h3 className="font-medium">Conflicting notes</h3>
+      {conflicts.map(({ message, quotes }, index) => (
+        <div key={index} className="grid gap-1">
+          <p>{message}</p>
+          <SourcePassages passages={[...new Set(quotes.map((span) => span.quote))]} />
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -145,6 +195,27 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
     for (const [key, value] of Object.entries(item.properties ?? {})) {
       data.push(valueChange(key, propertyValue(previous?.properties?.[key]), propertyValue(value) ?? "Unknown"))
     }
+  } else if (item.action === "create_opportunity" || item.action === "update_opportunity") {
+    const previous = item.action === "update_opportunity" ? proposal.labels.opportunities?.[item.node.id] : undefined
+    data.push(field("Opportunity", item.display_name))
+    for (const [key, label] of noteFields) {
+      const after = item.notes?.[key] ?? ""
+      if (after !== (previous?.notes[key] ?? "")) data.push(valueChange(label, previous?.notes[key] || undefined, after || "Empty"))
+    }
+    for (const [role, label] of [["champion", "Champions"], ["economic_buyer", "Economic buyers"]] as const) {
+      const before = previous?.[role].map((person) => person.display_name).join(", ") ?? ""
+      const after = item[role]?.map((person) => refLabel(proposal, person)).join(", ") ?? ""
+      if ((before || after) && before !== after) data.push(valueChange(label, before || undefined, after || "None"))
+    }
+  } else if (item.action === "create_task") {
+    data.push(field("Task", item.title))
+    if (item.assignee) data.push(field("Assignee", refLabel(proposal, item.assignee)))
+    if (item.related) data.push(field("Related entity", refLabel(proposal, item.related)))
+    if (item.due_on) data.push(field("Due", item.due_on))
+  } else if (item.action === "update_task_status") {
+    const previous = proposal.labels.tasks?.[item.task_id]
+    data.push(field("Task", previous?.title ?? item.task_id))
+    data.push(valueChange("Status", previous && taskStatuses[previous.status], taskStatuses[item.status]))
   } else {
     data.push(field("Relationship", proposal.labels.relationships[item.relationship_id] ?? item.relationship_id))
     const previous = proposal.labels.relationship_validities?.[item.relationship_id]
@@ -153,8 +224,13 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
   return <dl className="grid gap-2 text-sm sm:grid-cols-2">{data}</dl>
 }
 
+type EditableItem = Extract<ChangeItem, { action: "create_node" | "create_relationship" | "rename_node" | "set_node_role" | "set_relationship_validity" }>
+const isEditableItem = (item: ChangeItem): item is EditableItem =>
+  item.action === "create_node" || item.action === "create_relationship" ||
+  item.action === "rename_node" || item.action === "set_node_role" || item.action === "set_relationship_validity"
+
 function ItemEditor({ item, pending, onSave, onCancel }: {
-  item: Exclude<ChangeItem, { action: "edit_node_fields" }>
+  item: EditableItem
   pending: boolean
   onSave: (item: ChangeItem) => void
   onCancel: () => void
@@ -312,6 +388,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
         reload()
       } : undefined} />
       {canReview ? <p className="text-sm text-muted-foreground">Select each change to approve. Unselected changes will be rejected.</p> : null}
+      <ProposalConflicts proposal={proposal} />
       <ul className="grid gap-3">
         {proposal.items.map((item, index) => {
           const outcome = outcomes?.applied.includes(item.id) ? "Applied" : outcomes?.blocked.includes(item.id) ? "Blocked by a rejected dependency" : "Rejected"
@@ -322,12 +399,8 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                 {outcomes ? <Badge variant="outline">{outcome}</Badge> : null}
               </div>
               {item.rationale ? <p className="text-sm">{item.rationale}</p> : null}
-              {item.source_span ? (
-                <blockquote className="break-words border-l-2 pl-3 text-sm text-muted-foreground">
-                  {item.source_span.quote}
-                </blockquote>
-              ) : null}
               <ItemDetails workspaceId={workspaceId} proposal={proposal} item={item} />
+              <ProposalItemNotes proposal={proposal} item={item} />
               {canReview ? (
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-2 text-sm">
@@ -335,7 +408,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                       onChange={(event) => toggle(item.id, event.target.checked)} />
                     Approve item {index + 1}
                   </label>
-                  {item.action !== "edit_node_fields" ? <Button type="button" variant="ghost" size="sm" disabled={pending}
+                  {isEditableItem(item) ? <Button type="button" variant="ghost" size="sm" disabled={pending}
                     onClick={() => {
                       edit.reset()
                       apply.reset()
@@ -343,7 +416,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                     }}>Edit item</Button> : null}
                 </div>
               ) : null}
-              {canReview && editing === item.id && item.action !== "edit_node_fields" ? (
+              {canReview && editing === item.id && isEditableItem(item) ? (
                 <ItemEditor key={item.id} item={item} pending={pending} onSave={saveItem} onCancel={() => setEditing(undefined)} />
               ) : null}
             </li>

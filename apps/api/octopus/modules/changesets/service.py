@@ -2,11 +2,12 @@
 
 import json
 from collections.abc import Hashable, Sequence
+from datetime import date
 from hashlib import sha256
 from typing import ClassVar, Literal
 from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,14 +20,21 @@ from octopus.modules.changesets.graph import (
 )
 from octopus.modules.changesets.schemas import (
     AddNode,
+    AddOpportunity,
+    AddTask,
     Application,
     ApplyIn,
+    CaptureConflict,
     ChangeItem,
     ChangeSetOut,
     Compensation,
     EditIn,
     EditNodeFields,
+    EditOpportunity,
+    EditTaskStatus,
     Effect,
+    ExistingNode,
+    Fingerprint,
     RenameNode,
     SetRole,
     SetValidity,
@@ -72,12 +80,22 @@ class Stage(Command):
         "manual", "ai_command", "ai_inference", "capture_text", "import_csv", "schema_migration"
     ] = "manual"
     proposal_id: UUID | None = None
+    capture_conflicts: list[CaptureConflict] = Field(default_factory=list, max_length=10)
 
 
 class Edit(Command):
     name: ClassVar[str] = "change_set.edit"
     id: UUID
     body: EditIn
+
+
+class ReviseTaskDraft(Command):
+    name: ClassVar[str] = "change_set.revise_task_draft"
+    id: UUID
+    fingerprint: Fingerprint
+    task_item_id: UUID
+    assignee: ExistingNode | None = None
+    due_on: date | None = None
 
 
 class Apply(Command):
@@ -200,20 +218,28 @@ def _validate_items(items: list[ChangeItem]) -> None:
     _unique(
         [
             ("node", item.node.id)
-            if isinstance(item, (RenameNode, SetRole, EditNodeFields))
+            if isinstance(item, (RenameNode, SetRole, EditNodeFields, EditOpportunity))
+            else ("task", item.task_id)
+            if isinstance(item, EditTaskStatus)
             else ("relationship", item.relationship_id)
             for item in items
-            if isinstance(item, (RenameNode, SetRole, EditNodeFields, SetValidity))
+            if isinstance(
+                item,
+                (RenameNode, SetRole, EditNodeFields, EditOpportunity, EditTaskStatus, SetValidity),
+            )
         ],
         "duplicate_edit",
         "A change set can update each existing record once.",
     )
-    additions = {item.id for item in items if isinstance(item, AddNode)}
+    additions = {item.id for item in items if isinstance(item, AddNode | AddOpportunity)}
     if any(_dependencies(item) - additions for item in items):
         raise ValidationFailed(
             "A temporary reference must point to a new entity in this set.",
             code="unknown_temporary_node",
         )
+    entities = {item.id for item in items if isinstance(item, AddNode)}
+    if any(_dependencies(item) - entities for item in items if isinstance(item, AddOpportunity)):
+        raise ValidationFailed("A new opportunity's temporary stakeholders must be new entities.")
 
 
 def _floor(*values: Distribution) -> Distribution:
@@ -235,9 +261,12 @@ async def _proposal(
     ws: UUID,
     items: list[ChangeItem],
     floor: Distribution,
+    *,
+    capture_conflicts: list[CaptureConflict],
 ) -> tuple[Distribution, str]:
     _validate_items(items)
     refs, labels = await inspect_references(session, ws, items, preview=True)
+    labels.capture_conflicts = capture_conflicts
     return _floor(
         floor, refs, await proposed_distribution(session, ws, items)
     ), labels.model_dump_json()
@@ -245,7 +274,15 @@ async def _proposal(
 
 async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage) -> CommandResult:
     ws = _ws(ctx)
-    if cmd.source != "capture_text" and any(item.source_span for item in cmd.body.items):
+    if cmd.source != "capture_text" and (
+        cmd.capture_conflicts
+        or any(
+            item.source_span
+            or item.supporting_spans
+            or (isinstance(item, AddOpportunity) and item.suggestion)
+            for item in cmd.body.items
+        )
+    ):
         raise ValidationFailed("Source quotes can be added by note capture.")
     if cmd.source in _AI_SOURCES:
         flag = (
@@ -266,7 +303,9 @@ async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage)
     if cmd.source == "capture_text":
         items = [_stamp_provenance(item) for item in items]
     floor = _floor(cmd.body.distribution, ctx.derived_from)
-    distribution, labels = await _proposal(session, ws, items, floor)
+    distribution, labels = await _proposal(
+        session, ws, items, floor, capture_conflicts=cmd.capture_conflicts
+    )
     change_set_id = (
         await session.execute(
             text("""
@@ -308,7 +347,21 @@ def _stage_replay(ctx: WorkspaceContext, cmd: Stage, row: RowMapping) -> Command
 
 
 def _item_fingerprint(item: ChangeItem) -> str:
-    return _hash(item.model_dump(mode="json", exclude={"source_span", "rationale"}))
+    data = item.model_dump(
+        mode="json", exclude={"source_span", "supporting_spans", "rationale", "suggestion"}
+    )
+    if isinstance(item, AddNode) and item.node.starts_on is None:
+        # Preserve evidence fingerprints stamped before the optional start date was added.
+        data["node"].pop("starts_on", None)
+    return _hash(data)
+
+
+def _provenance(item: ChangeItem) -> tuple[object, ...]:
+    return (
+        item.source_span,
+        item.supporting_spans,
+        item.suggestion if isinstance(item, AddOpportunity) else None,
+    )
 
 
 def _stamp_provenance(item: ChangeItem) -> ChangeItem:
@@ -334,10 +387,57 @@ async def handle_edit(session: AsyncSession, ctx: WorkspaceContext, cmd: Edit) -
     ws = _ws(ctx)
     row = await _fetch(session, ws, cmd.id, lock=True)
     _check_draft(row, cmd.body.fingerprint)
-    prior_spans = {item.id: item.source_span for item in _out(row).items}
-    if any(item.source_span != prior_spans.get(item.id) for item in cmd.body.items):
+    previous = _out(row)
+    prior_spans = {item.id: _provenance(item) for item in previous.items}
+    if any(
+        _provenance(item) != prior_spans.get(item.id, (None, [], None)) for item in cmd.body.items
+    ):
         raise ValidationFailed("Source quotes are preserved during review.")
-    distribution, labels = await _proposal(session, ws, cmd.body.items, row["distribution"])
+    return await _save_revision(session, ws, previous, cmd.body.items)
+
+
+async def handle_revise_task_draft(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ReviseTaskDraft
+) -> CommandResult:
+    if ctx.origin != "ai":
+        raise ForbiddenAction()
+    ws = _ws(ctx)
+    row = await _fetch(session, ws, cmd.id, lock=True)
+    previous = _out(row)
+    if previous.proposed_by != ctx.user_id or previous.source not in _AI_SOURCES:
+        raise NotFound()
+    if previous.status != "draft":
+        raise VersionConflict("This Change Set has already been reviewed.")
+    item = next((item for item in previous.items if item.id == cmd.task_item_id), None)
+    if not isinstance(item, AddTask):
+        raise VersionConflict("The task is no longer in the draft. Review the Change Set.")
+    if (cmd.assignee is None or item.assignee == cmd.assignee) and (
+        cmd.due_on is None or item.due_on == cmd.due_on
+    ):
+        return CommandResult(value=previous, audit=False)
+
+    _check_draft(row, cmd.fingerprint)
+    updated = item.model_copy(
+        update={
+            "assignee": cmd.assignee or item.assignee,
+            "due_on": cmd.due_on or item.due_on,
+            "rationale": "Task details revised in chat.",
+        }
+    )
+    items = [updated if prior.id == item.id else prior for prior in previous.items]
+    return await _save_revision(session, ws, previous, items)
+
+
+async def _save_revision(
+    session: AsyncSession, ws: UUID, previous: ChangeSetOut, items: list[ChangeItem]
+) -> CommandResult:
+    distribution, labels = await _proposal(
+        session,
+        ws,
+        items,
+        previous.distribution,
+        capture_conflicts=previous.labels.capture_conflicts,
+    )
     await session.execute(
         text("""
             UPDATE change_set SET items = CAST(:items AS jsonb), labels = CAST(:labels AS jsonb),
@@ -347,16 +447,16 @@ async def handle_edit(session: AsyncSession, ctx: WorkspaceContext, cmd: Edit) -
         """),
         {
             "ws": ws,
-            "id": cmd.id,
-            "items": _serialize_items(cmd.body.items),
+            "id": previous.id,
+            "items": _serialize_items(items),
             "ont": await _ontology_revision(session, ws),
             "dist": distribution,
             "labels": labels,
         },
     )
     return CommandResult(
-        value=_out(await _fetch(session, ws, cmd.id)),
-        target_ids=[cmd.id],
+        value=_out(await _fetch(session, ws, previous.id)),
+        target_ids=[previous.id],
         field_keys=["items"],
     )
 
@@ -381,12 +481,13 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
         raise ValidationFailed("An approval refers to an unknown item.", code="unknown_item")
 
     approved_ids = set(requested)
-    blocked = [
-        item.id
-        for item in out.items
-        if item.id in approved_ids and _dependencies(item) - approved_ids
-    ]
-    items = [item for item in out.items if item.id in approved_ids and item.id not in blocked]
+    eligible = approved_ids.copy()
+    while blocked_now := {
+        item.id for item in out.items if item.id in eligible and _dependencies(item) - eligible
+    }:
+        eligible -= blocked_now
+    blocked = [item.id for item in out.items if item.id in approved_ids - eligible]
+    items = [item for item in out.items if item.id in eligible]
     if items:
         if out.source in _AI_SOURCES:
             flag = (
@@ -416,7 +517,12 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
     effects: list[Effect] = []
     compensation: list[Compensation] = []
     # Only new entities can be dependency targets. Create those before any relationship using them.
-    ordered = sorted(items, key=lambda item: not isinstance(item, AddNode))
+    ordered = sorted(
+        items,
+        key=lambda item: (
+            0 if isinstance(item, AddNode) else 1 if isinstance(item, AddOpportunity) else 2
+        ),
+    )
     for item in ordered:
         claim_origin = "ai_inferred" if out.source == "ai_inference" else "manual"
         span = item.source_span
@@ -425,7 +531,11 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
             and span
             and span.original_item_fingerprint == _item_fingerprint(item)
         ):
-            claim_origin = "ai_extracted"
+            claim_origin = (
+                "ai_inferred"
+                if isinstance(item, AddOpportunity) and item.suggestion
+                else "ai_extracted"
+            )
         item_context = effective.model_copy(update={"claim_origin": claim_origin})
         try:
             effect, inverse = await apply_item(session, item_context, out.source, item, temporary)

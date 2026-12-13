@@ -19,6 +19,7 @@ import { ChangeSetsPage } from "@/features/changesets/ChangeSetsPage"
 import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
 import { OpportunitiesPage, OpportunityPage } from "@/features/opportunities/OpportunitiesPage"
+import { TasksPage } from "@/features/tasks/TasksPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
 import { parseGraphSearch } from "@/features/graph/viewState"
@@ -116,6 +117,15 @@ const opportunitiesRoute = createRoute({
   component: function OpportunitiesRouteComponent() {
     const { workspaceId } = opportunitiesRoute.useParams()
     return <OpportunitiesPage workspaceId={workspaceId} />
+  },
+})
+
+const tasksRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "tasks",
+  component: function TasksRouteComponent() {
+    const { workspaceId } = tasksRoute.useParams()
+    return <TasksPage workspaceId={workspaceId} />
   },
 })
 
@@ -251,6 +261,7 @@ export const routeTree = rootRoute.addChildren([
     entitiesRoute,
     entityRoute,
     opportunitiesRoute,
+    tasksRoute,
     opportunityRoute,
     graphRoute,
     aiRoute,

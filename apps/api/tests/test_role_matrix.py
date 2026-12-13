@@ -301,6 +301,21 @@ async def test_graph_role_matrix_api_cells(
         r = await _relationship_cell(client, command, root, nt["key"], node["id"], admin, actor)
     elif command.endswith("_opportunity") or command == "graph.set_medpicc_tags":
         r = await _opportunity_cell(client, command, root, node["id"], admin, actor)
+    elif command == "graph.create_task":
+        r = await client.post(
+            f"{root}/tasks", json={"title": "Fixture task"}, headers=actor.headers
+        )
+    elif command == "graph.update_task":
+        created = await client.post(
+            f"{root}/tasks", json={"title": "Fixture task"}, headers=admin.headers
+        )
+        assert created.status_code == 201, created.text
+        task = created.json()
+        r = await client.patch(
+            f"{root}/tasks/{task['id']}",
+            json={"title": task["title"], "status": "done", "expected_version": task["version"]},
+            headers=actor.headers,
+        )
     elif command == "graph.update_claim":
         r = await client.patch(
             f"{root}/claims/node/{node['id']}",
@@ -393,6 +408,33 @@ async def test_change_set_role_matrix_api_cells(
     admin = await create_test_session("admin@synthetic.test")
     ws, actor = await _setup(client, role)
     root = f"/api/v1/workspaces/{ws}"
+    if command == "change_set.revise_task_draft":
+        proposer = actor if outcome == "allow" else admin
+        staged = await client.post(
+            f"{root}/ai/chat",
+            headers=proposer.headers,
+            json={"request": "Create a task named Fixture Task", "request_id": str(uuid4())},
+        )
+        assert staged.status_code == 200, staged.text
+        draft = staged.json()["draft"]
+        revised = await client.post(
+            f"{root}/ai/chat",
+            headers=actor.headers,
+            json={
+                "request": "Make that task due on 2027-01-15",
+                "request_id": str(uuid4()),
+                "draft_context": {
+                    "change_set_id": draft["change_set_id"],
+                    "fingerprint": draft["fingerprint"],
+                },
+            },
+        )
+        if outcome == "allow":
+            assert revised.status_code == 200, revised.text
+            assert revised.json()["kind"] == "draft"
+        else:
+            assert revised.status_code == 403, revised.text
+        return
     node_type = await client.post(
         f"{root}/node-types", json={"label": "Fixture Type"}, headers=admin.headers
     )
