@@ -66,11 +66,11 @@ def upgrade() -> None:
             SET search_path = pg_catalog, public AS $$
             DECLARE
                 n {table}%ROWTYPE := NEW;
-                projected jsonb := {projection};
+                snapshot_state jsonb := {projection};
             BEGIN
                 IF TG_OP = 'UPDATE' THEN
                     n := OLD;
-                    IF projected = {projection} THEN
+                    IF snapshot_state = {projection} THEN
                         RETURN NEW;
                     END IF;
                 END IF;
@@ -78,7 +78,7 @@ def upgrade() -> None:
                 VALUES (
                     NEW.workspace_id, NEW.id,
                     CASE WHEN TG_OP = 'INSERT' THEN NEW.created_at ELSE transaction_timestamp() END,
-                    projected
+                    snapshot_state
                 );
                 RETURN NEW;
             END
