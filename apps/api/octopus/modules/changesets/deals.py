@@ -120,7 +120,7 @@ async def apply_deal_item(
             UpdateOpportunity(
                 opportunity_id=item.node.id,
                 body=OpportunityUpdateIn(
-                    **opportunity.model_dump(exclude={"acknowledge_duplicates"}),
+                    **opportunity.model_dump(exclude={"acknowledge_duplicates", "starts_on"}),
                     expected_version=item.expected_version,
                     expected_node_version=item.node.version,
                     previous_champion=item.previous_champion,
