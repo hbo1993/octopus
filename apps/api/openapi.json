@@ -1572,6 +1572,18 @@
               }
             ],
             "title": "Selection Id"
+          },
+          "timeline_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline Before"
           }
         },
         "required": [
@@ -1587,7 +1599,8 @@
             "answer": "#/components/schemas/ChatAnswer",
             "clarification": "#/components/schemas/ChatClarification",
             "draft": "#/components/schemas/ChatDraft",
-            "draft_explanation": "#/components/schemas/ChatDraftExplanation"
+            "draft_explanation": "#/components/schemas/ChatDraftExplanation",
+            "timeline": "#/components/schemas/ChatTimeline"
           },
           "propertyName": "kind"
         },
@@ -1603,8 +1616,59 @@
           },
           {
             "$ref": "#/components/schemas/ChatDraftExplanation"
+          },
+          {
+            "$ref": "#/components/schemas/ChatTimeline"
           }
         ]
+      },
+      "ChatTimeline": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "kind": {
+            "const": "timeline",
+            "default": "timeline",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "previous_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Before"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "message"
+        ],
+        "title": "ChatTimeline",
+        "type": "object"
       },
       "ChatTurn": {
         "properties": {
@@ -7165,6 +7229,68 @@
           "id"
         ],
         "title": "TemporaryNode",
+        "type": "object"
+      },
+      "TimelineChange": {
+        "properties": {
+          "action": {
+            "enum": [
+              "added",
+              "updated",
+              "removed",
+              "recorded"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "view_at": {
+            "format": "date-time",
+            "title": "View At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "view_at",
+          "id",
+          "kind",
+          "action",
+          "label"
+        ],
+        "title": "TimelineChange",
         "type": "object"
       },
       "Title": {

@@ -1739,8 +1739,31 @@ export interface components {
             request_id: string;
             /** Selection Id */
             selection_id?: string | null;
+            /** Timeline Before */
+            timeline_before?: string | null;
         };
-        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatDraftExplanation"];
+        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatDraftExplanation"] | components["schemas"]["ChatTimeline"];
+        /** ChatTimeline */
+        ChatTimeline: {
+            /** Changes */
+            changes?: components["schemas"]["TimelineChange"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "timeline";
+            /** Message */
+            message: string;
+            /** Previous Before */
+            previous_before?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
         /** ChatTurn */
         ChatTurn: {
             /**
@@ -3955,6 +3978,38 @@ export interface components {
              * @enum {string}
              */
             kind: "temporary";
+        };
+        /** TimelineChange */
+        TimelineChange: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "added" | "updated" | "removed" | "recorded";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship";
+            /** Label */
+            label: string;
+            /**
+             * View At
+             * Format: date-time
+             */
+            view_at: string;
         };
         Title: string;
         /** TypeRef */

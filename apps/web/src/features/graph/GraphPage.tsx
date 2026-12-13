@@ -96,6 +96,8 @@ export function GraphPage({
   asOf,
   citation,
   assistant,
+  replayAt,
+  replayItem,
   active = true,
 }: {
   workspaceId: string
@@ -107,11 +109,13 @@ export function GraphPage({
   asOf?: string
   citation?: string
   assistant?: true
+  replayAt?: string
+  replayItem?: string
   active?: boolean
 }) {
   const go = useGraphNavigate(workspaceId, opportunityId)
   const [replayWorkspace, setReplayWorkspace] = useState<string>()
-  const replay = replayWorkspace === workspaceId
+  const replay = !!replayAt || replayWorkspace === workspaceId
   const workspace = useWorkspace(workspaceId)
   const canUseAi = workspace.data?.data_flag === "synthetic"
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
@@ -188,7 +192,11 @@ export function GraphPage({
       </header>
       <div className="relative flex min-h-0 flex-1">
         {replay ? <div className="min-w-0 flex-1">
-          <GraphReplay workspaceId={workspaceId} onExit={() => setReplayWorkspace(undefined)} />
+          <GraphReplay key={`${replayAt ?? ""}:${replayItem ?? ""}`} workspaceId={workspaceId}
+            initialAt={replayAt} initialItem={replayItem} onExit={() => {
+              setReplayWorkspace(undefined)
+              if (replayAt) go({ focus, depth, path: path && pathParam(...path), asOf, citation, assistant }, true)
+            }} />
         </div> : null}
         <div className={cn("@container min-w-0 flex-1 flex-col", replay ? "hidden" : "flex")}>
           {graphFocus ? (

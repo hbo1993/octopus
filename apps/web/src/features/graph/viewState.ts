@@ -17,10 +17,13 @@ export interface GraphSearch {
   asOf?: string
   citation?: string
   assistant?: true
+  replayAt?: string
+  replayItem?: string
 }
 
 /** Route `validateSearch`: keeps well-formed values only (a malformed or hand-edited URL never errors). */
 export function parseGraphSearch(search: Record<string, unknown>): GraphSearch {
+  const replayAt = typeof search.replayAt === "string" && z.iso.datetime({ offset: true }).safeParse(search.replayAt).success ? search.replayAt : undefined
   const path = typeof search.path === "string" ? parsePath(search.path) : undefined
   return {
     ...(typeof search.focus === "string" && isUuid(search.focus) ? { focus: search.focus } : {}),
@@ -29,6 +32,8 @@ export function parseGraphSearch(search: Record<string, unknown>): GraphSearch {
     ...(path ? { path: pathParam(...path) } : {}),
     ...(path && typeof search.asOf === "string" && z.iso.date().safeParse(search.asOf).success ? { asOf: search.asOf } : {}),
     ...(search.assistant === true || search.assistant === "true" ? { assistant: true as const } : {}),
+    ...(replayAt ? { replayAt } : {}),
+    ...(replayAt && typeof search.replayItem === "string" && isUuid(search.replayItem) ? { replayItem: search.replayItem } : {}),
     ...(typeof search.citation === "string" && isUuid(search.citation) ? { citation: search.citation } : {}),
   }
 }

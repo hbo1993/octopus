@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
@@ -27,6 +28,7 @@ class AuthSession:
     session_id: str  # SHA-256 of the cookie token
     csrf_token: str
     user: UserAccount
+    previous_login_at: datetime | None = None
 
 
 def hash_token(token: str) -> str:
@@ -55,12 +57,37 @@ async def create_session(user_id: UUID) -> tuple[str, str]:
     csrf = secrets.token_urlsafe(32)
     days = get_settings().session_absolute_days
     async with system_session() as s:
+        previous = (
+            await s.execute(
+                text("SELECT last_login_at FROM user_account WHERE id = :uid FOR UPDATE"),
+                {"uid": user_id},
+            )
+        ).scalar_one()
+        signed_in_at = (
+            await s.execute(
+                text(
+                    "UPDATE user_account SET last_login_at = clock_timestamp() WHERE id = :uid "
+                    "RETURNING last_login_at"
+                ),
+                {"uid": user_id},
+            )
+        ).scalar_one()
         await s.execute(
             text(
-                "INSERT INTO session (id, user_id, csrf_token, expires_at) "
-                "VALUES (:id, :uid, :csrf, now() + make_interval(days => :days))"
+                "INSERT INTO session "
+                "(id, user_id, csrf_token, expires_at, created_at, last_active_at, "
+                "previous_login_at) "
+                "VALUES (:id, :uid, :csrf, CAST(:at AS timestamptz) + "
+                "make_interval(days => :days), :at, :at, :previous)"
             ),
-            {"id": hash_token(token), "uid": user_id, "csrf": csrf, "days": days},
+            {
+                "id": hash_token(token),
+                "uid": user_id,
+                "csrf": csrf,
+                "days": days,
+                "at": signed_in_at,
+                "previous": previous,
+            },
         )
     return token, csrf
 
@@ -76,7 +103,7 @@ async def load_session(token: str) -> AuthSession | None:
             (
                 await s.execute(
                     text(
-                        "SELECT s.csrf_token, u.id, u.email, u.display_name "
+                        "SELECT s.csrf_token, s.previous_login_at, u.id, u.email, u.display_name "
                         "FROM session s JOIN user_account u ON u.id = s.user_id "
                         "WHERE s.id = :id AND s.expires_at > now() "
                         "AND s.last_active_at > now() - make_interval(hours => :hours)"
@@ -97,7 +124,12 @@ async def load_session(token: str) -> AuthSession | None:
             {"id": session_id},
         )
     user = UserAccount(id=row["id"], email=row["email"], display_name=row["display_name"])
-    return AuthSession(session_id=session_id, csrf_token=row["csrf_token"], user=user)
+    return AuthSession(
+        session_id=session_id,
+        csrf_token=row["csrf_token"],
+        user=user,
+        previous_login_at=row["previous_login_at"],
+    )
 
 
 async def delete_session(session_id: str) -> None:

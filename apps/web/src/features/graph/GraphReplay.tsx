@@ -104,15 +104,23 @@ function ReplayDayDetails({ workspaceId, demo, inspect, summary = false }: {
   )
 }
 
-export function GraphReplay({ workspaceId, onExit }: { workspaceId: string; onExit: () => void }) {
+export function GraphReplay({ workspaceId, initialAt, initialItem, onExit }: {
+  workspaceId: string
+  initialAt?: string
+  initialItem?: string
+  onExit: () => void
+}) {
   const [demo, setDemo] = useState(false)
   return <ReplayPlayer key={String(demo)} workspaceId={workspaceId} demo={demo}
+    initialAt={demo ? undefined : initialAt} initialItem={demo ? undefined : initialItem}
     onToggleDemo={() => setDemo(!demo)} onExit={onExit} />
 }
 
-function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
+function ReplayPlayer({ workspaceId, demo, initialAt, initialItem, onToggleDemo, onExit }: {
   workspaceId: string
   demo: boolean
+  initialAt?: string
+  initialItem?: string
   onToggleDemo: () => void
   onExit: () => void
 }) {
@@ -128,14 +136,14 @@ function ReplayPlayer({ workspaceId, demo, onToggleDemo, onExit }: {
   const steps = useMemo(() => demo ? replayDemoSteps :
     timeline.data?.pages.flatMap((page) => page.steps).reverse() ?? [], [demo, timeline.data])
   const [openedAt] = useState(Date.now)
-  const [active, setActive] = useState<string>()
+  const [active, setActive] = useState(initialAt)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [hover, setHover] = useState<ReplayHover>()
   const [focusedDay, setFocusedDay] = useState<string>()
   const [pinnedDay, setPinnedDay] = useState<string>()
   const [summaryDay, setSummaryDay] = useState<string>()
-  const [selection, setSelection] = useState<string[]>([])
+  const [selection, setSelection] = useState<string[]>(() => initialItem ? [initialItem] : [])
   const [positions, setPositions] = useState<Positions>({})
   const at = active ?? (demo ? steps[0]?.at :
     steps.findLast((step) => Date.parse(step.at) <= openedAt)?.at ?? steps[0]?.at)
