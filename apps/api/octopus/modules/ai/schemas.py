@@ -122,6 +122,8 @@ class DraftContext(BaseModel):
 class ChatIn(DraftIn):
     focus_node_id: UUID | None = None
     draft_context: DraftContext | None = None
+    history_generation: Annotated[int, Field(ge=0, le=2147483647)] | None = None
+    selection_id: UUID | None = None
 
 
 class ChatAnswer(BaseModel):
@@ -156,3 +158,15 @@ class ChatDraftExplanation(BaseModel):
 type ChatOut = Annotated[
     ChatAnswer | ChatDraft | ChatClarification | ChatDraftExplanation, Field(discriminator="kind")
 ]
+
+
+class ChatTurn(BaseModel):
+    id: UUID
+    message: str
+    result: ChatOut
+    selection: UUID | None = None
+
+
+class ChatHistory(BaseModel):
+    generation: int
+    turns: list[ChatTurn]

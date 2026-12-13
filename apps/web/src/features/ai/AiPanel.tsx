@@ -6,11 +6,16 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 
 import { api, unwrap } from "@/api/client"
 import { errorMessage, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { changeSetKey, type ChangeSet } from "@/features/changesets/api"
 import { useNodesById } from "@/features/entities/api"
+import { useMe } from "@/features/session/api"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
@@ -50,7 +55,8 @@ function readFollowGraph() {
 }
 
 type ChatRequest = components["schemas"]["ChatIn"]
-type ChatResult = components["schemas"]["ChatOut"]
+type ChatHistory = components["schemas"]["ChatHistory"]
+const noTurns: ChatHistory["turns"] = []
 
 const followUp = /^(?:and\s+)?(?:how (?:are they|is (?:he|she|it|that person)) connected to\b|(?:what (?:do we know )?about|tell me about|describe) (?:them|it|that person)[?!.]?$|(?:who|what) does (?:he|she|it|that person)\b)/i
 
@@ -284,7 +290,6 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const focus = clearedFor === selection ? undefined : selection
   const ids = focus ? [focus] : []
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
-  const [turns, setTurns] = useState<{ id: string; message: string; result: ChatResult; selection?: string }[]>([])
   const [input, setInput] = useState("")
   const [useClaudeForNotes, setUseClaudeForNotes] = useState(false)
   const [followGraph, setFollowGraph] = useState(readFollowGraph)
@@ -338,10 +343,37 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     queryFn: () => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/ai/status", { params: scope })),
     enabled: synthetic,
   })
+  const userId = useMe().data?.id
+  const historyKey = [...workspaceKeys.all(workspaceId), "ai", "history", userId] as const
+  const history = useQuery({
+    queryKey: historyKey,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/ai/chat/history", {
+      params: scope, signal,
+    })),
+    enabled: synthetic && open && !!userId && !!status.data && status.data.provider !== "disabled",
+  })
+  const turns = history.data?.turns ?? noTurns
+  const clearHistory = useMutation({
+    mutationFn: () => unwrap(api.DELETE("/api/v1/workspaces/{workspace_id}/ai/chat/history", { params: scope })),
+    onSuccess: async (cleared) => {
+      await queryClient.cancelQueries({ queryKey: historyKey })
+      queryClient.setQueryData(historyKey, cleared)
+      setInput("")
+      onAnswerEvidence({ id: crypto.randomUUID(), citations: [] })
+    },
+  })
   const chat = useMutation({
     mutationFn: (body: ChatRequest) => unwrap(api.POST("/api/v1/workspaces/{workspace_id}/ai/chat", { params: scope, body })),
-    onSuccess: (result, body, submittedFocus) => {
-      setTurns((previous) => [...previous, { id: body.request_id, message: body.request, result, selection: submittedFocus }])
+    onSuccess: async (result, body) => {
+      await queryClient.cancelQueries({ queryKey: historyKey })
+      queryClient.setQueryData<ChatHistory>(historyKey, (previous) => {
+        if (!previous || previous.generation !== body.history_generation) return previous
+        const seen = previous.turns.filter((turn) => turn.id !== body.request_id)
+        return {
+          ...previous,
+          turns: [...seen, { id: body.request_id, message: body.request, result, selection: body.selection_id }].slice(-50),
+        }
+      })
       setInput("")
       if (result.kind === "draft") {
         void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "change-sets"] })
@@ -360,14 +392,15 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       }
     },
     onError: (error, body) => {
-      if (body.draft_context && isApiError(error, "version_conflict")) {
+      if (!isApiError(error, "version_conflict")) return
+      void queryClient.invalidateQueries({ queryKey: historyKey })
+      if (body.draft_context) {
         void queryClient.invalidateQueries({
           queryKey: changeSetKey(workspaceId, body.draft_context.change_set_id),
         })
       }
     },
     gcTime: 0,
-    onMutate: () => focus,
   })
 
   const messages = useRef<HTMLDivElement>(null)
@@ -393,11 +426,12 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
 
   const focusName = focusNode.data?.[0]?.display_name
   const canDraft = workspace.data?.role === "admin" || workspace.data?.role === "editor"
-  const pending = chat.isPending
+  const pending = chat.isPending || clearHistory.isPending
   const provider = status.data?.provider
   const available = synthetic && !status.isError && provider !== undefined && provider !== "disabled"
   const value = input.trim()
-  const canSubmit = available && Boolean(value) && !pending
+  const generation = history.data?.generation
+  const canSubmit = available && generation !== undefined && !history.isError && Boolean(value) && !pending
   const suggestions = canDraft ? examples : examples.slice(0, 2)
 
   function submit(event: FormEvent) {
@@ -405,7 +439,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     if (!canSubmit) return
     const last = turns.findLast((turn) => turn.result.kind !== "clarification")
     const previousAnswer = last?.result.kind === "answer" ? last.result.answer : undefined
-    const followUpFocus = last?.selection === focus ? previousAnswer?.follow_up_node_id : undefined
+    const followUpFocus = (last?.selection ?? undefined) === focus ? previousAnswer?.follow_up_node_id : undefined
     const requestFocus = followUp.test(value) ? followUpFocus ?? focus : focus
     const lastDraft = turns.findLast((turn) => turn.result.kind === "draft")?.result
     const draft = lastDraft?.kind === "draft" ? lastDraft.draft : undefined
@@ -418,6 +452,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     const previous = chat.variables
     const retryId = chat.isError && previous?.request === value &&
       previous.focus_node_id === requestFocus && previous.allow_model_capture === allowModelCapture &&
+      previous.history_generation === generation && previous.selection_id === focus &&
       previous.draft_context?.change_set_id === draftContext?.change_set_id &&
       previous.draft_context?.fingerprint === draftContext?.fingerprint
       ? previous.request_id : undefined
@@ -428,6 +463,8 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       allow_model_capture: allowModelCapture,
       focus_node_id: requestFocus,
       draft_context: draftContext,
+      history_generation: generation,
+      selection_id: focus,
     })
   }
 
@@ -503,6 +540,25 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
           <Badge variant="secondary" className="h-auto min-h-5 min-w-0 max-w-full whitespace-normal">
             {focus ? focusName ?? "Selected entity" : "Whole workspace"}
           </Badge>
+          {turns.length ? (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <button type="button" className="ml-auto shrink-0 rounded underline underline-offset-2" disabled={pending}>
+                  Clear chat
+                </button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Clear this chat?</AlertDialogTitle>
+                  <AlertDialogDescription>Deletes your saved conversation in this workspace. Change Sets remain available under the user menu.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction variant="destructive" onClick={() => clearHistory.mutate()}>Clear chat</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          ) : null}
           {selection ? (
             <button type="button" className="shrink-0 rounded underline underline-offset-2" disabled={pending}
               onClick={() => setClearedFor(focus ? selection : undefined)}>
@@ -522,6 +578,14 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
             <Button type="button" size="sm" variant="outline" onClick={() => void status.refetch()}>Retry</Button>
           </div>
         ) : null}
+        {available && history.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading chat…</p> : null}
+        {available && history.isError ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="alert" className="text-sm text-destructive">{requestError(history.error)}</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void history.refetch()}>Retry chat history</Button>
+          </div>
+        ) : null}
+        {clearHistory.error ? <p role="alert" className="text-sm text-destructive">{requestError(clearHistory.error)}</p> : null}
         {synthetic && provider === "disabled" ? (
           <p role="status" className="text-sm text-muted-foreground">Octopus AI is disabled for this deployment.</p>
         ) : null}
@@ -557,7 +621,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
             ))}
           </div>
         ) : null}
-        {available && turns.length === 0 ? (
+        {available && history.isSuccess && turns.length === 0 ? (
           <div className="grid gap-3">
             <p className="text-sm text-muted-foreground">
               {canDraft ? "Ask about the graph, describe a change, or paste meeting notes." : "Ask about the graph."}

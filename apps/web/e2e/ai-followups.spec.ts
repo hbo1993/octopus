@@ -29,6 +29,9 @@ test("revises the same draft and explains a suggested opportunity without Claude
   await expect(draft.getByText("Demo FDE A", { exact: true })).toBeVisible()
   const originalLink = await proposalLink.getAttribute("href")
 
+  await page.reload()
+  await expect(draft.getByText("Demo FDE A", { exact: true })).toBeVisible()
+  await expect(page.getByRole("log").getByText("Meeting notes", { exact: true })).toBeVisible()
   await send("Assign that task to Demo PM instead")
   await expect(draft).toHaveCount(1)
   await expect(draft.getByText("Task details revised in chat.")).toBeVisible()
@@ -52,4 +55,12 @@ test("revises the same draft and explains a suggested opportunity without Claude
   await expect(draft.getByText("Changes applied")).toBeVisible()
   const [task] = await (await tasks()).json()
   expect(task).toMatchObject({ title: "Confirm buying process", assignee_name: "Demo PM", due_on: "2027-02-01" })
+  await page.getByRole("button", { name: "Clear chat", exact: true }).click()
+  const confirm = page.getByRole("alertdialog", { name: "Clear this chat?" })
+  await confirm.getByRole("button", { name: "Clear chat", exact: true }).click()
+  await expect(page.getByRole("log", { name: "Octopus AI conversation" })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText("Ask about the graph, describe a change, or paste meeting notes.")).toBeVisible()
+  expect((await (await tasks()).json())).toHaveLength(1)
+
 })

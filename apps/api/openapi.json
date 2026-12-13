@@ -1481,6 +1481,27 @@
         "title": "ChatDraftExplanation",
         "type": "object"
       },
+      "ChatHistory": {
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/ChatTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generation",
+          "turns"
+        ],
+        "title": "ChatHistory",
+        "type": "object"
+      },
       "ChatIn": {
         "additionalProperties": false,
         "properties": {
@@ -1511,6 +1532,19 @@
             ],
             "title": "Focus Node Id"
           },
+          "history_generation": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Generation"
+          },
           "internal_only": {
             "default": false,
             "title": "Internal Only",
@@ -1526,6 +1560,18 @@
             "format": "uuid",
             "title": "Request Id",
             "type": "string"
+          },
+          "selection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Id"
           }
         },
         "required": [
@@ -1559,6 +1605,41 @@
             "$ref": "#/components/schemas/ChatDraftExplanation"
           }
         ]
+      },
+      "ChatTurn": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ChatOut"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection"
+          }
+        },
+        "required": [
+          "id",
+          "message",
+          "result"
+        ],
+        "title": "ChatTurn",
+        "type": "object"
       },
       "Citation": {
         "properties": {
@@ -8437,6 +8518,90 @@
           }
         },
         "summary": "Chat",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/chat/history": {
+      "delete": {
+        "operationId": "reset_chat_history_api_v1_workspaces__workspace_id__ai_chat_history_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Chat History",
+        "tags": [
+          "ai"
+        ]
+      },
+      "get": {
+        "operationId": "chat_history_api_v1_workspaces__workspace_id__ai_chat_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat History",
         "tags": [
           "ai"
         ]

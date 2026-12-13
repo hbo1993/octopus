@@ -7,6 +7,12 @@ from typing import cast
 from fastapi import APIRouter, Request, Response
 
 from octopus.modules.ai.anthropic import ProviderUnavailable
+from octopus.modules.ai.conversations import (
+    clear_history,
+    read_history,
+    remember_turn,
+    remembered_turn,
+)
 from octopus.modules.ai.followups import draft_follow_up
 from octopus.modules.ai.proposals import explicit_chat_change, stage_request
 from octopus.modules.ai.provider import LLMProvider
@@ -17,8 +23,11 @@ from octopus.modules.ai.schemas import (
     ChatAnswer,
     ChatClarification,
     ChatDraft,
+    ChatDraftExplanation,
+    ChatHistory,
     ChatIn,
     ChatOut,
+    ChatTurn,
     DraftIn,
     ProposalReceipt,
     ProviderMode,
@@ -101,11 +110,60 @@ async def capture(
     return await _draft(body, ctx, request, response, capture=True)
 
 
+@router.get("/chat/history")
+async def chat_history(ctx: Member, response: Response) -> ChatHistory:
+    response.headers["Cache-Control"] = "no-store"
+    return await read_history(ctx)
+
+
+@router.delete("/chat/history", dependencies=[CsrfProtected])
+async def reset_chat_history(ctx: Member, response: Response) -> ChatHistory:
+    response.headers["Cache-Control"] = "no-store"
+    return await clear_history(ctx)
+
+
 @router.post("/chat", dependencies=[CsrfProtected])
 async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) -> ChatOut:
     message = body.request.strip()
     if not message:
         raise ValidationFailed("Enter a message.")
+    response.headers["Cache-Control"] = "no-store"
+    remember = body.history_generation is not None
+    if remember and (prior := await remembered_turn(ctx, body)) is not None:
+        return prior
+
+    result, capture = await _respond(body, ctx, request, response, message)
+    if remember:
+        # Raw notes and quoted excerpts stay in the review workflow.
+        saved = result
+        if isinstance(result, ChatDraftExplanation) and result.passages:
+            saved = result.model_copy(
+                update={
+                    "passages": [],
+                    "message": result.message
+                    + " See the original Change Set for the source passages.",
+                }
+            )
+        elif capture and isinstance(result, ChatClarification):
+            saved = ChatClarification(
+                message="The notes needed clarification before a draft could be created."
+            )
+        await remember_turn(
+            ctx,
+            body,
+            ChatTurn(
+                id=body.request_id,
+                message="Meeting notes" if capture else message,
+                result=saved,
+                selection=body.selection_id,
+            ),
+        )
+    return result
+
+
+async def _respond(
+    body: ChatIn, ctx: Member, request: Request, response: Response, message: str
+) -> tuple[ChatOut, bool]:
     command = explicit_chat_change(message)
     single_statement = not re.search(r"[\r\n]|[.!?]\s+\S", message)
     if (
@@ -115,7 +173,7 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
         and (follow_up := await draft_follow_up(ctx, message, body.draft_context))
     ):
         response.headers["Cache-Control"] = "no-store"
-        return follow_up
+        return follow_up, False
     if command is None and single_statement and (_QUESTION.match(message) or message.endswith("?")):
         if len(message) > 1000:
             raise ValidationFailed("Ask a question of up to 1,000 characters.")
@@ -130,7 +188,7 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
                 request,
                 response,
             )
-        )
+        ), False
     # Note capture has a dedicated provider contract and never routes into graph Q&A.
     try:
         receipt = await _draft(
@@ -150,12 +208,12 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
             response.headers["Cache-Control"] = "no-store"
             return ChatClarification(
                 message=error.detail or "Confirm the conflicting note details."
-            )
+            ), True
         if command is not None or error.extra.get("code") != "unsupported_request":
             raise
         response.headers["Cache-Control"] = "no-store"
         return ChatClarification(
             message="I couldn't identify a question or a change in that message. Ask a question "
             "about the graph, or name the entities and describe the new role or relationship."
-        )
-    return ChatDraft(draft=receipt)
+        ), True
+    return ChatDraft(draft=receipt), command is None
