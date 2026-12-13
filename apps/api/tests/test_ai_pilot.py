@@ -84,6 +84,107 @@ async def test_proposal_retries_and_human_approval(client: AsyncClient) -> None:
     assert dismissed.status_code == 422
 
 
+async def test_compound_chat_stages_creation_group_and_relationship_together(
+    client: AsyncClient,
+) -> None:
+    root, admin = await _seed(client)
+    body = {
+        "request": (
+            "Crée un responsable de livraison, ajoute-le au groupe Delivery Partner A "
+            "et relie-le à Education Ontology."
+        ),
+        "request_id": str(uuid4()),
+    }
+    chat = await client.post(f"{root}/ai/chat", headers=admin.headers, json=body)
+    assert chat.status_code == 200, chat.text
+    repeat = await client.post(f"{root}/ai/chat", headers=admin.headers, json=body)
+    assert repeat.json() == chat.json()
+    url = f"{root}/change-sets/{chat.json()['draft']['change_set_id']}"
+    draft = (await client.get(url, headers=admin.cookies)).json()
+    created, linked = draft["items"]
+    assert created["node"]["display_name"] == "Responsable de livraison"
+    assert created["node"]["groups"] == ["Delivery Partner A"]
+    assert linked["source"] == {"kind": "temporary", "id": created["id"]}
+    assert linked["relationship_type_key"] == "contributes_to"
+    assert linked["rationale"] == "Suggested relationship type. Review before applying."
+    query = {"q": "Responsable de livraison"}
+    assert (await client.get(f"{root}/nodes", headers=admin.cookies, params=query)).json()[
+        "items"
+    ] == []
+
+    approval = {"fingerprint": draft["fingerprint"], "approve": [created["id"], linked["id"]]}
+    response = await client.post(f"{url}/apply", headers=admin.headers, json=approval)
+    assert response.status_code == 200, response.text
+    applied = response.json()
+    assert applied["status"] == "applied"
+    node_effect, relationship_effect = applied["application"]["effects"]
+    node = (await client.get(f"{root}/nodes/{node_effect['id']}", headers=admin.cookies)).json()
+    assert node["groups"] == ["Delivery Partner A"]
+    relationship = (
+        await client.get(f"{root}/relationships/{relationship_effect['id']}", headers=admin.cookies)
+    ).json()
+    assert relationship["source"]["id"] == node["id"]
+    assert relationship["target"]["display_name"] == "Education Ontology"
+
+    invalid = await client.post(
+        f"{root}/ai/chat",
+        headers=admin.headers,
+        json={
+            **body,
+            "request_id": str(uuid4()),
+            "request": (
+                "Create a Person named Pending Lead, add it to group Unknown Group, "
+                "and connect it to Education Ontology with Contributes to"
+            ),
+        },
+    )
+    assert invalid.status_code == 422, invalid.text
+    proposals = (await client.get(f"{root}/change-sets", headers=admin.cookies)).json()
+    assert len(proposals) == 1
+
+
+async def test_chat_updates_existing_attributes_and_groups_with_undo(client: AsyncClient) -> None:
+    root, admin = await _seed(client)
+    chat = await client.post(
+        f"{root}/ai/chat",
+        headers=admin.headers,
+        json={
+            "request": (
+                "Set Demo PM's Role to Delivery Coordinator "
+                "and add Demo PM to group Delivery Partner A"
+            ),
+            "request_id": str(uuid4()),
+        },
+    )
+    assert chat.status_code == 200, chat.text
+    url = f"{root}/change-sets/{chat.json()['draft']['change_set_id']}"
+    draft = (await client.get(url, headers=admin.cookies)).json()
+    (change,) = draft["items"]
+    node_id = change["node"]["id"]
+    assert (
+        draft["labels"]["node_fields"][node_id]["properties"]["role"]["value"] == "Project Manager"
+    )
+    response = await client.post(
+        f"{url}/apply",
+        headers=admin.headers,
+        json={"fingerprint": draft["fingerprint"], "approve": [change["id"]]},
+    )
+    assert response.status_code == 200, response.text
+    node_url = f"{root}/nodes/{node_id}"
+    changed = (await client.get(node_url, headers=admin.cookies)).json()
+    assert changed["properties"]["role"]["value"] == "Delivery Coordinator"
+    assert changed["groups"] == ["Demo Client", "Delivery Partner A"]
+    undo = await client.post(
+        f"{url}/undo",
+        headers=admin.headers,
+        json={"fingerprint": response.json()["undo_fingerprint"]},
+    )
+    assert undo.status_code == 200, undo.text
+    restored = (await client.get(node_url, headers=admin.cookies)).json()
+    assert restored["properties"]["role"]["value"] == "Project Manager"
+    assert restored["groups"] == ["Demo Client"]
+
+
 async def test_capture_preserves_quote_and_claim_origin(client: AsyncClient) -> None:
     root, admin = await _seed(client)
     note = (

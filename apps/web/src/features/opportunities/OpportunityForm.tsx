@@ -69,6 +69,8 @@ export function OpportunityForm({ workspaceId, opportunity, onClose, onSaved }: 
   onSaved: (saved: OpportunityDetails) => void
 }) {
   const nameId = useId()
+  const startId = useId()
+  const [startsOn, setStartsOn] = useState("")
   const save = useSaveOpportunity(workspaceId)
   const [baseline] = useState(opportunity)
   const [name, setName] = useState(opportunity?.display_name ?? "")
@@ -82,6 +84,7 @@ export function OpportunityForm({ workspaceId, opportunity, onClose, onSaved }: 
     event.preventDefault()
     if (!name.trim() || save.isPending) return
     const body: OpportunityCreate = {
+      ...(startsOn ? { starts_on: startsOn } : {}),
       display_name: name.trim(), notes, champion: ids(champions), economic_buyer: ids(buyers), acknowledge_duplicates: acknowledge,
     }
     if (baseline) {
@@ -110,6 +113,10 @@ export function OpportunityForm({ workspaceId, opportunity, onClose, onSaved }: 
             <Input id={nameId} value={name} maxLength={300} required
               onChange={(event) => { setName(event.target.value); if (duplicate) save.reset() }} />
           </div>
+          {!opportunity ? <div className="grid gap-1.5">
+            <Label htmlFor={startId}>Start date (optional)</Label>
+            <Input id={startId} type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
+          </div> : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <StakeholderPicker workspaceId={workspaceId} label="Champions" people={champions} onChange={setChampions} />
             <StakeholderPicker workspaceId={workspaceId} label="Economic buyers" people={buyers} onChange={setBuyers} />

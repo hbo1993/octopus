@@ -1,5 +1,13 @@
 # Octopus — project instructions
 
+## Start here
+
+- Read [START_HERE.md](START_HERE.md) for the current feature map, local demos, main code paths, and focused checks. Use the [README](README.md) to boot the app.
+- This is an existing FastAPI and PostgreSQL application with a React and Cytoscape frontend. Run `./start_octopus.sh` with synthetic data. The default local AI provider needs no credentials.
+- The pilot supports cited graph answers, reviewed graph actions, tasks, MEDPICC opportunities, source-backed note capture, draft follow-ups, and graph time travel. Read current code and tests for implementation details. Older milestone reports describe the feature state when they were written.
+- Every graph write produced by the current chat or capture flow is staged for human approval. A chat follow-up may revise the user's own draft. The design policy below describes additional direct execution categories for later work.
+- Replay uses explicit business dates and falls back to the creation timestamp for undated starts. Timeline summaries compare start- and end-of-day snapshots locally. Historical reconstruction before the replay migrations is limited to retained data, and permanent deletion removes the record from replay.
+
 ## Mission and source of truth
 Octopus is a configurable, graph-first engagement intelligence workspace for consulting teams and FDEs. The DGE engagement is a synthetic reference scenario, not a hardcoded product domain.
 - Read `docs/PRODUCT_SPEC.md` before planning a feature. Consult existing architecture, data model and ADRs when present.
@@ -29,7 +37,7 @@ Octopus is a configurable, graph-first engagement intelligence workspace for con
 ## Lean, AI-first MVP mode (PO decision 2026-12-10, overrides heavier process below)
 - The Knowledge Graph is the foundation; Octopus AI is the differentiator; pilot-user feedback is the priority. Build → release → observe → learn → improve.
 - Build a sufficiently functional graph foundation, then bring the AI layer to life. M2 may start before non-critical M1 items are done, once its real dependencies and essential security controls exist.
-- Validate the first synthetic engagement journey from graph exploration through cited AI answers, reviewed graph edits, and a strategic recommendation. Prioritize meeting-note capture next. Use authorized pilot feedback to decide which deferred features to build.
+- Validate the synthetic journeys for graph exploration, cited AI answers, reviewed graph edits, note capture, and time travel. Use authorized pilot feedback to decide which deferred features to build.
 - Per slice: one implementation pass, one focused test pass, one correction pass. Extra iterations only for critical defects, security, data integrity or blocking functionality.
 - Accept minor bugs, visual imperfections and reasonable technical debt. Record every deferred item, bug, UX issue and debt in `docs/BACKLOG.md` with its rationale; never drop requirements silently.
 - Use specialist agents and independent reviews selectively: security-sensitive changes (isolation, authz, Internal Only, Change Set execution, AI execution boundaries) keep an independent review; others get at most one light review.

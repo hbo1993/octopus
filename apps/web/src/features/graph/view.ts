@@ -2,9 +2,25 @@ import type { PropertyDef } from "@/api/types"
 import { propertyText } from "@/features/entities/propertyText"
 import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import type { GraphElements } from "@/graph/GraphCanvas"
+import { seedFromString } from "@/graph/seed"
 import { isKnownIcon } from "@/lib/iconLabels"
 
 import { NODE_LIMIT, type Neighbourhood, type NeighbourhoodEdge, type NeighbourhoodNode } from "./api"
+
+const relationshipPalette = [
+  "#2563eb", "#bb4141", "#168068", "#a35715", "#8351ba",
+  "#087e9e", "#ae3f81", "#587a26", "#5a5cb2", "#a24927",
+]
+
+export function relationshipColorFor(types: readonly { key: string; color: string | null }[]) {
+  const sorted = [...types].sort((a, b) => a.key.localeCompare(b.key))
+  const byKey = new Map(sorted.map((type, index) => [
+    type.key, type.color ?? relationshipPalette[index % relationshipPalette.length],
+  ]))
+  byKey.set("medpicc:champion", "#0F766E")
+  byKey.set("medpicc:economic_buyer", "#B45309")
+  return (key: string) => byKey.get(key) ?? relationshipPalette[seedFromString(key) % relationshipPalette.length]
+}
 
 export interface GraphView {
   nodes: Map<string, NeighbourhoodNode>

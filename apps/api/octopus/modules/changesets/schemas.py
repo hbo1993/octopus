@@ -1,23 +1,30 @@
 """Typed proposals. Temporary node references use the ID of a create-node item."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from octopus.modules.graph.opportunity_details import (
+    OpportunityDetails,
+    OpportunityNotes,
+    OpportunityUpdateIn,
+)
 from octopus.modules.graph.schemas import (
     ClaimIn,
     ClaimType,
     CreateNodeIn,
     DisplayName,
     Distribution,
+    GroupLabels,
     ParticipantIn,
     Participants,
     RelationshipTypeKeyStr,
     Validity,
 )
-from octopus.modules.ontology.compiler import PropertyInput
+from octopus.modules.ontology.compiler import PropertyInput, PropertyPatches
+from octopus.modules.tasks.service import TaskOut, TaskStatus, TaskTitle, TaskUpdateIn
 from octopus.platform.text import NoControl
 
 type Version = Annotated[int, Field(ge=1)]
@@ -67,6 +74,12 @@ class Item(Input):
     id: UUID
     rationale: Rationale | None = None
     source_span: SourceSpan | None = None
+    supporting_spans: list[SourceSpan] = Field(default_factory=list, max_length=10)
+
+
+class CaptureConflict(Input):
+    message: Rationale
+    quotes: Annotated[list[SourceSpan], Field(min_length=2, max_length=10)]
 
 
 class NodeDraft(CreateNodeIn):
@@ -105,6 +118,64 @@ class SetRole(Item):
     ]
 
 
+class NodeFields(Input):
+    display_name: DisplayName | None = None
+    groups: GroupLabels | None = None
+    properties: PropertyPatches = Field(default_factory=dict)
+
+
+class EditNodeFields(Item, NodeFields):
+    action: Literal["edit_node_fields"]
+    node: ExistingNode
+
+    @model_validator(mode="after")
+    def has_changes(self) -> "EditNodeFields":
+        if self.display_name is None and self.groups is None and not self.properties:
+            raise ValueError("Select at least one field to change.")
+        return self
+
+
+class OpportunityFields(Input):
+    display_name: DisplayName
+    notes: OpportunityNotes = Field(default_factory=OpportunityNotes)
+    champion: list[NodeRef] = Field(default_factory=list, max_length=100)
+    economic_buyer: list[NodeRef] = Field(default_factory=list, max_length=100)
+
+
+class OpportunitySuggestion(Input):
+    topic: ExistingNode
+    sponsor: ExistingNode | None = None
+    open_questions: Annotated[list[Title], Field(min_length=1, max_length=5)]
+
+
+class AddOpportunity(Item, OpportunityFields):
+    action: Literal["create_opportunity"]
+    suggestion: OpportunitySuggestion | None = None
+
+
+class EditOpportunity(Item, OpportunityFields):
+    action: Literal["update_opportunity"]
+    node: ExistingNode
+    expected_version: Annotated[int, Field(ge=0)]
+    previous_champion: list[UUID]
+    previous_economic_buyer: list[UUID]
+
+
+class AddTask(Item):
+    action: Literal["create_task"]
+    title: TaskTitle
+    due_on: date | None = None
+    assignee: NodeRef | None = None
+    related: NodeRef | None = None
+
+
+class EditTaskStatus(Item):
+    action: Literal["update_task_status"]
+    task_id: UUID
+    version: Version
+    status: TaskStatus
+
+
 class SetValidity(Item):
     action: Literal["set_relationship_validity"]
     relationship_id: UUID
@@ -113,7 +184,17 @@ class SetValidity(Item):
 
 
 type ChangeItem = Annotated[
-    AddNode | AddRelationship | RenameNode | SetRole | SetValidity, Field(discriminator="action")
+    AddNode
+    | AddRelationship
+    | RenameNode
+    | SetRole
+    | EditNodeFields
+    | SetValidity
+    | AddOpportunity
+    | EditOpportunity
+    | AddTask
+    | EditTaskStatus,
+    Field(discriminator="action"),
 ]
 type Items = Annotated[list[ChangeItem], Field(min_length=1, max_length=20)]
 
@@ -139,7 +220,7 @@ class UndoIn(Input):
 
 
 class Effect(Input):
-    kind: Literal["node", "relationship"]
+    kind: Literal["node", "relationship", "task"]
     id: UUID
     version: Version
 
@@ -166,8 +247,30 @@ class RestoreRole(Effect):
     saved_as_draft: bool
 
 
+class RestoreNodeFields(Effect, NodeFields):
+    action: Literal["restore_node_fields"] = "restore_node_fields"
+    saved_as_draft: bool
+
+
+class RestoreOpportunity(Effect):
+    action: Literal["restore_opportunity"] = "restore_opportunity"
+    body: OpportunityUpdateIn
+
+
+class RestoreTask(Effect):
+    action: Literal["restore_task"] = "restore_task"
+    body: TaskUpdateIn
+
+
 type Compensation = Annotated[
-    ArchiveEffect | RestoreName | RestoreRole | RestoreValidity, Field(discriminator="action")
+    ArchiveEffect
+    | RestoreName
+    | RestoreRole
+    | RestoreValidity
+    | RestoreNodeFields
+    | RestoreOpportunity
+    | RestoreTask,
+    Field(discriminator="action"),
 ]
 
 
@@ -184,8 +287,12 @@ class ReferenceLabels(Input):
     nodes: dict[UUID, str]
     relationships: dict[UUID, str]
     role_values: dict[UUID, PropertyInput | None] = Field(default_factory=dict)
+    node_fields: dict[UUID, NodeFields] = Field(default_factory=dict)
+    opportunities: dict[UUID, OpportunityDetails] = Field(default_factory=dict)
+    tasks: dict[UUID, TaskOut] = Field(default_factory=dict)
     relationship_validities: dict[UUID, Validity] = Field(default_factory=dict)
     overlapping_relationships: dict[UUID, list[UUID]] = Field(default_factory=dict)
+    capture_conflicts: list[CaptureConflict] = Field(default_factory=list)
 
 
 class Summary(BaseModel):

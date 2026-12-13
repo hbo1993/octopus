@@ -7,6 +7,7 @@ from typing import cast
 from fastapi import APIRouter, Request, Response
 
 from octopus.modules.ai.anthropic import ProviderUnavailable
+from octopus.modules.ai.followups import draft_follow_up
 from octopus.modules.ai.proposals import explicit_chat_change, stage_request
 from octopus.modules.ai.provider import LLMProvider
 from octopus.modules.ai.schemas import (
@@ -66,11 +67,18 @@ async def _draft(
     *,
     capture: bool,
 ) -> ProposalReceipt:
-    if request.app.state.llm_mode == "disabled":
+    mode = request.app.state.llm_mode
+    if mode == "disabled":
         raise AiUnavailable()
+    model_capture = (
+        capture and body.allow_model_capture and not body.internal_only and mode == "anthropic"
+    )
+    provider = cast(LLMProvider | None, request.app.state.llm_provider) if model_capture else None
     try:
-        async with timeout(8):
-            result = await stage_request(ctx, body, capture=capture)
+        async with timeout(20 if provider else 8):
+            result = await stage_request(ctx, body, capture=capture, note_provider=provider)
+    except ProviderUnavailable:
+        raise AiUnavailable("Claude could not complete the note extraction.") from None
     except TimeoutError:
         raise AiUnavailable(
             "Octopus AI could not finish preparing this proposal in time."
@@ -100,6 +108,14 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
         raise ValidationFailed("Enter a message.")
     command = explicit_chat_change(message)
     single_statement = not re.search(r"[\r\n]|[.!?]\s+\S", message)
+    if (
+        command is None
+        and single_statement
+        and request.app.state.llm_mode != "disabled"
+        and (follow_up := await draft_follow_up(ctx, message, body.draft_context))
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        return follow_up
     if command is None and single_statement and (_QUESTION.match(message) or message.endswith("?")):
         if len(message) > 1000:
             raise ValidationFailed("Ask a question of up to 1,000 characters.")
@@ -115,14 +131,14 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
                 response,
             )
         )
-    # Treat unrecognised prose as possible notes. Send it only through the local draft
-    # parser; a failed extraction never falls through to the answer provider.
+    # Note capture has a dedicated provider contract and never routes into graph Q&A.
     try:
         receipt = await _draft(
             DraftIn(
-                request=command or message,
+                request=command or body.request,
                 request_id=body.request_id,
                 internal_only=body.internal_only,
+                allow_model_capture=body.allow_model_capture,
             ),
             ctx,
             request,
@@ -130,6 +146,11 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
             capture=command is None,
         )
     except ValidationFailed as error:
+        if command is None and error.extra.get("code") == "capture_conflict":
+            response.headers["Cache-Control"] = "no-store"
+            return ChatClarification(
+                message=error.detail or "Confirm the conflicting note details."
+            )
         if command is not None or error.extra.get("code") != "unsupported_request":
             raise
         response.headers["Cache-Control"] = "no-store"

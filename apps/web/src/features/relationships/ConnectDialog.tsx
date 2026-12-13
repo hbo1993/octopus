@@ -298,7 +298,7 @@ function ConnectForm({
             create.reset()
           }}
           error={submitted ? validityProblem(validity) : undefined}
-          hint="Start Unknown with End Open-ended means it holds now and its start is not known."
+          hint="Time travel uses the creation time when the start date is unknown or open."
         />
       ) : null}
 

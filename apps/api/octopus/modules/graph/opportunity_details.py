@@ -1,5 +1,6 @@
 """Opportunity forms share the graph's nodes and MEDPICC assignments."""
 
+from datetime import date
 from typing import Annotated, ClassVar, Literal
 from uuid import UUID
 
@@ -21,7 +22,7 @@ from octopus.modules.graph.opportunities import (
     require_opportunity,
 )
 from octopus.modules.graph.queries import fetch_node
-from octopus.modules.graph.schemas import DisplayName, MedpiccTag
+from octopus.modules.graph.schemas import ClaimIn, DisplayName, MedpiccTag
 from octopus.modules.ontology.commands import CreateNodeType, handle_create_node_type
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import VersionConflict
@@ -54,6 +55,7 @@ class OpportunityInput(BaseModel):
 
 
 class OpportunityCreateIn(OpportunityInput):
+    starts_on: date | None = None
     acknowledge_duplicates: bool = False
 
 
@@ -82,6 +84,7 @@ class OpportunityDetails(BaseModel):
 class CreateOpportunity(Command):
     name: ClassVar[str] = "graph.create_opportunity"
     body: OpportunityCreateIn
+    claim: ClaimIn | None = None
 
 
 class UpdateOpportunity(Command):
@@ -106,7 +109,9 @@ async def _stakeholders(session: AsyncSession, ws: UUID, op: UUID):
     ).all()
 
 
-async def _details(session: AsyncSession, ws: UUID, opportunity_id: UUID) -> OpportunityDetails:
+async def fetch_opportunity(
+    session: AsyncSession, ws: UUID, opportunity_id: UUID
+) -> OpportunityDetails:
     node = await fetch_node(session, ws, opportunity_id)
     row = (
         await session.execute(
@@ -142,7 +147,7 @@ async def get_opportunity(ctx: WorkspaceContext, opportunity_id: UUID) -> Opport
     assert ws is not None
     async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
         await require_opportunity(session, ws, opportunity_id)
-        return await _details(session, ws, opportunity_id)
+        return await fetch_opportunity(session, ws, opportunity_id)
 
 
 async def _save(
@@ -188,7 +193,7 @@ async def _save(
                     update=MedpiccUpdate(tags=tags, expected_version=row.version if row else 0),
                 ),
             )
-    return await _details(session, ws, op)
+    return await fetch_opportunity(session, ws, op)
 
 
 async def handle_create_opportunity(
@@ -217,7 +222,9 @@ async def handle_create_opportunity(
         CreateNode(
             node_type_key="opportunity",
             display_name=cmd.body.display_name,
+            starts_on=cmd.body.starts_on,
             acknowledge_duplicates=cmd.body.acknowledge_duplicates,
+            claim=cmd.claim,
         ),
     )
     opportunity_id = created.target_ids[0]
@@ -236,7 +243,7 @@ async def handle_update_opportunity(
     assert ws is not None
     op = cmd.opportunity_id
     await require_opportunity(session, ws, op)
-    current = await _details(session, ws, op)
+    current = await fetch_opportunity(session, ws, op)
     body = cmd.body
     if (
         current.version != body.expected_version
