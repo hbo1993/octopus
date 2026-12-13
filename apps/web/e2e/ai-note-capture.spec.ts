@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 
 test("shows note evidence and lets the user leave a suggested opportunity out of approval", async ({ page }) => {
   test.setTimeout(90_000)
+  await page.route("**/ai/status", (route) => route.fulfill({ json: { provider: "anthropic" } }))
   await page.goto("/")
   await page.waitForURL((url) => url.pathname === "/default/authorize")
   await page.locator('input[name="username"]').fill(`ai-notes-${Date.now()}`)
@@ -23,7 +24,11 @@ test("shows note evidence and lets the user leave a suggested opportunity out of
     pain,
     sponsor,
   ].join("\n"))
+  const useClaude = page.getByRole("checkbox", { name: /Send synthetic notes to Claude/ })
+  await expect(useClaude).not.toBeChecked()
+  const localRequest = page.waitForRequest((request) => request.url().endsWith("/ai/chat"))
   await page.getByRole("button", { name: "Send" }).click()
+  expect((await localRequest).postDataJSON().allow_model_capture).toBe(false)
 
   const result = page.getByRole("region", { name: "Draft result" }).last()
   await expect(result.getByRole("region", { name: "Conflicting notes" }).getByText(conflictingRole)).toBeVisible()
@@ -43,6 +48,12 @@ test("shows note evidence and lets the user leave a suggested opportunity out of
   })
   expect(opportunities.ok()).toBeTruthy()
   expect((await opportunities.json()).items).toHaveLength(0)
+  await useClaude.check()
+  const claudeRequest = page.waitForRequest((request) => request.url().endsWith("/ai/chat"))
+  await page.getByRole("textbox", { name: "Message" }).fill("The team discussed the handover.")
+  await page.getByRole("button", { name: "Send" }).click()
+  expect((await claudeRequest).postDataJSON().allow_model_capture).toBe(true)
+  await expect(page.getByText(/I couldn't identify a question or a change/)).toBeVisible()
   await result.getByRole("link", { name: "Open Tasks" }).click()
   await expect(page.getByRole("listitem").filter({ hasText: "Confirm buying process" }).getByText("Demo FDE A")).toBeVisible()
 })

@@ -71,7 +71,11 @@ flowchart LR
 
 ## 3. LLMProvider port
 
-The synthetic Q&A preview uses a small typed port for read planning and selecting retrieved findings. The server handles intent and retrieval locally, builds answer text and citations from graph records, and sets distribution. The local fake handles named entities, common role questions, and paths. The optional Anthropic adapter receives a fixed selection task and Standard synthetic findings. Internal Only turns use the local fake. Durable conversation context, streaming, metering and model-scored evaluations remain open.
+The implemented [provider port](../apps/api/octopus/modules/ai/provider.py) covers read planning, finding selection, and bounded note extraction. The server handles intent and retrieval locally and builds answer text and citations from graph records. The optional Anthropic adapter selects from eligible Standard synthetic findings. It can also extract candidates from synthetic notes when the user opts in and the local parser finds no changes. The server checks excerpts and entity references, then stages supported changes for review. Internal Only turns stay local.
+
+The open chat can carry graph focus and its latest draft into supported follow-ups. Task revisions update the author's open Change Set, and opportunity explanations show its recorded excerpts and graph sources. The time travel recap uses a local start- and end-of-day comparison. Durable conversation context, streaming, usage metering, and live model-scored evaluations remain open.
+
+The interface below describes the broader design.
 
 ```python
 # Pseudo-interface (Python typing), adapters must not leak vendor types upward.

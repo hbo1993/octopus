@@ -53,6 +53,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const create = useCreateNode(workspaceId)
   const [typeKey, setTypeKey] = useState<string | null>(defaultTypeKey)
   const [displayName, setDisplayName] = useState("")
+  const [startsOn, setStartsOn] = useState("")
+  const startId = useId()
   const [aliases, setAliases] = useState<string[]>([])
   /** null = the type's default (re-applied when the type changes). */
   /** The save mode of the last submit; "Create anyway" rebuilds the body from the current form with it. */
@@ -136,6 +138,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     const chosen = nodeType.is_association ? participantsBody(nodeType, participants) : []
     const body: NodeCreateBody = {
       node_type_key: nodeType.key,
+      ...(startsOn ? { starts_on: startsOn } : {}),
       // Blank on an association: the server derives the name from the end 1 and end 2 participants.
       ...(trimmed ? { display_name: trimmed } : {}),
       properties,
@@ -253,6 +256,12 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                 {nameError}
               </p>
             ) : null}
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor={startId}>Start date (optional)</Label>
+            <Input id={startId} type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
+            <p className="text-xs text-muted-foreground">Time travel uses the creation time when this is blank.</p>
           </div>
 
           {nodeType?.is_association ? (
