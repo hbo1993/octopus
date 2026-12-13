@@ -9,6 +9,7 @@ Octopus is a graph-first workspace for consulting teams. The current build is a 
 3. Try **Who leads Education Ontology?** in Octopus AI. Click a source to focus the graph. **Follow answers on graph** controls automatic highlighting.
 4. Try **Create a task named Confirm buying process assigned to Demo FDE A**, then **Assign that task to Demo PM instead** in the same conversation. Apply the draft and check **Tasks**. Find full Change Set review under the user menu.
 5. Open **Time travel → Try replay demo** for the seven-step Project Atlas story. Play at different speeds, hover or select a histogram bar, and try **Summarize with Octopus AI** on April 13. The example is separate from workspace data.
+6. Try **Summarize the Education Ontology Extension opportunity**, followed by **What tasks are linked to it?**. Open **Account → Roadmap** to see the pilot's current scope and priorities.
 
 The default `OCTOPUS_LLM=fake` supports the local examples. The Anthropic integration is optional and the README lists its configuration.
 
@@ -29,7 +30,7 @@ The default `OCTOPUS_LLM=fake` supports the local examples. The Anthropic integr
 
 Open the repository root in Claude Code. [CLAUDE.md](CLAUDE.md) provides project instructions and [.claude/agents](.claude/agents/) contains optional project agents. A useful starting prompt is “Read CLAUDE.md and START_HERE.md, inspect the code and tests for my requested change, and explain the current behavior before editing.”
 
-[Product requirements](docs/PRODUCT_SPEC.md) and [ADRs](docs/decisions/) define intent and constraints. The [roadmap](docs/ROADMAP.md) records milestone history, and the [backlog](docs/BACKLOG.md) records deferred work. Use current code and tests to confirm implementation details before extending a feature.
+[Product requirements](docs/PRODUCT_SPEC.md) and [ADRs](docs/decisions/) define intent and constraints. The [product roadmap](apps/web/src/features/roadmap/ROADMAP.md) records current priorities, the [implementation roadmap](docs/ROADMAP.md) records milestones, and the [backlog](docs/BACKLOG.md) tracks detailed open work. Use current code and tests to confirm implementation details before extending a feature.
 
 Run focused checks for the feature you change. Run browser tests with the app running and Playwright Chromium installed.
 

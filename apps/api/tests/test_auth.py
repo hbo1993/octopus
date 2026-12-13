@@ -8,6 +8,7 @@ from httpx import AsyncClient
 
 from octopus.modules.identity.api import safe_next_path
 from octopus.modules.identity.sessions import SESSION_COOKIE
+from octopus.platform.config import Settings
 from tests.conftest import create_test_session
 from tests.helpers import OwnerDB
 
@@ -121,15 +122,16 @@ def test_safe_next_path_blocks_open_redirects(raw: str | None, expected: str) ->
     assert safe_next_path(raw) == expected
 
 
-async def test_oidc_round_trip_with_mock_idp(client: AsyncClient) -> None:
+async def test_oidc_round_trip_with_mock_idp(client: AsyncClient, settings: Settings) -> None:
     """Full Authorization Code + PKCE round trip against the local mock IdP (synthetic user)."""
     r = await client.get("/auth/login", params={"next": "/workspaces"})
     assert r.status_code == 302
     authorize_url = r.headers["location"]
     q = parse_qs(urlparse(authorize_url).query)
-    assert authorize_url.startswith("http://localhost:8080/default/authorize")
+    issuer = settings.oidc_discovery_url.removesuffix("/.well-known/openid-configuration")
+    assert authorize_url.partition("?")[0] == f"{issuer}/authorize"
     assert q["code_challenge_method"] == ["S256"]
-    assert q["redirect_uri"] == ["http://localhost:5173/auth/callback"]
+    assert q["redirect_uri"] == [f"{settings.app_base_url.rstrip('/')}/auth/callback"]
     assert q["state"] and q["nonce"] and q["code_challenge"]
 
     async with AsyncClient() as idp:
@@ -140,7 +142,7 @@ async def test_oidc_round_trip_with_mock_idp(client: AsyncClient) -> None:
 
     r = await client.get(f"/auth/callback?{callback.query}")
     assert r.status_code == 302
-    assert r.headers["location"] == "http://localhost:5173/workspaces"
+    assert r.headers["location"] == f"{settings.web_base_url.rstrip('/')}/workspaces"
     session_cookie = client.cookies.get(SESSION_COOKIE)
     assert session_cookie
 

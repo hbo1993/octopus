@@ -77,6 +77,17 @@ const workspacesRoute = createRoute({
   },
 })
 
+const RoadmapPage = lazyRouteComponent(() => import("@/features/roadmap/RoadmapPage"), "RoadmapPage")
+const roadmapRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/roadmap",
+  component: () => (
+    <PlainShell>
+      <RoadmapPage />
+    </PlainShell>
+  ),
+})
+
 const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/w/$workspaceId",
@@ -84,6 +95,12 @@ const workspaceRoute = createRoute({
     const { workspaceId } = workspaceRoute.useParams()
     return <WorkspaceContent key={workspaceId} workspaceId={workspaceId} />
   },
+})
+
+const workspaceRoadmapRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "roadmap",
+  component: RoadmapPage,
 })
 
 const workspaceIndexRoute = createRoute({
@@ -255,8 +272,10 @@ export const routeTree = rootRoute.addChildren([
   ...benchRoutes,
   indexRoute,
   workspacesRoute,
+  roadmapRoute,
   workspaceRoute.addChildren([
     workspaceIndexRoute,
+    workspaceRoadmapRoute,
     homeRoute,
     entitiesRoute,
     entityRoute,

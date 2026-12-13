@@ -75,7 +75,7 @@ After changing API schemas: `make openapi && pnpm --dir apps/web gen:api`.
 - **Octopus AI.** The side panel answers supported graph questions with citations and routes supported writes through Change Sets. Meeting notes can produce tasks, graph updates, MEDPICC changes, and suggested opportunities with exact source passages. Conflicting claims are flagged for review. Chat follow-ups can revise draft tasks or explain an opportunity suggestion. The panel restores your latest 50 chat turns per workspace after a reload. **Clear chat** deletes that transcript and keeps saved Change Sets. Meeting notes are represented by a label in the saved chat, with captured source excerpts in the Change Set.
 - **Time travel.** Play or scrub retained graph revisions, inspect historical attributes, and explore daily changes in the histogram. Historical snapshots have a display cap of 300 entities and 5,000 relationships.
 
-See the [roadmap](docs/ROADMAP.md) for milestone history and [backlog](docs/BACKLOG.md) for open work.
+Open **Account → Roadmap** in Octopus to see what is available and what is next. The same [product roadmap](apps/web/src/features/roadmap/ROADMAP.md) is in this repository, alongside the [implementation milestones](docs/ROADMAP.md) and [engineering backlog](docs/BACKLOG.md).
 
 ## Graph library benchmark (M1.1 spike)
 

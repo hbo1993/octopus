@@ -419,7 +419,7 @@ describe("RelationshipsSection", () => {
       expect(end).toHaveValue("open")
       expect(within(start).getAllByRole("option").map((o) => o.textContent)).toEqual(["Date", "Unknown"])
       expect(within(end).getAllByRole("option").map((o) => o.textContent)).toEqual(["Date", "Open-ended", "Unknown"])
-      expect(start).toHaveAccessibleDescription("Start Unknown with End Open-ended means it holds now and its start is not known.")
+      expect(start).toHaveAccessibleDescription("Time travel uses the creation time when the start date is unknown or open.")
       await user.selectOptions(start, "date")
       fireEvent.change(screen.getByLabelText("Start date of Validity"), { target: { value: "2026-03-17" } })
       await user.selectOptions(screen.getByRole("combobox", { name: "Start precision of Validity" }), "month")

@@ -2,8 +2,9 @@
 
 ## Current pilot
 
-The development handoff lives in [Start here](../START_HERE.md). The current pilot includes the graph-first workspace, groups and MEDPICC opportunity views, tasks, reviewed Octopus AI actions and note capture, contextual chat follow-ups, and time travel with the Atlas demo, daily activity highlights, and local summaries. The milestone notes below record earlier checkpoints. See the [backlog](BACKLOG.md) for deferred work and live-provider evaluation.
+The [product roadmap](../apps/web/src/features/roadmap/ROADMAP.md) shows what is available, what is next, and what is planned for later. It is the same roadmap users see under **Account → Roadmap** in Octopus.
 
+Use [Start here](../START_HERE.md) for the development handoff and the [backlog](BACKLOG.md) for detailed open work. The milestone plan and checkpoint notes below record the original delivery sequence and the scope at each checkpoint.
 
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08  
@@ -93,7 +94,7 @@ The M1.6 browser check covers dispute resolution and reconfirmation, Internal On
 
 The M1.8-lite review supports creating entities and relationships, renaming entities, and editing relationship validity. Review and apply are one action bound to the editor or administrator, the reviewed revision, and the chosen items. A rejected dependency blocks its dependent relationship. Approved items and their audit events commit together. Undo records a compensating Change Set and refuses to overwrite later edits or archive an unrelated relationship. Remaining scope is tracked in the backlog.
 
-The DGE demo uses the bundled ontology and engagement fixtures. Seeding requires an administrator in an empty synthetic workspace and commits through the existing domain commands. The AI preview supports single-turn answers, graph citations, and a cited next-step recommendation. Editors can stage typed graph requests and note decisions for review in the same Change Set workflow. The local fake is the default. Anthropic is opt-in for Standard synthetic graph findings. Release targets are recorded in [evals/thresholds.yaml](../evals/thresholds.yaml).
+The DGE demo uses the bundled ontology and engagement fixtures. Seeding requires an administrator in an empty synthetic workspace and commits through the existing domain commands. At this checkpoint, the AI preview supported single-turn answers, graph citations, and a cited next-step recommendation. Editors could stage typed graph requests and note decisions for review in the same Change Set workflow. The current scope is in the product roadmap above. Release targets are recorded in [evals/thresholds.yaml](../evals/thresholds.yaml).
 
 ## M1 — Octopus Graph
 **Usable outcome:** a team configures an engagement ontology (or starts from the synthetic DGE template), populates it manually or by CSV, explores and edits it on an interactive graph, saves perspectives and sees recent changes — with isolation, roles, classification and audit in place.

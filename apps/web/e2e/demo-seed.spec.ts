@@ -75,6 +75,19 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await expect(grouped).toBeVisible()
   await expect(inspector).toBeVisible()
 
+  await page.getByRole("button", { name: /^Account:/ }).click()
+  await page.getByRole("menuitem", { name: "Roadmap", exact: true }).click()
+  await expect(page).toHaveURL(/\/roadmap$/)
+  const roadmap = page.getByRole("article")
+  await expect(roadmap.getByRole("heading", { name: "Octopus roadmap", level: 1 })).toBeVisible()
+  for (const name of ["Next", "Done", "Later"]) {
+    await expect(roadmap.getByRole("heading", { name, exact: true })).toBeVisible()
+  }
+  await page.getByRole("link", { name: "Graph", exact: true }).click()
+  await expect(page).toHaveURL(graphUrl)
+  await expect(grouped).toBeVisible()
+  await expect(inspector).toBeVisible()
+
   await page.getByRole("button", { name: /^Graph layout:/ }).click()
   await page.getByRole("menuitemradio", { name: "Free layout" }).click()
   await page.getByRole("button", { name: "Close inspector" }).click()

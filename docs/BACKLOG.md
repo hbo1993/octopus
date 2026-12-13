@@ -1,6 +1,6 @@
 # Octopus backlog
 
-This is the single list of deferred functionality, known bugs, UX improvements and technical debt (Lean MVP mode, CLAUDE.md, PO decision 2026-12-10). Every item says why it can wait. The **Target** column says when to pick it up:
+This is the engineering backlog for deferred functionality, known bugs, UX improvements, and technical debt. See the [product roadmap](../apps/web/src/features/roadmap/ROADMAP.md) for the user-facing priorities and current pilot scope. The **Target** column says when to pick up each item:
 - **post-feedback:** after the pilot shows it matters.
 - **pre-real-data:** before any real client data.
 - **with Mx.y:** together with that slice.
@@ -14,9 +14,9 @@ This is the single list of deferred functionality, known bugs, UX improvements a
 | CSV import with mapping (part of M1.8) | I01 | The synthetic engagement loads from bundled fixtures, and meeting-note capture (M3) is the main way knowledge comes in. | post-feedback |
 | Schema evolution: compatibility table, migration previews, type change, conformance job (M1.9) | S05, S06 | The pilot ontology is fixed from the DGE template. Existing loosen-only rules already prevent silent data loss. | post-feedback |
 | Template management: copy/version UI, template export (M1.9) | S09 | An admin can load the bundled DGE demo from Home. | post-feedback |
-| Perspectives (personal/shared), advanced filters, command palette, deterministic quick-add (M1.10) | G05 (part), G06 | The AI panel replaces quick-add for creating knowledge. Basic search ships in M1.10-lite. | post-feedback |
+| Perspectives (personal/shared), advanced filters, command palette, deterministic quick-add (M1.10) | G05 (part), G06 | The graph has search and clickable legend filters. The AI panel supports reviewed creation for supported records. | post-feedback |
 | SSE live updates, remote layout stability (M1.11) | G10 | A small pilot can refresh. If-Match version checks already prevent lost updates. | post-feedback |
-| Workspace-scoped undo tokens for manual edits (M1.11) | G08 (part) | Undo for AI direct execution is built in M2.2, where it is mandatory. | with M2.2 |
+| Workspace-scoped undo tokens for manual edits (M1.11) | G08 (part) | The graph supports undo for view changes, and applied Change Sets can be reverted. General undo for manual data edits and direct AI execution remain pending. | with M2.2 |
 | Full home page (M1.12) | H01 | Home is owned by M4. A minimal "recent changes" view is optional. | M4 |
 | Admin Internal Only downgrade flow (M1.12) | SEC08 (part) | It is manual only, and the downgrade stays 403 for everyone until then, so it is safe. | pre-real-data |
 | Full admin audit controls and member per-record views (M1.12) | SEC08 (part) | The admin audit list already shows append-only events. | pre-real-data |
@@ -37,8 +37,8 @@ This is the single list of deferred functionality, known bugs, UX improvements a
 ## AI-readiness carries (must land with M2)
 
 - **Live evaluation:** provision the synthetic-only Anthropic account and Sonnet model ID, then run the full model-scored suites against the release targets in `evals/thresholds.yaml`. The small DGE smoke can run before that.
-- **Broader Q&A:** add streaming progress, broader question coverage, and durable usage metering. The latest 50 turns are saved per user and workspace. The open chat supports graph question follow-ups, draft task revisions, and explanations of suggested opportunities. The preview caps Anthropic calls per application process.
-- **AI writes:** support more typed commands and implement the direct-execution policy and cumulative bulk limits before enabling direct execution. The preview stages supported creation, renaming, and relationship requests for human review.
+- **Broader Q&A:** add open-ended questions across workspace records, access to full evidence notes through chat, opportunity- and project-specific timeline recaps, streaming progress, and durable usage metering. The preview already supports opportunity briefings, task and attribute lookups, evidence metadata, graph citations, and workspace-wide changes since sign-in. It saves the latest 50 turns per user and workspace and caps Anthropic calls per process.
+- **AI writes:** support more typed commands and implement the direct-execution policy and cumulative bulk limits before enabling direct execution. The preview stages supported entity, relationship, opportunity, and task changes for human review. Broader action coverage remains pending.
 - **Advice and capture:** extend the advisor beyond its cited follow-up template. The synthetic pilot stages supported decisions, role and relationship changes, assigned tasks, and MEDPICC updates from notes. It keeps source excerpts with each item, surfaces competing statements during review, and proposes follow-up opportunities from a recorded pain and a potential sponsor or upcoming decision. Claude can extract roles, assigned tasks, MEDPICC updates, and opportunity signals when local capture finds no changes and the user opts in. Ambiguous matches and retention of complete source notes remain open.
 - **AI tool schema:** omit the distribution downgrade and confirm fields. `ctx.origin` is required and fails closed.
 - **Confirmation tier:** dispatch enforces the `ai_exposure` confirmation tier, and delete requires a human-confirmation token.

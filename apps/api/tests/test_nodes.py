@@ -476,6 +476,7 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
     first = (await env.list(type=stake["key"])).json()["items"][0]
     assert set(first) == {
         "id",
+        "starts_on",
         "groups",
         "type",
         "display_name",
@@ -487,6 +488,7 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
         "version",
         "claim",
     }
+    assert first["starts_on"] is None
     assert set(first["type"]) == {"id", "key", "label"}
 
     def found(page: Any) -> list[str]:
