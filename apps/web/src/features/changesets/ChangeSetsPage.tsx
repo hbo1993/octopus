@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
+import { ValueChange } from "@/components/ValueChange"
 import { ErrorState, NotFoundState, PageSkeleton } from "@/components/states/States"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -65,20 +66,7 @@ function field(label: string, value: ReactNode) {
 }
 
 function valueChange(label: string, before: string | undefined, after: string) {
-  if (before === after) return field(label, after)
-  return field(label, (
-    <span className="flex flex-wrap items-center gap-1.5">
-      {before !== undefined ? <>
-        <del className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-red-800 line-through dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-          <span className="sr-only">Previous value </span>{before}
-        </del>
-        <span aria-hidden="true" className="text-muted-foreground">→</span>
-      </> : null}
-      <ins className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800 no-underline dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-        <span className="sr-only">Proposed value </span>{after}
-      </ins>
-    </span>
-  ))
+  return field(label, <ValueChange before={before} after={after} />)
 }
 
 function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[string] | undefined) {

@@ -1,15 +1,43 @@
-# Octopus Claude Code starter kit
+# Start here
 
-## Install
-Extract the ZIP into a temporary folder. Merge `CLAUDE.md`, `docs/PRODUCT_SPEC.md` and `.claude/agents/` into the actual Octopus repository root. If any file exists, review and merge it rather than overwrite it. Preserve the hidden `.claude` directory. No plugin or permission configuration is changed by this kit.
+Octopus is a graph-first workspace for consulting teams. The current build is a synthetic-data pilot. Use DGE and Project Atlas to try it locally.
 
-Start Claude Code from the repository root, preferably in plan mode (`claude --permission-mode plan`). Restart if your version does not discover newly added agents. Ask Claude to list the six Octopus agents; `/agents` and `/memory` behavior depends on installed version.
+## Run and explore
 
-## First prompt
-Read CLAUDE.md and docs/PRODUCT_SPEC.md. Inspect the current repository, installed plugins and available project agents. Do not modify application code yet. Use octopus-graph-architect and octopus-backend to assess the domain model, persistence and authorization design, octopus-frontend for the graph UI, and octopus-ai for the AI tool contracts. Ask octopus-security and octopus-qa to review the resulting plan independently. Do not access real client systems or send client information to external tools. Identify existing features, gaps, unresolved requirements and technical tradeoffs. If there is an existing implementation, propose incremental changes instead of rebuilding it. Return a recommended architecture, ADRs, data model, API and tool contracts, implementation milestones with acceptance criteria, and testing strategy. Clearly separate confirmed requirements from assumptions. Do not start implementation until I approve the plan.
+1. Follow the prerequisites in [README](README.md), then run `./start_octopus.sh` from the repository root. The script brings up local Postgres and mock sign-in, applies migrations, and starts the API and web app.
+2. At [localhost:5173](http://localhost:5173), sign in with a synthetic username such as `alice`. Create a workspace and select **Load DGE demo** on its empty graph.
+3. Try **Who leads Education Ontology?** in Octopus AI. Click a source to focus the graph. **Follow answers on graph** controls automatic highlighting.
+4. Try **Create a task named Confirm buying process assigned to Demo FDE A**, then **Assign that task to Demo PM instead** in the same conversation. Apply the draft and check **Tasks**. Find full Change Set review under the user menu.
+5. Open **Time travel → Try replay demo** for the seven-step Project Atlas story. Play at different speeds, hover or select a histogram bar, and try **Summarize with Octopus AI** on April 13. The example is separate from workspace data.
 
-## Later workflow
-Ask for one vertical slice at a time, tied to PRD acceptance criteria. Use implementation agents only where helpful; have independent reviewers inspect changes. Run tests and confirm outcomes before moving on.
+The default `OCTOPUS_LLM=fake` supports the local examples. The Anthropic integration is optional and the README lists its configuration.
 
-## Notes
-The starter kit is a draft; no repository or existing app was inspected. No model vendor, database or frontend stack has been mandated. Agent definitions use project-scoped Markdown/YAML files; the review agents are restricted to read/search tools. They are not security sandboxes; enforce permission controls and organizational policies separately. Do not use real client data until authorized.
+## Find the implementation
+
+| Area | Where to start |
+| --- | --- |
+| Workspace, roles, data boundaries | [Workspace module](apps/api/octopus/modules/workspaces/), [command bus and policy](apps/api/octopus/modules/commands/), [security design](docs/SECURITY.md) |
+| Nodes, relationships, groups, and MEDPICC | [Graph module](apps/api/octopus/modules/graph/), [ontology](apps/api/octopus/modules/ontology/), [group and opportunity UI](apps/web/src/features/) |
+| Canvas, graph state, and inspectors | [Graph feature](apps/web/src/features/graph/), [canvas adapter](apps/web/src/graph/) |
+| Chat routing, provider, and capture | [AI API](apps/api/octopus/modules/ai/api.py), [proposal parser](apps/api/octopus/modules/ai/proposals.py), [follow-ups](apps/api/octopus/modules/ai/followups.py), [AI panel](apps/web/src/features/ai/) |
+| Review, approval, and compensation | [Change Set service](apps/api/octopus/modules/changesets/service.py), [Change Set UI](apps/web/src/features/changesets/) |
+| Time travel | [Replay queries](apps/api/octopus/modules/graph/replay.py), [graph replay UI](apps/web/src/features/graph/GraphReplay.tsx), [Atlas demo](apps/web/src/features/graph/replayDemo.ts) |
+| Persistent data and API contracts | [Alembic migrations](apps/api/migrations/versions/), [OpenAPI](apps/api/openapi.json), [generated web types](apps/web/src/api/schema.d.ts) |
+| Sample engagement and tests | [DGE fixtures](fixtures/synthetic/dge/), [API tests](apps/api/tests/), [browser tests](apps/web/e2e/) |
+
+## Work on a change with Claude Code
+
+Open the repository root in Claude Code. [CLAUDE.md](CLAUDE.md) provides project instructions and [.claude/agents](.claude/agents/) contains optional project agents. A useful starting prompt is “Read CLAUDE.md and START_HERE.md, inspect the code and tests for my requested change, and explain the current behavior before editing.”
+
+[Product requirements](docs/PRODUCT_SPEC.md) and [ADRs](docs/decisions/) define intent and constraints. The [roadmap](docs/ROADMAP.md) records milestone history, and the [backlog](docs/BACKLOG.md) records deferred work. Use current code and tests to confirm implementation details before extending a feature.
+
+Run focused checks for the feature you change. Run browser tests with the app running and Playwright Chromium installed.
+
+```bash
+uv --directory apps/api run pytest -q tests/test_ai_followups.py tests/test_graph_replay.py
+pnpm --dir apps/web lint
+pnpm --dir apps/web build
+pnpm --dir apps/web exec playwright test e2e/ai-followups.spec.ts e2e/graph-replay.spec.ts
+```
+
+After changing an API schema, run `make openapi` and `pnpm --dir apps/web gen:api`. The API test fixture uses the dedicated `octopus_test` database. Keep it separate from the local workspace database.

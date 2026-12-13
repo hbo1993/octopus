@@ -3575,6 +3575,17 @@ export interface components {
             at: string;
             /** Changes */
             changes: number;
+            /** Daily Nodes */
+            daily_nodes: number;
+            /** Daily Other */
+            daily_other: number;
+            /** Daily Relationships */
+            daily_relationships: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
         };
         /** ReplayTimeline */
         ReplayTimeline: {
