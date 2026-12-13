@@ -1,5 +1,10 @@
 # Octopus — Implementation roadmap
 
+## Current pilot
+
+The development handoff lives in [Start here](../START_HERE.md). The current pilot includes the graph-first workspace, groups and MEDPICC opportunity views, tasks, reviewed Octopus AI actions and note capture, contextual chat follow-ups, and time travel with the Atlas demo, daily activity highlights, and local summaries. The milestone notes below record earlier checkpoints. See the [backlog](BACKLOG.md) for deferred work and live-provider evaluation.
+
+
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08  
 **Basis:** PRODUCT_SPEC v0.2 §10 (acceptance criteria) and §12 (milestones); `ARCHITECTURE.md` (conventions §1a).
