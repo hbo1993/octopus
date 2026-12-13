@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import { api, unwrap } from "@/api/client"
+import type { components } from "@/api/schema"
 import { ErrorState, PageSkeleton } from "@/components/states/States"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,8 +16,8 @@ import { seedFromString } from "@/graph/seed"
 
 import { graphKeys } from "./keys"
 import { ReplayHistogram, type ReplayHover } from "./ReplayHistogram"
-import { compareSnapshots, emptySnapshot, endOfPreviousDay, summarizeChanges, type ReplayChange } from "./replayChanges"
-import { replayDemoSnapshot, replayDemoSteps } from "./replayDemo"
+import { compareSnapshots, emptySnapshot, endOfPreviousDay, type ReplayChange } from "./replayChanges"
+import { replayDemoRecap, replayDemoSnapshot, replayDemoSteps } from "./replayDemo"
 import { relationshipColorFor, toCanvasElements } from "./view"
 
 const formatStep = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" })
@@ -60,11 +61,10 @@ function ReplayChangeRow({ change }: { change: ReplayChange }) {
   )
 }
 
-function ReplayDayDetails({ workspaceId, demo, inspect, summary = false }: {
+function ReplayDayDetails({ workspaceId, demo, inspect }: {
   workspaceId: string
   demo: boolean
   inspect: ReplayHover
-  summary?: boolean
 }) {
   const before = useSnapshot(workspaceId, endOfPreviousDay(inspect.day), demo)
   const after = useSnapshot(workspaceId, `${inspect.day}T23:59:59.999999Z`, demo)
@@ -74,32 +74,78 @@ function ReplayDayDetails({ workspaceId, demo, inspect, summary = false }: {
     ? compareSnapshots(before.data, after.data).filter((change) => !inspect.category || change.category === inspect.category ||
       (inspect.category === "attributes" && change.medpicc))
     : [], [before.data, after.data, inspect.category])
-  const recap = summary ? summarizeChanges(changes) : ""
   const date = formatDay.format(new Date(inspect.day))
   return (
-    <section aria-label={summary ? "Octopus AI timeline summary" : "Day highlights"}
+    <section aria-label="Day highlights"
       className="grid gap-1 rounded-md border bg-background p-2 text-xs wrap-anywhere">
       <h2 className="font-semibold">
-        {summary ? "Octopus AI summary" : inspect.category ? `${inspect.category[0].toUpperCase()}${inspect.category.slice(1)} highlights` : "Day highlights"} · {date}
+        {inspect.category ? `${inspect.category[0].toUpperCase()}${inspect.category.slice(1)} highlights` : "Day highlights"} · {date}
       </h2>
       {pending ? <p>Loading changes…</p> : failed ? (
         <Button size="sm" variant="ghost" className="w-fit" onClick={() => { void before.refetch(); void after.refetch() }}>
           Retry loading changes
         </Button>
       ) : changes.length ? (
-        summary ? <p className="max-h-28 overflow-auto text-sm leading-relaxed">{recap}</p> : (
-          <ul className="grid max-h-28 gap-2 overflow-auto" aria-label="Highlights">
-            {changes.slice(0, 5).map((change) => (
-              <ReplayChangeRow key={`${change.id}:${change.category}`} change={change} />
-            ))}
-            {changes.length > 5 ? <li>+{changes.length - 5} more</li> : null}
-          </ul>
-        )
+        <ul className="grid max-h-28 gap-2 overflow-auto" aria-label="Highlights">
+          {changes.slice(0, 5).map((change) => (
+            <ReplayChangeRow key={`${change.id}:${change.category}`} change={change} />
+          ))}
+          {changes.length > 5 ? <li>+{changes.length - 5} more</li> : null}
+        </ul>
       ) : <p>No lasting {inspect.category === "attributes" ? "attribute" : inspect.category === "entities" ? "entity" :
         inspect.category === "relationships" ? "relationship" : "graph"} changes visible in these snapshots.</p>}
       {!pending && !failed ? <p className="text-muted-foreground">
         Compares the graph before and after {date}.{before.data?.truncated || after.data?.truncated ? " The snapshots are limited to the records displayed." : ""}
       </p> : null}
+    </section>
+  )
+}
+
+const changeLabels = { added: "Added", removed: "Removed", updated: "Updated", recorded: "Recorded" }
+
+function ReplayDayRecap({ workspaceId, demo, day, onOpen }: {
+  workspaceId: string
+  demo: boolean
+  day: string
+  onOpen: (change: components["schemas"]["TimelineChange"]) => void
+}) {
+  const result = useQuery({
+    queryKey: [...graphKeys.all(workspaceId), "replay", demo ? "demo-recap" : "day-recap", day],
+    queryFn: ({ signal }) => demo ? replayDemoRecap(day) :
+      unwrap(api.GET("/api/v1/workspaces/{workspace_id}/ai/timeline/recap", {
+        params: { path: { workspace_id: workspaceId }, query: { day } },
+        signal,
+      })),
+    staleTime: 15_000,
+    retry: false,
+  })
+
+  return (
+    <section aria-label="Octopus AI timeline summary" className="grid gap-1.5 rounded-md border bg-background p-2 text-xs wrap-anywhere">
+      <h2 className="font-semibold">Octopus AI summary · {formatDay.format(new Date(day))}</h2>
+      {result.isPending ? <p role="status">Reading the day’s recorded steps…</p> :
+        result.isError ? <Button size="sm" variant="ghost" className="w-fit" onClick={() => void result.refetch()}>
+          Retry loading recap
+        </Button> : <>
+          <p className="text-sm leading-relaxed">{result.data.message}</p>
+          {result.data.changes?.length ? (
+            <ol aria-label="Recorded changes" className="grid max-h-28 gap-1 overflow-auto">
+              {result.data.changes.map((change) => (
+                <li key={`${change.at}:${change.kind}:${change.id}:${change.action}:${change.detail ?? ""}`}
+                  className="flex flex-wrap items-baseline gap-x-2 border-l pl-2">
+                  <time dateTime={change.at} className="text-muted-foreground">
+                    {new Date(change.at).toLocaleTimeString(undefined, { timeZone: "UTC", timeStyle: "medium" })} UTC
+                  </time>
+                  <button type="button" className="text-left underline underline-offset-2" onClick={() => onOpen(change)}>
+                    {changeLabels[change.action]} · {change.label}
+                  </button>
+                  {change.detail ? <span>{change.detail}</span> : null}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {result.data.truncated ? <p className="text-muted-foreground">This recap shows a subset of the day’s changes.</p> : null}
+        </>}
     </section>
   )
 }
@@ -273,7 +319,11 @@ function ReplayPlayer({ workspaceId, demo, initialAt, initialItem, onToggleDemo,
           {!demo && timeline.hasNextPage ? <Button variant="ghost" size="sm" disabled={timeline.isFetchingNextPage}
             onClick={() => void timeline.fetchNextPage()}>Load earlier changes</Button> : null}
         </div>
-        {summaryDay ? <ReplayDayDetails workspaceId={workspaceId} demo={demo} inspect={{ day: summaryDay }} summary /> : null}
+        {summaryDay ? <ReplayDayRecap workspaceId={workspaceId} demo={demo} day={summaryDay} onOpen={(change) => {
+          setPlaying(false)
+          setActive(change.view_at)
+          setSelection([change.id])
+        }} /> : null}
       </header>
       {!demo && timeline.isError ? <ErrorState error={timeline.error} onRetry={() => void timeline.refetch()} /> :
         current.isError ? <ErrorState error={current.error} onRetry={() => void current.refetch()} /> :
