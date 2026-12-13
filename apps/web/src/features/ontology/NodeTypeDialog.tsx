@@ -42,12 +42,14 @@ const DESCRIPTION_MAX = 2000
 export function NodeTypeDialog({
   workspaceId,
   nodeType,
+  suggestedLabel,
   open,
   onOpenChange,
 }: {
   workspaceId: string
   /** Present = edit mode (key is immutable). */
   nodeType?: NodeType
+  suggestedLabel?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -55,7 +57,7 @@ export function NodeTypeDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
         {/* Form state lives inside the content so it resets whenever the dialog closes. */}
-        <NodeTypeForm workspaceId={workspaceId} nodeType={nodeType} close={() => onOpenChange(false)} />
+        <NodeTypeForm workspaceId={workspaceId} nodeType={nodeType} suggestedLabel={suggestedLabel} close={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   )
@@ -64,10 +66,12 @@ export function NodeTypeDialog({
 function NodeTypeForm({
   workspaceId,
   nodeType,
+  suggestedLabel,
   close,
 }: {
   workspaceId: string
   nodeType?: NodeType
+  suggestedLabel?: string
   close: () => void
 }) {
   const editing = nodeType !== undefined
@@ -75,12 +79,12 @@ function NodeTypeForm({
   const create = useCreateNodeType(workspaceId)
   const update = useUpdateNodeType(workspaceId)
   const mutation = editing ? update : create
-  const [label, setLabel] = useState(nodeType?.label ?? "")
+  const [label, setLabel] = useState(nodeType?.label ?? suggestedLabel ?? "")
   const [description, setDescription] = useState(nodeType?.description ?? "")
   const [color, setColor] = useState<string | null>(nodeType?.color ?? null)
   const [icon, setIcon] = useState<string | null>(nodeType?.icon ?? null)
   const [iconTouched, setIconTouched] = useState(false)
-  const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? false)
+  const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? (suggestedLabel?.trim().toLowerCase() === "project"))
   const [association, setAssociation] = useState(nodeType?.is_association ?? false)
   const [secondaryProperty, setSecondaryProperty] = useState(nodeType?.secondary_display_property_id ?? "")
   const [errors, setErrors] = useState<{ label?: string }>({})

@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from time import monotonic
 
 from octopus.modules.ai.note_provider import NoteCandidate
+from octopus.modules.ai.project_provider import ProjectExtraction, ProjectExtractor
 from octopus.modules.ai.provider import LLMProvider, ReadPlan
 from octopus.modules.ai.schemas import Finding
 from octopus.platform.errors import DomainError
@@ -20,8 +21,11 @@ class PilotLimitReached(DomainError):
 class PilotBudget:
     """Track actual outbound calls. Local fallback and manual workflows stay available."""
 
-    def __init__(self, provider: LLMProvider) -> None:
+    def __init__(
+        self, provider: LLMProvider, project_extractor: ProjectExtractor | None = None
+    ) -> None:
         self._provider = provider
+        self.project_extractor = project_extractor
         self._calls: deque[float] = deque()
         self._active = 0
 
@@ -53,3 +57,10 @@ class PilotBudget:
     async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
         with self._slot():
             return await self._provider.extract_notes(excerpts)
+
+    async def extract_project(self, section: str, ontology: dict[str, object]) -> ProjectExtraction:
+        extractor = self.project_extractor
+        if extractor is None:
+            raise RuntimeError("Project extraction provider is unavailable.")
+        with self._slot():
+            return await extractor.extract_project(section, ontology)

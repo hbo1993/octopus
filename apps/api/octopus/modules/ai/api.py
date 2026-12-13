@@ -8,6 +8,7 @@ from typing import cast
 from fastapi import APIRouter, Request, Response
 
 from octopus.modules.ai.anthropic import ProviderUnavailable
+from octopus.modules.ai.budget import PilotBudget
 from octopus.modules.ai.conversations import (
     clear_history,
     read_history,
@@ -15,6 +16,7 @@ from octopus.modules.ai.conversations import (
     remembered_turn,
 )
 from octopus.modules.ai.followups import draft_follow_up
+from octopus.modules.ai.project_kickoff import KickoffIn, KickoffOut, plan_project
 from octopus.modules.ai.proposals import explicit_chat_change, stage_request
 from octopus.modules.ai.provider import LLMProvider
 from octopus.modules.ai.schemas import (
@@ -36,6 +38,7 @@ from octopus.modules.ai.schemas import (
 )
 from octopus.modules.ai.service import AiUnavailable, answer_question
 from octopus.modules.ai.timeline import summarize_timeline_day, timeline_answer
+from octopus.modules.graph.queries import TraversalTimeout
 from octopus.modules.identity.deps import CsrfProtected, CurrentSession
 from octopus.modules.workspaces.api import Member
 from octopus.modules.workspaces.queries import get_workspace
@@ -56,6 +59,28 @@ async def ai_status(ctx: Member, request: Request) -> AiStatus:
     workspace = await get_workspace(ctx)
     provider = cast(ProviderMode, request.app.state.llm_mode)
     return AiStatus(provider=provider if workspace.data_flag == "synthetic" else "disabled")
+
+
+@router.post("/project-kickoff", dependencies=[CsrfProtected])
+async def project_kickoff(
+    body: KickoffIn, ctx: Member, request: Request, response: Response
+) -> KickoffOut:
+    if request.app.state.llm_mode == "disabled":
+        raise AiUnavailable()
+    provider = request.app.state.llm_provider
+    extractor = (
+        provider if isinstance(provider, PilotBudget) and provider.project_extractor else None
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        async with timeout(65):
+            return await plan_project(ctx, body, extractor)
+    except ProviderUnavailable:
+        raise AiUnavailable(
+            "Claude could not finish analyzing the brief. Try a smaller section."
+        ) from None
+    except (TimeoutError, TraversalTimeout):
+        raise AiUnavailable("The project brief took too long. Try a smaller section.") from None
 
 
 @router.post("/ask", dependencies=[CsrfProtected])
