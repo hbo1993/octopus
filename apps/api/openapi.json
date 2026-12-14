@@ -1158,6 +1158,604 @@
         "title": "AuditPage",
         "type": "object"
       },
+      "BootstrapApplyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "fingerprint"
+        ],
+        "title": "BootstrapApplyIn",
+        "type": "object"
+      },
+      "BootstrapBatchOut": {
+        "properties": {
+          "change_set_id": {
+            "format": "uuid",
+            "title": "Change Set Id",
+            "type": "string"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "applied",
+              "rejected",
+              "undone"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_set_id",
+          "title",
+          "status",
+          "items"
+        ],
+        "title": "BootstrapBatchOut",
+        "type": "object"
+      },
+      "BootstrapCreateRunIn": {
+        "additionalProperties": false,
+        "properties": {
+          "content_base64": {
+            "maxLength": 13981021,
+            "minLength": 1,
+            "title": "Content Base64",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "internal_only": {
+            "default": false,
+            "title": "Internal Only",
+            "type": "boolean"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "use_claude": {
+            "default": false,
+            "title": "Use Claude",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "request_id",
+          "filename",
+          "content_base64"
+        ],
+        "title": "BootstrapCreateRunIn",
+        "type": "object"
+      },
+      "BootstrapDecisionsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decisions": {
+            "additionalProperties": {
+              "enum": [
+                "same",
+                "different"
+              ],
+              "type": "string"
+            },
+            "maxProperties": 500,
+            "propertyNames": {
+              "maxLength": 400
+            },
+            "title": "Decisions",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "decisions"
+        ],
+        "title": "BootstrapDecisionsIn",
+        "type": "object"
+      },
+      "BootstrapProgressOut": {
+        "properties": {
+          "conflicts": {
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "existing": {
+            "title": "Existing",
+            "type": "integer"
+          },
+          "links": {
+            "title": "Links",
+            "type": "integer"
+          },
+          "links_existing": {
+            "title": "Links Existing",
+            "type": "integer"
+          },
+          "links_ready": {
+            "title": "Links Ready",
+            "type": "integer"
+          },
+          "links_unresolved": {
+            "title": "Links Unresolved",
+            "type": "integer"
+          },
+          "links_waiting": {
+            "title": "Links Waiting",
+            "type": "integer"
+          },
+          "not_in_schema": {
+            "title": "Not In Schema",
+            "type": "integer"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "to_create": {
+            "title": "To Create",
+            "type": "integer"
+          },
+          "values_not_converted": {
+            "title": "Values Not Converted",
+            "type": "integer"
+          },
+          "values_to_fill": {
+            "title": "Values To Fill",
+            "type": "integer"
+          },
+          "waiting_for_answers": {
+            "title": "Waiting For Answers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "records",
+          "existing",
+          "to_create",
+          "waiting_for_answers",
+          "not_in_schema",
+          "values_to_fill",
+          "values_not_converted",
+          "conflicts",
+          "links",
+          "links_existing",
+          "links_ready",
+          "links_waiting",
+          "links_unresolved",
+          "skipped"
+        ],
+        "title": "BootstrapProgressOut",
+        "type": "object"
+      },
+      "BootstrapProposalIn": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/SchemaProposal"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "proposal"
+        ],
+        "title": "BootstrapProposalIn",
+        "type": "object"
+      },
+      "BootstrapQuestionOut": {
+        "properties": {
+          "existing_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Node Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "other_name": {
+            "title": "Other Name",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type_label",
+          "name",
+          "other_name",
+          "existing_node_id",
+          "quote"
+        ],
+        "title": "BootstrapQuestionOut",
+        "type": "object"
+      },
+      "BootstrapRecordPreview": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "status": {
+            "enum": [
+              "existing",
+              "new",
+              "waiting",
+              "not_in_schema"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          },
+          "values": {
+            "title": "Values",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "type_label",
+          "status",
+          "aliases",
+          "values",
+          "conflicts",
+          "node_id"
+        ],
+        "title": "BootstrapRecordPreview",
+        "type": "object"
+      },
+      "BootstrapRunOut": {
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapBatchOut"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cursor": {
+            "title": "Cursor",
+            "type": "integer"
+          },
+          "distribution": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "file_format": {
+            "title": "File Format",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "local",
+              "claude"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "scanning",
+              "schema_review",
+              "extracting",
+              "staging"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BootstrapProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/SchemaProposal"
+          },
+          "proposal_fingerprint": {
+            "title": "Proposal Fingerprint",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapQuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapRecordPreview"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "schema_changes": {
+            "title": "Schema Changes",
+            "type": "integer"
+          },
+          "sections": {
+            "title": "Sections",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "file_format",
+          "method",
+          "distribution",
+          "phase",
+          "sections",
+          "cursor",
+          "version",
+          "created_at",
+          "updated_at",
+          "proposal",
+          "proposal_fingerprint",
+          "schema_changes",
+          "problems",
+          "questions",
+          "records",
+          "progress",
+          "batches",
+          "review"
+        ],
+        "title": "BootstrapRunOut",
+        "type": "object"
+      },
+      "BootstrapRunSummary": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cursor": {
+            "title": "Cursor",
+            "type": "integer"
+          },
+          "distribution": {
+            "enum": [
+              "standard",
+              "internal_only"
+            ],
+            "title": "Distribution",
+            "type": "string"
+          },
+          "file_format": {
+            "title": "File Format",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "local",
+              "claude"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "scanning",
+              "schema_review",
+              "extracting",
+              "staging"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "sections": {
+            "title": "Sections",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "file_format",
+          "method",
+          "distribution",
+          "phase",
+          "sections",
+          "cursor",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BootstrapRunSummary",
+        "type": "object"
+      },
+      "BootstrapStageOut": {
+        "properties": {
+          "change_set_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Set Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/BootstrapRunOut"
+          }
+        },
+        "required": [
+          "run",
+          "change_set_id",
+          "message"
+        ],
+        "title": "BootstrapStageOut",
+        "type": "object"
+      },
+      "BootstrapVersionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "BootstrapVersionIn",
+        "type": "object"
+      },
       "CaptureConflict": {
         "additionalProperties": false,
         "properties": {
@@ -3724,6 +4322,60 @@
         "title": "GroupDefinitionOut",
         "type": "object"
       },
+      "GroupProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Span"
+            },
+            "maxItems": 3,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "exists": {
+            "default": false,
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "include": {
+            "default": true,
+            "title": "Include",
+            "type": "boolean"
+          },
+          "mentions": {
+            "default": 0,
+            "title": "Mentions",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "orientation": {
+            "default": "vertical",
+            "enum": [
+              "vertical",
+              "horizontal"
+            ],
+            "title": "Orientation",
+            "type": "string"
+          },
+          "ref": {
+            "pattern": "^[a-z0-9_]{1,80}$",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ],
+        "title": "GroupProposal",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5086,6 +5738,72 @@
         "title": "NodeTypeOut",
         "type": "object"
       },
+      "NodeTypeProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Span"
+            },
+            "maxItems": 3,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "existing_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Key"
+          },
+          "include": {
+            "default": true,
+            "title": "Include",
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "mentions": {
+            "default": 0,
+            "title": "Mentions",
+            "type": "integer"
+          },
+          "properties": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyProposal"
+            },
+            "maxItems": 60,
+            "title": "Properties",
+            "type": "array"
+          },
+          "ref": {
+            "pattern": "^[a-z0-9_]{1,80}$",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "label"
+        ],
+        "title": "NodeTypeProposal",
+        "type": "object"
+      },
       "NoneInput": {
         "additionalProperties": false,
         "properties": {
@@ -5793,6 +6511,118 @@
         "title": "PropertyDefOut",
         "type": "object"
       },
+      "PropertyProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "datatype": {
+            "default": "short_text",
+            "enum": [
+              "short_text",
+              "long_text",
+              "number",
+              "percentage",
+              "money",
+              "boolean",
+              "date",
+              "single_select",
+              "multi_select",
+              "url"
+            ],
+            "title": "Datatype",
+            "type": "string"
+          },
+          "examples": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Examples",
+            "type": "array"
+          },
+          "existing_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Key"
+          },
+          "include": {
+            "default": true,
+            "title": "Include",
+            "type": "boolean"
+          },
+          "is_personal_data": {
+            "default": false,
+            "title": "Is Personal Data",
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "medpicc": {
+            "anyOf": [
+              {
+                "enum": [
+                  "description",
+                  "identify_pain",
+                  "metrics",
+                  "decision_criteria",
+                  "decision_process",
+                  "paper_process",
+                  "competition"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medpicc"
+          },
+          "options": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Options",
+            "type": "array"
+          },
+          "ref": {
+            "pattern": "^[a-z0-9_]{1,80}$",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "label"
+        ],
+        "title": "PropertyProposal",
+        "type": "object"
+      },
       "PropertyValueOut": {
         "properties": {
           "claim": {
@@ -6344,6 +7174,116 @@
           "duplicate_policy"
         ],
         "title": "RelationshipTypeOut",
+        "type": "object"
+      },
+      "RelationshipTypeProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Span"
+            },
+            "maxItems": 3,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "existing_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Key"
+          },
+          "forward_label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Forward Label",
+            "type": "string"
+          },
+          "include": {
+            "default": true,
+            "title": "Include",
+            "type": "boolean"
+          },
+          "inverse_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inverse Label"
+          },
+          "is_symmetric": {
+            "default": false,
+            "title": "Is Symmetric",
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "medpicc": {
+            "anyOf": [
+              {
+                "enum": [
+                  "champion",
+                  "economic_buyer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medpicc"
+          },
+          "mentions": {
+            "default": 0,
+            "title": "Mentions",
+            "type": "integer"
+          },
+          "ref": {
+            "pattern": "^[a-z0-9_]{1,80}$",
+            "title": "Ref",
+            "type": "string"
+          },
+          "source_refs": {
+            "items": {
+              "pattern": "^[a-z0-9_]{1,80}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "target_refs": {
+            "items": {
+              "pattern": "^[a-z0-9_]{1,80}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Target Refs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "forward_label"
+        ],
+        "title": "RelationshipTypeProposal",
         "type": "object"
       },
       "RelationshipTypeRef": {
@@ -6900,6 +7840,46 @@
         "title": "RestoreValidity",
         "type": "object"
       },
+      "SchemaProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupProposal"
+            },
+            "maxItems": 200,
+            "title": "Groups",
+            "type": "array"
+          },
+          "node_types": {
+            "items": {
+              "$ref": "#/components/schemas/NodeTypeProposal"
+            },
+            "maxItems": 100,
+            "title": "Node Types",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Notes",
+            "type": "array"
+          },
+          "relationship_types": {
+            "items": {
+              "$ref": "#/components/schemas/RelationshipTypeProposal"
+            },
+            "maxItems": 200,
+            "title": "Relationship Types",
+            "type": "array"
+          }
+        },
+        "title": "SchemaProposal",
+        "type": "object"
+      },
       "SetRole": {
         "additionalProperties": false,
         "properties": {
@@ -7060,6 +8040,34 @@
           "quote"
         ],
         "title": "SourceSpan",
+        "type": "object"
+      },
+      "Span": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "quote": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "quote"
+        ],
+        "title": "Span",
         "type": "object"
       },
       "StageIn": {
@@ -9207,6 +10215,516 @@
         "summary": "List Audit",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap": {
+      "get": {
+        "operationId": "runs_api_v1_workspaces__workspace_id__bootstrap_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BootstrapRunSummary"
+                  },
+                  "title": "Response Runs Api V1 Workspaces  Workspace Id  Bootstrap Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs",
+        "tags": [
+          "bootstrap"
+        ]
+      },
+      "post": {
+        "operationId": "start_api_v1_workspaces__workspace_id__bootstrap_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapCreateRunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}": {
+      "delete": {
+        "operationId": "remove_api_v1_workspaces__workspace_id__bootstrap__run_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove",
+        "tags": [
+          "bootstrap"
+        ]
+      },
+      "get": {
+        "operationId": "run_api_v1_workspaces__workspace_id__bootstrap__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run",
+        "tags": [
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/advance": {
+      "post": {
+        "operationId": "next_section_api_v1_workspaces__workspace_id__bootstrap__run_id__advance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapVersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Next Section",
+        "tags": [
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/decisions": {
+      "post": {
+        "operationId": "decisions_api_v1_workspaces__workspace_id__bootstrap__run_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapDecisionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decisions",
+        "tags": [
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/proposal": {
+      "put": {
+        "operationId": "edit_api_v1_workspaces__workspace_id__bootstrap__run_id__proposal_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapProposalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit",
+        "tags": [
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/schema": {
+      "post": {
+        "operationId": "schema_api_v1_workspaces__workspace_id__bootstrap__run_id__schema_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schema",
+        "tags": [
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/stage": {
+      "post": {
+        "operationId": "stage_api_v1_workspaces__workspace_id__bootstrap__run_id__stage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapVersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapStageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stage",
+        "tags": [
+          "bootstrap"
         ]
       }
     },

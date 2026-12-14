@@ -12,6 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from octopus.modules.ai.api import router as ai_router
 from octopus.modules.ai.budget import PilotBudget
 from octopus.modules.ai.fake import FakeProvider
+from octopus.modules.bootstrap.api import router as bootstrap_router
 from octopus.modules.changesets.api import router as change_sets_router
 from octopus.modules.graph.api import router as graph_router
 from octopus.modules.identity.api import auth_router, me_router
@@ -54,7 +55,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from octopus.modules.ai.anthropic import AnthropicProvider
 
         anthropic = AnthropicProvider(settings.anthropic_api_key, settings.anthropic_model)
-        app.state.llm_provider = PilotBudget(anthropic, project_extractor=anthropic)
+        app.state.llm_provider = PilotBudget(
+            anthropic, project_extractor=anthropic, bootstrap_extractor=anthropic
+        )
         app.state.llm_mode = "anthropic"
     install_error_handlers(app)
     install_access_log_filter()
@@ -95,4 +98,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(change_sets_router)
     app.include_router(tasks_router)
     app.include_router(ai_router)
+    app.include_router(bootstrap_router)
     return app

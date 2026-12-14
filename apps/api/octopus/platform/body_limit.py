@@ -7,6 +7,7 @@ Responses use the Problem Details taxonomy (``validation_failed``, status 413).
 
 from __future__ import annotations
 
+import re
 from typing import Final
 
 from starlette.exceptions import HTTPException
@@ -15,6 +16,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from octopus.platform.errors import PayloadTooLarge, problem_response
 
 MAX_BODY_BYTES: Final = 256 * 1024
+# Routes that accept a larger body: (method, path pattern, limit). A base64 file of 10 MB is
+# about 13.4 MB of JSON (workspace bootstrap, ADR-0015).
+LARGE_BODY_ROUTES: Final = (
+    ("POST", re.compile(r"^/api/v1/workspaces/[^/]+/bootstrap$"), 14 * 1024 * 1024),
+)
 
 
 class BodySizeLimitMiddleware:
@@ -26,13 +32,17 @@ class BodySizeLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit = self.max_bytes
+        for method, pattern, larger in LARGE_BODY_ROUTES:
+            if scope.get("method") == method and pattern.match(scope.get("path", "")):
+                limit = larger
         for name, value in scope["headers"]:
             if name == b"content-length":
                 try:
                     declared = int(value)
                 except ValueError:
                     declared = 0
-                if declared > self.max_bytes:
+                if declared > limit:
                     response = problem_response(
                         PayloadTooLarge.type_,
                         413,
@@ -48,7 +58,7 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > limit:
                     raise HTTPException(status_code=413)
             return message
 

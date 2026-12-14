@@ -227,6 +227,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runs */
+        get: operations["runs_api_v1_workspaces__workspace_id__bootstrap_get"];
+        put?: never;
+        /** Start */
+        post: operations["start_api_v1_workspaces__workspace_id__bootstrap_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run */
+        get: operations["run_api_v1_workspaces__workspace_id__bootstrap__run_id__get"];
+        put?: never;
+        post?: never;
+        /** Remove */
+        delete: operations["remove_api_v1_workspaces__workspace_id__bootstrap__run_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Next Section */
+        post: operations["next_section_api_v1_workspaces__workspace_id__bootstrap__run_id__advance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decisions */
+        post: operations["decisions_api_v1_workspaces__workspace_id__bootstrap__run_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit */
+        put: operations["edit_api_v1_workspaces__workspace_id__bootstrap__run_id__proposal_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Schema */
+        post: operations["schema_api_v1_workspaces__workspace_id__bootstrap__run_id__schema_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage */
+        post: operations["stage_api_v1_workspaces__workspace_id__bootstrap__run_id__stage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/change-sets": {
         parameters: {
             query?: never;
@@ -1636,6 +1757,248 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** BootstrapApplyIn */
+        BootstrapApplyIn: {
+            /** Fingerprint */
+            fingerprint: string;
+            /** Version */
+            version: number;
+        };
+        /** BootstrapBatchOut */
+        BootstrapBatchOut: {
+            /**
+             * Change Set Id
+             * Format: uuid
+             */
+            change_set_id: string;
+            /** Items */
+            items: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "applied" | "rejected" | "undone";
+            /** Title */
+            title: string;
+        };
+        /** BootstrapCreateRunIn */
+        BootstrapCreateRunIn: {
+            /** Content Base64 */
+            content_base64: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Internal Only
+             * @default false
+             */
+            internal_only: boolean;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Use Claude
+             * @default false
+             */
+            use_claude: boolean;
+        };
+        /** BootstrapDecisionsIn */
+        BootstrapDecisionsIn: {
+            /** Decisions */
+            decisions: {
+                [key: string]: "same" | "different";
+            };
+            /** Version */
+            version: number;
+        };
+        /** BootstrapProgressOut */
+        BootstrapProgressOut: {
+            /** Conflicts */
+            conflicts: number;
+            /** Existing */
+            existing: number;
+            /** Links */
+            links: number;
+            /** Links Existing */
+            links_existing: number;
+            /** Links Ready */
+            links_ready: number;
+            /** Links Unresolved */
+            links_unresolved: number;
+            /** Links Waiting */
+            links_waiting: number;
+            /** Not In Schema */
+            not_in_schema: number;
+            /** Records */
+            records: number;
+            /** Skipped */
+            skipped: number;
+            /** To Create */
+            to_create: number;
+            /** Values Not Converted */
+            values_not_converted: number;
+            /** Values To Fill */
+            values_to_fill: number;
+            /** Waiting For Answers */
+            waiting_for_answers: number;
+        };
+        /** BootstrapProposalIn */
+        BootstrapProposalIn: {
+            proposal: components["schemas"]["SchemaProposal"];
+            /** Version */
+            version: number;
+        };
+        /** BootstrapQuestionOut */
+        BootstrapQuestionOut: {
+            /** Existing Node Id */
+            existing_node_id: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Other Name */
+            other_name: string;
+            /** Quote */
+            quote: string;
+            /** Type Label */
+            type_label: string;
+        };
+        /** BootstrapRecordPreview */
+        BootstrapRecordPreview: {
+            /** Aliases */
+            aliases: string[];
+            /** Conflicts */
+            conflicts: string[];
+            /** Name */
+            name: string;
+            /** Node Id */
+            node_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "existing" | "new" | "waiting" | "not_in_schema";
+            /** Type Label */
+            type_label: string;
+            /** Values */
+            values: number;
+        };
+        /** BootstrapRunOut */
+        BootstrapRunOut: {
+            /** Batches */
+            batches: components["schemas"]["BootstrapBatchOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Cursor */
+            cursor: number;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /** File Format */
+            file_format: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "local" | "claude";
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "scanning" | "schema_review" | "extracting" | "staging";
+            /** Problems */
+            problems: string[];
+            progress: components["schemas"]["BootstrapProgressOut"] | null;
+            proposal: components["schemas"]["SchemaProposal"];
+            /** Proposal Fingerprint */
+            proposal_fingerprint: string;
+            /** Questions */
+            questions: components["schemas"]["BootstrapQuestionOut"][];
+            /** Records */
+            records: components["schemas"]["BootstrapRecordPreview"][];
+            /** Review */
+            review: string[];
+            /** Schema Changes */
+            schema_changes: number;
+            /** Sections */
+            sections: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** BootstrapRunSummary */
+        BootstrapRunSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Cursor */
+            cursor: number;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "standard" | "internal_only";
+            /** File Format */
+            file_format: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "local" | "claude";
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "scanning" | "schema_review" | "extracting" | "staging";
+            /** Sections */
+            sections: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** BootstrapStageOut */
+        BootstrapStageOut: {
+            /** Change Set Id */
+            change_set_id: string | null;
+            /** Message */
+            message: string;
+            run: components["schemas"]["BootstrapRunOut"];
+        };
+        /** BootstrapVersionIn */
+        BootstrapVersionIn: {
+            /** Version */
+            version: number;
+        };
         /** CaptureConflict */
         CaptureConflict: {
             message: components["schemas"]["Rationale"];
@@ -2673,6 +3036,36 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** GroupProposal */
+        GroupProposal: {
+            /** Evidence */
+            evidence?: components["schemas"]["Span"][];
+            /**
+             * Exists
+             * @default false
+             */
+            exists: boolean;
+            /**
+             * Include
+             * @default true
+             */
+            include: boolean;
+            /**
+             * Mentions
+             * @default 0
+             */
+            mentions: number;
+            /** Name */
+            name: string;
+            /**
+             * Orientation
+             * @default vertical
+             * @enum {string}
+             */
+            orientation: "vertical" | "horizontal";
+            /** Ref */
+            ref: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3229,6 +3622,34 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** NodeTypeProposal */
+        NodeTypeProposal: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Evidence */
+            evidence?: components["schemas"]["Span"][];
+            /** Existing Key */
+            existing_key?: string | null;
+            /**
+             * Include
+             * @default true
+             */
+            include: boolean;
+            /** Label */
+            label: string;
+            /**
+             * Mentions
+             * @default 0
+             */
+            mentions: number;
+            /** Properties */
+            properties?: components["schemas"]["PropertyProposal"][];
+            /** Ref */
+            ref: string;
+        };
         /** NoneInput */
         NoneInput: {
             /**
@@ -3494,6 +3915,39 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PropertyProposal */
+        PropertyProposal: {
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Datatype
+             * @default short_text
+             * @enum {string}
+             */
+            datatype: "short_text" | "long_text" | "number" | "percentage" | "money" | "boolean" | "date" | "single_select" | "multi_select" | "url";
+            /** Examples */
+            examples?: string[];
+            /** Existing Key */
+            existing_key?: string | null;
+            /**
+             * Include
+             * @default true
+             */
+            include: boolean;
+            /**
+             * Is Personal Data
+             * @default false
+             */
+            is_personal_data: boolean;
+            /** Label */
+            label: string;
+            /** Medpicc */
+            medpicc?: ("description" | "identify_pain" | "metrics" | "decision_criteria" | "decision_process" | "paper_process" | "competition") | null;
+            /** Options */
+            options?: string[];
+            /** Ref */
+            ref: string;
+        };
         /** PropertyValueOut */
         PropertyValueOut: {
             claim: components["schemas"]["ClaimOut"];
@@ -3692,6 +4146,42 @@ export interface components {
             target_types: components["schemas"]["EndpointTypeOut"][] | null;
             /** Version */
             version: number;
+        };
+        /** RelationshipTypeProposal */
+        RelationshipTypeProposal: {
+            /** Evidence */
+            evidence?: components["schemas"]["Span"][];
+            /** Existing Key */
+            existing_key?: string | null;
+            /** Forward Label */
+            forward_label: string;
+            /**
+             * Include
+             * @default true
+             */
+            include: boolean;
+            /** Inverse Label */
+            inverse_label?: string | null;
+            /**
+             * Is Symmetric
+             * @default false
+             */
+            is_symmetric: boolean;
+            /** Label */
+            label: string;
+            /** Medpicc */
+            medpicc?: ("champion" | "economic_buyer") | null;
+            /**
+             * Mentions
+             * @default 0
+             */
+            mentions: number;
+            /** Ref */
+            ref: string;
+            /** Source Refs */
+            source_refs?: string[];
+            /** Target Refs */
+            target_refs?: string[];
         };
         /** RelationshipTypeRef */
         RelationshipTypeRef: {
@@ -3907,6 +4397,17 @@ export interface components {
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
         };
+        /** SchemaProposal */
+        SchemaProposal: {
+            /** Groups */
+            groups?: components["schemas"]["GroupProposal"][];
+            /** Node Types */
+            node_types?: components["schemas"]["NodeTypeProposal"][];
+            /** Notes */
+            notes?: string[];
+            /** Relationship Types */
+            relationship_types?: components["schemas"]["RelationshipTypeProposal"][];
+        };
         /** SetRole */
         SetRole: {
             /**
@@ -3959,6 +4460,15 @@ export interface components {
             /** End */
             end: number;
             original_item_fingerprint?: components["schemas"]["Fingerprint"] | null;
+            /** Quote */
+            quote: string;
+            /** Start */
+            start: number;
+        };
+        /** Span */
+        Span: {
+            /** End */
+            end: number;
             /** Quote */
             quote: string;
             /** Start */
@@ -4905,6 +5415,314 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runs_api_v1_workspaces__workspace_id__bootstrap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_v1_workspaces__workspace_id__bootstrap_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapCreateRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_api_v1_workspaces__workspace_id__bootstrap__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_api_v1_workspaces__workspace_id__bootstrap__run_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    next_section_api_v1_workspaces__workspace_id__bootstrap__run_id__advance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decisions_api_v1_workspaces__workspace_id__bootstrap__run_id__decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapDecisionsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_api_v1_workspaces__workspace_id__bootstrap__run_id__proposal_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schema_api_v1_workspaces__workspace_id__bootstrap__run_id__schema_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stage_api_v1_workspaces__workspace_id__bootstrap__run_id__stage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapStageOut"];
                 };
             };
             /** @description Validation Error */

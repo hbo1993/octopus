@@ -16,6 +16,9 @@
 # graph.update_claim and graph.reconfirm_claim (editor, confirmation) are transcribed from §4.2
 # "Change verification or claim type of an existing claim" (AI: preview) in M1.6; reconfirm
 # asserts the claim still holds, so it is never inferred. PO must review.
+# graph.create_group moves from manual_only to confirmation and bootstrap.apply_schema (admin,
+# manual_only) is added for workspace bootstrap (ADR-0015): groups proposed from an imported
+# file are created only when an administrator confirms the reviewed schema. PO must review.
 # graph.attach_evidence (editor, direct_eligible) is transcribed from §4.2 "Create/edit ...
 # evidence" (an add/fill action) in M1.6; M2 taint rules stage it whenever the turn read free
 # text. PO must review.
@@ -34,7 +37,7 @@ commands:
     admin: allow
   graph.create_group:
     requires: workspace_role
-    ai: manual_only
+    ai: confirmation
     viewer: deny
     editor: deny
     admin: allow
@@ -103,6 +106,12 @@ commands:
     ai: manual_only
     viewer: allow
     editor: allow
+    admin: allow
+  bootstrap.apply_schema:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
     admin: allow
   workspace.seed_demo:
     requires: workspace_role

@@ -1,0 +1,790 @@
+"""Workspace bootstrap from a file: parsing, schema proposal, approval, resolution, batches."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import zipfile
+from datetime import date
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from openpyxl import Workbook
+from pydantic import SecretStr
+from sqlalchemy import text
+
+from octopus.modules.ai.anthropic import AnthropicProvider
+from octopus.modules.ai.budget import PilotBudget
+from octopus.modules.bootstrap.infer import local_analysis
+from octopus.modules.bootstrap.ingest import parse
+from octopus.modules.bootstrap.models import RecordCandidate, Span
+from octopus.modules.bootstrap.resolve import ExistingNode, resolve
+from octopus.modules.bootstrap.values import infer_datatype, to_input
+from octopus.platform.errors import ValidationFailed
+from tests.conftest import SignedInUser, create_test_session
+from tests.helpers import OwnerDB
+from tests.test_ai_deals import _apply
+from tests.test_workspaces import create_ws
+
+
+def sales_workbook() -> bytes:
+    book = Workbook()
+    accounts = book.active
+    assert accounts is not None
+    accounts.title = "Accounts"
+    accounts.append(["Account name", "Industry", "Region", "Annual revenue (CHF)", "Website"])
+    accounts.append(["Northwind Energy", "Energy", "EMEA", "CHF 4.2M", "www.northwind.example"])
+    accounts.append(["Contoso Bank", "Banking", "EMEA", "CHF 12M", "https://contoso.example"])
+    accounts.append(["Fabrikam Retail", "Retail", "APAC", "CHF 800k", "www.fabrikam.example"])
+    contacts = book.create_sheet("Contacts")
+    contacts.append(["Name", "Title", "Account", "Email", "Reports to", "Influence"])
+    contacts.append(
+        ["Dr. Ana Ruiz", "CTO", "Northwind Energy", "ana@northwind.example", "", "High"]
+    )
+    contacts.append(
+        [
+            "Ben Okafor",
+            "Head of Data",
+            "Northwind Energy",
+            "ben@nw.example",
+            "Dr. Ana Ruiz",
+            "Medium",
+        ]
+    )
+    contacts.append(["Chloé Martin", "CFO", "Contoso Bank", "chloe@contoso.example", "", "High"])
+    contacts.append(["Eva Novak", "Procurement", "Fabrikam Retail", "eva@fab.example", "", "Low"])
+    deals = book.create_sheet("Opportunities")
+    deals.append(["Opportunity", "Account", "Stage", "Value", "Close date", "Champion"])
+    deals.append(
+        [
+            "Data mesh rollout",
+            "Northwind Energy",
+            "Proposal",
+            "CHF 450k",
+            date(2027, 3, 31),
+            "Ben Okafor",
+        ]
+    )
+    deals.append(
+        [
+            "Hourly reporting",
+            "Contoso Bank",
+            "Discovery",
+            "CHF 300k",
+            date(2027, 6, 30),
+            "Chloé Martin",
+        ]
+    )
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _zip(files: dict[str, str]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return out.getvalue()
+
+
+# --- parsing and inference (no database) ---------------------------------------------------
+
+
+def test_spreadsheet_becomes_typed_schema_and_quoted_records() -> None:
+    document = parse("sales.xlsx", sales_workbook())
+    schema, extraction = local_analysis(document)
+    types = {node.ref: node for node in schema.node_types}
+    assert set(types) == {"account", "contact", "opportunity"}
+    account = {p.label: p for p in types["account"].properties}
+    assert account["Annual revenue (CHF)"].datatype == "money"
+    assert account["Annual revenue (CHF)"].currency == "CHF"
+    assert account["Website"].datatype == "url"
+    assert {g.name for g in schema.groups} >= {"EMEA", "APAC"}
+    contact = {p.label: p for p in types["contact"].properties}
+    assert contact["Email"].is_personal_data
+    assert contact["Influence"].datatype == "single_select"
+    opportunity = {p.label: p for p in types["opportunity"].properties}
+    assert opportunity["Stage"].datatype == "single_select"
+    assert opportunity["Close date"].datatype == "date"
+    relationships = {(r.forward_label, tuple(r.source_refs)): r for r in schema.relationship_types}
+    assert relationships[("champion", ("opportunity",))].medpicc == "champion"
+    assert relationships[("reports to", ("contact",))].target_refs == ["contact"]
+    for record in extraction.records:
+        assert document.text[record.span.start : record.span.end] == record.span.quote
+        assert record.name in record.span.quote
+    for link in extraction.links:
+        assert document.text[link.span.start : link.span.end] == link.span.quote
+
+
+def test_word_powerpoint_and_csv_are_read_as_text_and_tables() -> None:
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    docx = _zip(
+        {
+            "word/document.xml": f"<w:document {w}><w:body>"
+            "<w:p><w:r><w:t>Entity: Atlas | Project | Data platform</w:t></w:r></w:p>"
+            "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Name</w:t></w:r></w:p></w:tc></w:tr>"
+            "<w:tr><w:tc><w:p><w:r><w:t>Riley</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+            "</w:body></w:document>"
+        }
+    )
+    document = parse("brief.docx", docx)
+    assert "Entity: Atlas | Project | Data platform" in document.text
+    assert document.tables[0].rows == [["Riley"]]
+    a = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    pptx = _zip({"ppt/slides/slide2.xml": f"<p {a}><a:p><a:t>Sponsor: Dana</a:t></a:p></p>"})
+    assert "Sponsor: Dana" in parse("deck.pptx", pptx).text
+    csv = parse("people.csv", b"Name;Team\nRiley;Data\nSam;Data\n")
+    assert csv.tables[0].headers == ["Name", "Team"]
+
+
+def test_untrusted_files_are_bounded() -> None:
+    with pytest.raises(ValidationFailed):
+        parse("notes.exe", b"x")
+    entity = '<!DOCTYPE d [<!ENTITY a "aaaa">]><d>&a;</d>'
+    with pytest.raises(ValidationFailed):
+        parse("bad.docx", _zip({"word/document.xml": entity}))
+    with pytest.raises(ValidationFailed):
+        parse("big.txt", b"x" * (10 * 1024 * 1024 + 1))
+    with pytest.raises(ValidationFailed):
+        parse("broken.xlsx", b"not a zip")
+
+
+def test_values_convert_to_property_inputs() -> None:
+    assert infer_datatype("Close", ["2027-01-31", "31.03.2027", "Q2 2027"])[0] == "date"
+    assert to_input("money", "CHF 1'200", currency=None) == {
+        "state": "value",
+        "value": {"amount": "1200", "currency": "CHF"},
+    }
+    assert to_input("number", "2.5k") == {"state": "value", "value": "2500"}
+    assert to_input("date", "Q3 2027") == {
+        "state": "value",
+        "value": {"date": "2027-07-01", "precision": "quarter"},
+    }
+    assert to_input("single_select", "high", options={"high": "high"}) == {
+        "state": "value",
+        "value": "high",
+    }
+    assert to_input("single_select", "Unknown", options={"high": "high"}) is None
+
+
+def test_resolution_merges_strong_matches_and_asks_about_near_ones() -> None:
+    span = Span(start=0, end=1, quote="x")
+
+    def person(name: str, *aliases: str) -> RecordCandidate:
+        return RecordCandidate(name=name, type_ref="person", aliases=list(aliases), span=span)
+
+    records = [
+        person("Dr. Ana Ruiz"),
+        person("Ruiz, Ana"),
+        person("ana ruiz"),
+        person("Chloé Martin"),
+        person("Chloe Martin", "C. Martin"),
+        person("B. Okafor"),
+        person("Ben Okafor"),
+    ]
+    resolution = resolve(records, [], {"person": "person"}, {})
+    names = sorted(c.name for c in resolution.clusters.values())
+    assert len(names) == 4  # Ana x3, Chloé x2, and two Okafor clusters awaiting an answer
+    assert [q.other_name for q in resolution.questions] == ["Ben Okafor"]
+    assert len(resolution.blocked) == 2
+    question = resolution.questions[0].id
+    merged = resolve(records, [], {"person": "person"}, {question: "same"})
+    assert len(merged.clusters) == 3 and not merged.blocked
+    existing = ExistingNode(uuid4(), 1, "person", "Ana Ruiz", (), (), frozenset())
+    matched = resolve(records, [existing], {"person": "person"}, {question: "different"})
+    assert any(c.existing == existing for c in matched.clusters.values())
+
+
+# --- API ----------------------------------------------------------------------------------
+
+
+async def _workspace(client: httpx.AsyncClient) -> tuple[str, SignedInUser]:
+    admin = await create_test_session("bootstrap-admin@synthetic.test")
+    return f"/api/v1/workspaces/{await create_ws(client, admin)}", admin
+
+
+async def _member(
+    client: httpx.AsyncClient, root: str, admin: SignedInUser, role: str
+) -> SignedInUser:
+    user = await create_test_session(f"bootstrap-{role}-{uuid4().hex[:6]}@synthetic.test")
+    added = await client.post(
+        f"{root}/members",
+        headers=admin.headers,
+        json={"email": user.email, "role": role, "reason": "Bootstrap test"},
+    )
+    assert added.status_code == 201, added.text
+    return user
+
+
+async def _start(
+    client: httpx.AsyncClient,
+    root: str,
+    actor: SignedInUser,
+    data: bytes,
+    filename: str = "sales.xlsx",
+    **options: Any,
+) -> httpx.Response:
+    return await client.post(
+        f"{root}/bootstrap",
+        headers=actor.headers,
+        json={
+            "request_id": str(uuid4()),
+            "filename": filename,
+            "content_base64": base64.b64encode(data).decode(),
+            **options,
+        },
+    )
+
+
+async def _stage_all(
+    client: httpx.AsyncClient, root: str, admin: SignedInUser, run: dict[str, Any]
+) -> dict[str, Any]:
+    for _ in range(10):
+        staged = await client.post(
+            f"{root}/bootstrap/{run['id']}/stage",
+            headers=admin.headers,
+            json={"version": run["version"]},
+        )
+        assert staged.status_code == 200, staged.text
+        body = staged.json()
+        run = body["run"]
+        if body["change_set_id"] is None:
+            assert "Everything" in body["message"], body["message"]
+            return run
+        draft = await client.get(
+            f"{root}/change-sets/{body['change_set_id']}", headers=admin.cookies
+        )
+        assert len(draft.json()["items"]) <= 20
+        await _apply(client, root, admin, draft.json())
+        run = (await client.get(f"{root}/bootstrap/{run['id']}", headers=admin.cookies)).json()
+    raise AssertionError("staging did not finish")
+
+
+async def test_bootstrap_from_spreadsheet_end_to_end(
+    client: httpx.AsyncClient, owner_db: OwnerDB
+) -> None:
+    root, admin = await _workspace(client)
+    started = await _start(client, root, admin, sales_workbook())
+    assert started.status_code == 200, started.text
+    assert started.headers["Cache-Control"] == "no-store"
+    run = started.json()
+    assert run["phase"] == "schema_review" and run["method"] == "local"
+    assert run["schema_changes"] > 10 and not run["problems"]
+
+    editor = await _member(client, root, admin, "editor")
+    refused = await client.post(
+        f"{root}/bootstrap/{run['id']}/schema",
+        headers=editor.headers,
+        json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
+    )
+    assert refused.status_code == 404  # runs are private to the member who started them
+
+    proposal = run["proposal"]
+    for node in proposal["node_types"]:
+        if node["ref"] == "account":
+            for prop in node["properties"]:
+                if prop["label"] == "Website":
+                    prop["include"] = False
+    for rel in proposal["relationship_types"]:
+        if rel["forward_label"] == "account":
+            rel["forward_label"], rel["inverse_label"] = "belongs to account", "account of"
+    edited = await client.put(
+        f"{root}/bootstrap/{run['id']}/proposal",
+        headers=admin.headers,
+        json={"version": run["version"], "proposal": proposal},
+    )
+    assert edited.status_code == 200, edited.text
+    run = edited.json()
+    stale = await client.post(
+        f"{root}/bootstrap/{run['id']}/schema",
+        headers=admin.headers,
+        json={"version": run["version"], "fingerprint": "0" * 64},
+    )
+    assert stale.status_code == 409
+    applied = await client.post(
+        f"{root}/bootstrap/{run['id']}/schema",
+        headers=admin.headers,
+        json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
+    )
+    assert applied.status_code == 200, applied.text
+    run = applied.json()
+    assert run["phase"] == "staging" and run["schema_changes"] == 0
+
+    types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
+    by_key = {t["key"]: t for t in types}
+    assert {"account", "contact", "opportunity"} <= set(by_key)
+    account_props = {p["label"]: p["datatype"] for p in by_key["account"]["properties"]}
+    assert account_props["Annual revenue (CHF)"] == "money" and "Website" not in account_props
+    rel_types = (await client.get(f"{root}/relationship-types", headers=admin.cookies)).json()
+    belongs = next(r for r in rel_types if r["forward_label"] == "belongs to account")
+    assert {t["key"] for t in belongs["source_types"]} == {"contact", "opportunity"}
+    assert not any(r["forward_label"] == "champion" for r in rel_types)  # MEDPICC field instead
+    async with owner_db.connect(UUID(root.rsplit("/", 1)[-1]), admin.user_id) as conn:
+        sources = (
+            (
+                await conn.execute(
+                    text(
+                        "SELECT DISTINCT source FROM audit_event "
+                        "WHERE command LIKE 'ontology.%' OR command = 'graph.create_group'"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert set(sources) == {"bootstrap"}
+
+    assert run["progress"]["to_create"] == 9
+    run = await _stage_all(client, root, admin, run)
+    assert run["progress"]["existing"] == 9 and run["progress"]["links_ready"] == 0
+
+    nodes = (
+        await client.get(f"{root}/nodes", params={"q": "Ana Ruiz"}, headers=admin.cookies)
+    ).json()
+    assert [n["display_name"] for n in nodes["items"]] == ["Dr. Ana Ruiz"]
+    deal = (
+        await client.get(f"{root}/nodes", params={"q": "Data mesh rollout"}, headers=admin.cookies)
+    ).json()["items"][0]
+    rollout = (await client.get(f"{root}/opportunities/{deal['id']}", headers=admin.cookies)).json()
+    assert [c["display_name"] for c in rollout["champion"]] == ["Ben Okafor"]
+    deal_node = (await client.get(f"{root}/nodes/{deal['id']}", headers=admin.cookies)).json()
+    assert any(v.get("value") == "proposal" for v in deal_node["properties"].values())
+    account = (
+        await client.get(f"{root}/nodes", params={"q": "Northwind Energy"}, headers=admin.cookies)
+    ).json()
+    node = (
+        await client.get(f"{root}/nodes/{account['items'][0]['id']}", headers=admin.cookies)
+    ).json()
+    revenue = next(v for k, v in node["properties"].items() if k.startswith("annual_revenue"))
+    assert revenue["value"] == {"amount": "4200000", "currency": "CHF"}
+    assert "EMEA" in node["groups"]
+
+    again = (await _start(client, root, admin, sales_workbook())).json()
+    again = (
+        await client.post(
+            f"{root}/bootstrap/{again['id']}/schema",
+            headers=admin.headers,
+            json={"version": again["version"], "fingerprint": again["proposal_fingerprint"]},
+        )
+    ).json()
+    assert again["progress"]["to_create"] == 0
+    # The first import left Website out; the second adds it and only fills the missing values.
+    staged = (
+        await client.post(
+            f"{root}/bootstrap/{again['id']}/stage",
+            headers=admin.headers,
+            json={"version": again["version"]},
+        )
+    ).json()
+    enrich = (
+        await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
+    ).json()
+    assert {item["action"] for item in enrich["items"]} == {"edit_node_fields"}
+    assert all(list(item["properties"]) == ["website"] for item in enrich["items"])
+    await _apply(client, root, admin, enrich)
+    again = (await client.get(f"{root}/bootstrap/{again['id']}", headers=admin.cookies)).json()
+    done = await client.post(
+        f"{root}/bootstrap/{again['id']}/stage",
+        headers=admin.headers,
+        json={"version": again["version"]},
+    )
+    assert done.json()["change_set_id"] is None  # no duplicates and nothing overwritten
+
+
+async def test_declined_items_are_not_proposed_again(client: httpx.AsyncClient) -> None:
+    root, admin = await _workspace(client)
+    run = (await _start(client, root, admin, sales_workbook())).json()
+    run = (
+        await client.post(
+            f"{root}/bootstrap/{run['id']}/schema",
+            headers=admin.headers,
+            json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
+        )
+    ).json()
+    staged = (
+        await client.post(
+            f"{root}/bootstrap/{run['id']}/stage",
+            headers=admin.headers,
+            json={"version": run["version"]},
+        )
+    ).json()
+    pending = (
+        await client.post(
+            f"{root}/bootstrap/{run['id']}/stage",
+            headers=admin.headers,
+            json={"version": staged["run"]["version"]},
+        )
+    ).json()
+    assert pending["change_set_id"] == staged["change_set_id"]
+    assert "open batch" in pending["message"]
+    draft = (
+        await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
+    ).json()
+    declined = draft["items"][0]["id"]
+    await _apply(client, root, admin, draft, [i["id"] for i in draft["items"][1:]])
+    run = (await client.get(f"{root}/bootstrap/{run['id']}", headers=admin.cookies)).json()
+    assert run["progress"]["skipped"] >= 1
+    following = (
+        await client.post(
+            f"{root}/bootstrap/{run['id']}/stage",
+            headers=admin.headers,
+            json={"version": run["version"]},
+        )
+    ).json()
+    if following["change_set_id"]:
+        second = (
+            await client.get(
+                f"{root}/change-sets/{following['change_set_id']}", headers=admin.cookies
+            )
+        ).json()
+        assert declined not in {item["id"] for item in second["items"]}
+
+
+async def test_bootstrap_access_and_data_rules(
+    client: httpx.AsyncClient, app: FastAPI, owner_db: OwnerDB
+) -> None:
+    root, admin = await _workspace(client)
+    viewer = await _member(client, root, admin, "viewer")
+    assert (await _start(client, root, viewer, sales_workbook())).status_code == 403
+    outsider = await create_test_session("bootstrap-outsider@synthetic.test")
+    assert (await _start(client, root, outsider, sales_workbook())).status_code == 404
+    editor = await _member(client, root, admin, "editor")
+    run = (await _start(client, root, editor, sales_workbook(), internal_only=True)).json()
+    assert run["distribution"] == "internal_only"
+    denied = await client.post(
+        f"{root}/bootstrap/{run['id']}/schema",
+        headers=editor.headers,
+        json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
+    )
+    assert denied.status_code == 403  # new types need an administrator
+    assert (
+        await client.get(f"{root}/bootstrap/{run['id']}", headers=admin.cookies)
+    ).status_code == 404
+    assert [
+        r["id"] for r in (await client.get(f"{root}/bootstrap", headers=editor.cookies)).json()
+    ] == [run["id"]]
+    assert (await client.get(f"{root}/bootstrap", headers=admin.cookies)).json() == []
+
+    other_root, other_admin = await _workspace(client)
+    del other_admin
+    assert (
+        await client.get(f"{other_root}/bootstrap/{run['id']}", headers=editor.cookies)
+    ).status_code == 404
+
+    app.state.llm_mode = "fake"
+    claude = await _start(client, root, admin, sales_workbook(), use_claude=True)
+    assert claude.status_code == 422  # no Claude provider configured
+
+    real_id = await create_ws(client, admin, "Real WS")
+    async with owner_db.connect(UUID(real_id), admin.user_id) as conn:
+        await conn.execute(
+            text("UPDATE workspace SET data_flag = 'real' WHERE id = :id"), {"id": real_id}
+        )
+    real_root = f"/api/v1/workspaces/{real_id}"
+    assert (await _start(client, real_root, admin, sales_workbook())).status_code == 403
+
+
+async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_files_local(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    root, admin = await _workspace(client)
+    SECTOR = "Northwind Energy is a client account in the energy sector."
+    WORKS = "Riley Chen works for Northwind Energy as Chief Data Officer."
+    prose = "\n".join(
+        [
+            "# Account notes",
+            "Northwind Energy is a client account in the energy sector.",
+            "Riley Chen works for Northwind Energy as Chief Data Officer.",
+            "Northwind Energy relies on the Atlas platform for reporting.",
+        ]
+    )
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        system: str = payload["system"]
+        content = json.loads(payload["messages"][0]["content"])
+        if "design the knowledge-graph schema" in system:
+            calls.append("scan")
+            result: dict[str, Any] = {
+                "node_types": [
+                    {
+                        "label": "Client",
+                        "description": "A customer organization",
+                        "properties": [
+                            {"label": "Sector", "datatype": "short_text", "options": []}
+                        ],
+                        "quote": "Northwind Energy is a client account in the energy sector.",
+                    },
+                    {
+                        "label": "Account",
+                        "description": "",
+                        "properties": [],
+                        "quote": "Northwind Energy is a client account in the energy sector.",
+                    },
+                    {
+                        "label": "Person",
+                        "description": "",
+                        "properties": [
+                            {"label": "Job title", "datatype": "short_text", "options": []}
+                        ],
+                        "quote": "Riley Chen works for Northwind Energy as Chief Data Officer.",
+                    },
+                    {
+                        "label": "Invented",
+                        "description": "",
+                        "properties": [],
+                        "quote": "Not in the text.",
+                    },
+                ],
+                "relationship_types": [
+                    {
+                        "label": "Works for",
+                        "forward_label": "works for",
+                        "inverse_label": "employs",
+                        "source_type": "Person",
+                        "target_type": "Client",
+                        "symmetric": False,
+                        "quote": "Riley Chen works for Northwind Energy as Chief Data Officer.",
+                    }
+                ],
+                "groups": [],
+            }
+        elif "You review schema proposals" in system:
+            calls.append("consolidate")
+            assert "document" not in json.dumps(content)
+            result = {"merges": [{"kind": "node_type", "label": "Client", "into": "Account"}]}
+        else:
+            calls.append("extract")
+            assert {t["label"] for t in content["schema"]["node_types"]} == {"Account", "Person"}
+            result = {
+                "records": [
+                    {
+                        "name": "Northwind Energy",
+                        "type": "Account",
+                        "aliases": [],
+                        "description": "",
+                        "values": [
+                            {
+                                "property": "Sector",
+                                "value": "energy",
+                                "quote": SECTOR,
+                            }
+                        ],
+                        "groups": [],
+                        "quote": "Northwind Energy is a client account in the energy sector.",
+                    },
+                    {
+                        "name": "Riley Chen",
+                        "type": "Person",
+                        "aliases": [],
+                        "description": "",
+                        "values": [
+                            {
+                                "property": "Job title",
+                                "value": "Chief Data Officer",
+                                "quote": WORKS,
+                            },
+                            {
+                                "property": "Job title",
+                                "value": "CEO",
+                                "quote": "Riley Chen is the CEO.",
+                            },
+                        ],
+                        "groups": [],
+                        "quote": "Riley Chen works for Northwind Energy as Chief Data Officer.",
+                    },
+                    {
+                        "name": "Ghost",
+                        "type": "Person",
+                        "aliases": [],
+                        "description": "",
+                        "values": [],
+                        "groups": [],
+                        "quote": "Ghost is here.",
+                    },
+                ],
+                "links": [
+                    {
+                        "source": "Riley Chen",
+                        "relationship": "works for",
+                        "target": "Northwind Energy",
+                        "quote": "Riley Chen works for Northwind Energy as Chief Data Officer.",
+                        "context_quote": None,
+                    },
+                    {
+                        "source": "Northwind Energy",
+                        "relationship": "relies on",
+                        "target": "Atlas",
+                        "quote": "Northwind Energy relies on the Atlas platform for reporting.",
+                        "context_quote": None,
+                    },
+                ],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(result)}],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        provider = AnthropicProvider(
+            SecretStr("synthetic-test-key"), "claude-test", client=transport
+        )
+        app.state.llm_provider = PilotBudget(
+            provider, project_extractor=provider, bootstrap_extractor=provider
+        )
+        app.state.llm_mode = "anthropic"
+        private = await _start(
+            client, root, admin, prose.encode(), "notes.md", use_claude=True, internal_only=True
+        )
+        assert private.status_code == 422 and not calls
+        local = (
+            await _start(client, root, admin, prose.encode(), "notes.md", internal_only=True)
+        ).json()
+        assert local["method"] == "local" and not calls
+
+        run = (
+            await _start(client, root, admin, prose.encode(), "notes.md", use_claude=True)
+        ).json()
+        assert run["phase"] == "scanning" and run["sections"] == 1
+        run = (
+            await client.post(
+                f"{root}/bootstrap/{run['id']}/advance",
+                headers=admin.headers,
+                json={"version": run["version"]},
+            )
+        ).json()
+        assert calls == ["scan", "consolidate"]
+        assert run["phase"] == "schema_review"
+        labels = {n["label"] for n in run["proposal"]["node_types"]}
+        assert labels == {"Account", "Person"}  # Client merged, Invented had no quote
+        works = run["proposal"]["relationship_types"][0]
+        assert works["source_refs"] == ["person"] and works["target_refs"] == ["account"]
+        assert any("no verifiable quote" in note for note in run["proposal"]["notes"])
+        run = (
+            await client.post(
+                f"{root}/bootstrap/{run['id']}/schema",
+                headers=admin.headers,
+                json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
+            )
+        ).json()
+        assert run["phase"] == "extracting"
+        run = (
+            await client.post(
+                f"{root}/bootstrap/{run['id']}/advance",
+                headers=admin.headers,
+                json={"version": run["version"]},
+            )
+        ).json()
+        assert calls[-1] == "extract" and run["phase"] == "staging"
+        assert "Left out 3 candidates" in run["review"][0]  # ghost, ungrounded value, unknown type
+        assert run["progress"]["to_create"] == 2 and run["progress"]["links"] == 1
+        staged = (
+            await client.post(
+                f"{root}/bootstrap/{run['id']}/stage",
+                headers=admin.headers,
+                json={"version": run["version"]},
+            )
+        ).json()
+        draft = (
+            await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
+        ).json()
+        actions = [item["action"] for item in draft["items"]]
+        assert actions == ["create_node", "create_node", "create_relationship"]
+        assert draft["items"][2]["source_span"]["start"] == prose.index("Riley Chen works")
+        person = next(
+            i for i in draft["items"] if i.get("node", {}).get("display_name") == "Riley Chen"
+        )
+        assert list(person["node"]["properties"].values()) == [
+            {"state": "value", "value": "Chief Data Officer"}
+        ]
+
+
+def test_archive_bombs_and_encoded_entities_are_rejected() -> None:
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", "<a>" + "x" * (21 * 1024 * 1024) + "</a>")
+    with pytest.raises(ValidationFailed):
+        parse("bomb.docx", bomb.getvalue())
+    utf16 = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE d [<!ENTITY a "a">]><d>&a;</d>'
+    with pytest.raises(ValidationFailed):
+        parse("bad.docx", _zip_bytes({"word/document.xml": utf16.encode("utf-16")}))
+
+
+def _zip_bytes(files: dict[str, bytes]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return out.getvalue()
+
+
+def test_model_aliases_ask_instead_of_merging() -> None:
+    span = Span(start=0, end=1, quote="x")
+    records = [
+        RecordCandidate(
+            name="Northwind Energy", type_ref="account", aliases=["Contoso Bank"], span=span
+        ),
+        RecordCandidate(name="Contoso Bank", type_ref="account", span=span),
+    ]
+    existing = ExistingNode(uuid4(), 1, "account", "Fabrikam Retail", (), (), frozenset())
+    injected = RecordCandidate(
+        name="Tailspin Air", type_ref="account", aliases=["Fabrikam Retail"], span=span
+    )
+    result = resolve([*records, injected], [existing], {"account": "account"}, {})
+    assert len(result.clusters) == 3  # nothing merged through a model alias
+    assert all(c.existing is None for c in result.clusters.values())
+    assert {frozenset((q.name, q.other_name)) for q in result.questions} == {
+        frozenset(("Northwind Energy", "Contoso Bank")),
+        frozenset(("Tailspin Air", "Fabrikam Retail")),
+    }
+    assert len(result.blocked) == 3
+
+
+async def test_schema_apply_is_single_use_and_writes_need_the_current_role(
+    client: httpx.AsyncClient,
+) -> None:
+    root, admin = await _workspace(client)
+    run = (await _start(client, root, admin, sales_workbook())).json()
+    body = {"version": run["version"], "fingerprint": run["proposal_fingerprint"]}
+    first = await client.post(
+        f"{root}/bootstrap/{run['id']}/schema", headers=admin.headers, json=body
+    )
+    assert first.status_code == 200, first.text
+    again = await client.post(
+        f"{root}/bootstrap/{run['id']}/schema", headers=admin.headers, json=body
+    )
+    assert again.status_code == 409  # a double submit never creates the types twice
+    types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
+    assert sorted(t["key"] for t in types) == ["account", "contact", "opportunity"]
+
+    editor = await _member(client, root, admin, "editor")
+    big = "Name,Team,Notes\n" + "".join(f"Person {i},Data,{'n' * 900}\n" for i in range(600))
+    assert len(big) > 512 * 1024
+    started = await _start(client, root, editor, big.encode(), "people.csv")
+    assert started.status_code == 200, started.text  # larger than the 256 KB default body limit
+    mine = started.json()
+    demoted = await client.patch(
+        f"{root}/members/{editor.user_id}", headers=admin.headers, json={"role": "viewer"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    for path, payload in (
+        ("decisions", {"version": mine["version"], "decisions": {}}),
+        ("stage", {"version": mine["version"]}),
+        ("advance", {"version": mine["version"]}),
+    ):
+        refused = await client.post(
+            f"{root}/bootstrap/{mine['id']}/{path}", headers=editor.headers, json=payload
+        )
+        assert refused.status_code == 403, (path, refused.text)
+    assert (
+        await client.delete(f"{root}/bootstrap/{mine['id']}", headers=editor.headers)
+    ).status_code == 403

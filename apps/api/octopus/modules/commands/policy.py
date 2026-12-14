@@ -62,7 +62,13 @@ POLICY: Final[dict[str, Policy]] = {
         )
     },
     "graph.update_group": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
-    "graph.create_group": Policy(required_role="admin", ai_exposure="manual_only"),
+    # Groups proposed by workspace bootstrap are created only after an administrator reviews
+    # and confirms the schema (ADR-0015); there is no direct AI path.
+    "graph.create_group": Policy(required_role="admin", ai_exposure="confirmation"),
+    # Bootstrap schema apply: the administrator's explicit confirmation of a reviewed proposal.
+    "bootstrap.apply_schema": Policy(
+        required_role="admin", ai_exposure="manual_only", lock="update"
+    ),
     "graph.create_opportunity": Policy(
         required_role="editor", ai_exposure="confirmation", lock="update"
     ),

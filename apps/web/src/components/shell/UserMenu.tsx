@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ClipboardList, Columns3, Link2, LogOut, Map, Monitor, Moon, ScrollText, Shapes, Sun, Users } from "lucide-react"
+import { ClipboardList, Columns3, FileUp, Link2, LogOut, Map, Monitor, Moon, ScrollText, Shapes, Sun, Users } from "lucide-react"
 import { toast } from "sonner"
 
 import { setCsrfToken } from "@/api/client"
@@ -92,6 +92,13 @@ export function UserMenu({ me, workspace }: { me: Me; workspace?: Pick<Workspace
                   <ClipboardList aria-hidden /> Change sets
                 </Link>
               </DropdownMenuItem>
+              {workspace.role === "admin" || workspace.role === "editor" ? (
+                <DropdownMenuItem asChild>
+                  <Link to="/w/$workspaceId/import" params={{ workspaceId: workspace.id }}>
+                    <FileUp aria-hidden /> Import a file
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuGroup>
             {workspace.role === "admin" ? (
               <>

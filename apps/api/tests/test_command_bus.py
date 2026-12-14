@@ -165,6 +165,7 @@ def test_lock_modes_in_policy() -> None:
             assert policy.lock == "share", name  # must conflict with ontology_revision updates
         elif name.startswith("membership.") or name in (
             "workspace.seed_demo",
+            "bootstrap.apply_schema",
             "change_set.apply",
             "change_set.undo",
         ):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -481,7 +482,57 @@ async def test_change_set_role_matrix_api_cells(
         assert response.json()["type"] == "forbidden_action"
 
 
+def _bootstrap_cells() -> list[tuple[str, str, str]]:
+    return [
+        (command, role, row[role])
+        for command, row in load_matrix().items()
+        if command.startswith("bootstrap.")
+        for role in ROLES
+    ]
+
+
+@pytest.mark.parametrize(("command", "role", "outcome"), _bootstrap_cells())
+async def test_bootstrap_role_matrix_api_cells(
+    client: AsyncClient, command: str, role: str, outcome: str
+) -> None:
+    assert command == "bootstrap.apply_schema"
+    _, actor = await _setup(client, role)
+    ws = (await client.get("/api/v1/workspaces", headers=actor.cookies)).json()[0]["id"]
+    root = f"/api/v1/workspaces/{ws}"
+    started = await client.post(
+        f"{root}/bootstrap",
+        headers=actor.headers,
+        json={
+            "request_id": str(uuid4()),
+            "filename": "matrix.csv",
+            "content_base64": base64.b64encode(b"Name,Team\nRiley,Data\nSam,Data\n").decode(),
+        },
+    )
+    if role == "viewer":
+        assert started.status_code == 403, started.text  # a viewer cannot reach the schema step
+        assert started.json()["type"] == "forbidden_action"
+        return
+    assert started.status_code == 200, started.text
+    run = started.json()
+    applied = await client.post(
+        f"{root}/bootstrap/{run['id']}/schema",
+        headers=actor.headers,
+        json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
+    )
+    if outcome == "allow":
+        assert applied.status_code == 200, applied.text
+    else:
+        assert applied.status_code == 403, applied.text
+        assert applied.json()["type"] == "forbidden_action"
+
+
 def test_every_matrix_command_has_an_http_cell_test() -> None:
-    cells = _ontology_cells() + workspace_role_cells() + _graph_cells() + _change_set_cells()
+    cells = (
+        _ontology_cells()
+        + workspace_role_cells()
+        + _graph_cells()
+        + _change_set_cells()
+        + _bootstrap_cells()
+    )
     covered = {command for command, _, _ in cells}
     assert covered == set(load_matrix()), "add an HTTP cell test for every new matrix command"

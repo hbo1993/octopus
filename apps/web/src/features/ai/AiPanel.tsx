@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowUpRight, PanelRightClose, Send } from "lucide-react"
+import { ArrowUpRight, FileUp, PanelRightClose, Send } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
@@ -582,8 +582,11 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
           Follow answers on graph
         </button>
         {available && canDraft ? (
-          <div>
+          <div className="flex flex-wrap gap-1">
             <ProjectKickoff workspaceId={workspaceId} claude={provider === "anthropic"} admin={workspace.data?.role === "admin"} />
+            <Button asChild size="sm" variant="ghost" className="h-7 justify-start px-1.5">
+              <Link to="/w/$workspaceId/import" params={{ workspaceId }}><FileUp aria-hidden /> Import a file</Link>
+            </Button>
           </div>
         ) : null}
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs" aria-label="Question scope">

@@ -11,6 +11,7 @@ Octopus is available as a synthetic-data pilot. You can try the graph and Octopu
 
 ## Done
 
+- **Import a file to set up a workspace.** Upload a spreadsheet, Word, PowerPoint, PDF or text file of sales intelligence. Octopus proposes node types with typed properties, relationship types, groups and opportunity details, each with a passage from the file. An administrator reviews and applies the schema in one step. Octopus then matches people and organizations across the file and the graph, asks about near matches, and stages the records in reviewed batches of 20. Importing an updated file fills missing values without creating duplicates.
 - **Roadmap updates.** Every change now includes an update here so users can see what shipped and what remains planned.
 - **Project kickoff.** Review a model from a synthetic project brief, confirm missing types, and stage source-backed entities and relationships for approval.
 - **Graph workspace.** Search and filter in place, inspect node attributes, click legend filters, expand, isolate, hide, and undo view changes. The graph keeps its view while you visit other workspace pages.
@@ -24,4 +25,5 @@ Octopus is available as a synthetic-data pilot. You can try the graph and Octopu
 
 - **Workspace collaboration.** Explore saved and shared graph views, live updates, and bulk import based on pilot feedback.
 - **Engagement intelligence.** Build more proactive opportunity suggestions, periodic briefs, and handover tools.
+- **Import follow-ups.** Undo a schema import as one step, map spreadsheet columns by hand, process long files in the background, and share an import with other members.
 - **Real-data rollout.** Complete provider and deployment approvals, data retention and deletion controls, and security, accessibility, and performance checks before enabling real client data.

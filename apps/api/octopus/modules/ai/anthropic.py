@@ -3,7 +3,7 @@
 import json
 from asyncio import timeout
 from collections.abc import Sequence
-from typing import get_args
+from typing import Any, get_args
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictInt, ValidationError
@@ -13,11 +13,25 @@ from octopus.modules.ai.note_provider import NoteCandidate, NoteExtraction, Note
 from octopus.modules.ai.project_provider import PROJECT_SCHEMA, PROJECT_SYSTEM, ProjectExtraction
 from octopus.modules.ai.provider import ReadPlan
 from octopus.modules.ai.schemas import Finding
+from octopus.modules.bootstrap.provider import (
+    CONSOLIDATE_SCHEMA,
+    CONSOLIDATE_SYSTEM,
+    EXTRACT_SCHEMA,
+    EXTRACT_SYSTEM,
+    SCAN_SCHEMA,
+    SCAN_SYSTEM,
+    Consolidation,
+    RecordExtraction,
+    SchemaScan,
+)
 
 MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 _RESPONSE_BYTES = 64 * 1024
 _MAX_FINDINGS = 6
 _TIMEOUT_SECONDS = 12
+# One bootstrap call reads up to one section and may return dozens of records.
+_BOOTSTRAP_SECONDS = 55
+_BOOTSTRAP_BYTES = 512 * 1024
 _SELECTION_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -180,14 +194,59 @@ class AnthropicProvider:
         except ValidationError:
             raise ProviderUnavailable() from None
 
-    async def _structured_text(self, payload: dict[str, object]) -> str | None:
+    async def _bootstrap[M: BaseModel](
+        self, system: str, content: dict[str, object], schema: dict[str, Any], model: type[M]
+    ) -> M:
+        result = await self._structured_text(
+            {
+                "model": self._model,
+                "max_tokens": 16000,
+                "system": system,
+                "messages": [{"role": "user", "content": json.dumps(content)}],
+                "output_config": {"format": {"type": "json_schema", "schema": schema}},
+            },
+            seconds=_BOOTSTRAP_SECONDS,
+            limit=_BOOTSTRAP_BYTES,
+        )
+        if result is None:
+            raise ProviderUnavailable()
         try:
-            async with timeout(_TIMEOUT_SECONDS):
+            return model.model_validate_json(result)
+        except ValidationError:
+            raise ProviderUnavailable() from None
+
+    async def scan_schema(self, section: str, known: dict[str, Any]) -> SchemaScan:
+        return await self._bootstrap(
+            SCAN_SYSTEM, {"known_types": known, "document": section}, SCAN_SCHEMA, SchemaScan
+        )
+
+    async def consolidate(self, candidates: dict[str, Any]) -> Consolidation:
+        return await self._bootstrap(
+            CONSOLIDATE_SYSTEM, {"proposals": candidates}, CONSOLIDATE_SCHEMA, Consolidation
+        )
+
+    async def extract_records(self, section: str, schema: dict[str, Any]) -> RecordExtraction:
+        return await self._bootstrap(
+            EXTRACT_SYSTEM,
+            {"schema": schema, "document": section},
+            EXTRACT_SCHEMA,
+            RecordExtraction,
+        )
+
+    async def _structured_text(
+        self,
+        payload: dict[str, object],
+        *,
+        seconds: float = _TIMEOUT_SECONDS,
+        limit: int = _RESPONSE_BYTES,
+    ) -> str | None:
+        try:
+            async with timeout(seconds):
                 if self._client:
-                    result = await self._request(self._client, payload)
+                    result = await self._request(self._client, payload, seconds, limit)
                 else:
                     async with httpx.AsyncClient() as client:
-                        result = await self._request(client, payload)
+                        result = await self._request(client, payload, seconds, limit)
             if result.stop_reason == "refusal":
                 return None
             if result.stop_reason != "end_turn" or len(result.content) != 1:
@@ -203,6 +262,8 @@ class AnthropicProvider:
         self,
         client: httpx.AsyncClient,
         payload: dict[str, object],
+        seconds: float = _TIMEOUT_SECONDS,
+        limit: int = _RESPONSE_BYTES,
     ) -> _Reply:
         async with client.stream(
             "POST",
@@ -214,7 +275,7 @@ class AnthropicProvider:
             },
             json=payload,
             follow_redirects=False,
-            timeout=httpx.Timeout(_TIMEOUT_SECONDS, connect=3),
+            timeout=httpx.Timeout(seconds, connect=3),
         ) as response:
             if (
                 response.status_code != 200
@@ -223,7 +284,7 @@ class AnthropicProvider:
                 raise ProviderUnavailable()
             raw = bytearray()
             async for data in response.aiter_bytes():
-                if len(raw) + len(data) > _RESPONSE_BYTES:
+                if len(raw) + len(data) > limit:
                     raise ProviderUnavailable()
                 raw.extend(data)
         return _Reply.model_validate_json(raw)

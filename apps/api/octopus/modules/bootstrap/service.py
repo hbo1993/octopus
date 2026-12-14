@@ -1,0 +1,917 @@
+"""Bootstrap runs: import a file, review its schema, answer matches, stage record batches.
+
+A run is private to the member who started it (RLS on ``bootstrap_run``). Everything it
+creates goes through the same reviewed commands as the manual forms: the schema through an
+administrator's confirmation, records through Change Sets that any editor can review.
+Synthetic workspaces only. Internal Only files never reach the model provider.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import re
+from asyncio import timeout
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
+from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
+
+from octopus.modules.bootstrap import ingest
+from octopus.modules.bootstrap.infer import local_analysis, tag_opportunities
+from octopus.modules.bootstrap.models import (
+    Extraction,
+    LinkCandidate,
+    RecordCandidate,
+    RecordValue,
+    SchemaProposal,
+    Span,
+)
+from octopus.modules.bootstrap.plan import ExistingEdge, Plan, build_plan, item_id
+from octopus.modules.bootstrap.provider import BootstrapExtractor, RecordExtraction
+from octopus.modules.bootstrap.resolve import Decision, ExistingNode
+from octopus.modules.bootstrap.schema import (
+    ApplySchema,
+    add_scan,
+    apply_merges,
+    check,
+    consolidation_input,
+    fingerprint,
+    handle_apply_schema,
+    merge_same_relationships,
+    pending_changes,
+    reconcile,
+)
+from octopus.modules.bootstrap.values import key, singular
+from octopus.modules.changesets.schemas import StageIn
+from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
+from octopus.modules.commands.bus import WorkspaceContext, dispatch
+from octopus.modules.graph.groups import list_groups
+from octopus.modules.ontology.queries import list_node_types, list_relationship_types
+from octopus.modules.workspaces.queries import get_workspace
+from octopus.platform.db import workspace_session
+from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed, VersionConflict
+from octopus.platform.text import NoControl
+
+Phase = Literal["scanning", "schema_review", "extracting", "staging"]
+PROSE_SECTION = 8000
+PARSE_SECONDS = 30
+MAX_UPLOAD = (ingest.MAX_FILE_BYTES * 4) // 3 + 8
+_PREVIEW = 200
+
+
+class BootstrapCreateRunIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID
+    filename: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255), NoControl
+    ]
+    content_base64: Annotated[str, StringConstraints(min_length=1, max_length=MAX_UPLOAD)]
+    use_claude: bool = False
+    internal_only: bool = False
+
+
+class BootstrapProposalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    proposal: SchemaProposal
+
+
+class BootstrapApplyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    fingerprint: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class BootstrapDecisionsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    decisions: dict[Annotated[str, StringConstraints(max_length=400)], Decision] = Field(
+        max_length=500
+    )
+
+
+class BootstrapVersionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+
+
+class BootstrapQuestionOut(BaseModel):
+    id: str
+    type_label: str
+    name: str
+    other_name: str
+    existing_node_id: UUID | None
+    quote: str
+
+
+class BootstrapRecordPreview(BaseModel):
+    name: str
+    type_label: str
+    status: Literal["existing", "new", "waiting", "not_in_schema"]
+    aliases: list[str]
+    values: int
+    conflicts: list[str]
+    node_id: UUID | None
+
+
+class BootstrapBatchOut(BaseModel):
+    change_set_id: UUID
+    title: str
+    status: Literal["draft", "applied", "rejected", "undone"]
+    items: int
+
+
+class BootstrapProgressOut(BaseModel):
+    records: int
+    existing: int
+    to_create: int
+    waiting_for_answers: int
+    not_in_schema: int
+    values_to_fill: int
+    values_not_converted: int
+    conflicts: int
+    links: int
+    links_existing: int
+    links_ready: int
+    links_waiting: int
+    links_unresolved: int
+    skipped: int
+
+
+class BootstrapRunSummary(BaseModel):
+    id: UUID
+    filename: str
+    file_format: str
+    method: Literal["local", "claude"]
+    distribution: Literal["standard", "internal_only"]
+    phase: Phase
+    sections: int
+    cursor: int
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class BootstrapRunOut(BootstrapRunSummary):
+    proposal: SchemaProposal
+    proposal_fingerprint: str
+    schema_changes: int
+    problems: list[str]
+    questions: list[BootstrapQuestionOut]
+    records: list[BootstrapRecordPreview]
+    progress: BootstrapProgressOut | None
+    batches: list[BootstrapBatchOut]
+    review: list[str]
+
+
+class BootstrapStageOut(BaseModel):
+    run: BootstrapRunOut
+    change_set_id: UUID | None
+    message: str
+
+
+_EXTRACTION = TypeAdapter(Extraction)
+_COLUMNS = (
+    "id, filename, file_format, method, distribution, phase, sections, cursor, version, "
+    "created_at, updated_at"
+)
+
+
+async def _member(ctx: WorkspaceContext, *, write: bool = True) -> str:
+    """Synthetic workspace member; editors and administrators for anything that writes."""
+    if ctx.workspace_id is None:
+        raise NotFound()
+    workspace = await get_workspace(ctx)
+    if workspace.data_flag != "synthetic":
+        raise ForbiddenAction("Workspace import is available in synthetic workspaces only.")
+    if write and workspace.role not in ("admin", "editor"):
+        raise ForbiddenAction()
+    return workspace.role
+
+
+def _decode(content: str) -> bytes:
+    try:
+        return base64.b64decode(content, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValidationFailed("The uploaded file could not be read.") from None
+
+
+def prose_sections(document: str) -> list[tuple[int, str]]:
+    """Contiguous runs of non-table text, at most PROSE_SECTION characters each."""
+    out: list[tuple[int, str]] = []
+    start: int | None = None
+    offset = 0
+    in_table = False
+
+    def flush(end: int) -> None:
+        nonlocal start
+        if start is not None and document[start:end].strip():
+            for sub_offset, chunk in ingest.sections(document[start:end], PROSE_SECTION):
+                out.append((start + sub_offset, chunk))
+        start = None
+
+    for line in document.split("\n"):
+        line_start = offset
+        offset += len(line) + 1
+        if line.startswith("## Table: "):
+            flush(line_start)
+            in_table = True
+            continue
+        if in_table:
+            if not line.strip():
+                in_table = False
+            continue
+        if start is None:
+            start = line_start
+    flush(min(offset, len(document)))
+    return out
+
+
+async def _ontology(ctx: WorkspaceContext) -> tuple[Any, Any, Any]:
+    return (
+        await list_node_types(ctx, False),
+        await list_relationship_types(ctx, False),
+        await list_groups(ctx),
+    )
+
+
+async def _row(ctx: WorkspaceContext, run_id: UUID) -> dict[str, Any]:
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        row = (
+            (
+                await session.execute(
+                    text(
+                        f"SELECT {_COLUMNS}, document, proposal, local_records, records, "  # noqa: S608 - static
+                        "decisions, staged FROM bootstrap_run WHERE workspace_id = :ws AND id = :id"
+                    ),
+                    {"ws": ctx.workspace_id, "id": run_id},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+    if row is None:
+        raise NotFound()
+    return dict(row)
+
+
+async def _save(ctx: WorkspaceContext, run_id: UUID, version: int, **fields: Any) -> None:
+    sets = ", ".join(
+        f"{name} = CAST(:{name} AS jsonb)" if name in _JSON else f"{name} = :{name}"
+        for name in fields
+    )
+    params = {name: json.dumps(value) if name in _JSON else value for name, value in fields.items()}
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        updated = (
+            await session.execute(
+                text(
+                    f"UPDATE bootstrap_run SET {sets}, version = version + 1, updated_at = now() "  # noqa: S608 - names are fixed
+                    "WHERE workspace_id = :ws AND id = :id AND version = :version RETURNING id"
+                ),
+                {**params, "ws": ctx.workspace_id, "id": run_id, "version": version},
+            )
+        ).scalar_one_or_none()
+    if updated is None:
+        raise VersionConflict("The import changed. Refresh and try again.")
+
+
+_JSON = frozenset(("proposal", "local_records", "records", "decisions", "staged"))
+
+
+async def create_run(
+    ctx: WorkspaceContext, body: BootstrapCreateRunIn, extractor: BootstrapExtractor | None
+) -> BootstrapRunOut:
+    await _member(ctx)
+    if body.use_claude and (body.internal_only or extractor is None):
+        raise ValidationFailed(
+            "Claude requires an eligible synthetic file and a configured provider."
+        )
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        existing = (
+            await session.execute(
+                text(
+                    "SELECT id FROM bootstrap_run WHERE workspace_id = :ws AND user_id = :uid "
+                    "AND request_id = :rid"
+                ),
+                {"ws": ctx.workspace_id, "uid": ctx.user_id, "rid": body.request_id},
+            )
+        ).scalar_one_or_none()
+    if existing is not None:
+        return await get_run(ctx, existing)
+    try:
+        # Parsing is CPU-bound: keep it off the event loop and bound its time.
+        async with timeout(PARSE_SECONDS):
+            document = await run_in_threadpool(
+                ingest.parse, body.filename, _decode(body.content_base64)
+            )
+    except TimeoutError:
+        raise ValidationFailed(
+            "The file took too long to read. Split it and import each part."
+        ) from None
+    proposal, local = local_analysis(document)
+    merge_same_relationships(proposal, [local])
+    node_types, rel_types, groups = await _ontology(ctx)
+    reconcile(proposal, node_types, rel_types, groups)
+    if body.internal_only and (proposal.node_types or proposal.groups):
+        proposal.notes.append(
+            "This file is Internal Only, but the schema is shared workspace configuration and is "
+            "included in template exports. Check labels, choice options and group names for "
+            "content that should not leave the workspace."
+        )
+    sections = prose_sections(document.text) if body.use_claude else []
+    phase: Phase = "scanning" if sections else "schema_review"
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        run_id = (
+            await session.execute(
+                text("""
+                    INSERT INTO bootstrap_run (
+                        workspace_id, user_id, request_id, filename, file_format, method,
+                        distribution, phase, document, sections, proposal, local_records, records
+                    ) VALUES (
+                        :ws, :uid, :rid, :filename, :format, :method, :distribution, :phase,
+                        :document, :sections, CAST(:proposal AS jsonb), CAST(:local AS jsonb),
+                        CAST(:records AS jsonb)
+                    ) RETURNING id
+                """),
+                {
+                    "ws": ctx.workspace_id,
+                    "uid": ctx.user_id,
+                    "rid": body.request_id,
+                    "filename": body.filename,
+                    "format": ingest.file_format(body.filename),
+                    "method": "claude" if body.use_claude else "local",
+                    "distribution": "internal_only" if body.internal_only else "standard",
+                    "phase": phase,
+                    "document": document.text,
+                    "sections": len(sections),
+                    "proposal": proposal.model_dump_json(),
+                    "local": local.model_dump_json(),
+                    "records": Extraction().model_dump_json(),
+                },
+            )
+        ).scalar_one()
+    return await get_run(ctx, run_id)
+
+
+async def list_runs(ctx: WorkspaceContext) -> list[BootstrapRunSummary]:
+    await _member(ctx, write=False)
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        rows = (
+            await session.execute(
+                text(
+                    f"SELECT {_COLUMNS} FROM bootstrap_run WHERE workspace_id = :ws "  # noqa: S608 - static
+                    "ORDER BY created_at DESC LIMIT 20"
+                ),
+                {"ws": ctx.workspace_id},
+            )
+        ).mappings()
+        return [BootstrapRunSummary.model_validate(dict(row)) for row in rows]
+
+
+async def delete_run(ctx: WorkspaceContext, run_id: UUID) -> None:
+    await _member(ctx)
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        deleted = (
+            await session.execute(
+                text(
+                    "DELETE FROM bootstrap_run WHERE workspace_id = :ws AND id = :id RETURNING id"
+                ),
+                {"ws": ctx.workspace_id, "id": run_id},
+            )
+        ).scalar_one_or_none()
+    if deleted is None:
+        raise NotFound()
+
+
+def _type_label(proposal: SchemaProposal, type_ref: str) -> str:
+    return next((n.label for n in proposal.node_types if n.ref == type_ref), type_ref)
+
+
+async def _snapshot(ctx: WorkspaceContext) -> tuple[list[ExistingNode], set[ExistingEdge]]:
+    async with workspace_session(ctx.workspace_id, ctx.user_id, stable_snapshot=True) as session:
+        nodes = (
+            await session.execute(
+                text("""
+                    SELECT n.id, n.version, n.display_name, n.groups, t.key AS type_key,
+                        COALESCE((SELECT array_agg(a.alias) FROM node_alias a
+                                  WHERE a.workspace_id = n.workspace_id AND a.node_id = n.id),
+                                 '{}') AS aliases,
+                        COALESCE((SELECT array_agg(DISTINCT d.key) FROM property_value v
+                                  JOIN property_def d ON d.workspace_id = v.workspace_id
+                                   AND d.id = v.property_def_id
+                                  WHERE v.workspace_id = n.workspace_id AND v.node_id = n.id
+                                    AND v.lifecycle = 'active' AND v.superseded_by_id IS NULL
+                                    AND v.value_state = 'value'), '{}') AS filled
+                    FROM node n JOIN node_type t
+                      ON t.workspace_id = n.workspace_id AND t.id = n.node_type_id
+                    WHERE n.workspace_id = :ws AND n.lifecycle = 'active'
+                """),
+                {"ws": ctx.workspace_id},
+            )
+        ).mappings()
+        existing = [
+            ExistingNode(
+                id=row["id"],
+                version=row["version"],
+                type_key=row["type_key"],
+                display_name=row["display_name"],
+                aliases=tuple(row["aliases"]),
+                groups=tuple(row["groups"]),
+                filled=frozenset(row["filled"]),
+            )
+            for row in nodes
+        ]
+        edges = (
+            await session.execute(
+                text("""
+                    SELECT rt.key, r.source_id, r.target_id FROM relationship r
+                    JOIN relationship_type rt
+                      ON rt.workspace_id = r.workspace_id AND rt.id = r.relationship_type_id
+                    WHERE r.workspace_id = :ws AND r.lifecycle = 'active'
+                """),
+                {"ws": ctx.workspace_id},
+            )
+        ).all()
+    return existing, {ExistingEdge(row[0], row[1], row[2]) for row in edges}
+
+
+async def _batches(
+    ctx: WorkspaceContext, staged: list[dict[str, Any]]
+) -> tuple[list[BootstrapBatchOut], set[str]]:
+    batches: list[BootstrapBatchOut] = []
+    skipped: set[str] = set()
+    for entry in staged:
+        try:
+            change_set = await get_change_set(ctx, UUID(entry["change_set_id"]))
+        except NotFound:
+            continue
+        keys: dict[str, str] = entry["keys"]
+        batches.append(
+            BootstrapBatchOut(
+                change_set_id=change_set.id,
+                title=change_set.title,
+                status=change_set.status,
+                items=len(change_set.items),
+            )
+        )
+        if change_set.status in ("rejected", "undone"):
+            skipped.update(keys.values())
+        elif change_set.status == "applied" and change_set.application is not None:
+            applied = {str(i) for i in change_set.application.applied}
+            skipped.update(k for i, k in keys.items() if i not in applied)
+    return batches, skipped
+
+
+async def _plan(ctx: WorkspaceContext, row: dict[str, Any], skipped: set[str]) -> Plan:
+    proposal = SchemaProposal.model_validate(row["proposal"])
+    local = _EXTRACTION.validate_python(row["local_records"])
+    extracted = _EXTRACTION.validate_python(row["records"])
+    node_types, rel_types, groups = await _ontology(ctx)
+    existing, edges = await _snapshot(ctx)
+    return build_plan(
+        run_id=row["id"],
+        filename=row["filename"],
+        proposal=proposal,
+        records=[*local.records, *extracted.records],
+        links=[*local.links, *extracted.links],
+        decisions=row["decisions"],
+        node_types=node_types,
+        rel_types=rel_types,
+        group_names={key(g.name): g.name for g in groups},
+        existing=existing,
+        edges=edges,
+        skipped=skipped,
+        internal_only=row["distribution"] == "internal_only",
+    )
+
+
+async def get_run(ctx: WorkspaceContext, run_id: UUID) -> BootstrapRunOut:
+    await _member(ctx, write=False)
+    row = await _row(ctx, run_id)
+    return await _out(ctx, row)
+
+
+async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
+    proposal = SchemaProposal.model_validate(row["proposal"])
+    local = _EXTRACTION.validate_python(row["local_records"])
+    extracted = _EXTRACTION.validate_python(row["records"])
+    review: list[str] = []
+    excluded = local.excluded + extracted.excluded
+    if excluded:
+        review.append(f"Left out {excluded} candidates whose source quote could not be verified.")
+    progress: BootstrapProgressOut | None = None
+    questions: list[BootstrapQuestionOut] = []
+    previews: list[BootstrapRecordPreview] = []
+    batches: list[BootstrapBatchOut] = []
+    if row["phase"] == "staging":
+        batches, skipped = await _batches(ctx, row["staged"])
+        plan = await _plan(ctx, row, skipped)
+        progress = BootstrapProgressOut(**vars(plan.progress))
+        review.extend(plan.notes)
+        questions = [
+            BootstrapQuestionOut(
+                id=q.id,
+                type_label=_type_label(proposal, q.type_ref),
+                name=q.name,
+                other_name=q.other_name,
+                existing_node_id=q.other_node,
+                quote=q.span.quote,
+            )
+            for q in plan.resolution.questions[:100]
+        ]
+        included = {n.ref for n in proposal.node_types if n.include and n.existing_key}
+        for cluster in sorted(
+            plan.resolution.clusters.values(), key=lambda c: (c.type_ref, key(c.name))
+        )[:_PREVIEW]:
+            status: Literal["existing", "new", "waiting", "not_in_schema"]
+            if cluster.type_ref not in included:
+                status = "not_in_schema"
+            elif cluster.key in plan.resolution.blocked:
+                status = "waiting"
+            elif cluster.existing is not None:
+                status = "existing"
+            else:
+                status = "new"
+            previews.append(
+                BootstrapRecordPreview(
+                    name=cluster.name,
+                    type_label=_type_label(proposal, cluster.type_ref),
+                    status=status,
+                    aliases=cluster.aliases,
+                    values=len(cluster.values),
+                    conflicts=cluster.conflicts,
+                    node_id=cluster.existing.id if cluster.existing else None,
+                )
+            )
+    return BootstrapRunOut(
+        **{name: row[name] for name in BootstrapRunSummary.model_fields},
+        proposal=proposal,
+        proposal_fingerprint=fingerprint(proposal),
+        schema_changes=pending_changes(proposal),
+        problems=check(proposal),
+        questions=questions,
+        records=previews,
+        progress=progress,
+        batches=batches,
+        review=review,
+    )
+
+
+def _merge_edits(stored: SchemaProposal, submitted: SchemaProposal) -> SchemaProposal:
+    """Take only editable fields from the submission; evidence and matches stay server-owned."""
+    nodes = {n.ref: n for n in submitted.node_types}
+    valid_refs = {n.ref for n in stored.node_types}
+    for node in stored.node_types:
+        edit = nodes.get(node.ref)
+        if edit is None:
+            continue
+        node.label, node.description, node.include = edit.label, edit.description, edit.include
+        props = {p.ref: p for p in edit.properties}
+        for prop in node.properties:
+            change = props.get(prop.ref)
+            if change is None:
+                continue
+            prop.label, prop.include = change.label, change.include
+            if prop.existing_key is None:
+                prop.datatype, prop.options = change.datatype, change.options
+                prop.currency, prop.is_personal_data = change.currency, change.is_personal_data
+    rels = {r.ref: r for r in submitted.relationship_types}
+    for rel in stored.relationship_types:
+        edit_rel = rels.get(rel.ref)
+        if edit_rel is None:
+            continue
+        rel.include = edit_rel.include
+        if rel.existing_key is None:
+            rel.label, rel.forward_label = edit_rel.label, edit_rel.forward_label
+            rel.inverse_label, rel.is_symmetric = edit_rel.inverse_label, edit_rel.is_symmetric
+            if (
+                not set(edit_rel.source_refs) <= valid_refs
+                or not set(edit_rel.target_refs) <= valid_refs
+            ):
+                raise ValidationFailed("A relationship refers to an unknown node type.")
+            rel.source_refs, rel.target_refs = edit_rel.source_refs, edit_rel.target_refs
+    groups = {g.ref: g for g in submitted.groups}
+    for group in stored.groups:
+        edit_group = groups.get(group.ref)
+        if edit_group is not None:
+            group.name = edit_group.name[:80]
+            group.orientation, group.include = edit_group.orientation, edit_group.include
+    return stored
+
+
+async def update_proposal(
+    ctx: WorkspaceContext, run_id: UUID, body: BootstrapProposalIn
+) -> BootstrapRunOut:
+    await _member(ctx)
+    row = await _row(ctx, run_id)
+    if row["phase"] != "schema_review":
+        raise ValidationFailed("The schema can be edited only while it is under review.")
+    proposal = _merge_edits(SchemaProposal.model_validate(row["proposal"]), body.proposal)
+    reconcile(proposal, *(await _ontology(ctx)))
+    await _save(ctx, run_id, body.version, proposal=proposal.model_dump(mode="json"))
+    return await get_run(ctx, run_id)
+
+
+async def apply_schema(
+    ctx: WorkspaceContext, run_id: UUID, body: BootstrapApplyIn
+) -> BootstrapRunOut:
+    role = await _member(ctx)
+    row = await _row(ctx, run_id)
+    if row["phase"] != "schema_review" or row["version"] != body.version:
+        raise VersionConflict("The import changed. Refresh and try again.")
+    proposal = SchemaProposal.model_validate(row["proposal"])
+    if fingerprint(proposal) != body.fingerprint:
+        raise VersionConflict("The schema changed. Review it again before applying.")
+    problems = check(proposal)
+    if problems:
+        raise ValidationFailed(" ".join(problems[:5]), code="invalid_proposal")
+    phase: Literal["extracting", "staging"] = (
+        "extracting" if row["method"] == "claude" and row["sections"] else "staging"
+    )
+    if pending_changes(proposal):
+        if role != "admin":
+            raise ForbiddenAction("An administrator must apply the new types.")
+        await dispatch(
+            ctx,
+            ApplySchema(run_id=run_id, version=body.version, proposal=proposal, next_phase=phase),
+            handle_apply_schema,
+        )
+    else:
+        reconcile(proposal, *(await _ontology(ctx)))
+        await _save(
+            ctx,
+            run_id,
+            body.version,
+            proposal=proposal.model_dump(mode="json"),
+            phase=phase,
+            cursor=0,
+        )
+    return await get_run(ctx, run_id)
+
+
+def _schema_hint(proposal: SchemaProposal) -> dict[str, Any]:
+    labels = {n.ref: n.label for n in proposal.node_types}
+    return {
+        "node_types": [
+            {
+                "label": n.label,
+                "properties": [p.label for p in n.properties if p.include],
+            }
+            for n in proposal.node_types
+            if n.include
+        ],
+        "relationship_types": [
+            {
+                "label": r.forward_label,
+                "from": [labels.get(x, x) for x in r.source_refs],
+                "to": [labels.get(x, x) for x in r.target_refs],
+            }
+            for r in proposal.relationship_types
+            if r.include
+        ],
+        "groups": [g.name for g in proposal.groups if g.include],
+    }
+
+
+def _locate(section: str, offset: int, quote: str) -> Span | None:
+    quote = quote.strip()
+    if not quote or "\n" in quote:
+        return None
+    position = section.find(quote)
+    if position == -1:
+        return None
+    return Span(start=offset + position, end=offset + position + len(quote), quote=quote)
+
+
+def _mentions(text: str, name: str) -> bool:
+    """The name appears in the text as whole words (not inside another word)."""
+    wanted = key(name)
+    if len(wanted) < 2:
+        return False
+    return re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", key(text)) is not None
+
+
+def verify_extraction(
+    proposal: SchemaProposal, result: RecordExtraction, offset: int, section: str
+) -> Extraction:
+    """Keep only records, values and links that use the approved schema and quote the text."""
+    out = Extraction()
+    types = {key(n.label): n for n in proposal.node_types if n.include}
+    types |= {key(singular(n.label)): n for n in proposal.node_types if n.include}
+    groups = {key(g.name): g.ref for g in proposal.groups if g.include}
+    rels: dict[str, str] = {}
+    for rel in proposal.relationship_types:
+        if rel.include:
+            rels[key(rel.forward_label)] = rel.ref
+            rels.setdefault(key(rel.label), rel.ref)
+    for record in result.records:
+        node = types.get(key(record.type)) or types.get(key(singular(record.type)))
+        span = _locate(section, offset, record.quote)
+        if node is None or span is None or not _mentions(span.quote, record.name):
+            out.excluded += 1
+            continue
+        props = {key(p.label): p for p in node.properties if p.include}
+        values: list[RecordValue] = []
+        for value in record.values:
+            prop = props.get(key(value.property))
+            quote = _locate(section, offset, value.quote)
+            if prop is None or quote is None or key(value.value) not in key(quote.quote):
+                out.excluded += 1
+                continue
+            values.append(RecordValue(property_ref=prop.ref, value=value.value))
+        # Aliases, groups and descriptions must be read in the record's own quote; anything
+        # else is the model's inference and is dropped.
+        out.records.append(
+            RecordCandidate(
+                name=record.name,
+                type_ref=node.ref,
+                aliases=[
+                    a
+                    for a in record.aliases
+                    if key(a) != key(record.name) and _mentions(span.quote, a)
+                ][:10],
+                description=record.description
+                if record.description and record.description in span.quote
+                else "",
+                values=values[:60],
+                groups=[
+                    groups[key(g)]
+                    for g in record.groups
+                    if key(g) in groups and _mentions(span.quote, g)
+                ][:20],
+                span=span,
+            )
+        )
+    for link in result.links:
+        rel_ref = rels.get(key(link.relationship))
+        span = _locate(section, offset, link.quote)
+        context = _locate(section, offset, link.context_quote) if link.context_quote else None
+        if rel_ref is None or span is None or (link.context_quote and context is None):
+            out.excluded += 1
+            continue
+        named = key(span.quote) + " " + (key(context.quote) if context else "")
+        if not _mentions(named, link.source) or not _mentions(named, link.target):
+            out.excluded += 1
+            continue
+        out.links.append(
+            LinkCandidate(
+                source=link.source,
+                relationship_ref=rel_ref,
+                target=link.target,
+                span=span,
+                context=context,
+            )
+        )
+    return out
+
+
+async def advance(
+    ctx: WorkspaceContext,
+    run_id: UUID,
+    body: BootstrapVersionIn,
+    extractor: BootstrapExtractor | None,
+) -> BootstrapRunOut:
+    """Process the next section of a Claude run (schema scan, then record extraction)."""
+    await _member(ctx)
+    row = await _row(ctx, run_id)
+    if row["version"] != body.version:
+        raise VersionConflict("The import changed. Refresh and try again.")
+    if row["phase"] not in ("scanning", "extracting"):
+        return await _out(ctx, row)
+    if extractor is None or row["method"] != "claude" or row["distribution"] != "standard":
+        raise ValidationFailed("Claude is not available for this import.")
+    sections = prose_sections(row["document"])
+    proposal = SchemaProposal.model_validate(row["proposal"])
+    cursor: int = row["cursor"]
+    if row["phase"] == "scanning":
+        if cursor < len(sections):
+            offset, section = sections[cursor]
+            known = [n.label for n in proposal.node_types][:60]
+            scan = await extractor.scan_schema(section, {"node_types": known})
+            await _member(ctx)  # recheck membership after the outbound call
+            proposal.notes = proposal.notes[:49]
+            excluded = add_scan(proposal, scan, offset, section)
+            if excluded:
+                proposal.notes.append(
+                    f"Section {cursor + 1}: {excluded} proposals had no verifiable quote."
+                )
+            cursor += 1
+        if cursor >= len(sections):
+            local = _EXTRACTION.validate_python(row["local_records"])
+            if len(proposal.node_types) + len(proposal.relationship_types) > 1:
+                merges = await extractor.consolidate(consolidation_input(proposal))
+                await _member(ctx)
+                apply_merges(proposal, merges, [local])
+            tag_opportunities(proposal, local)
+            merge_same_relationships(proposal, [local])
+            reconcile(proposal, *(await _ontology(ctx)))
+            await _save(
+                ctx,
+                run_id,
+                body.version,
+                proposal=proposal.model_dump(mode="json"),
+                local_records=local.model_dump(mode="json"),
+                phase="schema_review",
+                cursor=0,
+            )
+        else:
+            await _save(
+                ctx, run_id, body.version, proposal=proposal.model_dump(mode="json"), cursor=cursor
+            )
+        return await get_run(ctx, run_id)
+    records = _EXTRACTION.validate_python(row["records"])
+    if cursor < len(sections):
+        offset, section = sections[cursor]
+        result = await extractor.extract_records(section, _schema_hint(proposal))
+        await _member(ctx)
+        found = verify_extraction(proposal, result, offset, section)
+        records.records.extend(found.records)
+        records.links.extend(found.links)
+        records.excluded += found.excluded
+        cursor += 1
+    await _save(
+        ctx,
+        run_id,
+        body.version,
+        records=records.model_dump(mode="json"),
+        cursor=cursor,
+        phase="staging" if cursor >= len(sections) else "extracting",
+    )
+    return await get_run(ctx, run_id)
+
+
+async def decide(
+    ctx: WorkspaceContext, run_id: UUID, body: BootstrapDecisionsIn
+) -> BootstrapRunOut:
+    await _member(ctx)
+    row = await _row(ctx, run_id)
+    decisions: dict[str, str] = {**row["decisions"], **body.decisions}
+    if len(decisions) > 5000:
+        raise ValidationFailed("Too many answers for one import.")
+    await _save(ctx, run_id, body.version, decisions=decisions)
+    return await get_run(ctx, run_id)
+
+
+async def stage_next(
+    ctx: WorkspaceContext, run_id: UUID, body: BootstrapVersionIn
+) -> BootstrapStageOut:
+    await _member(ctx)
+    row = await _row(ctx, run_id)
+    if row["version"] != body.version:
+        raise VersionConflict("The import changed. Refresh and try again.")
+    if row["phase"] != "staging":
+        raise ValidationFailed("Apply the schema and finish reading the file first.")
+    batches, skipped = await _batches(ctx, row["staged"])
+    pending = next((b for b in batches if b.status == "draft"), None)
+    if pending is not None:
+        return BootstrapStageOut(
+            run=await _out(ctx, row),
+            change_set_id=pending.change_set_id,
+            message="Review the open batch before staging the next one.",
+        )
+    plan = await _plan(ctx, row, skipped)
+    if not plan.items:
+        message = (
+            "Answer the open questions to stage the remaining records."
+            if plan.resolution.questions
+            else "Everything from this file is in the graph or was declined."
+        )
+        return BootstrapStageOut(run=await _out(ctx, row), change_set_id=None, message=message)
+    number = len(row["staged"]) + 1
+    staged = await dispatch(
+        ctx.model_copy(update={"origin": "ai", "derived_from": row["distribution"]}),
+        Stage(
+            body=StageIn(
+                title=f"Import {row['filename']}"[:140] + f" · batch {number}",
+                items=plan.items,
+                distribution=row["distribution"],
+            ),
+            source="capture_text",
+            proposal_id=item_id(row["id"], f"batch:{number}"),
+        ),
+        handle_stage,
+    )
+    change_set_id: UUID = staged.value.id
+    # A retried request replays the batch staged first; record only the keys of its own items.
+    entry = {
+        "change_set_id": str(change_set_id),
+        "keys": {
+            str(item.id): plan.keys[item.id] for item in staged.value.items if item.id in plan.keys
+        },
+    }
+    await _save(ctx, run_id, body.version, staged=[*row["staged"], entry])
+    return BootstrapStageOut(
+        run=await get_run(ctx, run_id),
+        change_set_id=change_set_id,
+        message=f"Staged {len(plan.items)} changes for review.",
+    )

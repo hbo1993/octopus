@@ -1,0 +1,529 @@
+"""Build, reconcile and apply a bootstrap schema proposal."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from hashlib import sha256
+from typing import Any, ClassVar, Literal
+from uuid import UUID
+
+from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from octopus.modules.bootstrap.models import (
+    MAX_EVIDENCE,
+    OPPORTUNITY_KEY,
+    Extraction,
+    GroupProposal,
+    NodeTypeProposal,
+    PropertyProposal,
+    RelationshipTypeProposal,
+    SchemaProposal,
+    Span,
+)
+from octopus.modules.bootstrap.provider import Consolidation, SchemaScan
+from octopus.modules.bootstrap.values import key, ref, singular
+from octopus.modules.commands.bus import (
+    Command,
+    CommandResult,
+    WorkspaceContext,
+    dispatch_reviewed,
+)
+from octopus.modules.graph.groups import (
+    CreateGroup,
+    GroupDefinitionIn,
+    GroupDefinitionOut,
+    create_group,
+)
+from octopus.modules.ontology.commands import (
+    AddPropertyDef,
+    CreateNodeType,
+    CreateRelationshipType,
+    handle_add_property_def,
+    handle_create_node_type,
+    handle_create_relationship_type,
+)
+from octopus.modules.ontology.queries import fetch_node_type
+from octopus.modules.ontology.schemas import NodeTypeOut, OptionIn, RelationshipTypeOut
+from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
+
+SOURCE = "bootstrap"
+
+
+def _locate(section: str, offset: int, quote: str) -> Span | None:
+    quote = quote.strip()
+    if not quote or "\n" in quote:
+        return None
+    position = section.find(quote)
+    if position == -1:
+        return None
+    return Span(start=offset + position, end=offset + position + len(quote), quote=quote)
+
+
+def _add_evidence(spans: list[Span], span: Span | None) -> None:
+    if span is not None and len(spans) < MAX_EVIDENCE and span not in spans:
+        spans.append(span)
+
+
+def _node(proposal: SchemaProposal, label: str) -> NodeTypeProposal:
+    type_ref = ref(label)
+    for node in proposal.node_types:
+        if node.ref == type_ref or key(singular(node.label)) == key(singular(label)):
+            return node
+    node = NodeTypeProposal(ref=type_ref, label=singular(label)[:120])
+    proposal.node_types.append(node)
+    return node
+
+
+def add_scan(proposal: SchemaProposal, scan: SchemaScan, offset: int, section: str) -> int:
+    """Merge one section's scan; returns the number of proposals whose quote did not verify."""
+    excluded = 0
+    for scanned in scan.node_types:
+        span = _locate(section, offset, scanned.quote)
+        if span is None:
+            excluded += 1
+            continue
+        node = _node(proposal, scanned.label)
+        node.mentions += 1
+        if not node.description and scanned.description:
+            node.description = scanned.description
+        _add_evidence(node.evidence, span)
+        for prop in scanned.properties:
+            prop_ref = ref(prop.label)
+            if prop_ref in ("name", "description"):
+                continue
+            current = next((p for p in node.properties if p.ref == prop_ref), None)
+            if current is None and len(node.properties) < 60:
+                node.properties.append(
+                    PropertyProposal(
+                        ref=prop_ref,
+                        label=prop.label,
+                        datatype=prop.datatype,
+                        options=list(dict.fromkeys(prop.options))[:200],
+                    )
+                )
+            elif current is not None and current.datatype in ("single_select", "multi_select"):
+                for option in prop.options:
+                    if key(option) not in {key(o) for o in current.options}:
+                        current.options.append(option)
+    for scanned in scan.relationship_types:
+        span = _locate(section, offset, scanned.quote)
+        if span is None:
+            excluded += 1
+            continue
+        source, target = _node(proposal, scanned.source_type), _node(proposal, scanned.target_type)
+        rel_ref = ref(scanned.forward_label)
+        rel = next((r for r in proposal.relationship_types if r.ref == rel_ref), None)
+        if rel is None:
+            rel = RelationshipTypeProposal(
+                ref=rel_ref,
+                label=scanned.label,
+                forward_label=scanned.forward_label,
+                inverse_label=None if scanned.symmetric else scanned.inverse_label,
+                is_symmetric=scanned.symmetric,
+            )
+            proposal.relationship_types.append(rel)
+        rel.mentions += 1
+        _add_evidence(rel.evidence, span)
+        if source.ref not in rel.source_refs:
+            rel.source_refs.append(source.ref)
+        if target.ref not in rel.target_refs:
+            rel.target_refs.append(target.ref)
+    for scanned in scan.groups:
+        span = _locate(section, offset, scanned.quote)
+        if span is None:
+            excluded += 1
+            continue
+        group_ref = ref(scanned.name)
+        group = next((g for g in proposal.groups if g.ref == group_ref), None)
+        if group is None:
+            group = GroupProposal(ref=group_ref, name=scanned.name)
+            proposal.groups.append(group)
+        group.mentions += 1
+        _add_evidence(group.evidence, span)
+    return excluded
+
+
+def consolidation_input(proposal: SchemaProposal) -> dict[str, Any]:
+    labels = {node.ref: node.label for node in proposal.node_types}
+    return {
+        "node_types": [
+            {
+                "label": node.label,
+                "description": node.description[:300],
+                "mentions": node.mentions,
+                "existing": node.existing_key is not None,
+            }
+            for node in proposal.node_types
+        ],
+        "relationship_types": [
+            {
+                "label": rel.forward_label,
+                "from": [labels.get(r, r) for r in rel.source_refs],
+                "to": [labels.get(r, r) for r in rel.target_refs],
+                "mentions": rel.mentions,
+            }
+            for rel in proposal.relationship_types
+        ],
+    }
+
+
+def _merge_node(proposal: SchemaProposal, source: NodeTypeProposal, into: NodeTypeProposal) -> None:
+    into.mentions += source.mentions
+    for span in source.evidence:
+        _add_evidence(into.evidence, span)
+    for prop in source.properties:
+        if prop.ref not in {p.ref for p in into.properties} and len(into.properties) < 60:
+            into.properties.append(prop)
+    if not into.description:
+        into.description = source.description
+    proposal.node_types.remove(source)
+    for rel in proposal.relationship_types:
+        rel.source_refs = list(
+            dict.fromkeys(into.ref if r == source.ref else r for r in rel.source_refs)
+        )
+        rel.target_refs = list(
+            dict.fromkeys(into.ref if r == source.ref else r for r in rel.target_refs)
+        )
+
+
+def _merge_rel(
+    proposal: SchemaProposal, source: RelationshipTypeProposal, into: RelationshipTypeProposal
+) -> None:
+    into.mentions += source.mentions
+    for span in source.evidence:
+        _add_evidence(into.evidence, span)
+    into.source_refs = list(dict.fromkeys([*into.source_refs, *source.source_refs]))[:20]
+    into.target_refs = list(dict.fromkeys([*into.target_refs, *source.target_refs]))[:20]
+    proposal.relationship_types.remove(source)
+
+
+def apply_merges(
+    proposal: SchemaProposal, merges: Consolidation, extractions: Iterable[Extraction] = ()
+) -> None:
+    """Apply model-suggested synonym merges between labels that are in the proposal."""
+    renamed_types: dict[str, str] = {}
+    renamed_rels: dict[str, str] = {}
+    for merge in merges.merges:
+        if key(merge.label) == key(merge.into):
+            continue
+        if merge.kind == "node_type":
+            nodes = {key(n.label): n for n in proposal.node_types}
+            source, into = nodes.get(key(merge.label)), nodes.get(key(merge.into))
+            if source is None or into is None or source.existing_key is not None:
+                continue
+            if source.ref == OPPORTUNITY_KEY:
+                continue
+            renamed_types[source.ref] = into.ref
+            _merge_node(proposal, source, into)
+        else:
+            rels = {key(r.forward_label): r for r in proposal.relationship_types}
+            source_rel, into_rel = rels.get(key(merge.label)), rels.get(key(merge.into))
+            if source_rel is None or into_rel is None or source_rel.medpicc != into_rel.medpicc:
+                continue
+            renamed_rels[source_rel.ref] = into_rel.ref
+            _merge_rel(proposal, source_rel, into_rel)
+    _rename(extractions, renamed_types, renamed_rels)
+
+
+def _rename(extractions: Iterable[Extraction], types: dict[str, str], rels: dict[str, str]) -> None:
+    def final(mapping: dict[str, str], value: str) -> str:
+        seen: set[str] = set()
+        while value in mapping and value not in seen:
+            seen.add(value)
+            value = mapping[value]
+        return value
+
+    for extraction in extractions:
+        for record in extraction.records:
+            record.type_ref = final(types, record.type_ref)
+        for link in extraction.links:
+            link.relationship_ref = final(rels, link.relationship_ref)
+
+
+def merge_same_relationships(proposal: SchemaProposal, extractions: Iterable[Extraction]) -> None:
+    """One relationship type per forward label and target: ``account`` from contacts and from
+    opportunities becomes a single type with two source types."""
+    renamed: dict[str, str] = {}
+    for rel in list(proposal.relationship_types):
+        if rel not in proposal.relationship_types:
+            continue
+        for other in list(proposal.relationship_types):
+            if (
+                other is not rel
+                and key(other.forward_label) == key(rel.forward_label)
+                and set(other.target_refs) == set(rel.target_refs)
+                and other.medpicc == rel.medpicc
+                and other.is_symmetric == rel.is_symmetric
+            ):
+                renamed[other.ref] = rel.ref
+                _merge_rel(proposal, other, rel)
+    _rename(extractions, {}, renamed)
+
+
+def reconcile(
+    proposal: SchemaProposal,
+    node_types: list[NodeTypeOut],
+    rel_types: list[RelationshipTypeOut],
+    groups: list[GroupDefinitionOut],
+) -> None:
+    """Point proposals at types, properties and groups that already exist in the workspace."""
+    by_label = {key(t.label): t for t in node_types} | {key(t.key): t for t in node_types}
+    by_label |= {key(singular(t.label)): t for t in node_types}
+    for node in proposal.node_types:
+        found = (
+            by_label.get(node.ref)
+            or by_label.get(key(node.label))
+            or by_label.get(key(singular(node.label)))
+        )
+        if node.ref == OPPORTUNITY_KEY:
+            found = next((t for t in node_types if t.key == OPPORTUNITY_KEY), None)
+        node.existing_key = found.key if found else None
+        if found is None:
+            for prop in node.properties:
+                prop.existing_key = None
+            continue
+        props = {key(p.label): p for p in found.properties} | {
+            key(p.key): p for p in found.properties
+        }
+        for prop in node.properties:
+            match = props.get(key(prop.label)) or props.get(prop.ref)
+            prop.existing_key = match.key if match else None
+            if match is not None:
+                prop.datatype = match.datatype if match.datatype in _DATATYPES else prop.datatype  # type: ignore[assignment]
+    labels = {key(r.forward_label): r for r in rel_types} | {key(r.label): r for r in rel_types}
+    labels |= {r.key: r for r in rel_types}
+    for rel in proposal.relationship_types:
+        found_rel = (
+            labels.get(key(rel.forward_label)) or labels.get(key(rel.label)) or labels.get(rel.ref)
+        )
+        rel.existing_key = found_rel.key if found_rel else None
+    names = {key(g.name) for g in groups}
+    for group in proposal.groups:
+        group.exists = key(group.name) in names
+
+
+_DATATYPES = frozenset(
+    (
+        "short_text",
+        "long_text",
+        "number",
+        "percentage",
+        "money",
+        "boolean",
+        "date",
+        "single_select",
+        "multi_select",
+        "url",
+    )
+)
+
+
+def fingerprint(proposal: SchemaProposal) -> str:
+    raw = json.dumps(proposal.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return sha256(raw.encode()).hexdigest()
+
+
+def check(proposal: SchemaProposal) -> list[str]:
+    """Problems that block applying the proposal, in plain language."""
+    problems: list[str] = []
+    refs = [n.ref for n in proposal.node_types]
+    if len(set(refs)) != len(refs):
+        problems.append("Two node types share a reference. Rename one of them.")
+    labels = [key(n.label) for n in proposal.node_types if n.include]
+    if len(set(labels)) != len(labels):
+        problems.append("Two selected node types have the same label.")
+    included = {n.ref for n in proposal.node_types if n.include}
+    for node in proposal.node_types:
+        if not node.include:
+            continue
+        props = [key(p.label) for p in node.properties if p.include and not p.medpicc]
+        if len(set(props)) != len(props):
+            problems.append(f"{node.label} has two selected properties with the same label.")
+        for prop in node.properties:
+            if (
+                prop.include
+                and prop.datatype in ("single_select", "multi_select")
+                and not prop.options
+                and prop.existing_key is None
+            ):
+                problems.append(f"Add options for {node.label}: {prop.label}.")
+    for rel in proposal.relationship_types:
+        if not rel.include or rel.medpicc:
+            continue
+        missing = [r for r in (*rel.source_refs, *rel.target_refs) if r not in included]
+        if not rel.source_refs or not rel.target_refs:
+            problems.append(f"Choose source and target types for {rel.forward_label}.")
+        elif missing and rel.existing_key is None:
+            problems.append(
+                f"{rel.forward_label} connects a type that is not selected. Select the type or "
+                "leave the relationship out."
+            )
+        if not rel.is_symmetric and not rel.inverse_label:
+            problems.append(f"Add an inverse label for {rel.forward_label}.")
+    for group in proposal.groups:
+        if group.include and not group.exists and len(group.name) > 80:
+            problems.append(f"Shorten the group name {group.name[:40]}… to 80 characters.")
+    groups = [key(g.name) for g in proposal.groups if g.include]
+    if len(set(groups)) != len(groups):
+        problems.append("Two selected groups have the same name.")
+    return problems
+
+
+def pending_changes(proposal: SchemaProposal) -> int:
+    count = 0
+    for node in proposal.node_types:
+        if not node.include:
+            continue
+        count += node.existing_key is None
+        count += sum(
+            1 for p in node.properties if p.include and p.existing_key is None and p.medpicc is None
+        )
+    count += sum(
+        1
+        for r in proposal.relationship_types
+        if r.include and r.existing_key is None and r.medpicc is None
+    )
+    count += sum(1 for g in proposal.groups if g.include and not g.exists)
+    return count
+
+
+class ApplySchema(Command):
+    name: ClassVar[str] = "bootstrap.apply_schema"
+    run_id: UUID
+    version: int
+    proposal: SchemaProposal
+    next_phase: Literal["extracting", "staging"]
+
+
+async def handle_apply_schema(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ApplySchema
+) -> CommandResult:
+    """Create the selected types, properties, relationship types and groups in one transaction.
+
+    Each part runs as its own reviewed ontology or group command, so it is authorized for the
+    approver, validated and audited exactly like the manual forms (source ``bootstrap``)."""
+    ws = ctx.workspace_id
+    assert ws is not None
+    # Lock the run so two submissions cannot both apply the same proposal (the second sees the
+    # new version and stops); the run advances in this same transaction.
+    row = (
+        (
+            await session.execute(
+                text(
+                    "SELECT version, phase, proposal FROM bootstrap_run "
+                    "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                ),
+                {"ws": ws, "id": cmd.run_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    if (
+        row["version"] != cmd.version
+        or row["phase"] != "schema_review"
+        or fingerprint(SchemaProposal.model_validate(row["proposal"])) != fingerprint(cmd.proposal)
+    ):
+        raise VersionConflict("The import changed. Refresh and try again.")
+    proposal = cmd.proposal.model_copy(deep=True)
+    problems = check(proposal)
+    if problems:
+        raise ValidationFailed(" ".join(problems[:5]), code="invalid_proposal")
+    type_ids: dict[str, UUID] = {}
+    existing_types = {t.key: t for t in await _types(session, ws)}
+    created: list[UUID] = []
+
+    async def run(command: Command, handler: Any) -> CommandResult:
+        result = await dispatch_reviewed(session, ctx, command, handler, source=SOURCE)
+        created.extend(result.target_ids)
+        return result
+
+    for node in proposal.node_types:
+        if not node.include:
+            continue
+        if node.existing_key is not None:
+            current = existing_types.get(node.existing_key)
+            if current is None:
+                raise ValidationFailed(f"The {node.label} type no longer exists. Analyze again.")
+            type_ids[node.ref] = current.id
+        else:
+            result = await run(
+                CreateNodeType(
+                    key=OPPORTUNITY_KEY if node.ref == OPPORTUNITY_KEY else None,
+                    label=node.label,
+                    description=node.description or None,
+                ),
+                handle_create_node_type,
+            )
+            type_ids[node.ref] = result.value.id
+            node.existing_key = result.value.key
+        for prop in node.properties:
+            if not prop.include or prop.existing_key is not None or prop.medpicc is not None:
+                continue
+            try:
+                command = AddPropertyDef(
+                    node_type_id=type_ids[node.ref],
+                    label=prop.label,
+                    datatype=prop.datatype,
+                    is_personal_data=prop.is_personal_data,
+                    options=[OptionIn(label=o) for o in prop.options]
+                    if prop.datatype in ("single_select", "multi_select")
+                    else None,
+                    constraints={"currencies": [prop.currency]}
+                    if prop.datatype == "money" and prop.currency
+                    else None,
+                )
+            except ValidationError:
+                raise ValidationFailed(f"Check the property {node.label}: {prop.label}.") from None
+            prop.existing_key = (await run(command, handle_add_property_def)).value.key
+    for rel in proposal.relationship_types:
+        if not rel.include or rel.existing_key is not None or rel.medpicc is not None:
+            continue
+        rel.existing_key = (
+            await run(
+                CreateRelationshipType(
+                    label=rel.label,
+                    forward_label=rel.forward_label,
+                    inverse_label=None if rel.is_symmetric else rel.inverse_label,
+                    is_symmetric=rel.is_symmetric,
+                    source_type_ids=[type_ids[r] for r in rel.source_refs],
+                    target_type_ids=[type_ids[r] for r in rel.target_refs],
+                ),
+                handle_create_relationship_type,
+            )
+        ).value.key
+    for group in proposal.groups:
+        if group.include and not group.exists:
+            try:
+                definition = GroupDefinitionIn(name=group.name, orientation=group.orientation)
+            except ValidationError:
+                raise ValidationFailed(f"Check the group name {group.name}.") from None
+            await run(CreateGroup(definition=definition), create_group)
+            group.exists = True
+    await session.execute(
+        text(
+            "UPDATE bootstrap_run SET proposal = CAST(:proposal AS jsonb), phase = :phase, "
+            "cursor = 0, version = version + 1, updated_at = now() "
+            "WHERE workspace_id = :ws AND id = :id"
+        ),
+        {
+            "ws": ws,
+            "id": cmd.run_id,
+            "proposal": proposal.model_dump_json(),
+            "phase": cmd.next_phase,
+        },
+    )
+    return CommandResult(value=len(created), target_ids=[], audit=False)
+
+
+async def _types(session: AsyncSession, ws: UUID) -> list[NodeTypeOut]:
+    rows = await session.execute(
+        text("SELECT id FROM node_type WHERE workspace_id = :ws AND archived_at IS NULL"),
+        {"ws": ws},
+    )
+    return [await fetch_node_type(session, ws, row) for row in rows.scalars()]

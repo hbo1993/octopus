@@ -4,11 +4,18 @@ from collections import deque
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from time import monotonic
+from typing import Any
 
 from octopus.modules.ai.note_provider import NoteCandidate
 from octopus.modules.ai.project_provider import ProjectExtraction, ProjectExtractor
 from octopus.modules.ai.provider import LLMProvider, ReadPlan
 from octopus.modules.ai.schemas import Finding
+from octopus.modules.bootstrap.provider import (
+    BootstrapExtractor,
+    Consolidation,
+    RecordExtraction,
+    SchemaScan,
+)
 from octopus.platform.errors import DomainError
 
 
@@ -22,10 +29,14 @@ class PilotBudget:
     """Track actual outbound calls. Local fallback and manual workflows stay available."""
 
     def __init__(
-        self, provider: LLMProvider, project_extractor: ProjectExtractor | None = None
+        self,
+        provider: LLMProvider,
+        project_extractor: ProjectExtractor | None = None,
+        bootstrap_extractor: BootstrapExtractor | None = None,
     ) -> None:
         self._provider = provider
         self.project_extractor = project_extractor
+        self.bootstrap_extractor = bootstrap_extractor
         self._calls: deque[float] = deque()
         self._active = 0
 
@@ -64,3 +75,23 @@ class PilotBudget:
             raise RuntimeError("Project extraction provider is unavailable.")
         with self._slot():
             return await extractor.extract_project(section, ontology)
+
+    def _bootstrap(self) -> BootstrapExtractor:
+        if self.bootstrap_extractor is None:
+            raise RuntimeError("Bootstrap provider is unavailable.")
+        return self.bootstrap_extractor
+
+    async def scan_schema(self, section: str, known: dict[str, Any]) -> SchemaScan:
+        extractor = self._bootstrap()
+        with self._slot():
+            return await extractor.scan_schema(section, known)
+
+    async def consolidate(self, candidates: dict[str, Any]) -> Consolidation:
+        extractor = self._bootstrap()
+        with self._slot():
+            return await extractor.consolidate(candidates)
+
+    async def extract_records(self, section: str, schema: dict[str, Any]) -> RecordExtraction:
+        extractor = self._bootstrap()
+        with self._slot():
+            return await extractor.extract_records(section, schema)

@@ -24,6 +24,28 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Performance validation beyond the M1.5 bench | — | The pilot is small. | post-feedback |
 | Production CSP header served by the app | — | Dev and local pilot only. | pre-real-data |
 
+## Workspace bootstrap follow-ups (ADR-0015)
+
+| Item | Why it can wait | Target |
+|---|---|---|
+| Schema items in the Change Set engine, with undo of a schema import as one step | The administrator's fingerprinted confirmation meets ADR-0006; unwanted types can be archived in the ontology pages. | post-feedback |
+| PO review of `graph.create_group` (manual only → confirmation) and `bootstrap.apply_schema` | Groups are created only through an administrator's confirmation; there is no direct AI path. | pre-real-data |
+| Manual column mapping: choose the name column, map a column to an existing property, add a property during review, merge two proposed types | Labels, datatypes, options, endpoints and inclusion are editable; inference covers common sales sheets. | post-feedback |
+| Server-side background processing for long Claude imports | The browser drives one section per request with progress, pause and resume. | post-feedback |
+| Share an import run with other members | Runs are private like chat history; the staged Change Sets are visible to every member. | post-feedback |
+| Show differing values per record and let the importer choose | The first value is kept, the difference is counted, and nothing is overwritten. | post-feedback |
+| Relationship validity dates and properties from the file | Relationship properties are not modeled yet (M1.7). | with M1.7 |
+| OCR for scanned PDFs, .xls and .ppt legacy formats | Text PDFs and current Office formats are supported. | post-feedback |
+| Live Anthropic evaluation of the bootstrap prompts (scan, consolidation, extraction) | The flow is tested with a mocked provider and local tables. | with Claude pilot evaluation |
+| Tune inference on pilot files (name column, grouping columns, select detection, relationship labels from headers) | Heuristics are conservative and every proposal is reviewed. | post-feedback |
+| A record preview beyond the first 200 records and search within it | Progress counts cover the whole file. | post-feedback |
+| Retention for stored import runs (the full document text is kept until the importer deletes the run) | Synthetic data only; runs are private and deletable. | pre-real-data |
+| Hand an editor's import to an administrator when it needs new types (runs are private, so an administrator re-imports today) | Administrators can run the import themselves. | post-feedback |
+| Guard concurrent `advance` calls so one section is not sent to the provider twice | Versions keep only one result; the cost is a duplicate provider call. | post-feedback |
+| Reject a reused request ID with a different file instead of returning the earlier run | The browser generates a new ID per upload. | post-feedback |
+| Cache the staging plan instead of recomputing it with a graph snapshot on every view | Resolution of 3,000 records takes about 0.2 s. | post-feedback |
+| A parse that exceeds its time limit keeps running in its worker thread until it finishes | The request returns, the event loop stays free, and archives are bounded. | pre-real-data |
+
 ## Change Set follow-ups
 
 | Item | Why it can wait | Target |
@@ -37,7 +59,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 ## AI-readiness carries (must land with M2)
 
 - **Live evaluation:** provision the synthetic-only Anthropic account and Sonnet model ID, then run the full model-scored suites against the release targets in `evals/thresholds.yaml`. The DGE and project kickoff smokes run in local mode. The kickoff prose cases still need a live Claude run.
-- **Project kickoff:** add PDF and Word extraction, larger reviewed batches, and broader evaluation of long briefs. The pilot accepts pasted text and text or Markdown files and stages up to 20 compatible graph records for review.
+- **Project kickoff:** add PDF and Word extraction, larger reviewed batches, and broader evaluation of long briefs. The pilot accepts pasted text and text or Markdown files and stages up to 20 compatible graph records for review. Large files and schema setup now go through workspace bootstrap (ADR-0015), which covers these formats and batch staging; decide whether kickoff should stay for short briefs.
 - **Broader Q&A:** add open-ended questions across workspace records, access to full evidence notes through chat, opportunity- and project-specific timeline recaps, streaming progress, and durable usage metering. The preview already supports opportunity briefings, task and attribute lookups, evidence metadata, graph citations, and workspace-wide changes since sign-in. It saves the latest 50 turns per user and workspace and caps Anthropic calls per process.
 - **AI writes:** support more typed commands and implement the direct-execution policy and cumulative bulk limits before enabling direct execution. The preview stages supported entity, relationship, opportunity, and task changes for human review. Broader action coverage remains pending.
 - **Advice and capture:** extend the advisor beyond its cited follow-up template. The synthetic pilot stages supported decisions, role and relationship changes, assigned tasks, and MEDPICC updates from notes. It keeps source excerpts with each item, surfaces competing statements during review, and proposes follow-up opportunities from a recorded pain and a potential sponsor or upcoming decision. Claude can extract roles, assigned tasks, MEDPICC updates, and opportunity signals when local capture finds no changes and the user opts in. Ambiguous matches and retention of complete source notes remain open.

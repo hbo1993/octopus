@@ -20,6 +20,7 @@ import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
 import { OpportunitiesPage, OpportunityPage } from "@/features/opportunities/OpportunitiesPage"
 import { TasksPage } from "@/features/tasks/TasksPage"
+import { ImportPage } from "@/features/bootstrap/ImportPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
 import { RelationshipTypesPage } from "@/features/ontology/RelationshipTypesPage"
 import { parseGraphSearch } from "@/features/graph/viewState"
@@ -143,6 +144,15 @@ const tasksRoute = createRoute({
   component: function TasksRouteComponent() {
     const { workspaceId } = tasksRoute.useParams()
     return <TasksPage workspaceId={workspaceId} />
+  },
+})
+
+const importRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "import",
+  component: function ImportRouteComponent() {
+    const { workspaceId } = importRoute.useParams()
+    return <ImportPage key={workspaceId} workspaceId={workspaceId} />
   },
 })
 
@@ -281,6 +291,7 @@ export const routeTree = rootRoute.addChildren([
     entityRoute,
     opportunitiesRoute,
     tasksRoute,
+    importRoute,
     opportunityRoute,
     graphRoute,
     aiRoute,

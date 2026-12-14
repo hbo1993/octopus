@@ -52,6 +52,12 @@ The opt-in Anthropic pilot uses `OCTOPUS_LLM=anthropic`, a synthetic-only `OCTOP
 
 Run the pilot smoke with `uv --directory apps/api run python scripts/evaluate_ai.py` against the local app. Use `--url` for a different local web port and `--provider anthropic` to explicitly exercise a configured synthetic-only account. The smoke scores a small set of bundled demo cases. The full model-scored release targets are in `evals/thresholds.yaml`.
 
+### Set up a workspace from a file
+
+In a synthetic workspace, editors and administrators open **Account → Import a file** (also in the Octopus AI panel). Upload a sales intelligence file of up to 10 MB: .xlsx, .csv, .tsv, .docx, .pptx, .pdf, .md or .txt. Tables are read locally: each sheet becomes a node type, columns become typed properties, columns that name rows of another sheet become relationship types, and grouping columns such as Region become groups. Deal sheets map to opportunities, with Champion and Economic buyer columns filling MEDPICC. With Anthropic configured, opt in to let Claude read prose; Internal Only files stay local.
+
+Review the proposed schema, with a source passage for each proposal, and apply it (an administrator is needed when new types are created). Answer any "Are these the same?" questions, then **Stage next batch** repeatedly. Each batch is a Change Set of up to 20 changes in dependency order. Importing an updated file only fills missing values. See [ADR-0015](docs/decisions/0015-workspace-bootstrap-from-a-file.md).
+
 ### Start a project from a brief
 
 In a synthetic workspace, open **Octopus AI → Start a project**. Paste a brief or import a `.txt` or `.md` file of up to 60,000 characters. **Load sample brief** works with the local provider. For unstructured prose, configure Anthropic and opt in under **Send this synthetic brief to Claude to analyze prose**. Briefs marked **Internal Only** stay local.
@@ -80,6 +86,7 @@ After changing API schemas: `make openapi && pnpm --dir apps/web gen:api`.
 - **Workspaces and ontology.** Mock OIDC sign-in, workspace switching, role-based writes, configurable node and relationship types, properties, aliases, and named groups. The canvas supports type and group layouts, click-to-filter legends, and a configurable secondary display property.
 - **Graph editing and evidence.** Inspect node attributes, expand neighborhoods, and find paths. Manage entities and relationships on their record pages. Supported edits preserve claim history and evidence. Archiving is reversible, while confirmed permanent deletion removes associated replay history.
 - **Opportunities and tasks.** Review opportunity details and MEDPICC stakeholder roles in the dedicated opportunity view. Tasks can have an assignee, a due date, a status, and a link to a graph record.
+- **Workspace import.** Propose and apply a schema from a spreadsheet, document, deck or PDF, resolve people and organizations across the file and the graph, and stage the records in reviewed batches.
 - **Octopus AI.** The side panel answers supported graph questions with citations and routes supported writes through Change Sets. Meeting notes can produce tasks, graph updates, MEDPICC changes, and suggested opportunities with exact source passages. Conflicting claims are flagged for review. Chat follow-ups can revise draft tasks or explain an opportunity suggestion. The panel restores your latest 50 chat turns per workspace after a reload. **Clear chat** deletes that transcript and keeps saved Change Sets. Meeting notes are represented by a label in the saved chat, with captured source excerpts in the Change Set.
 - **Time travel.** Play or scrub retained graph revisions, inspect historical attributes, and explore daily changes in the histogram. Historical snapshots have a display cap of 300 entities and 5,000 relationships.
 
