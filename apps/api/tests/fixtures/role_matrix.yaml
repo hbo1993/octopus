@@ -18,7 +18,8 @@
 # asserts the claim still holds, so it is never inferred. PO must review.
 # graph.create_group moves from manual_only to confirmation and bootstrap.apply_schema (admin,
 # manual_only) is added for workspace bootstrap (ADR-0015): groups proposed from an imported
-# file are created only when an administrator confirms the reviewed schema. PO must review.
+# file are created only when an administrator confirms the reviewed schema. Accepted by the
+# product owner (2026-12-14).
 # graph.attach_evidence (editor, direct_eligible) is transcribed from §4.2 "Create/edit ...
 # evidence" (an add/fill action) in M1.6; M2 taint rules stage it whenever the turn read free
 # text. PO must review.

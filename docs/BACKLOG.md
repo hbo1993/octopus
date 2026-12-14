@@ -29,7 +29,6 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Item | Why it can wait | Target |
 |---|---|---|
 | Schema items in the Change Set engine, with undo of a schema import as one step | The administrator's fingerprinted confirmation meets ADR-0006; unwanted types can be archived in the ontology pages. | post-feedback |
-| PO review of `graph.create_group` (manual only → confirmation) and `bootstrap.apply_schema` | Groups are created only through an administrator's confirmation; there is no direct AI path. | pre-real-data |
 | Manual column mapping: choose the name column, map a column to an existing property, add a property during review, merge two proposed types | Labels, datatypes, options, endpoints and inclusion are editable; inference covers common sales sheets. | post-feedback |
 | Server-side background processing for long Claude imports | The browser drives one section per request with progress, pause and resume. | post-feedback |
 | Share an import run with other members | Runs are private like chat history; the staged Change Sets are visible to every member. | post-feedback |

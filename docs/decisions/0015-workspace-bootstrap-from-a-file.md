@@ -1,6 +1,6 @@
 # ADR-0015: Workspace bootstrap from a file
 
-- **Status:** Proposed (implemented on the pilot; product owner must review the policy changes below)
+- **Status:** Accepted (product owner, 2026-12-14, including the policy changes below)
 - **Date:** 2026-12-14
 - **Related:** PRODUCT_SPEC v0.2 §4.2, §7.2; ADR-0001, ADR-0002, ADR-0004, ADR-0006, ADR-0011
 
@@ -19,8 +19,8 @@ Add a **workspace bootstrap** flow (Account → Import a file, also linked from 
 
 Runs are stored in `bootstrap_run`, private to the member who started them (owner-only RLS plus membership, like chat history). Bootstrap is available in synthetic workspaces only. A file marked Internal Only is never sent to the provider, and its records and links are Internal Only.
 
-### Policy changes (PO must review)
-- `graph.create_group`: AI exposure `manual_only` → `confirmation`. Groups proposed from a file are created only through an administrator's confirmation of the reviewed schema; there is still no direct AI path. Groups are not in the ADR-0006 manual-only list (membership, roles, governance, assessments, downgrade, exports, handovers, disclosure).
+### Policy changes (accepted by the product owner, 2026-12-14)
+- `graph.create_group`: AI exposure `manual_only` → `confirmation`. Groups proposed from a file are created only through an administrator's confirmation of the reviewed schema; there is still no direct AI path. Groups are not in the ADR-0006 manual-only list (membership, roles, governance, assessments, downgrade, exports, handovers, disclosure). The product owner accepted that this applies to group creation generally: Octopus AI may propose groups, and an administrator's confirmation creates them.
 - New `bootstrap.apply_schema`: admin, manual only, `update` lock.
 
 ### Independent security review (2026-12-14)
