@@ -315,9 +315,10 @@ function DraftCard({ workspaceId, draft, canApply, onApplied }: {
   )
 }
 
-export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidence }: {
+export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidence, historical = false }: {
   workspaceId: string
   selection?: string
+  historical?: boolean
   open: boolean
   onClose: () => void
   onAnswerEvidence: (evidence: AnswerEvidence) => void
@@ -574,7 +575,8 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
             <PanelRightClose aria-hidden />
           </Button>
         </div>
-        <button type="button" role="switch" aria-checked={followGraph} onClick={toggleFollowGraph}
+        {historical ? <p className="text-xs text-muted-foreground">Chat uses the live graph. Use the timeline to summarize recorded changes.</p> : null}
+        <button type="button" role="switch" aria-checked={followGraph && !historical} disabled={historical} onClick={toggleFollowGraph}
           className="flex w-fit items-center gap-2 rounded-md text-left text-xs font-medium">
           <span aria-hidden="true" className={cn("flex h-4 w-7 shrink-0 items-center rounded-full px-0.5", followGraph ? "bg-primary" : "bg-muted-foreground")}>
             <span className={cn("size-3 rounded-full bg-white transition-transform motion-reduce:transition-none", followGraph && "translate-x-3")} />

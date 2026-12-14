@@ -19,7 +19,7 @@ Octopus is available as a synthetic-data pilot. You can try the graph and Octopu
 - **Opportunities and tasks.** Manage MEDPICC notes, champions, and economic buyers. See opportunity-specific badges and relationships on the graph, and assign tasks linked to graph entities.
 - **Octopus AI.** Ask supported questions about relationships, opportunity details, tasks, entity attributes, and evidence metadata. Follow citations on the graph and return to your private chat history.
 - **Reviewed changes from chat.** Draft supported entities, links, opportunities, and tasks from requests or meeting notes. Review the proposed changes before applying them.
-- **Time travel.** Replay graph changes at different speeds, inspect daily activity, and ask Octopus AI to summarize a day or changes since your last sign-in.
+- **Time travel.** Replay changes directly on the Graph page with the timeline docked below. Search, filter, group, and inspect historical records while keeping Octopus AI beside the graph.
 
 ## Later
 
