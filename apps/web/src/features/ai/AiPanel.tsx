@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ArrowUpRight, FileUp, PanelRightClose, Send } from "lucide-react"
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage, isApiError } from "@/api/problem"
@@ -112,11 +112,36 @@ function AnswerSources({ workspaceId, findings }: { workspaceId: string; finding
   )
 }
 
+const INLINE_SOURCE = /\[([^\]\n]+)\]\(cite:(\d+)\)/g
+
+function sourceCitation(finding: Answer["findings"][number]) {
+  return finding.citations.find((citation) => citation.label === finding.statement) ?? finding.citations[0]
+}
+
+// Claude links the words a fact supports as [text](cite:N); N indexes the answer's findings.
+function renderAnswerText({ workspaceId, answer }: { workspaceId: string; answer: Answer }) {
+  const parts: ReactNode[] = []
+  let last = 0
+  let linked = 0
+  for (const match of answer.summary.matchAll(INLINE_SOURCE)) {
+    const citation = answer.findings[Number(match[2])] && sourceCitation(answer.findings[Number(match[2])])
+    parts.push(answer.summary.slice(last, match.index))
+    parts.push(citation
+      ? <SourceLink key={match.index} workspaceId={workspaceId} citation={{ ...citation, label: match[1] }} inline />
+      : match[1])
+    if (citation) linked += 1
+    last = match.index + match[0].length
+  }
+  parts.push(answer.summary.slice(last))
+  return { linked, node: <p className="whitespace-pre-wrap text-sm">{parts}</p> }
+}
+
 function AnswerCard({ workspaceId, answer }: { workspaceId: string; answer: Answer }) {
+  const text = answer.summary ? renderAnswerText({ workspaceId, answer }) : null
   return (
     <section aria-label="Claude's answer" className="grid gap-3 rounded-lg border bg-background p-3">
-      {answer.summary ? <p className="whitespace-pre-wrap text-sm">{answer.summary}</p> : null}
-      {answer.findings.length > 0 ? <AnswerSources workspaceId={workspaceId} findings={answer.findings} /> : null}
+      {text?.node}
+      {answer.findings.length > 0 && !text?.linked ? <AnswerSources workspaceId={workspaceId} findings={answer.findings} /> : null}
       {answer.truncated ? <p className="text-xs text-muted-foreground">The search reached its limit. The workspace may contain more matches.</p> : null}
     </section>
   )

@@ -81,7 +81,7 @@ test("chats with Claude, follows cited answers on the graph, and restores histor
       connection: null,
     },
   })
-  let reply: unknown = answer("Demo PM leads Education Ontology.", "Demo PM leads Education Ontology")
+  let reply: unknown = answer("[Demo PM](cite:0) leads Education Ontology.", "Demo PM leads Education Ontology")
   const requests: Array<Record<string, unknown>> = []
   await page.route("**/ai/chat", async (route) => {
     requests.push(route.request().postDataJSON())
@@ -91,11 +91,11 @@ test("chats with Claude, follows cited answers on the graph, and restores histor
   await page.getByRole("textbox", { name: "Message" }).fill("Who leads this project?")
   await page.getByRole("button", { name: "Send" }).click()
   const result = panel.getByRole("region", { name: "Claude's answer" }).last()
-  await expect(result.getByText("Demo PM leads Education Ontology.", { exact: true })).toBeVisible()
+  await expect(result.locator("p").first()).toHaveText("Demo PM leads Education Ontology.")
   const allowed = ["focus_node_id", "history_generation", "request", "request_id", "selection_id"]
   expect(Object.keys(requests[0]).every((key) => allowed.includes(key))).toBe(true)
   expect(requests[0].request).toBe("Who leads this project?")
-  const source = result.getByRole("list", { name: "Sources" }).getByRole("link", { name: "Demo PM leads Education Ontology" })
+  const source = result.getByRole("link", { name: "Demo PM", exact: true })
   await expect(page.locator("[data-ai-graph-frame]")).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().highlighted)).toContain(relationship.id)
   await source.click()

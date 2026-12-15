@@ -35,8 +35,8 @@ def say(message: str) -> AgentTurn:
     return AgentTurn(content=[{"type": "text", "text": message}], text=message)
 
 
-def finish(message: str, *sources: object) -> AgentTurn:
-    return use(("finish_answer", {"message": message, "sources": list(sources)}))
+def finish(message: str) -> AgentTurn:
+    return use(("finish_answer", {"message": message}))
 
 
 class Scripted:
@@ -151,7 +151,7 @@ async def test_reads_produce_cited_answers_and_drop_invalid_sources(
     root, admin = await _seed(client)
     agent.script(
         use(("inspect_node", {"name": "Education Ontology", "view": "overview"})),
-        finish("Demo PM leads it.", 0, 1, 1, 999, -1, "0", True),
+        finish("[Demo PM](cite:1) leads [it](cite:0), as [shown](cite:1) and [bogus](cite:999)."),
     )
     response = await chat(client, root, admin, "Who works on the education ontology?")
     assert response.status_code == 200, response.text
@@ -159,8 +159,11 @@ async def test_reads_produce_cited_answers_and_drop_invalid_sources(
     result = response.json()
     assert result["kind"] == "answer"
     answer = result["answer"]
-    assert answer["summary"] == "Demo PM leads it."
-    assert 1 <= len(answer["findings"]) <= 2  # invalid, duplicate and non-int sources dropped
+    # Links are renumbered to the cited findings in order of appearance; invalid ones are plain.
+    assert answer["summary"] == (
+        "[Demo PM](cite:0) leads [it](cite:1), as [shown](cite:0) and bogus."
+    )
+    assert len(answer["findings"]) == 2
     assert all(finding["citations"] for finding in answer["findings"])
     citation = answer["findings"][0]["citations"][0]
     kind = "nodes" if citation["kind"] == "node" else "relationships"
@@ -201,7 +204,7 @@ async def test_other_read_tools_and_tool_errors_go_back_to_claude(
             ("count_nodes", {"node_type": 5}),
             ("delete_everything", {}),
         ),
-        finish("Done.", 0),
+        finish("[Done](cite:0)."),
     )
     response = await chat(client, root, admin, "Explore")
     assert response.status_code == 200, response.text
@@ -495,7 +498,7 @@ async def test_viewer_can_read_but_cannot_stage(client: AsyncClient, agent: Scri
     assert "cannot prepare changes" in agent.calls[0]["system"]
     assert agent.tool_results(1)[0]["is_error"]
     assert (await client.get(f"{root}/change-sets", headers=admin.cookies)).json() == []
-    agent.script(use(("inspect_node", {"name": "Demo PM"})), finish("Known.", 0))
+    agent.script(use(("inspect_node", {"name": "Demo PM"})), finish("[Known](cite:0)."))
     answer = await chat(client, root, viewer, "Who is Demo PM?")
     assert answer.json()["kind"] == "answer" and answer.json()["answer"]["findings"]
 
@@ -597,7 +600,9 @@ async def test_chat_history_restore_isolation_and_reset(
     assert initial.headers["cache-control"] == "no-store"
 
     question = {"request": "Who leads?", "request_id": str(uuid4()), "history_generation": 0}
-    agent.script(use(("inspect_node", {"name": "Education Ontology"})), finish("Demo PM.", 0))
+    agent.script(
+        use(("inspect_node", {"name": "Education Ontology"})), finish("[Demo PM](cite:0).")
+    )
     answer = await client.post(f"{root}/ai/chat", headers=admin.headers, json=question)
     assert answer.status_code == 200, answer.text
     retry = await client.post(f"{root}/ai/chat", headers=admin.headers, json=question)

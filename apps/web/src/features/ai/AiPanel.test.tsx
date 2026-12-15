@@ -17,7 +17,7 @@ const answer = {
   kind: "answer",
   answer: {
     scope: { workspace_id: WS, workspace_name: "Synthetic", focus_node_id: null, focus_name: null },
-    summary: "Demo PM leads Education Ontology.",
+    summary: "[Demo PM](cite:0) leads Education Ontology.",
     findings: [{
       statement: "Demo PM leads Education Ontology",
       citations: [{
@@ -84,12 +84,24 @@ describe("AiPanel (single Claude agent)", () => {
     expect(await screen.findByText("Claude", { selector: "[data-slot=badge]" })).toBeInTheDocument()
     await ask("Who leads Education Ontology?")
     const reply = await screen.findByRole("region", { name: "Claude's answer" })
-    expect(within(reply).getByText("Demo PM leads Education Ontology.")).toBeInTheDocument()
-    const link = within(within(reply).getByRole("list", { name: "Sources" })).getByRole("link", { name: "Demo PM leads Education Ontology" })
+    // The source is a link on the words it supports, inside the sentence itself.
+    const link = within(reply).getByRole("link", { name: "Demo PM" })
     expect(link).toHaveAttribute("href", expect.stringContaining(`citation=${REL}`))
+    expect(link.closest("p")).toHaveTextContent("Demo PM leads Education Ontology.")
+    expect(within(reply).queryByRole("list", { name: "Sources" })).not.toBeInTheDocument()
     expect(Object.keys(bodies[0]).sort()).toEqual(["history_generation", "request", "request_id"])
     expect(bodies[0].history_generation).toBe(1)
     expect(onAnswerEvidence).toHaveBeenCalledWith(expect.objectContaining({ citations: [{ kind: "relationship", id: REL }] }))
+  })
+
+  it("falls back to a Sources list when an answer has findings but no inline links", async () => {
+    const { mount } = setup({
+      chat: () => jsonResponse({ ...answer, answer: { ...answer.answer, summary: "Demo PM leads it." } }),
+    })
+    await mount()
+    await ask("Who leads it?")
+    const reply = await screen.findByRole("region", { name: "Claude's answer" })
+    expect(within(within(reply).getByRole("list", { name: "Sources" })).getByRole("link")).toBeInTheDocument()
   })
 
   it("renders plain messages and reuses the request id when retrying after an error", async () => {
