@@ -324,8 +324,7 @@ async def test_chat_routes_questions_commands_and_notes_without_sending_notes_to
     response = await send("Who leads Education Ontology")
     assert response.status_code == 200, response.text
     assert response.json()["kind"] == "answer"
-    assert provider.prompts
-    provider.prompts.clear()
+    assert provider.prompts == []
 
     response = await send("Could you please create a Person named Delivery Lead?")
     assert response.status_code == 200, response.text

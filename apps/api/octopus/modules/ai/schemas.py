@@ -91,7 +91,7 @@ class AskOut(BaseModel):
     truncated: bool
     connection: ConnectionView | None
     advice: Advice | None
-    provider: Literal["fake", "anthropic"]
+    provider: Literal["fake", "anthropic", "local"]
     follow_up_node_id: UUID | None = None
 
 
@@ -121,6 +121,7 @@ class DraftContext(BaseModel):
 
 class ChatIn(DraftIn):
     focus_node_id: UUID | None = None
+    allow_chat_to_claude: bool = False
     draft_context: DraftContext | None = None
     history_generation: Annotated[int, Field(ge=0, le=2147483647)] | None = None
     selection_id: UUID | None = None
@@ -140,6 +141,15 @@ class ChatDraft(BaseModel):
 class ChatClarification(BaseModel):
     kind: Literal["clarification"] = "clarification"
     message: str
+
+
+class ChatMessage(BaseModel):
+    kind: Literal["message"] = "message"
+    message: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+        NoControlMultiline,
+    ]
 
 
 class DraftGraphSource(BaseModel):
@@ -176,7 +186,7 @@ class ChatTimeline(BaseModel):
 
 
 type ChatOut = Annotated[
-    ChatAnswer | ChatDraft | ChatClarification | ChatDraftExplanation | ChatTimeline,
+    ChatAnswer | ChatDraft | ChatClarification | ChatMessage | ChatDraftExplanation | ChatTimeline,
     Field(discriminator="kind"),
 ]
 

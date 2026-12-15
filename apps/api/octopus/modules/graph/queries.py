@@ -290,6 +290,25 @@ async def get_node(
         return await fetch_node(s, ctx.workspace_id, node_id)
 
 
+async def count_nodes(ctx: WorkspaceContext, *, type_key: str) -> int:
+    ws = ctx.workspace_id
+    if ws is None:
+        raise NotFound()
+    async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
+        await session.execute(text(TIMEOUT_SQL))
+        count = await session.execute(
+            text(
+                "SELECT count(*) FROM node n "
+                "JOIN node_type nt ON nt.workspace_id = n.workspace_id "
+                "AND nt.id = n.node_type_id "
+                "WHERE n.workspace_id = :ws AND nt.key = :type "
+                "AND n.lifecycle = 'active'"
+            ),
+            {"ws": ws, "type": type_key},
+        )
+        return int(count.scalar_one())
+
+
 async def list_nodes(
     ctx: WorkspaceContext,
     *,

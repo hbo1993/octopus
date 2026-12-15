@@ -28,7 +28,17 @@ type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
 type Advice = NonNullable<Answer["advice"]>
 
-const providerLabel = { fake: "Local fake provider", anthropic: "Claude", disabled: "AI disabled" }
+const providerLabel = {
+  fake: "Local fake provider",
+  anthropic: "Claude",
+  local: "Octopus (local, privacy-preserving)",
+  disabled: "AI disabled",
+}
+const providerStatusLabel = {
+  fake: "Local fake provider",
+  anthropic: "Claude available (opt in below)",
+  disabled: "AI disabled",
+}
 
 const panelWidthKey = "octopus.ai.panel-width"
 const followGraphKey = "octopus.ai.follow-graph"
@@ -330,6 +340,8 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const ids = focus ? [focus] : []
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
   const [input, setInput] = useState("")
+  const [chatConsent, setChatConsent] = useState(() => ({ workspaceId, enabled: false }))
+  const useClaudeForChat = chatConsent.workspaceId === workspaceId && chatConsent.enabled
   const [useClaudeForNotes, setUseClaudeForNotes] = useState(false)
   const [followGraph, setFollowGraph] = useState(readFollowGraph)
   const followGraphRef = useRef(followGraph)
@@ -497,6 +509,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     const previous = chat.variables
     const retryId = chat.isError && previous?.request === message &&
       previous.focus_node_id === requestFocus && previous.allow_model_capture === allowModelCapture &&
+      previous.allow_chat_to_claude === (provider === "anthropic" && useClaudeForChat) &&
       previous.timeline_before === timelineBefore && previous.history_generation === generation && previous.selection_id === focus &&
       previous.draft_context?.change_set_id === draftContext?.change_set_id &&
       previous.draft_context?.fingerprint === draftContext?.fingerprint
@@ -505,6 +518,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       request: message,
       request_id: retryId ?? crypto.randomUUID(),
       internal_only: false,
+      allow_chat_to_claude: provider === "anthropic" && useClaudeForChat,
       allow_model_capture: allowModelCapture,
       focus_node_id: requestFocus,
       draft_context: draftContext,
@@ -570,7 +584,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
             <OctopusAiIcon />
             <span>Octopus AI</span>
           </h2>
-          {provider && provider !== "disabled" ? <Badge variant="outline">{providerLabel[provider]}</Badge> : null}
+          {provider ? <Badge variant="outline">{providerStatusLabel[provider]}</Badge> : null}
           <Button size="icon-sm" variant="ghost" aria-label="Close Octopus AI" onClick={onClose}>
             <PanelRightClose aria-hidden />
           </Button>
@@ -714,8 +728,22 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
               className="max-h-[30svh] resize-y overflow-y-auto font-normal" />
           </label>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {provider === "anthropic" ? (
+              <label className="mr-auto grid gap-1 text-xs">
+                <span className="flex items-center gap-2">
+                  <input type="checkbox" checked={useClaudeForChat} disabled={pending}
+                    onChange={(event) => setChatConsent({ workspaceId, enabled: event.target.checked })} />
+                  Send chat text and eligible Standard graph context to Claude
+                </span>
+                <span className="pl-5 text-muted-foreground">
+                  Off by default. Any free text sent while on, including pasted notes routed as chat, may be sent.
+                  Claude can use bounded, read-only graph tools; only Standard findings are sent. Internal Only answers stay local.
+                  Note extraction has a separate opt-in.
+                </span>
+              </label>
+            ) : null}
             {canDraft && provider === "anthropic" ? (
-              <label className="mr-auto flex items-center gap-2 text-xs">
+              <label className="flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={useClaudeForNotes} disabled={pending}
                   onChange={(event) => setUseClaudeForNotes(event.target.checked)} />
                 Send synthetic notes to Claude when local capture finds no changes

@@ -8,7 +8,7 @@ from typing import Any
 
 from octopus.modules.ai.note_provider import NoteCandidate
 from octopus.modules.ai.project_provider import ProjectExtraction, ProjectExtractor
-from octopus.modules.ai.provider import LLMProvider, ReadPlan
+from octopus.modules.ai.provider import GraphToolTurn, GroundedAnswer, LLMProvider, ReadPlan
 from octopus.modules.ai.schemas import Finding
 from octopus.modules.bootstrap.provider import (
     BootstrapExtractor,
@@ -61,9 +61,27 @@ class PilotBudget:
     async def plan(self, question: str, *, has_focus: bool) -> ReadPlan:
         return await self._provider.plan(question, has_focus=has_focus)
 
+    async def interpret_question(self, question: str, *, has_focus: bool) -> ReadPlan:
+        with self._slot():
+            return await self._provider.interpret_question(question, has_focus=has_focus)
+
+    async def respond_chat(self, message: str) -> str:
+        with self._slot():
+            return await self._provider.respond_chat(message)
+
+    async def graph_tool_turn(self, messages: Sequence[dict[str, object]]) -> GraphToolTurn:
+        with self._slot():
+            return await self._provider.graph_tool_turn(messages)
+
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
         with self._slot():
             return await self._provider.select_findings(question, findings)
+
+    async def answer_from_findings(
+        self, question: str, findings: Sequence[Finding]
+    ) -> GroundedAnswer:
+        with self._slot():
+            return await self._provider.answer_from_findings(question, findings)
 
     async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
         with self._slot():

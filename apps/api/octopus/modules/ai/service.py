@@ -1,23 +1,30 @@
 """Authorize and retrieve graph findings, then ground the provider's selection."""
 
+import json
 import re
 from asyncio import timeout
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from octopus.modules.ai.fake import FakeProvider
 from octopus.modules.ai.provider import (
+    ChatRead,
     EntityRead,
+    GraphToolCall,
+    GraphToolFinal,
     LeadConnectionRead,
     LLMProvider,
     NoRead,
     OpportunityRead,
     PathRead,
+    ReadPlan,
     WorkspaceRead,
 )
 from octopus.modules.ai.schemas import (
@@ -28,6 +35,7 @@ from octopus.modules.ai.schemas import (
     AnswerScope,
     AskIn,
     AskOut,
+    ChatMessage,
     Citation,
     ConnectionView,
     Finding,
@@ -45,6 +53,8 @@ from octopus.modules.graph.schemas import (
     RelationshipOut,
 )
 from octopus.modules.graph.validity import as_of_certainty, to_columns
+from octopus.modules.ontology.queries import list_node_types
+from octopus.modules.ontology.schemas import NodeTypeOut
 from octopus.modules.tasks.service import list_tasks
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.db import workspace_session
@@ -65,7 +75,37 @@ _ADVICE = re.compile(
     re.IGNORECASE,
 )
 _LOCAL = FakeProvider()
-type ActiveProvider = Literal["fake", "anthropic"]
+type ActiveProvider = Literal["fake", "anthropic", "local"]
+
+_GRAPH_TOOL_ROUNDS = 3
+_GRAPH_TOOL_CALLS = 6
+
+
+class _GraphToolInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class _SearchNodesInput(_GraphToolInput):
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    node_type: Annotated[str | None, Field(max_length=100)]
+
+
+class _InspectNodeInput(_GraphToolInput):
+    name: Annotated[str | None, Field(max_length=200)]
+    view: Literal["overview", "attributes"]
+
+
+class _FindConnectionInput(_GraphToolInput):
+    from_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    to_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class _CountNodesInput(_GraphToolInput):
+    node_type: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
 
 
 class AiUnavailable(DomainError):
@@ -85,6 +125,7 @@ class Retrieved:
     summary: str = UNSUPPORTED
     connection: ConnectionView | None = None
     local_only: bool = False
+    direct_answer: bool = False
 
     def observe(self, claim: ClaimOut) -> None:
         if claim.effective_distribution == "internal_only":
@@ -183,6 +224,11 @@ async def _entity_read(
         )
     for rel in relationships:
         evidence.observe(rel.claim)
+        other = await queries.get_node(ctx, rel.other.id, stable_snapshot=True)
+        evidence.observe(other.claim)
+        if rel.context:
+            context = await queries.get_node(ctx, rel.context.id, stable_snapshot=True)
+            evidence.observe(context.claim)
     for rel in relationships[:available]:
         sentence = f"{entity.display_name} {rel.label} {rel.other.display_name}"
         if rel.context:
@@ -238,6 +284,9 @@ async def _connection(
     ws = ctx.workspace_id
     if ws is None:
         raise NotFound()
+    for node_id in path.node_ids:
+        node = await queries.get_node(ctx, node_id, stable_snapshot=True)
+        evidence.observe(node.claim)
     async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
         await session.execute(text(queries.TIMEOUT_SQL))
         relationships = [
@@ -387,7 +436,12 @@ async def _opportunity_overview(
 async def _workspace_read(
     ctx: WorkspaceContext, plan: WorkspaceRead, evidence: Retrieved, focus: ResolvedNode | None
 ) -> UUID | None:
-    evidence.local_only = True
+    if plan.kind == "count":
+        await _count_node_type(ctx, plan.name, evidence)
+        return None
+    if plan.kind in {"tasks", "evidence"}:
+        evidence.local_only = True
+
     if plan.kind == "opportunities":
         page = await queries.list_nodes(
             ctx,
@@ -469,6 +523,234 @@ async def _workspace_read(
     return entity.id if entity else None
 
 
+async def _count_node_type(ctx: WorkspaceContext, name: str | None, evidence: Retrieved) -> None:
+    if name is None or not name.strip():
+        evidence.summary = "Name a node type to count its active records."
+        return
+    requested = name.strip().casefold()
+    matches = await _match_node_types(ctx, requested)
+    if len(matches) != 1:
+        evidence.summary = f"I couldn't identify one active node type named {name.strip()}."
+        return
+
+    node_type = matches[0]
+    count = await queries.count_nodes(ctx, type_key=node_type.key)
+    evidence.direct_answer = True
+    # Aggregates may include Internal Only records; keep the result local and conservatively
+    # classify it so a later stage cannot send it outside the workspace.
+    evidence.distribution = "internal_only"
+    evidence.summary = (
+        f"There are no active {node_type.label} records."
+        if count == 0
+        else f"There {'is' if count == 1 else 'are'} {count} active "
+        f"{node_type.label} {'record' if count == 1 else 'records'}."
+    )
+
+
+async def _match_node_types(ctx: WorkspaceContext, requested: str) -> list[NodeTypeOut]:
+    node_types = await list_node_types(ctx, include_archived=False)
+    return [
+        node_type
+        for node_type in node_types
+        if requested
+        in {
+            node_type.key.casefold(),
+            node_type.label.casefold(),
+            f"{node_type.label.casefold()}s",
+        }
+    ]
+
+
+async def _run_graph_tool(
+    ctx: WorkspaceContext,
+    call: GraphToolCall,
+    evidence: Retrieved,
+    focus: ResolvedNode | None,
+    today: date,
+) -> dict[str, object]:
+    start = len(evidence.findings)
+    try:
+        if call.name == "search_nodes":
+            tool = _SearchNodesInput.model_validate(call.input)
+            if has_invalid_characters(tool.query):
+                return {"error": "The search query contains unsupported characters."}
+            type_key = None
+            if tool.node_type:
+                matches = await _match_node_types(ctx, tool.node_type.strip().casefold())
+                if len(matches) != 1:
+                    return {
+                        "facts": [],
+                        "message": f"No unique active node type named {tool.node_type}.",
+                    }
+                type_key = matches[0].key
+            available = min(MAX_FINDINGS - len(evidence.findings), 4)
+            if available <= 0:
+                return {"error": "The finding limit has been reached."}
+            page = await queries.list_nodes(
+                ctx,
+                type_key=type_key,
+                q=tool.query,
+                include_archived=False,
+                limit=available,
+                cursor=None,
+                match_exact=False,
+                stable_snapshot=True,
+            )
+            for node in page.items:
+                evidence.observe(node.claim)
+                evidence.findings.append(
+                    Finding(
+                        statement=f"{node.display_name} is a {node.type.label}.",
+                        citations=[_node_citation(node)],
+                    )
+                )
+            evidence.truncated |= page.next_cursor is not None
+            evidence.summary = (
+                "Matching active entities."
+                if page.items
+                else f"No active entities matched {tool.query.strip()}."
+            )
+        elif call.name == "inspect_node":
+            tool = _InspectNodeInput.model_validate(call.input)
+            if tool.view == "overview":
+                await _entity_read(ctx, EntityRead(tool.name), evidence, focus, today)
+            else:
+                await _workspace_read(
+                    ctx,
+                    WorkspaceRead("attributes", tool.name, use_focus=True),
+                    evidence,
+                    focus,
+                )
+        elif call.name == "find_connection":
+            tool = _FindConnectionInput.model_validate(call.input)
+            await _path_read(ctx, PathRead(tool.from_name, tool.to_name), evidence, focus, today)
+        elif call.name == "count_nodes":
+            tool = _CountNodesInput.model_validate(call.input)
+            await _count_node_type(ctx, tool.node_type, evidence)
+        else:
+            return {"error": "That read tool is not available."}
+    except ValidationError:
+        return {"error": "The read tool input was invalid."}
+
+    return {
+        "facts": [
+            {"index": index, "statement": finding.statement}
+            for index, finding in enumerate(evidence.findings[start:], start=start)
+        ],
+        "message": evidence.summary[:500],
+        "truncated": evidence.truncated,
+    }
+
+
+async def answer_graph_conversation(
+    ctx: WorkspaceContext,
+    question: str,
+    provider: LLMProvider,
+    *,
+    focus_node_id: UUID | None = None,
+    history: Sequence[dict[str, str]] = (),
+    allow_chat_response: bool = False,
+) -> AskOut | ChatMessage:
+    workspace = await get_workspace(ctx)
+    if workspace.data_flag != "synthetic":
+        raise ForbiddenAction("Claude chat is available in synthetic workspaces only.")
+    focus = None
+    evidence = Retrieved()
+    if focus_node_id is not None:
+        focus = await queries.get_node(ctx, focus_node_id, stable_snapshot=True)
+        if focus.lifecycle != "active":
+            raise NotFound()
+        evidence.observe(focus.claim)
+    scope = AnswerScope(
+        workspace_id=workspace.id,
+        workspace_name=workspace.name,
+        focus_node_id=focus.id if focus else None,
+        focus_name=focus.display_name if focus else None,
+    )
+    messages: list[dict[str, object]] = [
+        {"role": turn["role"], "content": turn["content"]} for turn in history
+    ]
+    messages.append({"role": "user", "content": question[:1000]})
+    tool_calls = 0
+    final: GraphToolFinal | None = None
+    local_only = evidence.distribution == "internal_only"
+
+    for _ in range(_GRAPH_TOOL_ROUNDS + 1):
+        turn = await provider.graph_tool_turn(messages)
+        if turn.final is not None:
+            final = turn.final
+            break
+        if not turn.calls:
+            raise AiUnavailable("Claude returned neither a response nor a graph read.")
+        messages.append({"role": "assistant", "content": list(turn.assistant_content)})
+        results: list[dict[str, object]] = []
+        for call in turn.calls:
+            if tool_calls >= _GRAPH_TOOL_CALLS:
+                results.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": call.id,
+                        "is_error": True,
+                        "content": "The bounded graph-read limit has been reached.",
+                    }
+                )
+                continue
+            tool_calls += 1
+            result = await _run_graph_tool(ctx, call, evidence, focus, datetime.now(UTC).date())
+            results.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": call.id,
+                    "is_error": "error" in result,
+                    "content": json.dumps(result, ensure_ascii=True),
+                }
+            )
+            local_only |= evidence.local_only or evidence.distribution == "internal_only"
+        if local_only:
+            break
+        messages.append({"role": "user", "content": results})
+    else:
+        final = None
+
+    if local_only:
+        final = GraphToolFinal(kind="answer", indexes=range(len(evidence.findings)))
+    if final is None:
+        raise AiUnavailable("Claude reached the graph-read limit. Try a narrower question.")
+    if final.kind == "chat":
+        if tool_calls:
+            raise AiUnavailable("Claude returned an ungrounded response after reading the graph.")
+        if allow_chat_response:
+            return ChatMessage(message=final.message or "Hello!")
+        final = GraphToolFinal(kind="answer")
+
+    indexes = list(final.indexes)
+    valid_indexes = (
+        len(indexes) <= len(evidence.findings)
+        and all(type(index) is int and 0 <= index < len(evidence.findings) for index in indexes)
+        and len(set(indexes)) == len(indexes)
+    )
+    findings = [evidence.findings[index] for index in indexes] if valid_indexes else []
+    summary = evidence.summary
+    if evidence.findings and not findings:
+        summary = "I couldn't support an answer with cited graph data."
+    advice_prompt = _ADVICE.fullmatch(" ".join(question.split()))
+    advice = _recommend(findings) if advice_prompt and findings else None
+    await _require_synthetic(ctx)
+    return AskOut(
+        scope=scope,
+        kind=(
+            "advice" if advice else "answer" if findings or evidence.direct_answer else "unknown"
+        ),
+        summary=summary,
+        findings=findings,
+        distribution=evidence.distribution,
+        truncated=evidence.truncated,
+        connection=evidence.connection if findings else None,
+        advice=advice,
+        provider="local" if local_only else "anthropic",
+    )
+
+
 async def _read_tasks(
     ctx: WorkspaceContext, evidence: Retrieved, entity: ResolvedNode | None
 ) -> None:
@@ -545,10 +827,20 @@ async def answer_question(
     request: AskIn,
     provider: LLMProvider,
     mode: ActiveProvider = "fake",
+    *,
+    use_model_interpretation: bool = False,
+    read_plan: ReadPlan | None = None,
 ) -> AskOut:
     try:
         async with timeout(TURN_TIMEOUT_SECONDS):
-            return await _answer(ctx, request, provider, mode)
+            return await _answer(
+                ctx,
+                request,
+                provider,
+                mode,
+                use_model_interpretation=use_model_interpretation,
+                read_plan=read_plan,
+            )
     except TimeoutError:
         raise AiUnavailable("Octopus AI could not finish this question in time.") from None
     except queries.TraversalTimeout:
@@ -566,6 +858,9 @@ async def _answer(
     request: AskIn,
     provider: LLMProvider,
     mode: ActiveProvider,
+    *,
+    use_model_interpretation: bool,
+    read_plan: ReadPlan | None,
 ) -> AskOut:
     workspace = await get_workspace(ctx)
     if workspace.data_flag != "synthetic":
@@ -586,16 +881,20 @@ async def _answer(
     )
 
     if evidence.distribution == "internal_only" and mode == "anthropic":
-        provider, mode = _LOCAL, "fake"
+        provider, mode = _LOCAL, "local"
 
     advice_prompt = _ADVICE.fullmatch(" ".join(request.question.split()))
-    if advice_prompt:
+    if read_plan is not None:
+        plan = read_plan
+    elif advice_prompt:
         target = advice_prompt[1].strip()
         plan = EntityRead(
             None
             if target.casefold() in {"this entity", "this project", "the selection"}
             else target
         )
+    elif mode == "anthropic" and use_model_interpretation:
+        plan = await provider.interpret_question(request.question, has_focus=focus is not None)
     elif mode == "anthropic":
         # Resolve the intent locally so unresolved questions and their text stay in Octopus.
         plan = await _LOCAL.plan(request.question, has_focus=focus is not None)
@@ -616,6 +915,8 @@ async def _answer(
 
     elif isinstance(plan, WorkspaceRead):
         follow_up_node_id = await _workspace_read(ctx, plan, evidence, focus)
+    elif isinstance(plan, ChatRead):
+        plan = NoRead()
 
     findings: list[Finding] = []
     summary = evidence.summary
@@ -626,19 +927,26 @@ async def _answer(
         or isinstance(plan, OpportunityRead)
         or evidence.local_only
     ):
-        provider, mode = _LOCAL, "fake"
+        provider, mode = _LOCAL, "local"
     if evidence.findings:
         question = request.question
         if mode == "anthropic":
             await _require_synthetic(ctx)
-            question = (
-                "Select the steps of the connection in their original order."
-                if evidence.connection
-                else "Select the recorded claims that help answer the selected graph question."
+        if mode == "anthropic" and use_model_interpretation:
+            grounded = await provider.answer_from_findings(
+                question, tuple(finding.model_copy(deep=True) for finding in evidence.findings)
             )
-        indexes = await provider.select_findings(
-            question, tuple(finding.model_copy(deep=True) for finding in evidence.findings)
-        )
+            indexes = grounded.indexes
+        else:
+            if mode == "anthropic":
+                question = (
+                    "Select the steps of the connection in their original order."
+                    if evidence.connection
+                    else "Select the recorded claims that help answer the selected graph question."
+                )
+            indexes = await provider.select_findings(
+                question, tuple(finding.model_copy(deep=True) for finding in evidence.findings)
+            )
         if (
             len(indexes) <= len(evidence.findings)
             and all(type(index) is int and 0 <= index < len(evidence.findings) for index in indexes)
@@ -661,7 +969,15 @@ async def _answer(
     advice = _recommend(findings) if advice_prompt and findings else None
     return AskOut(
         scope=scope,
-        kind="advice" if advice else "answer" if findings else "decline" if decline else "unknown",
+        kind=(
+            "advice"
+            if advice
+            else "answer"
+            if findings or evidence.direct_answer
+            else "decline"
+            if decline
+            else "unknown"
+        ),
         summary=summary,
         findings=findings,
         distribution=evidence.distribution,

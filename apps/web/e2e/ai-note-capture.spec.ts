@@ -13,6 +13,30 @@ test("shows note evidence and lets the user leave a suggested opportunity out of
   await page.getByRole("button", { name: "Load DGE demo" }).click()
   await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
   const workspaceId = new URL(page.url()).pathname.split("/")[2]
+  await page.route("**/ai/chat", async (route) => {
+    if (route.request().postDataJSON().request === "I'm trying to make sense of this handoff") {
+      await route.fulfill({ json: { kind: "message", message: "Let's map the handoff together." } })
+    } else {
+      await route.continue()
+    }
+  })
+
+  const useClaudeForChat = page.getByRole("checkbox", {
+    name: /Send chat text and eligible Standard graph context to Claude/,
+  })
+  await expect(useClaudeForChat).not.toBeChecked()
+  await useClaudeForChat.check()
+  const greetingRequest = page.waitForRequest((request) =>
+    request.url().endsWith("/ai/chat") &&
+    request.postDataJSON().request === "I'm trying to make sense of this handoff",
+  )
+  await page.getByRole("textbox", { name: "Message" }).fill("I'm trying to make sense of this handoff")
+  await page.getByRole("button", { name: "Send" }).click()
+  const greetingBody = (await greetingRequest).postDataJSON()
+  expect(greetingBody.allow_chat_to_claude).toBe(true)
+  expect(greetingBody.allow_model_capture).toBe(false)
+  await expect(page.getByText("Let's map the handoff together.")).toBeVisible()
+  await useClaudeForChat.uncheck()
 
   const pain = "Education Ontology pain: Manual reviews."
   const sponsor = "Education Ontology potential sponsor: Demo PM."

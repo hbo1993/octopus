@@ -6,6 +6,9 @@ from collections.abc import Sequence
 from octopus.modules.ai.note_provider import NoteCandidate
 from octopus.modules.ai.provider import (
     EntityRead,
+    GraphToolFinal,
+    GraphToolTurn,
+    GroundedAnswer,
     LeadConnectionRead,
     NoRead,
     OpportunityField,
@@ -169,8 +172,32 @@ class FakeProvider:
             return EntityRead(_subject(entity[1]))
         return NoRead()
 
+    async def interpret_question(self, question: str, *, has_focus: bool) -> ReadPlan:
+        return await self.plan(question, has_focus=has_focus)
+
+    async def respond_chat(self, message: str) -> str:
+        return "Hello! I can help explore the graph or answer its recorded information."
+
+    async def graph_tool_turn(self, messages: Sequence[dict[str, object]]) -> GraphToolTurn:
+        latest = next(
+            (
+                str(message.get("content", ""))
+                for message in reversed(messages)
+                if message.get("role") == "user" and isinstance(message.get("content"), str)
+            ),
+            "",
+        )
+        return GraphToolTurn(
+            final=GraphToolFinal(kind="chat", message=await self.respond_chat(latest))
+        )
+
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
         return tuple(range(len(findings)))
+
+    async def answer_from_findings(
+        self, question: str, findings: Sequence[Finding]
+    ) -> GroundedAnswer:
+        return GroundedAnswer(indexes=tuple(range(len(findings))))
 
     async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
         return []

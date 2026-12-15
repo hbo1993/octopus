@@ -2,6 +2,7 @@
 
 import re
 from asyncio import timeout
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import cast
 
@@ -15,6 +16,7 @@ from octopus.modules.ai.conversations import (
     remember_turn,
     remembered_turn,
 )
+from octopus.modules.ai.fake import FakeProvider
 from octopus.modules.ai.followups import draft_follow_up
 from octopus.modules.ai.project_kickoff import KickoffIn, KickoffOut, plan_project
 from octopus.modules.ai.proposals import explicit_chat_change, stage_request
@@ -29,6 +31,7 @@ from octopus.modules.ai.schemas import (
     ChatDraftExplanation,
     ChatHistory,
     ChatIn,
+    ChatMessage,
     ChatOut,
     ChatTimeline,
     ChatTurn,
@@ -36,13 +39,15 @@ from octopus.modules.ai.schemas import (
     ProposalReceipt,
     ProviderMode,
 )
-from octopus.modules.ai.service import AiUnavailable, answer_question
+from octopus.modules.ai.service import AiUnavailable, answer_graph_conversation, answer_question
 from octopus.modules.ai.timeline import summarize_timeline_day, timeline_answer
+from octopus.modules.graph import queries
 from octopus.modules.graph.queries import TraversalTimeout
 from octopus.modules.identity.deps import CsrfProtected, CurrentSession
 from octopus.modules.workspaces.api import Member
 from octopus.modules.workspaces.queries import get_workspace
-from octopus.platform.errors import ValidationFailed
+from octopus.platform.db import workspace_session
+from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/ai", tags=["ai"])
 _QUESTION = re.compile(
@@ -50,6 +55,11 @@ _QUESTION = re.compile(
     r"can|could|would|should|tell me|show(?: me)?|describe|explain|summari[sz]e|find|list|"
     r"brief me on|give me an overview of|"
     r"qui|quoi|quel(?:le|les|s)?|où|quand|pourquoi|comment|est-ce que|montre|explique)\b",
+    re.IGNORECASE,
+)
+_ORDINARY_CHAT = re.compile(
+    r"^(?:hi(?: there)?|hello(?: there)?|hey(?: there)?|good (?:morning|afternoon|evening)|"
+    r"thanks?(?: a lot)?|thank you(?: very much)?|bye|goodbye|how are you(?: doing)?)[.!?]*$",
     re.IGNORECASE,
 )
 
@@ -169,7 +179,14 @@ async def chat(
     if remember and (prior := await remembered_turn(ctx, body)) is not None:
         return prior
 
-    result, capture = await _respond(body, ctx, request, response, message, auth.previous_login_at)
+    try:
+        result, capture = await _respond(
+            body, ctx, request, response, message, auth.previous_login_at
+        )
+    except ProviderUnavailable:
+        raise AiUnavailable("The model provider could not complete this chat message.") from None
+    except TimeoutError:
+        raise AiUnavailable("Claude took too long to answer. Try a narrower question.") from None
     if remember:
         # Raw notes and quoted excerpts stay in the review workflow.
         saved = result
@@ -208,6 +225,19 @@ async def _respond(
 ) -> tuple[ChatOut, bool]:
     command = explicit_chat_change(message)
     single_statement = not re.search(r"[\r\n]|[.!?]\s+\S", message)
+    use_claude = body.allow_chat_to_claude and request.app.state.llm_mode == "anthropic"
+    if body.internal_only:
+        use_claude = False
+    focus = None
+    if command is None and use_claude:
+        if (await get_workspace(ctx)).data_flag != "synthetic":
+            raise ForbiddenAction("Claude chat is available in synthetic workspaces only.")
+        if body.focus_node_id is not None:
+            focus = await queries.get_node(ctx, body.focus_node_id, stable_snapshot=True)
+            if focus.lifecycle != "active":
+                raise NotFound()
+            if focus.claim.effective_distribution == "internal_only" or body.internal_only:
+                use_claude = False
     if (
         command is None
         and single_statement
@@ -223,19 +253,52 @@ async def _respond(
     ):
         response.headers["Cache-Control"] = "no-store"
         return follow_up, False
-    if command is None and single_statement and (_QUESTION.match(message) or message.endswith("?")):
+    is_question = bool(_QUESTION.match(message) or message.endswith("?"))
+    if command is None and use_claude and not (body.allow_model_capture and not is_question):
+        if len(message) > 1000:
+            raise ValidationFailed("Chat with Claude supports messages up to 1,000 characters.")
+        provider = cast(LLMProvider, request.app.state.llm_provider)
+        history = await _claude_history(ctx, (await read_history(ctx)).turns)
+        async with timeout(50):
+            result = await answer_graph_conversation(
+                ctx,
+                message,
+                provider,
+                focus_node_id=body.focus_node_id,
+                history=history,
+                allow_chat_response=bool(_ORDINARY_CHAT.fullmatch(message)),
+            )
+        return result if isinstance(result, ChatMessage) else ChatAnswer(answer=result), False
+    if command is None and single_statement and is_question:
         if len(message) > 1000:
             raise ValidationFailed("Ask a question of up to 1,000 characters.")
+        mode = cast(ProviderMode, request.app.state.llm_mode)
+        provider = cast(LLMProvider | None, request.app.state.llm_provider)
+        if provider is None or mode == "disabled":
+            raise AiUnavailable()
+        if not use_claude:
+            provider = FakeProvider()
+            privacy_local = body.internal_only or (
+                focus is not None and focus.claim.effective_distribution == "internal_only"
+            )
+            mode = (
+                "local"
+                if request.app.state.llm_mode == "anthropic"
+                and body.allow_chat_to_claude
+                and privacy_local
+                else "fake"
+            )
         return ChatAnswer(
-            answer=await ask(
+            answer=await answer_question(
+                ctx,
                 AskIn(
                     question=message,
                     focus_node_id=body.focus_node_id,
                     internal_only=body.internal_only,
                 ),
-                ctx,
-                request,
-                response,
+                provider,
+                mode,
+                use_model_interpretation=use_claude,
             )
         ), False
     # Note capture has a dedicated provider contract and never routes into graph Q&A.
@@ -266,3 +329,64 @@ async def _respond(
             "about the graph, or name the entities and describe the new role or relationship."
         ), True
     return ChatDraft(draft=receipt), command is None
+
+
+async def _claude_history(ctx: Member, turns: Sequence[ChatTurn]) -> list[dict[str, str]]:
+    if ctx.workspace_id is None:
+        raise NotFound()
+
+    eligible: list[tuple[str, str]] = []
+    async with workspace_session(ctx.workspace_id, ctx.user_id, stable_snapshot=True) as session:
+        for turn in reversed(turns):
+            if len(eligible) >= 4:
+                break
+            result = turn.result
+            if (
+                not isinstance(result, ChatAnswer)
+                or result.answer.provider != "anthropic"
+                or result.answer.distribution != "standard"
+                or not result.answer.findings
+                or any(not finding.citations for finding in result.answer.findings)
+            ):
+                continue
+
+            current_and_standard = True
+            for finding in result.answer.findings:
+                for citation in finding.citations:
+                    try:
+                        source = (
+                            await queries.fetch_node(session, ctx.workspace_id, citation.id)
+                            if citation.kind == "node"
+                            else await queries.fetch_relationship(
+                                session, ctx.workspace_id, citation.id
+                            )
+                        )
+                    except NotFound:
+                        current_and_standard = False
+                        break
+                    if (
+                        source.lifecycle != "active"
+                        or source.claim.effective_distribution != "standard"
+                    ):
+                        current_and_standard = False
+                        break
+                if not current_and_standard:
+                    break
+            if not current_and_standard:
+                continue
+
+            assistant = " ".join(
+                [
+                    result.answer.summary,
+                    *(finding.statement for finding in result.answer.findings),
+                ]
+            ).strip()
+            eligible.append((turn.message[:1000], assistant[:1200]))
+    return [
+        message
+        for user, assistant in reversed(eligible)
+        for message in (
+            {"role": "user", "content": user},
+            {"role": "assistant", "content": assistant},
+        )
+    ]

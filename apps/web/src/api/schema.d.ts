@@ -1675,7 +1675,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "fake" | "anthropic";
+            provider: "fake" | "anthropic" | "local";
             scope: components["schemas"]["AnswerScope"];
             /** Summary */
             summary: string;
@@ -2113,6 +2113,11 @@ export interface components {
         /** ChatIn */
         ChatIn: {
             /**
+             * Allow Chat To Claude
+             * @default false
+             */
+            allow_chat_to_claude: boolean;
+            /**
              * Allow Model Capture
              * @default false
              */
@@ -2139,7 +2144,17 @@ export interface components {
             /** Timeline Before */
             timeline_before?: string | null;
         };
-        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatDraftExplanation"] | components["schemas"]["ChatTimeline"];
+        /** ChatMessage */
+        ChatMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "message";
+            /** Message */
+            message: string;
+        };
+        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatMessage"] | components["schemas"]["ChatDraftExplanation"] | components["schemas"]["ChatTimeline"];
         /** ChatTimeline */
         ChatTimeline: {
             /** Changes */

@@ -52,7 +52,7 @@ class OpportunityRead:
 
 @dataclass(frozen=True)
 class WorkspaceRead:
-    kind: Literal["opportunities", "opportunity", "tasks", "evidence", "attributes"]
+    kind: Literal["opportunities", "opportunity", "tasks", "evidence", "attributes", "count"]
     name: str | None = None
     use_focus: bool = False
 
@@ -62,17 +62,58 @@ class NoRead:
     decline: bool = False
 
 
+@dataclass(frozen=True)
+class ChatRead:
+    """The message is ordinary conversation, not a graph question."""
+
+
+@dataclass(frozen=True)
+class GraphToolCall:
+    id: str
+    name: str
+    input: dict[str, object]
+
+
+@dataclass(frozen=True)
+class GraphToolFinal:
+    kind: Literal["chat", "answer"]
+    message: str | None = None
+    indexes: Sequence[int] = ()
+
+
+@dataclass(frozen=True)
+class GraphToolTurn:
+    assistant_content: Sequence[dict[str, object]] = ()
+    calls: Sequence[GraphToolCall] = ()
+    final: GraphToolFinal | None = None
+
+
+@dataclass(frozen=True)
+class GroundedAnswer:
+    indexes: Sequence[int]
+
+
 type ReadPlan = (
-    EntityRead | PathRead | LeadConnectionRead | OpportunityRead | WorkspaceRead | NoRead
+    EntityRead | PathRead | LeadConnectionRead | OpportunityRead | WorkspaceRead | NoRead | ChatRead
 )
 
 
 class LLMProvider(Protocol):
     async def plan(self, question: str, *, has_focus: bool) -> ReadPlan: ...
 
+    async def interpret_question(self, question: str, *, has_focus: bool) -> ReadPlan: ...
+
     async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
         """Choose zero-based indexes from this turn's retrieved findings."""
         ...
+
+    async def answer_from_findings(
+        self, question: str, findings: Sequence[Finding]
+    ) -> GroundedAnswer: ...
+
+    async def respond_chat(self, message: str) -> str: ...
+
+    async def graph_tool_turn(self, messages: Sequence[dict[str, object]]) -> GraphToolTurn: ...
 
     async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
         """Extract candidates from the current synthetic note only."""

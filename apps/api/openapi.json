@@ -945,7 +945,8 @@
           "provider": {
             "enum": [
               "fake",
-              "anthropic"
+              "anthropic",
+              "local"
             ],
             "title": "Provider",
             "type": "string"
@@ -2103,6 +2104,11 @@
       "ChatIn": {
         "additionalProperties": false,
         "properties": {
+          "allow_chat_to_claude": {
+            "default": false,
+            "title": "Allow Chat To Claude",
+            "type": "boolean"
+          },
           "allow_model_capture": {
             "default": false,
             "title": "Allow Model Capture",
@@ -2191,6 +2197,27 @@
         "title": "ChatIn",
         "type": "object"
       },
+      "ChatMessage": {
+        "properties": {
+          "kind": {
+            "const": "message",
+            "default": "message",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ChatMessage",
+        "type": "object"
+      },
       "ChatOut": {
         "discriminator": {
           "mapping": {
@@ -2198,6 +2225,7 @@
             "clarification": "#/components/schemas/ChatClarification",
             "draft": "#/components/schemas/ChatDraft",
             "draft_explanation": "#/components/schemas/ChatDraftExplanation",
+            "message": "#/components/schemas/ChatMessage",
             "timeline": "#/components/schemas/ChatTimeline"
           },
           "propertyName": "kind"
@@ -2211,6 +2239,9 @@
           },
           {
             "$ref": "#/components/schemas/ChatClarification"
+          },
+          {
+            "$ref": "#/components/schemas/ChatMessage"
           },
           {
             "$ref": "#/components/schemas/ChatDraftExplanation"

@@ -1,4 +1,4 @@
-"""Private synthetic chat history. Transcript contents are never sent to the provider."""
+"""Private synthetic chat history; provider egress is limited to explicit opt-ins."""
 
 from hashlib import sha256
 from uuid import UUID

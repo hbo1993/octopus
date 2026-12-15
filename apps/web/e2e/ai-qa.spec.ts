@@ -22,7 +22,7 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   const panel = page.getByRole("complementary", { name: "Octopus AI" })
   await expect(panel).toBeVisible()
   await expect(page.getByLabel("Question scope")).toContainText("Education Ontology")
-  await expect(page.getByText("Local fake provider")).toBeVisible()
+  await expect(page.getByText(/Claude available \(opt in below\)|Local fake provider/)).toBeVisible()
   const follow = panel.getByRole("switch", { name: "Follow answers on graph" })
   await expect(follow).toBeChecked()
 
