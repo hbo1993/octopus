@@ -72,6 +72,19 @@ async def test_anthropic_messages_bounds_and_payload() -> None:
         assert len(seen) == 1
 
 
+async def test_anthropic_http_error_exposes_only_status_code() -> None:
+    def respond(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": {"message": "secret provider detail"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = AnthropicProvider(SecretStr("synthetic-test-key"), MODEL, client=client)
+        with pytest.raises(ProviderUnavailable) as error:
+            await provider.graph_tool_turn([{"role": "user", "content": "hello"}])
+
+    assert error.value.status_code == 401
+    assert "secret provider detail" not in str(error.value)
+
+
 async def test_anthropic_interpretation_is_typed_bounded_and_untrusted() -> None:
     seen: list[dict[str, object]] = []
 
@@ -233,7 +246,7 @@ async def test_anthropic_graph_tools_support_a_bounded_read_loop() -> None:
             "count_nodes",
             "finish_answer",
         }
-        assert body["tool_choice"] == {"type": "any"}
+        assert body["tool_choice"] == {"type": "auto"}
         if len(seen) == 1:
             return httpx.Response(
                 200,
@@ -245,6 +258,7 @@ async def test_anthropic_graph_tools_support_a_bounded_read_loop() -> None:
                             "id": "toolu_123",
                             "name": "search_nodes",
                             "input": {"query": "Education", "node_type": None},
+                            "caller": {"type": "direct"},
                         }
                     ],
                 },
@@ -273,6 +287,7 @@ async def test_anthropic_graph_tools_support_a_bounded_read_loop() -> None:
             GraphToolCall("toolu_123", "search_nodes", {"query": "Education", "node_type": None})
         ]
         assert first.final is None
+        assert first.assistant_content[0]["caller"] == {"type": "direct"}
         second = await provider.graph_tool_turn(
             [
                 {"role": "user", "content": "Who is involved in the education work?"},
@@ -300,6 +315,23 @@ async def test_anthropic_graph_tools_support_a_bounded_read_loop() -> None:
         )
     assert second.final == GraphToolFinal(kind="answer", indexes=[0])
     assert "write" not in json.dumps(seen[0]["tools"]).lower()
+
+
+async def test_anthropic_graph_tools_accept_plain_text_as_untrusted_chat() -> None:
+    def respond(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": "Hello! How can I help?"}],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = AnthropicProvider(SecretStr("synthetic-test-key"), MODEL, client=client)
+        turn = await provider.graph_tool_turn([{"role": "user", "content": "hello"}])
+
+    assert turn.final == GraphToolFinal(kind="chat", message="Hello! How can I help?")
 
 
 @pytest.mark.parametrize(

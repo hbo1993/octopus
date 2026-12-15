@@ -717,9 +717,7 @@ async def answer_graph_conversation(
     if final is None:
         raise AiUnavailable("Claude reached the graph-read limit. Try a narrower question.")
     if final.kind == "chat":
-        if tool_calls:
-            raise AiUnavailable("Claude returned an ungrounded response after reading the graph.")
-        if allow_chat_response:
+        if not tool_calls and allow_chat_response:
             return ChatMessage(message=final.message or "Hello!")
         final = GraphToolFinal(kind="answer")
 

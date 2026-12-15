@@ -64,6 +64,24 @@ _ORDINARY_CHAT = re.compile(
 )
 
 
+def _chat_provider_error(error: ProviderUnavailable) -> str:
+    status_code = error.status_code
+    if status_code is None:
+        return "The model provider could not complete this chat message."
+    if status_code in {401, 403}:
+        return (
+            f"Claude rejected the configured credentials or account access (HTTP {status_code}). "
+            "Check the synthetic Anthropic account configuration."
+        )
+    if status_code == 404:
+        return "Claude could not find the configured model (HTTP 404)."
+    if status_code == 429:
+        return "Claude is rate-limited or the account has reached its usage limit (HTTP 429)."
+    if status_code >= 500:
+        return f"Claude is temporarily unavailable (HTTP {status_code}). Try again later."
+    return f"Claude rejected the request (HTTP {status_code}). Check the model configuration."
+
+
 @router.get("/status")
 async def ai_status(ctx: Member, request: Request) -> AiStatus:
     workspace = await get_workspace(ctx)
@@ -183,8 +201,8 @@ async def chat(
         result, capture = await _respond(
             body, ctx, request, response, message, auth.previous_login_at
         )
-    except ProviderUnavailable:
-        raise AiUnavailable("The model provider could not complete this chat message.") from None
+    except ProviderUnavailable as error:
+        raise AiUnavailable(_chat_provider_error(error)) from None
     except TimeoutError:
         raise AiUnavailable("Claude took too long to answer. Try a narrower question.") from None
     if remember:
@@ -254,7 +272,9 @@ async def _respond(
         response.headers["Cache-Control"] = "no-store"
         return follow_up, False
     is_question = bool(_QUESTION.match(message) or message.endswith("?"))
-    if command is None and use_claude and not (body.allow_model_capture and not is_question):
+    ordinary_chat = bool(_ORDINARY_CHAT.fullmatch(message))
+    capture_note = body.allow_model_capture and not is_question and not ordinary_chat
+    if command is None and use_claude and not capture_note:
         if len(message) > 1000:
             raise ValidationFailed("Chat with Claude supports messages up to 1,000 characters.")
         provider = cast(LLMProvider, request.app.state.llm_provider)
@@ -266,7 +286,7 @@ async def _respond(
                 provider,
                 focus_node_id=body.focus_node_id,
                 history=history,
-                allow_chat_response=bool(_ORDINARY_CHAT.fullmatch(message)),
+                allow_chat_response=ordinary_chat,
             )
         return result if isinstance(result, ChatMessage) else ChatAnswer(answer=result), False
     if command is None and single_statement and is_question:

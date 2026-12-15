@@ -308,6 +308,10 @@ _NOTE_SCHEMA = {
 class ProviderUnavailable(Exception):
     """The provider failed to return a usable response."""
 
+    def __init__(self, detail: str | None = None, *, status_code: int | None = None) -> None:
+        super().__init__(detail or "Provider unavailable")
+        self.status_code = status_code
+
 
 class _Selection(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -364,6 +368,7 @@ class _Block(BaseModel):
     id: str | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, max_length=100)
     input: dict[str, Any] | None = None
+    caller: dict[str, Any] | None = None
 
 
 class _Reply(BaseModel):
@@ -449,7 +454,7 @@ class AnthropicProvider:
             "system": _GRAPH_TOOL_SYSTEM,
             "messages": list(messages),
             "tools": _GRAPH_TOOLS,
-            "tool_choice": {"type": "any"},
+            "tool_choice": {"type": "auto"},
         }
         try:
             async with timeout(_TIMEOUT_SECONDS):
@@ -496,6 +501,14 @@ class AnthropicProvider:
                 assistant_content=[block.model_dump(exclude_none=True) for block in reply.content],
                 calls=calls,
             )
+        if reply.stop_reason == "end_turn" and len(reply.content) == 1:
+            block = reply.content[0]
+            if block.type == "text" and block.text is not None:
+                try:
+                    reply_text = _ChatReply.model_validate({"message": block.text})
+                except ValidationError:
+                    raise ProviderUnavailable() from None
+                return GraphToolTurn(final=GraphToolFinal(kind="chat", message=reply_text.message))
         raise ProviderUnavailable()
 
     async def answer_from_findings(
@@ -691,10 +704,9 @@ class AnthropicProvider:
             follow_redirects=False,
             timeout=httpx.Timeout(seconds, connect=3),
         ) as response:
-            if (
-                response.status_code != 200
-                or response.headers.get("content-encoding", "identity").lower() != "identity"
-            ):
+            if response.status_code != 200:
+                raise ProviderUnavailable(status_code=response.status_code)
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
                 raise ProviderUnavailable()
             raw = bytearray()
             async for data in response.aiter_bytes():

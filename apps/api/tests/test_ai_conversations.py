@@ -120,8 +120,12 @@ class ChatSpyProvider(FakeProvider):
 
 
 class FailingChatProvider(ChatSpyProvider):
+    def __init__(self, status_code: int | None = None) -> None:
+        super().__init__()
+        self.status_code = status_code
+
     async def graph_tool_turn(self, messages: Sequence[dict[str, object]]) -> GraphToolTurn:
-        raise ProviderUnavailable()
+        raise ProviderUnavailable(status_code=self.status_code)
 
 
 async def test_chat_history_restore_isolation_and_reset(client: AsyncClient) -> None:
@@ -210,13 +214,14 @@ async def test_chat_claude_requires_opt_in_and_graph_reads_stay_cited(
     assert local_greeting.json()["kind"] == "clarification"
     assert not spy.messages and not spy.questions and spy.selected == 0
 
-    greeting = await send("hello", allow_chat_to_claude=True)
+    greeting = await send("hello", allow_chat_to_claude=True, allow_model_capture=True)
     assert greeting.status_code == 200, greeting.text
     assert greeting.json() == {
         "kind": "message",
         "message": "Hello! How can I help?",
     }
     assert spy.messages == ["hello"]
+    assert spy.note_extractions == 0
 
     local_question = await send("Could you explain who works on Education Ontology?")
     assert local_question.status_code == 200
@@ -494,6 +499,23 @@ async def test_chat_surfaces_model_provider_failure(app: FastAPI, client: AsyncC
     )
     assert response.status_code == 503
     assert "model provider" in response.json()["detail"]
+
+    app.state.llm_provider = FailingChatProvider(401)
+    auth_error = await client.post(
+        f"{root}/ai/chat",
+        headers=admin.headers,
+        json={
+            "request": "hello",
+            "request_id": str(uuid4()),
+            "allow_chat_to_claude": True,
+            "allow_model_capture": True,
+        },
+    )
+    assert auth_error.status_code == 503
+    assert auth_error.json()["detail"] == (
+        "Claude rejected the configured credentials or account access (HTTP 401). "
+        "Check the synthetic Anthropic account configuration."
+    )
 
 
 async def test_chat_sends_only_eligible_prior_turns_to_claude(
