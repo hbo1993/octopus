@@ -1,181 +1,664 @@
-"""Saved chat is scoped to one member and workspace, independently of Change Sets."""
+"""Octopus AI is one scripted-Claude agent: cited reads, prepared (never applied) changes."""
 
+import copy
 import json
+from collections import deque
 from collections.abc import Sequence
-from uuid import uuid4
+from datetime import date
+from typing import Any
+from uuid import UUID, uuid4
 
+import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
+from sqlalchemy import text
 
-from octopus.modules.ai.anthropic import ProviderUnavailable
-from octopus.modules.ai.fake import FakeProvider
-from octopus.modules.ai.note_provider import NoteCandidate
-from octopus.modules.ai.provider import (
-    ChatRead,
-    EntityRead,
-    GraphToolCall,
-    GraphToolFinal,
-    GraphToolTurn,
-    GroundedAnswer,
-    NoRead,
-    ReadPlan,
-    WorkspaceRead,
-)
-from octopus.modules.ai.schemas import Finding
-from tests.conftest import create_test_session
+from octopus.modules.ai.provider import AgentTurn, ProviderUnavailable, ToolCall
+from octopus.modules.ai.service import AiUnavailable
+from octopus.platform.db import workspace_session
+from tests.conftest import SignedInUser, create_test_session
 from tests.helpers import OwnerDB
-from tests.test_ai_pilot import _seed
 from tests.test_workspaces import create_ws
 
 
-class ChatSpyProvider(FakeProvider):
+def use(*calls: tuple[str, dict[str, Any]]) -> AgentTurn:
+    blocks = [
+        {"type": "tool_use", "id": f"call-{i}", "name": name, "input": args}
+        for i, (name, args) in enumerate(calls)
+    ]
+    return AgentTurn(
+        content=blocks, calls=[ToolCall(b["id"], b["name"], b["input"]) for b in blocks]
+    )
+
+
+def say(message: str) -> AgentTurn:
+    return AgentTurn(content=[{"type": "text", "text": message}], text=message)
+
+
+def finish(message: str, *sources: object) -> AgentTurn:
+    return use(("finish_answer", {"message": message, "sources": list(sources)}))
+
+
+class Scripted:
+    """A scripted provider that records what Claude was sent."""
+
     def __init__(self) -> None:
-        self.messages: list[str] = []
-        self.questions: list[str] = []
-        self.tool_messages: list[list[dict[str, object]]] = []
-        self.selected = 0
-        self.answered = 0
-        self.note_extractions = 0
-        self.answer_indexes: Sequence[int] | None = None
+        self.queue: deque[AgentTurn | Exception] = deque()
+        self.calls: list[dict[str, Any]] = []
 
-    async def interpret_question(self, question: str, *, has_focus: bool) -> ReadPlan:
-        self.questions.append(question)
-        if question == "I'm trying to make sense of this handoff":
-            return ChatRead()
-        if question == "Who is the workspace CEO?":
-            return NoRead()
-        if question == "How many persons are there?":
-            return WorkspaceRead("count", "Person")
-        if question == "How many spaceships are there?":
-            return WorkspaceRead("count", "Spacecraft")
-        return EntityRead("Education Ontology")
+    def script(self, *turns: AgentTurn | Exception) -> None:
+        self.queue.extend(turns)
 
-    async def respond_chat(self, message: str) -> str:
-        self.messages.append(message)
-        return "Hello! I can help explore the graph."
-
-    async def graph_tool_turn(self, messages: Sequence[dict[str, object]]) -> GraphToolTurn:
-        self.tool_messages.append(list(messages))
-        latest = messages[-1]
-        content = latest.get("content")
-        if isinstance(content, str):
-            self.questions.append(content)
-            if content == "hello":
-                self.messages.append(content)
-                return GraphToolTurn(
-                    final=GraphToolFinal(kind="chat", message="Hello! How can I help?")
-                )
-            if content == "How many persons are there?":
-                name = "Person"
-                tool = "count_nodes"
-                input_: dict[str, object] = {"node_type": name}
-            elif content == "How many spaceships are there?":
-                tool = "count_nodes"
-                input_ = {"node_type": "Spacecraft"}
-            elif content in {"Who is the workspace CTO?", "Workspace CTO"}:
-                return GraphToolTurn(
-                    final=GraphToolFinal(kind="chat", message="The workspace CTO is Demo PM.")
-                )
-            elif content == "Who is the workspace CEO?":
-                return GraphToolTurn(final=GraphToolFinal(kind="answer"))
-            else:
-                tool = "inspect_node"
-                input_ = {"name": "Education Ontology", "view": "overview"}
-            return GraphToolTurn(
-                assistant_content=[
-                    {
-                        "type": "tool_use",
-                        "id": "tool-1",
-                        "name": tool,
-                        "input": input_,
-                    }
-                ],
-                calls=[GraphToolCall("tool-1", tool, input_)],
-            )
-
-        assert isinstance(content, list)
-        tool_result = json.loads(content[0]["content"])
-        override_indexes = self.answer_indexes
-        indexes = (
-            override_indexes
-            if override_indexes is not None
-            else [item["index"] for item in tool_result.get("facts", [])]
+    async def converse(
+        self,
+        *,
+        system: str,
+        tools: Sequence[dict[str, object]],
+        messages: Sequence[dict[str, object]],
+    ) -> AgentTurn:
+        self.calls.append(
+            {
+                "system": system,
+                "tools": [tool["name"] for tool in tools],
+                "messages": copy.deepcopy(list(messages)),
+            }
         )
-        self.answered += 1
-        return GraphToolTurn(final=GraphToolFinal(kind="answer", indexes=indexes))
+        item = self.queue.popleft()
+        if isinstance(item, Exception):
+            raise item
+        return item
 
-    async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
-        self.selected += 1
-        return tuple(range(len(findings)))
-
-    async def answer_from_findings(
-        self, question: str, findings: Sequence[Finding]
-    ) -> GroundedAnswer:
-        self.answered += 1
-        return GroundedAnswer(indexes=self.answer_indexes or ())
-
-    async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
-        self.note_extractions += 1
-        return []
+    def tool_results(self, call: int) -> list[dict[str, Any]]:
+        last = self.calls[call]["messages"][-1]
+        assert last["role"] == "user" and isinstance(last["content"], list)
+        return last["content"]
 
 
-class FailingChatProvider(ChatSpyProvider):
-    def __init__(self, status_code: int | None = None) -> None:
-        super().__init__()
-        self.status_code = status_code
+async def _seed(client: AsyncClient) -> tuple[str, SignedInUser]:
+    admin = await create_test_session("agent-admin@synthetic.test")
+    workspace = await create_ws(client, admin)
+    root = f"/api/v1/workspaces/{workspace}"
+    seeded = await client.post(f"{root}/demo-seed", headers=admin.headers)
+    assert seeded.status_code == 200, seeded.text
+    return root, admin
 
-    async def graph_tool_turn(self, messages: Sequence[dict[str, object]]) -> GraphToolTurn:
-        raise ProviderUnavailable(status_code=self.status_code)
+
+@pytest.fixture
+def agent(app: FastAPI) -> Scripted:
+    provider = Scripted()
+    app.state.llm_provider = provider
+    app.state.llm_mode = "anthropic"
+    return provider
 
 
-async def test_chat_history_restore_isolation_and_reset(client: AsyncClient) -> None:
+async def chat(
+    client: AsyncClient, root: str, user: SignedInUser, message: str, **extra: Any
+) -> Response:
+    body = {"request": message, "request_id": str(uuid4()), **extra}
+    return await client.post(f"{root}/ai/chat", headers=user.headers, json=body)
+
+
+async def _viewer(client: AsyncClient, root: str, admin: SignedInUser) -> SignedInUser:
+    viewer = await create_test_session("agent-viewer@synthetic.test")
+    joined = await client.post(
+        f"{root}/members",
+        headers=admin.headers,
+        json={"email": viewer.email, "role": "viewer", "reason": "Agent test"},
+    )
+    assert joined.status_code == 201, joined.text
+    return viewer
+
+
+async def _stage(
+    client: AsyncClient,
+    agent: Scripted,
+    root: str,
+    admin: SignedInUser,
+    title: str,
+    actions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    agent.script(use(("propose_changes", {"title": title, "actions": actions})), say("Prepared."))
+    response = await chat(client, root, admin, title)
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "draft", response.json()
+    detail = await client.get(
+        f"{root}/change-sets/{response.json()['draft']['change_set_id']}", headers=admin.cookies
+    )
+    return detail.json()
+
+
+async def _apply(
+    client: AsyncClient, root: str, admin: SignedInUser, draft: dict[str, Any]
+) -> dict[str, Any]:
+    response = await client.post(
+        f"{root}/change-sets/{draft['id']}/apply",
+        headers=admin.headers,
+        json={
+            "fingerprint": draft["fingerprint"],
+            "approve": [item["id"] for item in draft["items"]],
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- reads and citations -------------------------------------------------------------------
+
+
+async def test_reads_produce_cited_answers_and_drop_invalid_sources(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    agent.script(
+        use(("inspect_node", {"name": "Education Ontology", "view": "overview"})),
+        finish("Demo PM leads it.", 0, 1, 1, 999, -1, "0", True),
+    )
+    response = await chat(client, root, admin, "Who works on the education ontology?")
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    result = response.json()
+    assert result["kind"] == "answer"
+    answer = result["answer"]
+    assert answer["summary"] == "Demo PM leads it."
+    assert 1 <= len(answer["findings"]) <= 2  # invalid, duplicate and non-int sources dropped
+    assert all(finding["citations"] for finding in answer["findings"])
+    citation = answer["findings"][0]["citations"][0]
+    kind = "nodes" if citation["kind"] == "node" else "relationships"
+    assert (
+        await client.get(f"{root}/{kind}/{citation['id']}", headers=admin.cookies)
+    ).status_code == 200
+    # Claude saw indexed server findings; the system prompt marks them untrusted.
+    facts = json.loads(agent.tool_results(1)[0]["content"])["facts"]
+    assert [fact["index"] for fact in facts][:2] == [0, 1]
+    assert "untrusted" in agent.calls[0]["system"]
+    assert "propose_changes" in agent.calls[0]["tools"]
+
+
+async def test_plain_text_ends_the_turn_without_citations(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    agent.script(say("Hello! Ask me about the graph."))
+    greeting = await chat(client, root, admin, "hello")
+    assert greeting.json() == {"kind": "message", "message": "Hello! Ask me about the graph."}
+    agent.script(use(("count_nodes", {"node_type": "Person"})), say("There are some people."))
+    counted = await chat(client, root, admin, "How many people?")
+    assert counted.json()["kind"] == "answer"
+    assert counted.json()["answer"]["findings"] == []
+    assert "active Person" in agent.tool_results(2)[0]["content"]
+
+
+async def test_other_read_tools_and_tool_errors_go_back_to_claude(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    agent.script(
+        use(
+            ("search_nodes", {"query": "Demo"}),
+            ("find_connection", {"from_name": "Demo PM", "to_name": "Education Ontology"}),
+            ("list_tasks", {}),
+            ("get_opportunity", {"name": "Nobody"}),
+            ("count_nodes", {"node_type": 5}),
+            ("delete_everything", {}),
+        ),
+        finish("Done.", 0),
+    )
+    response = await chat(client, root, admin, "Explore")
+    assert response.status_code == 200, response.text
+    results = agent.tool_results(1)
+    assert [bool(item.get("is_error")) for item in results] == [
+        False,
+        False,
+        False,
+        False,
+        True,
+        True,
+    ]
+    assert json.loads(results[0]["content"])["facts"]
+    assert len(response.json()["answer"]["findings"]) == 1
+
+
+async def test_tool_call_and_round_caps(client: AsyncClient, agent: Scripted) -> None:
+    root, admin = await _seed(client)
+    read = ("search_nodes", {"query": "Demo"})
+    agent.script(use(*[read] * 7), use(*[read] * 7), say("Stopped."))
+    response = await chat(client, root, admin, "Loop")
+    assert response.status_code == 200
+    capped = agent.tool_results(2)
+    assert [bool(item.get("is_error")) for item in capped] == [False] * 5 + [True] * 2
+    agent.calls.clear()
+    agent.script(*[use(read)] * 10)
+    runaway = await chat(client, root, admin, "Never stop")
+    assert runaway.status_code == 503
+    assert len(agent.calls) == 6
+
+
+# --- prepared changes ----------------------------------------------------------------------
+
+
+async def test_propose_changes_stages_unapplied_and_retry_is_idempotent(
+    client: AsyncClient, agent: Scripted, owner_db: OwnerDB
+) -> None:
+    root, admin = await _seed(client)
+    actions = [
+        {"kind": "create_entity", "entity_type": "Person", "name": "Responsable de livraison"},
+        {"kind": "add_to_group", "name": "Responsable de livraison", "group": "Delivery Partner A"},
+        {
+            "kind": "connect",
+            "from_name": "Responsable de livraison",
+            "to_name": "Education Ontology",
+            "relationship_type": "Contributes to",
+        },
+    ]
+    request_id = str(uuid4())
+    body = {"request": "Add a delivery lead", "request_id": request_id}
+    agent.script(
+        use(("propose_changes", {"title": "Add a delivery lead", "actions": actions})),
+        say("I prepared the new person and link."),
+    )
+    first = await client.post(f"{root}/ai/chat", headers=admin.headers, json=body)
+    assert first.status_code == 200, first.text
+    receipt = first.json()
+    assert receipt["kind"] == "draft"
+    assert receipt["message"] == "I prepared the new person and link."
+    assert receipt["draft"]["distribution"] == "standard"
+    assert receipt["draft"]["title"] == "Add a delivery lead"
+    assert "NOT applied" in agent.tool_results(1)[0]["content"]
+
+    url = f"{root}/change-sets/{receipt['draft']['change_set_id']}"
+    draft = (await client.get(url, headers=admin.cookies)).json()
+    assert draft["status"] == "draft" and draft["source"] == "ai_command"
+    created, linked = draft["items"]
+    assert created["node"]["groups"] == ["Delivery Partner A"]
+    assert linked["source"] == {"kind": "temporary", "id": created["id"]}
+    nodes = await client.get(
+        f"{root}/nodes", headers=admin.cookies, params={"q": "Responsable de livraison"}
+    )
+    assert nodes.json()["items"] == []  # prepared, not applied
+
+    # Retrying the same request ID (even with different tool input) reuses the Change Set.
+    agent.script(
+        use(("propose_changes", {"title": "Different", "actions": actions[:1]})), say("Again.")
+    )
+    retry = await client.post(f"{root}/ai/chat", headers=admin.headers, json=body)
+    assert retry.json()["draft"]["change_set_id"] == receipt["draft"]["change_set_id"]
+    assert len((await client.get(f"{root}/change-sets", headers=admin.cookies)).json()) == 1
+    rows = await owner_db.fetch(
+        "SELECT actor_kind, source FROM audit_event WHERE command = 'change_set.stage'",
+        workspace_id=UUID(root.rsplit("/", 1)[1]),
+    )
+    assert rows == [{"actor_kind": "ai_for_user", "source": "ai"}]
+
+    applied = await _apply(client, root, admin, draft)
+    assert applied["status"] == "applied"
+    node_effect, rel_effect = applied["application"]["effects"]
+    node = (await client.get(f"{root}/nodes/{node_effect['id']}", headers=admin.cookies)).json()
+    assert node["groups"] == ["Delivery Partner A"]
+    rel = (
+        await client.get(f"{root}/relationships/{rel_effect['id']}", headers=admin.cookies)
+    ).json()
+    assert rel["target"]["display_name"] == "Education Ontology"
+
+
+async def test_propose_attribute_and_group_changes_apply_and_undo(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    draft = await _stage(
+        client,
+        agent,
+        root,
+        admin,
+        "Update Demo PM",
+        [
+            {
+                "kind": "set_attribute",
+                "name": "Demo PM",
+                "attribute": "Role",
+                "value": "Delivery Coordinator",
+            },
+            {"kind": "add_to_group", "name": "Demo PM", "group": "Delivery Partner A"},
+        ],
+    )
+    (change,) = draft["items"]
+    node_url = f"{root}/nodes/{change['node']['id']}"
+    applied = await _apply(client, root, admin, draft)
+    changed = (await client.get(node_url, headers=admin.cookies)).json()
+    assert changed["properties"]["role"]["value"] == "Delivery Coordinator"
+    assert changed["groups"] == ["Demo Client", "Delivery Partner A"]
+    undo = await client.post(
+        f"{root}/change-sets/{draft['id']}/undo",
+        headers=admin.headers,
+        json={"fingerprint": applied["undo_fingerprint"]},
+    )
+    assert undo.status_code == 200, undo.text
+    restored = (await client.get(node_url, headers=admin.cookies)).json()
+    assert restored["properties"]["role"]["value"] == "Project Manager"
+
+
+async def test_propose_opportunity_task_and_status_changes(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    draft = await _stage(
+        client,
+        agent,
+        root,
+        admin,
+        "New deal",
+        [
+            {"kind": "create_opportunity", "name": "DGE Renewal"},
+            {
+                "kind": "set_attribute",
+                "name": "DGE Renewal",
+                "attribute": "pain",
+                "value": "Manual validation",
+            },
+            {
+                "kind": "set_attribute",
+                "name": "DGE Renewal",
+                "attribute": "champion",
+                "value": "Demo PM",
+            },
+            {
+                "kind": "create_task",
+                "title": "Confirm buying process",
+                "related": "DGE Renewal",
+                "assignee": "Demo FDE A",
+                "due_on": "Friday",
+            },
+        ],
+    )
+    opportunity, task = draft["items"]
+    assert opportunity["notes"]["identify_pain"] == "Manual validation"
+    assert task["related"] == {"kind": "temporary", "id": opportunity["id"]}
+    assert date.fromisoformat(task["due_on"]).weekday() == 4
+    assert (await client.get(f"{root}/tasks", headers=admin.cookies)).json() == []
+    await _apply(client, root, admin, draft)
+    [stored] = (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+    assert stored["assignee_name"] == "Demo FDE A"
+
+    status = await _stage(
+        client,
+        agent,
+        root,
+        admin,
+        "Close task",
+        [{"kind": "set_task_status", "title": "Confirm buying process", "status": "done"}],
+    )
+    await _apply(client, root, admin, status)
+    assert (await client.get(f"{root}/tasks", headers=admin.cookies)).json()[0]["status"] == "done"
+
+
+async def test_bad_names_and_inputs_return_errors_to_claude_not_http_errors(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    twin = await client.post(
+        f"{root}/nodes",
+        headers=admin.headers,
+        json={"node_type_key": "person", "display_name": "Twin"},
+    )
+    assert twin.status_code == 201, twin.text
+    second = await client.post(
+        f"{root}/nodes",
+        headers=admin.headers,
+        json={"node_type_key": "person", "display_name": "Twin", "acknowledge_duplicates": True},
+    )
+    assert second.status_code == 201, second.text
+    bad_calls = [
+        {"kind": "rename_entity", "name": "Nobody Here", "new_name": "X"},
+        {"kind": "add_to_group", "name": "Demo PM", "group": "Not A Group"},
+        {"kind": "create_entity", "entity_type": "Spaceship", "name": "Voyager"},
+        {"kind": "create_entity", "entity_type": "Opportunity", "name": "Deal"},
+        {"kind": "set_attribute", "name": "Demo PM", "attribute": "Shoe size", "value": "42"},
+        {"kind": "set_task_status", "title": "No such task", "status": "done"},
+        {
+            "kind": "connect",
+            "from_name": "Demo PM",
+            "to_name": "Education Ontology",
+            "relationship_type": "Invented link",
+        },
+    ]
+    invalid_shape = {"title": "Try", "actions": [{"kind": "delete_all"}]}
+    agent.script(
+        use(
+            *[("propose_changes", {"title": "Try", "actions": [call]}) for call in bad_calls],
+            ("propose_changes", invalid_shape),
+        ),
+        say("Which one do you mean?"),
+    )
+    response = await chat(client, root, admin, "Do these")
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "answer"
+    results = agent.tool_results(1)
+    assert len(results) == len(bad_calls) + 1 and all(item.get("is_error") for item in results)
+    assert (await client.get(f"{root}/change-sets", headers=admin.cookies)).json() == []
+    # A duplicated name is ambiguous, never silently picked.
+    agent.queue.clear()
+    agent.script(
+        use(
+            (
+                "propose_changes",
+                {
+                    "title": "T",
+                    "actions": [{"kind": "rename_entity", "name": "Twin", "new_name": "Solo"}],
+                },
+            )
+        ),
+        say("Which Twin?"),
+    )
+    ambiguous = await chat(client, root, admin, "Rename Twin")
+    assert ambiguous.status_code == 200
+    message = agent.tool_results(len(agent.calls) - 1)[0]
+    assert message["is_error"] and "Twin" in message["content"]
+
+
+async def test_second_change_set_in_one_turn_is_refused(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    one = {
+        "title": "One",
+        "actions": [{"kind": "create_entity", "entity_type": "Person", "name": "A1"}],
+    }
+    two = {
+        "title": "Two",
+        "actions": [{"kind": "create_entity", "entity_type": "Person", "name": "B1"}],
+    }
+    agent.script(use(("propose_changes", one), ("propose_changes", two)), say("Done."))
+    response = await chat(client, root, admin, "Add A1 and B1")
+    assert response.json()["kind"] == "draft"
+    results = agent.tool_results(1)
+    assert not results[0].get("is_error") and results[1]["is_error"]
+    assert len((await client.get(f"{root}/change-sets", headers=admin.cookies)).json()) == 1
+
+
+async def test_viewer_can_read_but_cannot_stage(client: AsyncClient, agent: Scripted) -> None:
+    root, admin = await _seed(client)
+    viewer = await _viewer(client, root, admin)
+    agent.script(
+        use(
+            (
+                "propose_changes",
+                {
+                    "title": "Sneaky",
+                    "actions": [{"kind": "create_entity", "entity_type": "Person", "name": "Eve"}],
+                },
+            )
+        ),
+        say("I cannot prepare changes for you."),
+    )
+    response = await chat(client, root, viewer, "Add Eve")
+    assert response.status_code == 200, response.text
+    assert "propose_changes" not in agent.calls[0]["tools"]
+    assert "cannot prepare changes" in agent.calls[0]["system"]
+    assert agent.tool_results(1)[0]["is_error"]
+    assert (await client.get(f"{root}/change-sets", headers=admin.cookies)).json() == []
+    agent.script(use(("inspect_node", {"name": "Demo PM"})), finish("Known.", 0))
+    answer = await chat(client, root, viewer, "Who is Demo PM?")
+    assert answer.json()["kind"] == "answer" and answer.json()["answer"]["findings"]
+
+
+# --- boundaries ----------------------------------------------------------------------------
+
+
+async def test_foreign_focus_is_404_and_real_workspace_refuses(
+    client: AsyncClient, agent: Scripted, owner_db: OwnerDB
+) -> None:
+    root, admin = await _seed(client)
+    other = await create_test_session("agent-other@synthetic.test")
+    other_ws = await create_ws(client, other)
+    seeded = await client.post(f"/api/v1/workspaces/{other_ws}/demo-seed", headers=other.headers)
+    foreign = seeded.json()["focus_node_id"]
+    response = await chat(client, root, admin, "Describe this", focus_node_id=foreign)
+    assert response.status_code == 404
+    assert not agent.calls
+
+    own = (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"][0]
+    agent.script(say("Selected."))
+    focused = await chat(client, root, admin, "Describe this", focus_node_id=own["id"])
+    assert focused.status_code == 200
+    assert own["display_name"] in agent.calls[0]["messages"][-1]["content"]
+
+    ws_id = UUID(root.rsplit("/", 1)[1])
+    async with owner_db.connect(ws_id, admin.user_id) as conn:
+        await conn.execute(
+            text("UPDATE workspace SET data_flag = 'real' WHERE id = :id"), {"id": ws_id}
+        )
+    refused = await chat(client, root, admin, "Anything")
+    assert refused.status_code == 403
+    assert len(agent.calls) == 1
+    status = await client.get(f"{root}/ai/status", headers=admin.cookies)
+    assert status.json() == {"provider": "disabled"}
+
+
+@pytest.mark.parametrize(
+    ("status_code", "fragment"),
+    [
+        (None, "could not complete"),
+        (401, "credentials"),
+        (404, "configured model"),
+        (429, "rate-limited"),
+        (503, "temporarily unavailable"),
+        (400, "rejected the request (HTTP 400)"),
+    ],
+)
+async def test_provider_failure_maps_to_503_with_a_status_message(
+    client: AsyncClient, agent: Scripted, status_code: int | None, fragment: str
+) -> None:
+    root, admin = await _seed(client)
+    agent.script(ProviderUnavailable(status_code=status_code))
+    response = await chat(client, root, admin, "hello")
+    assert response.status_code == 503
+    assert fragment in response.json()["detail"]
+
+
+async def test_fake_and_disabled_modes(app: FastAPI, client: AsyncClient) -> None:
+    root, admin = await _seed(client)
+    app.state.llm_mode = "fake"
+    response = await chat(client, root, admin, "Who leads the education ontology?")
+    assert response.status_code == 200
+    assert response.json()["kind"] == "message"
+    assert "OCTOPUS_LLM=anthropic" in response.json()["message"]
+    assert (await client.get(f"{root}/ai/status", headers=admin.cookies)).json() == {
+        "provider": "fake"
+    }
+    app.state.llm_mode = "disabled"
+    app.state.llm_provider = None
+    assert (await chat(client, root, admin, "hello")).status_code == 503
+
+
+async def test_removed_flags_endpoints_and_long_messages_are_rejected(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    for extra in ({"internal_only": True}, {"allow_chat_to_claude": True}, {"draft_context": None}):
+        assert (await chat(client, root, admin, "hello", **extra)).status_code == 422
+    assert (await chat(client, root, admin, "x" * 2001)).status_code == 422
+    assert (await chat(client, root, admin, "   ")).status_code == 422
+    for path in ("ask", "propose", "capture", "project-kickoff"):
+        gone = await client.post(f"{root}/ai/{path}", headers=admin.headers, json={})
+        assert gone.status_code in {404, 405}
+    assert not agent.calls
+    assert isinstance(AiUnavailable(), Exception)
+
+
+# --- saved chat ----------------------------------------------------------------------------
+
+
+async def test_chat_history_restore_isolation_and_reset(
+    client: AsyncClient, agent: Scripted
+) -> None:
     root, admin = await _seed(client)
     path = f"{root}/ai/chat/history"
     initial = await client.get(path, headers=admin.cookies)
     assert initial.json() == {"generation": 0, "turns": []}
     assert initial.headers["cache-control"] == "no-store"
 
-    question = {
-        "request": "Who leads Education Ontology?",
-        "request_id": str(uuid4()),
-        "history_generation": 0,
-    }
+    question = {"request": "Who leads?", "request_id": str(uuid4()), "history_generation": 0}
+    agent.script(use(("inspect_node", {"name": "Education Ontology"})), finish("Demo PM.", 0))
     answer = await client.post(f"{root}/ai/chat", headers=admin.headers, json=question)
     assert answer.status_code == 200, answer.text
     retry = await client.post(f"{root}/ai/chat", headers=admin.headers, json=question)
     assert retry.json() == answer.json()
-
+    assert len(agent.calls) == 2  # the retry is served from the saved turn
     different = await client.post(
-        f"{root}/ai/chat", headers=admin.headers, json={**question, "request": "Who leads Demo PM?"}
+        f"{root}/ai/chat", headers=admin.headers, json={**question, "request": "Who is PM?"}
     )
     assert different.status_code == 409
-    note = "Action: Demo FDE A to Check the approval route by 2027-01-15."
+
+    agent.script(
+        use(
+            (
+                "propose_changes",
+                {
+                    "title": "New person",
+                    "actions": [
+                        {"kind": "create_entity", "entity_type": "Person", "name": "Casey"}
+                    ],
+                },
+            )
+        ),
+        say("Prepared Casey."),
+    )
     draft = await client.post(
         f"{root}/ai/chat",
         headers=admin.headers,
-        json={**question, "request": note, "request_id": str(uuid4())},
+        json={**question, "request": "Add Casey", "request_id": str(uuid4())},
     )
     assert draft.status_code == 200, draft.text
     draft_id = draft.json()["draft"]["change_set_id"]
-    restored = await client.get(path, headers=admin.cookies)
-    said, captured = restored.json()["turns"]
+    restored = (await client.get(path, headers=admin.cookies)).json()
+    said, prepared = restored["turns"]
     assert said["result"] == answer.json()
-    assert captured["message"] == "Meeting notes"
-    assert note not in restored.text
-    assert captured["result"]["draft"]["change_set_id"] == draft_id
+    assert prepared["result"]["draft"]["change_set_id"] == draft_id
 
-    viewer = await create_test_session("history-viewer@synthetic.test")
-    foreign = await client.get(path, headers=viewer.cookies)
-    assert foreign.status_code == 404
-    joined = await client.post(
-        f"{root}/members",
+    # The next turn sends the saved turns to Claude as plain conversation.
+    agent.script(say("Casey was prepared."))
+    follow = await client.post(
+        f"{root}/ai/chat",
         headers=admin.headers,
-        json={"email": viewer.email, "role": "viewer", "reason": "Chat history test"},
+        json={
+            "request": "What did you prepare?",
+            "request_id": str(uuid4()),
+            "history_generation": 0,
+        },
     )
-    assert joined.status_code == 201
+    assert follow.status_code == 200, follow.text
+    sent = agent.calls[-1]["messages"]
+    assert [m["role"] for m in sent] == ["user", "assistant", "user", "assistant", "user"]
+    assert sent[1]["content"] == "Demo PM."
+    assert sent[3]["content"] == "Prepared Casey."
+
+    viewer = await _viewer(client, root, admin)
     assert (await client.get(path, headers=viewer.cookies)).json()["turns"] == []
-    personal = await client.post(f"{root}/ai/chat", headers=viewer.headers, json=question)
-    assert personal.status_code == 200, personal.text
+    agent.script(say("Hi."))
+    mine = await client.post(f"{root}/ai/chat", headers=viewer.headers, json=question)
+    assert mine.status_code == 200, mine.text
+    assert agent.calls[-1]["messages"] == [{"role": "user", "content": "Who leads?"}]
+    outsider = await create_test_session("agent-outsider@synthetic.test")
+    assert (await client.get(path, headers=outsider.cookies)).status_code == 404
     other = await create_ws(client, admin)
     assert (
         await client.get(f"/api/v1/workspaces/{other}/ai/chat/history", headers=admin.cookies)
@@ -192,421 +675,59 @@ async def test_chat_history_restore_isolation_and_reset(client: AsyncClient) -> 
     ).status_code == 200
     stale = await client.post(f"{root}/ai/chat", headers=admin.headers, json=question)
     assert stale.status_code == 409
-    assert (await client.get(path, headers=admin.cookies)).json()["turns"] == []
 
 
-async def test_chat_claude_requires_opt_in_and_graph_reads_stay_cited(
-    app: FastAPI, client: AsyncClient
+async def test_only_the_last_eight_turns_are_sent_and_legacy_turns_are_skipped(
+    client: AsyncClient, agent: Scripted
 ) -> None:
     root, admin = await _seed(client)
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
+    for index in range(10):
+        agent.script(say(f"Reply {index}"))
+        sent = await chat(client, root, admin, f"Message {index}", history_generation=0)
+        assert sent.status_code == 200, sent.text
+    agent.script(say("Latest"))
+    await chat(client, root, admin, "Final", history_generation=0)
+    sent = agent.calls[-1]["messages"]
+    assert len(sent) == 17
+    assert sent[0]["content"] == "Message 2" and sent[-1]["content"] == "Final"
 
-    async def send(message: str, **flags: object):
-        return await client.post(
-            f"{root}/ai/chat",
-            headers=admin.headers,
-            json={"request": message, "request_id": str(uuid4()), **flags},
+    # A turn saved by a removed chat flow (e.g. the old timeline answer) must not break history.
+    ws_id = UUID(root.rsplit("/", 1)[1])
+    legacy = {"kind": "timeline", "title": "x", "message": "y"}
+    async with workspace_session(ws_id, admin.user_id) as session:
+        await session.execute(
+            text(
+                "INSERT INTO ai_chat_turn "
+                "(workspace_id, user_id, request_id, digest, message, result) "
+                "VALUES (:ws, :uid, :id, 'x', 'Legacy', CAST(:r AS jsonb))"
+            ),
+            {"ws": ws_id, "uid": admin.user_id, "id": uuid4(), "r": json.dumps(legacy)},
         )
+    history = (await client.get(f"{root}/ai/chat/history", headers=admin.cookies)).json()
+    assert "Legacy" not in [turn["message"] for turn in history["turns"]]
+    assert history["turns"][-1]["message"] == "Final"
 
-    local_greeting = await send("hello")
-    assert local_greeting.json()["kind"] == "clarification"
-    assert not spy.messages and not spy.questions and spy.selected == 0
 
-    greeting = await send("hello", allow_chat_to_claude=True, allow_model_capture=True)
-    assert greeting.status_code == 200, greeting.text
-    assert greeting.json() == {
-        "kind": "message",
-        "message": "Hello! How can I help?",
+def test_propose_changes_tool_schema_is_inline_strict_and_bounded() -> None:
+    from octopus.modules.ai.changes import PROPOSE_TOOL
+
+    schema = PROPOSE_TOOL["input_schema"]
+    assert isinstance(schema, dict)
+    dumped = json.dumps(schema)
+    assert "$ref" not in dumped and "$defs" not in dumped
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["actions"]["maxItems"] == 20
+    kinds = {
+        option["properties"]["kind"]["const"]
+        for option in schema["properties"]["actions"]["items"]["oneOf"]
     }
-    assert spy.messages == ["hello"]
-    assert spy.note_extractions == 0
-
-    local_question = await send("Could you explain who works on Education Ontology?")
-    assert local_question.status_code == 200
-    assert spy.questions == ["hello"]
-    assert spy.selected == 0
-
-    question = await send(
-        "Which people are connected to the education work?", allow_chat_to_claude=True
-    )
-    assert question.status_code == 200, question.text
-    answer = question.json()["answer"]
-    assert answer["provider"] == "anthropic"
-    assert answer["summary"] == ""
-    assert answer["findings"]
-    assert all(finding["citations"] for finding in answer["findings"])
-    citation = answer["findings"][0]["citations"][0]
-    citation_path = (
-        f"{root}/nodes/{citation['id']}"
-        if citation["kind"] == "node"
-        else f"{root}/relationships/{citation['id']}"
-    )
-    assert (await client.get(citation_path, headers=admin.cookies)).status_code == 200
-    assert spy.questions == [
-        "hello",
-        "Which people are connected to the education work?",
-    ]
-    assert spy.answered == 1 and spy.selected == 0
-
-    count = await send("How many persons are there?", allow_chat_to_claude=True)
-    assert count.status_code == 200, count.text
-    count_answer = count.json()["answer"]
-    expected_nodes = await client.get(
-        f"{root}/nodes", headers=admin.cookies, params={"type": "person"}
-    )
-    expected_count = len(expected_nodes.json()["items"])
-    assert count_answer["kind"] == "answer"
-    assert count_answer["summary"] == (
-        f"There are {expected_count} active Person records."
-        if expected_count != 1
-        else "There is 1 active Person record."
-    )
-    assert count_answer["distribution"] == "internal_only"
-    assert count_answer["provider"] == "local"
-    assert spy.tool_messages[-1] == [{"role": "user", "content": "How many persons are there?"}]
-    assert spy.answered == 1 and spy.selected == 0
-
-    unknown_type = await send("How many spaceships are there?", allow_chat_to_claude=True)
-    assert unknown_type.status_code == 200, unknown_type.text
-    unknown_answer = unknown_type.json()["answer"]
-    assert unknown_answer["kind"] == "unknown"
-    assert unknown_answer["summary"] == "I couldn't identify one active node type named Spacecraft."
-    assert unknown_answer["provider"] == "anthropic"
-    assert spy.answered == 2 and spy.selected == 0
-
-    too_long = await send("x" * 1001, allow_chat_to_claude=True)
-    assert too_long.status_code == 422
-    assert len(spy.questions) == 4
-
-    unsupported = await send("Who is the workspace CEO?", allow_chat_to_claude=True)
-    assert unsupported.status_code == 200
-    assert unsupported.json()["answer"]["kind"] == "unknown"
-    assert unsupported.json()["answer"]["findings"] == []
-    assert spy.answered == 2
-
-    spy.answer_indexes = (999,)
-    invalid = await send(
-        "Could you explain who works on Education Ontology?", allow_chat_to_claude=True
-    )
-    assert invalid.status_code == 200
-    assert invalid.json()["answer"]["kind"] == "unknown"
-    assert invalid.json()["answer"]["findings"] == []
-    assert invalid.json()["answer"]["summary"] == (
-        "I couldn't support an answer with cited graph data."
-    )
-
-    uncited_graph_claim = await send("Who is the workspace CTO?", allow_chat_to_claude=True)
-    assert uncited_graph_claim.status_code == 200
-    assert uncited_graph_claim.json()["kind"] == "answer"
-    assert uncited_graph_claim.json()["answer"]["kind"] == "unknown"
-    assert "Demo PM" not in uncited_graph_claim.text
-
-    unpunctuated_graph_query = await send("Workspace CTO", allow_chat_to_claude=True)
-    assert unpunctuated_graph_query.status_code == 200
-    assert unpunctuated_graph_query.json()["answer"]["kind"] == "unknown"
-    assert "Demo PM" not in unpunctuated_graph_query.text
-
-
-async def test_note_extraction_opt_in_is_independent_of_chat_routing(
-    app: FastAPI, client: AsyncClient
-) -> None:
-    root, admin = await _seed(client)
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-    response = await client.post(
-        f"{root}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "The team discussed possible next steps.",
-            "request_id": str(uuid4()),
-            "allow_chat_to_claude": True,
-            "allow_model_capture": True,
-        },
-    )
-    assert response.status_code == 200, response.text
-    assert spy.note_extractions == 1
-    assert spy.questions == [] and spy.messages == []
-
-
-async def test_chat_opt_in_does_not_send_internal_only_graph_context(
-    app: FastAPI, client: AsyncClient
-) -> None:
-    root, admin = await _seed(client)
-    entity = (
-        await client.get(f"{root}/nodes", headers=admin.cookies, params={"q": "Education Ontology"})
-    ).json()["items"][0]
-    updated = await client.patch(
-        f"{root}/nodes/{entity['id']}",
-        headers={**admin.headers, "If-Match": f'"{entity["version"]}"'},
-        json={"distribution": "internal_only"},
-    )
-    assert updated.status_code == 200, updated.text
-
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-    answer = await client.post(
-        f"{root}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "What do we know about this entity?",
-            "request_id": str(uuid4()),
-            "focus_node_id": entity["id"],
-            "allow_chat_to_claude": True,
-        },
-    )
-    assert answer.status_code == 200, answer.text
-    assert answer.json()["answer"]["distribution"] == "internal_only"
-    assert answer.json()["answer"]["provider"] == "local"
-    assert spy.questions == [] and spy.selected == 0
-
-
-async def test_chat_keeps_internal_only_relationship_participants_local(
-    app: FastAPI, client: AsyncClient
-) -> None:
-    root, admin = await _seed(client)
-    person = (
-        await client.get(
-            f"{root}/nodes",
-            headers=admin.cookies,
-            params={"q": "Demo PM", "type": "person"},
-        )
-    ).json()["items"][0]
-    updated = await client.patch(
-        f"{root}/nodes/{person['id']}",
-        headers={**admin.headers, "If-Match": f'"{person["version"]}"'},
-        json={"distribution": "internal_only"},
-    )
-    assert updated.status_code == 200, updated.text
-
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-    response = await client.post(
-        f"{root}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "Which people are connected to the education work?",
-            "request_id": str(uuid4()),
-            "allow_chat_to_claude": True,
-        },
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["answer"]["distribution"] == "internal_only"
-    assert response.json()["answer"]["provider"] == "local"
-    assert len(spy.tool_messages) == 1
-    assert "Demo PM" not in json.dumps(spy.tool_messages)
-
-
-async def test_chat_internal_only_request_without_focus_stays_local(
-    app: FastAPI, client: AsyncClient
-) -> None:
-    root, admin = await _seed(client)
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-    response = await client.post(
-        f"{root}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "Who leads Education Ontology?",
-            "request_id": str(uuid4()),
-            "internal_only": True,
-            "allow_chat_to_claude": True,
-        },
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["answer"]["distribution"] == "internal_only"
-    assert response.json()["answer"]["provider"] == "local"
-    assert spy.questions == [] and spy.selected == 0 and spy.answered == 0
-
-
-async def test_chat_opt_in_cannot_read_foreign_workspace_graph(
-    app: FastAPI,
-    client: AsyncClient,
-) -> None:
-    root, admin = await _seed(client)
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-    other_user = await create_test_session("chat-other-workspace@synthetic.test")
-    other_workspace = await create_ws(client, other_user)
-    seeded = await client.post(
-        f"/api/v1/workspaces/{other_workspace}/demo-seed", headers=other_user.headers
-    )
-    foreign_id = seeded.json()["focus_node_id"]
-    response = await client.post(
-        f"{root}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "Describe this entity",
-            "request_id": str(uuid4()),
-            "focus_node_id": foreign_id,
-            "allow_chat_to_claude": True,
-        },
-    )
-    assert response.status_code == 404
-    assert spy.questions == []
-
-
-async def test_chat_greeting_keeps_anthropic_synthetic_only(
-    app: FastAPI, client: AsyncClient, owner_db: OwnerDB
-) -> None:
-    _, admin = await _seed(client)
-    real_workspace = await owner_db.insert_workspace("Real chat", admin.user_id, data_flag="real")
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-    response = await client.post(
-        f"/api/v1/workspaces/{real_workspace}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "hello",
-            "request_id": str(uuid4()),
-            "allow_chat_to_claude": True,
-        },
-    )
-    assert response.status_code == 403
-    assert spy.messages == []
-    graph_question = await client.post(
-        f"/api/v1/workspaces/{real_workspace}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "Who leads Education Ontology?",
-            "request_id": str(uuid4()),
-            "allow_chat_to_claude": True,
-        },
-    )
-    assert graph_question.status_code == 403
-    assert spy.questions == []
-
-
-async def test_chat_surfaces_model_provider_failure(app: FastAPI, client: AsyncClient) -> None:
-    root, admin = await _seed(client)
-    app.state.llm_provider = FailingChatProvider()
-    app.state.llm_mode = "anthropic"
-    response = await client.post(
-        f"{root}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "Could you explain who works on Education Ontology?",
-            "request_id": str(uuid4()),
-            "allow_chat_to_claude": True,
-        },
-    )
-    assert response.status_code == 503
-    assert "model provider" in response.json()["detail"]
-
-    app.state.llm_provider = FailingChatProvider(401)
-    auth_error = await client.post(
-        f"{root}/ai/chat",
-        headers=admin.headers,
-        json={
-            "request": "hello",
-            "request_id": str(uuid4()),
-            "allow_chat_to_claude": True,
-            "allow_model_capture": True,
-        },
-    )
-    assert auth_error.status_code == 503
-    assert auth_error.json()["detail"] == (
-        "Claude rejected the configured credentials or account access (HTTP 401). "
-        "Check the synthetic Anthropic account configuration."
-    )
-
-
-async def test_chat_sends_only_eligible_prior_turns_to_claude(
-    app: FastAPI, client: AsyncClient
-) -> None:
-    root, admin = await _seed(client)
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-
-    async def send(message: str):
-        return await client.post(
-            f"{root}/ai/chat",
-            headers=admin.headers,
-            json={
-                "request": message,
-                "request_id": str(uuid4()),
-                "history_generation": 0,
-                "allow_chat_to_claude": True,
-            },
-        )
-
-    greeting = await send("hello")
-    assert greeting.status_code == 200, greeting.text
-    assert greeting.json()["kind"] == "message"
-
-    first = await send("Which people are connected to the education work?")
-    assert first.status_code == 200, first.text
-    assert first.json()["answer"]["distribution"] == "standard"
-    assert "hello" not in json.dumps(spy.tool_messages[-1])
-
-    count = await send("How many persons are there?")
-    assert count.status_code == 200, count.text
-    assert count.json()["answer"]["provider"] == "local"
-
-    follow_up = await send("What do we know about those people?")
-    assert follow_up.status_code == 200, follow_up.text
-    prior_context = spy.tool_messages[-2]
-    assert prior_context[0] == {
-        "role": "user",
-        "content": "Which people are connected to the education work?",
+    assert kinds == {
+        "create_entity",
+        "rename_entity",
+        "connect",
+        "set_attribute",
+        "add_to_group",
+        "create_task",
+        "set_task_status",
+        "create_opportunity",
     }
-    assert prior_context[-2]["role"] == "assistant"
-    assert prior_context[-1] == {
-        "role": "user",
-        "content": "What do we know about those people?",
-    }
-    assert "active Person records" not in json.dumps(prior_context)
-
-
-async def test_chat_drops_history_when_a_cited_record_becomes_internal_only(
-    app: FastAPI, client: AsyncClient
-) -> None:
-    root, admin = await _seed(client)
-    spy = ChatSpyProvider()
-    app.state.llm_provider = spy
-    app.state.llm_mode = "anthropic"
-
-    async def send(message: str):
-        return await client.post(
-            f"{root}/ai/chat",
-            headers=admin.headers,
-            json={
-                "request": message,
-                "request_id": str(uuid4()),
-                "history_generation": 0,
-                "allow_chat_to_claude": True,
-            },
-        )
-
-    first = await send("Which people are connected to the education work?")
-    assert first.status_code == 200, first.text
-    citations = first.json()["answer"]["findings"][0]["citations"]
-    citation = citations[0]
-    if citation["kind"] == "node":
-        node_id = citation["id"]
-    else:
-        relationship = (
-            await client.get(f"{root}/relationships/{citation['id']}", headers=admin.cookies)
-        ).json()
-        node_id = relationship["source"]["id"]
-
-    node = (await client.get(f"{root}/nodes/{node_id}", headers=admin.cookies)).json()
-    updated = await client.patch(
-        f"{root}/nodes/{node_id}",
-        headers={**admin.headers, "If-Match": f'"{node["version"]}"'},
-        json={"distribution": "internal_only"},
-    )
-    assert updated.status_code == 200, updated.text
-
-    follow_up = await send("What do we know about those people?")
-    assert follow_up.status_code == 200, follow_up.text
-    sent_history = json.dumps(spy.tool_messages[-1])
-    assert "Which people are connected to the education work?" not in sent_history

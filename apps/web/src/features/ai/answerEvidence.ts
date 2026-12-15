@@ -12,7 +12,7 @@ export type AnswerEvidence = { id: string; citations: AnswerCitation[] }
 
 export function answerCitations(answer: Answer): AnswerCitation[] {
   return [...new Map(
-    [...answer.findings, ...(answer.advice?.actions ?? [])].flatMap((item) =>
+    answer.findings.flatMap((item) =>
       item.citations.map(({ kind, id }) => [`${kind}:${id}`, { kind, id }] as const),
     ),
   ).values()]

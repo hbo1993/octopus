@@ -1,17 +1,15 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 
-test("asks the synthetic graph and opens a cited relationship", async ({ page, baseURL }) => {
-  test.setTimeout(90_000)
+// Claude is never called: /ai/status and POST /ai/chat are mocked. The graph and history are real.
+async function openSeededGraph(page: Page, baseURL: string | undefined, label: string) {
   if (!baseURL) throw new Error("An Octopus web base URL is required")
-
   await page.goto("/")
   await page.waitForURL((url) => url.pathname === "/default/authorize")
-  await page.locator('input[name="username"]').fill(`fake-ai-${Date.now()}`)
+  await page.locator('input[name="username"]').fill(`${label}-${Date.now()}`)
   await page.locator('input[type="submit"]').click()
   await page.waitForURL((url) => url.origin === new URL(baseURL).origin && !url.pathname.startsWith("/auth/"))
-
   await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
-  await page.getByLabel(/name/i).fill(`Synthetic Q&A ${Date.now()}`)
+  await page.getByLabel(/name/i).fill(`Synthetic chat ${Date.now()}`)
   await page.getByRole("button", { name: /^create/i }).last().click()
   const seeding = page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/demo-seed"),
@@ -19,13 +17,32 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await page.getByRole("button", { name: "Load DGE demo" }).click()
   expect((await seeding).ok()).toBe(true)
   await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
+}
+
+const mockStatus = (page: Page, provider: "fake" | "anthropic") =>
+  page.route("**/ai/status", (route) => route.fulfill({ json: { provider } }))
+
+test("shows the not-configured notice when Claude is not set up", async ({ page, baseURL }) => {
+  test.setTimeout(90_000)
+  await mockStatus(page, "fake")
+  await openSeededGraph(page, baseURL, "ai-not-configured")
+  const panel = page.getByRole("complementary", { name: "Octopus AI" })
+  await expect(panel.getByText(/Claude is not configured/)).toBeVisible()
+  await expect(panel.getByRole("button", { name: "Who leads Education Ontology?" })).toBeVisible()
+  await expect(panel.getByRole("checkbox")).toHaveCount(0)
+})
+
+test("chats with Claude, follows cited answers on the graph, and restores history", async ({ page, baseURL }) => {
+  test.setTimeout(90_000)
+  await mockStatus(page, "anthropic")
+  await openSeededGraph(page, baseURL, "ai-chat")
   const panel = page.getByRole("complementary", { name: "Octopus AI" })
   await expect(panel).toBeVisible()
-  await expect(page.getByLabel("Question scope")).toContainText("Education Ontology")
-  await expect(page.getByText(/Claude available \(opt in below\)|Local fake provider/)).toBeVisible()
+  await expect(panel.getByText("Claude", { exact: true })).toBeVisible()
   const follow = panel.getByRole("switch", { name: "Follow answers on graph" })
   await expect(follow).toBeChecked()
 
+  // Resizing by pointer and keyboard
   const handle = panel.getByRole("separator", { name: "Resize Octopus AI panel" })
   const panelWidth = () => panel.evaluate((element) => element.getBoundingClientRect().width)
   const initialWidth = await panelWidth()
@@ -35,133 +52,85 @@ test("asks the synthetic graph and opens a cited relationship", async ({ page, b
   await page.mouse.move(grip.x + grip.width / 2 - 120, grip.y + grip.height / 2, { steps: 5 })
   await page.mouse.up()
   await expect.poll(panelWidth).toBe(initialWidth + 120)
-
-  const focusId = new URL(page.url()).searchParams.get("focus")
-  expect(focusId).toBeTruthy()
-  const longName = "EducationOntology".repeat(7)
-  await page.route(`**/nodes/${focusId}`, async (route) => {
-    const response = await route.fetch()
-    const node = await response.json()
-    await route.fulfill({ response, json: { ...node, display_name: longName } })
-  })
-  await page.reload()
-  await expect.poll(panelWidth).toBe(initialWidth + 120)
   await handle.press("Home")
   await expect.poll(panelWidth).toBe(280)
-  await handle.press("ArrowLeft")
-  await expect.poll(panelWidth).toBeGreaterThan(280)
-  await handle.press("Home")
 
-  const scopeBadge = page.getByLabel("Question scope").getByText(longName, { exact: true })
-  await expect(scopeBadge).toBeVisible()
-  expect(await scopeBadge.evaluate((element) =>
-    element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight,
-  )).toBe(true)
-
-  const suggestion = panel.getByRole("button", { name: /Demo PM is now the Delivery Coordinator/ })
+  const suggestion = panel.getByRole("button", { name: /Add Jane Doe as a Person/ })
   await expect(suggestion).toBeVisible()
   expect(await suggestion.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
 
-  const firstReply = page.waitForResponse((response) =>
-    response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/ai/chat"),
-  )
+  // A mocked answer that cites a real relationship in the seeded graph
+  const focusId = new URL(page.url()).searchParams.get("focus")!
+  const workspaceId = new URL(page.url()).pathname.split("/")[2]
+  const links = await (await page.request.get(`/api/v1/workspaces/${workspaceId}/nodes/${focusId}/relationships`)).json()
+  const relationship = links[0] as { id: string }
+  const longText = "LongUnbrokenGraphReference".repeat(20)
+  const answer = (summary: string, label: string) => ({
+    kind: "answer",
+    answer: {
+      scope: { workspace_id: workspaceId, workspace_name: "Synthetic", focus_node_id: focusId, focus_name: "Education Ontology" },
+      summary,
+      findings: [{
+        statement: label,
+        citations: [{
+          id: relationship.id, kind: "relationship", label, focus_node_id: focusId,
+          claim_type: "fact", verification: "unverified",
+        }],
+      }],
+      truncated: false,
+      connection: null,
+    },
+  })
+  let reply: unknown = answer("Demo PM leads Education Ontology.", "Demo PM leads Education Ontology")
+  const requests: Array<Record<string, unknown>> = []
+  await page.route("**/ai/chat", async (route) => {
+    requests.push(route.request().postDataJSON())
+    await route.fulfill({ json: reply })
+  })
+
   await page.getByRole("textbox", { name: "Message" }).fill("Who leads this project?")
   await page.getByRole("button", { name: "Send" }).click()
-  const answer = page.getByRole("region", { name: "Graph answer" }).last()
-  await expect(answer.getByText(/Education Ontology led by Demo PM/).first()).toBeVisible()
-  const citation = answer.getByRole("link", { name: /Education Ontology led by Demo PM/ })
-  await expect(answer.getByText(/Education Ontology led by Demo PM/)).toHaveCount(1)
-  await expect(answer).not.toContainText("The workspace graph records")
-  const evidenceFrame = page.locator("[data-ai-graph-frame]")
-  await expect(evidenceFrame).toBeVisible()
-  await expect(evidenceFrame).toHaveCSS("background-image", /linear-gradient/)
-  await expect(evidenceFrame).toHaveCSS("pointer-events", "none")
-  const citationId = new URL((await citation.getAttribute("href"))!, baseURL).searchParams.get("citation")
-  expect(citationId).toBeTruthy()
-  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().highlighted)).toContain(citationId)
-  await citation.click()
-  await expect(page).toHaveURL(/\/graph\?.*citation=/)
-  await page.waitForFunction((id) => {
-    const canvas = (window as unknown as {
-      __octopusCanvas?: { snapshot: () => { highlighted: string[] } }
-    }).__octopusCanvas
-    return typeof id === "string" && canvas?.snapshot().highlighted.includes(id)
-  }, citationId)
+  const result = panel.getByRole("region", { name: "Claude's answer" }).last()
+  await expect(result.getByText("Demo PM leads Education Ontology.", { exact: true })).toBeVisible()
+  const allowed = ["focus_node_id", "history_generation", "request", "request_id", "selection_id"]
+  expect(Object.keys(requests[0]).every((key) => allowed.includes(key))).toBe(true)
+  expect(requests[0].request).toBe("Who leads this project?")
+  const source = result.getByRole("list", { name: "Sources" }).getByRole("link", { name: "Demo PM leads Education Ontology" })
+  await expect(page.locator("[data-ai-graph-frame]")).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().highlighted)).toContain(relationship.id)
+  await source.click()
+  await expect(page).toHaveURL(new RegExp(`citation=${relationship.id}`))
 
-  const graphUrl = page.url()
-  await panel.getByRole("textbox", { name: "Message" }).fill("And how are they connected to Demo FDE B?")
-  await panel.getByRole("button", { name: "Send" }).click()
-  await expect(answer.getByText("Asked about Demo PM")).toBeVisible()
-  await expect(answer.getByText(/Demo PM .* Demo FDE A/).first()).toBeVisible()
-  await expect(answer.getByText(/Demo FDE A .* Demo FDE B/).first()).toBeVisible()
-  await expect(page).toHaveURL(graphUrl)
-  await expect(page.getByRole("application", { name: /Graph of Education Ontology/ })).toBeVisible()
-  await expect(evidenceFrame).toBeVisible()
-  await expect(answer).not.toContainText("possible connection")
-  await expect(answer.getByRole("button", { name: "Show on graph" })).toHaveCount(0)
-  const connection = answer.getByRole("link", { name: /Demo FDE A .* Demo FDE B/ })
-  const edgeId = new URL((await connection.getAttribute("href"))!, baseURL).searchParams.get("citation")
-  await page.waitForFunction(() => {
-    const graph = window.__octopusCanvas?.snapshot()
-    return graph && graph.nodeIds.length > 3 && graph.edgeIds.length > 2
-  })
-  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot().highlighted)).toContain(edgeId)
-
-  await follow.click()
-  await expect(follow).not.toBeChecked()
-  const frozenGraph = await page.evaluate(() => window.__octopusCanvas!.snapshot())
-  await panel.getByRole("textbox", { name: "Message" }).fill("Who leads Service Knowledge Assistant?")
-  await panel.getByRole("button", { name: "Send" }).click()
-  await expect(answer.getByText(/Service Knowledge Assistant led by Demo PM/).first()).toBeVisible()
-  await expect.poll(() => page.evaluate(() => window.__octopusCanvas?.snapshot())).toEqual(frozenGraph)
-  await expect(page).toHaveURL(graphUrl)
-
-  await page.getByRole("button", { name: "Graph layout: Free layout" }).click()
-  await page.getByRole("menuitemradio", { name: "By group" }).click()
-  const grouped = page.getByRole("region", { name: "Graph grouped by membership" })
-  const citedNode = grouped.getByRole("button", { name: "Demo FDE A Person", exact: true })
-  await expect(citedNode).toHaveClass(/ring-primary/)
-  await citedNode.click()
-  const inspector = page.getByRole("complementary", { name: "Demo FDE A" })
-  await expect(inspector).toBeVisible()
-  await inspector.getByRole("button", { name: "Expand", exact: true }).click()
-  await expect(page.getByText(/Expanded Demo FDE A/)).toBeAttached()
-
-  await expect(page.getByRole("log").getByText("Who leads this project?", { exact: true })).toBeVisible()
-  await page.getByRole("button", { name: "Close Octopus AI" }).click()
-  await expect(answer).toBeHidden()
-  await page.getByRole("button", { name: "Octopus AI", exact: true }).click()
-  await expect(page.getByRole("log").getByText("Who leads this project?", { exact: true })).toBeVisible()
-  await page.getByRole("button", { name: "Clear selection" }).click()
-  await page.getByRole("textbox", { name: "Message" }).fill("Who approves Education Ontology?")
+  // Plain Claude text, and long unbroken content stays inside the panel
+  reply = { kind: "message", message: "Happy to help with that." }
+  await page.getByRole("textbox", { name: "Message" }).fill("Thanks")
   await page.getByRole("button", { name: "Send" }).click()
-  await expect(answer.getByRole("heading", { name: "Unknown" })).toBeVisible()
-  await expect(answer.getByRole("link")).toHaveCount(0)
-
-  const longText = "LongUnbrokenGraphReference".repeat(20)
-  const result = await (await firstReply).json()
-  result.answer.summary = ""
-  result.answer.findings[0].statement = longText
-  result.answer.findings[0].citations[0].label = longText
-  await page.route("**/ai/chat", (route) => route.fulfill({ json: result }))
-  await page.getByRole("textbox", { name: "Message" }).fill(`Who leads Education Ontology?\n${longText}`)
+  await expect(panel.getByRole("log").getByText("Happy to help with that.")).toBeVisible()
+  reply = answer("", longText)
+  await page.getByRole("textbox", { name: "Message" }).fill("Show a long reference")
   await page.getByRole("button", { name: "Send" }).click()
-  await expect(answer.getByRole("link", { name: longText })).toBeVisible()
-
+  await expect(result.getByRole("link", { name: longText })).toBeVisible()
   const content = panel.getByRole("log").locator("..")
   const assertContentFits = () => expect.poll(() =>
     content.evaluate((element) => element.scrollWidth <= element.clientWidth),
   ).toBe(true)
   await assertContentFits()
-
   await page.setViewportSize({ width: 320, height: 844 })
   await expect(handle).toBeHidden()
-  await expect(answer.getByRole("link", { name: longText })).toBeVisible()
-  await assertContentFits()
+  const toggle = page.getByRole("button", { name: "Octopus AI", exact: true })
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click()
   await expect(panel).toBeVisible()
-  await expect(answer.getByRole("link", { name: longText })).toBeVisible()
-  await page.unrouteAll({ behavior: "wait" })
-  await page.reload()
-  await page.getByRole("button", { name: "Octopus AI", exact: true }).click()
+  await assertContentFits()
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  // The follow setting persists across close/reopen and reload
+  await follow.click()
   await expect(follow).not.toBeChecked()
+  await page.getByRole("button", { name: "Close Octopus AI" }).click()
+  await page.getByRole("button", { name: "Octopus AI", exact: true }).click()
+  await expect(panel).toBeVisible()
+  await page.reload()
+  await expect(panel.getByRole("switch", { name: "Follow answers on graph" })).not.toBeChecked()
+  // The mocked chat route never writes server history, so a reload starts an empty chat.
+  await expect(panel.getByRole("button", { name: "Who leads Education Ontology?" })).toBeVisible()
 })

@@ -1,15 +1,25 @@
 from __future__ import annotations
 
 import base64
+from datetime import date
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import yaml
 from httpx import AsyncClient, Response
 
+from octopus.modules.changesets.schemas import AddTask, StageIn
+from octopus.modules.changesets.service import (
+    ReviseTaskDraft,
+    Stage,
+    handle_revise_task_draft,
+    handle_stage,
+)
+from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.commands.policy import POLICY, ROLES, role_allows
+from octopus.platform.errors import ForbiddenAction
 from tests.conftest import SignedInUser, create_test_session
 from tests.test_workspaces import create_ws, workspace_role_cells
 
@@ -410,31 +420,37 @@ async def test_change_set_role_matrix_api_cells(
     ws, actor = await _setup(client, role)
     root = f"/api/v1/workspaces/{ws}"
     if command == "change_set.revise_task_draft":
-        proposer = actor if outcome == "allow" else admin
-        staged = await client.post(
-            f"{root}/ai/chat",
-            headers=proposer.headers,
-            json={"request": "Create a task named Fixture Task", "request_id": str(uuid4())},
+        # The command has no HTTP surface; exercise it the way the AI runtime would.
+        def ai(user: SignedInUser) -> WorkspaceContext:
+            return WorkspaceContext(
+                workspace_id=UUID(ws), user_id=user.user_id, request_id="r-ai", origin="ai"
+            )
+
+        item_id = uuid4()
+        staged = await dispatch(
+            ai(actor if outcome == "allow" else admin),
+            Stage(
+                body=StageIn(
+                    title="Fixture Task",
+                    items=[AddTask(id=item_id, action="create_task", title="Fixture Task")],
+                ),
+                source="ai_command",
+                proposal_id=uuid4(),
+            ),
+            handle_stage,
         )
-        assert staged.status_code == 200, staged.text
-        draft = staged.json()["draft"]
-        revised = await client.post(
-            f"{root}/ai/chat",
-            headers=actor.headers,
-            json={
-                "request": "Make that task due on 2027-01-15",
-                "request_id": str(uuid4()),
-                "draft_context": {
-                    "change_set_id": draft["change_set_id"],
-                    "fingerprint": draft["fingerprint"],
-                },
-            },
+        revise = ReviseTaskDraft(
+            id=staged.value.id,
+            fingerprint=staged.value.fingerprint,
+            task_item_id=item_id,
+            due_on=date(2027, 1, 15),
         )
         if outcome == "allow":
-            assert revised.status_code == 200, revised.text
-            assert revised.json()["kind"] == "draft"
+            revised = await dispatch(ai(actor), revise, handle_revise_task_draft)
+            assert revised.value.items[0].due_on == date(2027, 1, 15)
         else:
-            assert revised.status_code == 403, revised.text
+            with pytest.raises(ForbiddenAction):
+                await dispatch(ai(actor), revise, handle_revise_task_draft)
         return
     node_type = await client.post(
         f"{root}/node-types", json={"label": "Fixture Type"}, headers=admin.headers

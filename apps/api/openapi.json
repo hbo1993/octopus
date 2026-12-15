@@ -562,124 +562,6 @@
         "title": "AddTask",
         "type": "object"
       },
-      "Advice": {
-        "properties": {
-          "actions": {
-            "items": {
-              "$ref": "#/components/schemas/AdviceAction"
-            },
-            "title": "Actions",
-            "type": "array"
-          },
-          "alternatives": {
-            "items": {
-              "$ref": "#/components/schemas/AdviceAlternative"
-            },
-            "title": "Alternatives",
-            "type": "array"
-          },
-          "assumptions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Assumptions",
-            "type": "array"
-          },
-          "unknowns": {
-            "items": {
-              "$ref": "#/components/schemas/AdviceUnknown"
-            },
-            "title": "Unknowns",
-            "type": "array"
-          },
-          "would_change_if": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Would Change If",
-            "type": "array"
-          }
-        },
-        "required": [
-          "actions",
-          "assumptions",
-          "unknowns",
-          "alternatives",
-          "would_change_if"
-        ],
-        "title": "Advice",
-        "type": "object"
-      },
-      "AdviceAction": {
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "citations": {
-            "items": {
-              "$ref": "#/components/schemas/Citation"
-            },
-            "title": "Citations",
-            "type": "array"
-          },
-          "preconditions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Preconditions",
-            "type": "array"
-          },
-          "rationale": {
-            "title": "Rationale",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action",
-          "rationale",
-          "preconditions",
-          "citations"
-        ],
-        "title": "AdviceAction",
-        "type": "object"
-      },
-      "AdviceAlternative": {
-        "properties": {
-          "option": {
-            "title": "Option",
-            "type": "string"
-          },
-          "tradeoff": {
-            "title": "Tradeoff",
-            "type": "string"
-          }
-        },
-        "required": [
-          "option",
-          "tradeoff"
-        ],
-        "title": "AdviceAlternative",
-        "type": "object"
-      },
-      "AdviceUnknown": {
-        "properties": {
-          "question": {
-            "title": "Question",
-            "type": "string"
-          },
-          "resolution": {
-            "title": "Resolution",
-            "type": "string"
-          }
-        },
-        "required": [
-          "question",
-          "resolution"
-        ],
-        "title": "AdviceUnknown",
-        "type": "object"
-      },
       "AiStatus": {
         "properties": {
           "provider": {
@@ -850,51 +732,9 @@
         "title": "ArchiveEffect",
         "type": "object"
       },
-      "AskIn": {
-        "additionalProperties": false,
-        "properties": {
-          "focus_node_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Focus Node Id"
-          },
-          "internal_only": {
-            "default": false,
-            "title": "Internal Only",
-            "type": "boolean"
-          },
-          "question": {
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "Question",
-            "type": "string"
-          }
-        },
-        "required": [
-          "question"
-        ],
-        "title": "AskIn",
-        "type": "object"
-      },
       "AskOut": {
+        "description": "Claude's prose answer plus the server-rendered findings it cited as sources.",
         "properties": {
-          "advice": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Advice"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "connection": {
             "anyOf": [
               {
@@ -905,51 +745,12 @@
               }
             ]
           },
-          "distribution": {
-            "enum": [
-              "standard",
-              "internal_only"
-            ],
-            "title": "Distribution",
-            "type": "string"
-          },
           "findings": {
             "items": {
               "$ref": "#/components/schemas/Finding"
             },
             "title": "Findings",
             "type": "array"
-          },
-          "follow_up_node_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Follow Up Node Id"
-          },
-          "kind": {
-            "enum": [
-              "answer",
-              "unknown",
-              "decline",
-              "advice"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "provider": {
-            "enum": [
-              "fake",
-              "anthropic",
-              "local"
-            ],
-            "title": "Provider",
-            "type": "string"
           },
           "scope": {
             "$ref": "#/components/schemas/AnswerScope"
@@ -965,14 +766,10 @@
         },
         "required": [
           "scope",
-          "kind",
           "summary",
           "findings",
-          "distribution",
           "truncated",
-          "connection",
-          "advice",
-          "provider"
+          "connection"
         ],
         "title": "AskOut",
         "type": "object"
@@ -1998,25 +1795,6 @@
         "title": "ChatAnswer",
         "type": "object"
       },
-      "ChatClarification": {
-        "properties": {
-          "kind": {
-            "const": "clarification",
-            "default": "clarification",
-            "title": "Kind",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "title": "ChatClarification",
-        "type": "object"
-      },
       "ChatDraft": {
         "properties": {
           "draft": {
@@ -2027,57 +1805,23 @@
             "default": "draft",
             "title": "Kind",
             "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
           }
         },
         "required": [
           "draft"
         ],
         "title": "ChatDraft",
-        "type": "object"
-      },
-      "ChatDraftExplanation": {
-        "properties": {
-          "kind": {
-            "const": "draft_explanation",
-            "default": "draft_explanation",
-            "title": "Kind",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "open_questions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Open Questions",
-            "type": "array"
-          },
-          "passages": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Passages",
-            "type": "array"
-          },
-          "sources": {
-            "items": {
-              "$ref": "#/components/schemas/DraftGraphSource"
-            },
-            "title": "Sources",
-            "type": "array"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "message"
-        ],
-        "title": "ChatDraftExplanation",
         "type": "object"
       },
       "ChatHistory": {
@@ -2104,26 +1848,6 @@
       "ChatIn": {
         "additionalProperties": false,
         "properties": {
-          "allow_chat_to_claude": {
-            "default": false,
-            "title": "Allow Chat To Claude",
-            "type": "boolean"
-          },
-          "allow_model_capture": {
-            "default": false,
-            "title": "Allow Model Capture",
-            "type": "boolean"
-          },
-          "draft_context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DraftContext"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "focus_node_id": {
             "anyOf": [
               {
@@ -2149,13 +1873,8 @@
             ],
             "title": "History Generation"
           },
-          "internal_only": {
-            "default": false,
-            "title": "Internal Only",
-            "type": "boolean"
-          },
           "request": {
-            "maxLength": 8000,
+            "maxLength": 2000,
             "minLength": 1,
             "title": "Request",
             "type": "string"
@@ -2176,18 +1895,6 @@
               }
             ],
             "title": "Selection Id"
-          },
-          "timeline_before": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Timeline Before"
           }
         },
         "required": [
@@ -2222,11 +1929,8 @@
         "discriminator": {
           "mapping": {
             "answer": "#/components/schemas/ChatAnswer",
-            "clarification": "#/components/schemas/ChatClarification",
             "draft": "#/components/schemas/ChatDraft",
-            "draft_explanation": "#/components/schemas/ChatDraftExplanation",
-            "message": "#/components/schemas/ChatMessage",
-            "timeline": "#/components/schemas/ChatTimeline"
+            "message": "#/components/schemas/ChatMessage"
           },
           "propertyName": "kind"
         },
@@ -2238,16 +1942,7 @@
             "$ref": "#/components/schemas/ChatDraft"
           },
           {
-            "$ref": "#/components/schemas/ChatClarification"
-          },
-          {
             "$ref": "#/components/schemas/ChatMessage"
-          },
-          {
-            "$ref": "#/components/schemas/ChatDraftExplanation"
-          },
-          {
-            "$ref": "#/components/schemas/ChatTimeline"
           }
         ]
       },
@@ -3374,76 +3069,6 @@
         "title": "DemoSeedOut",
         "type": "object"
       },
-      "DraftContext": {
-        "additionalProperties": false,
-        "properties": {
-          "change_set_id": {
-            "format": "uuid",
-            "title": "Change Set Id",
-            "type": "string"
-          },
-          "fingerprint": {
-            "$ref": "#/components/schemas/Fingerprint"
-          }
-        },
-        "required": [
-          "change_set_id",
-          "fingerprint"
-        ],
-        "title": "DraftContext",
-        "type": "object"
-      },
-      "DraftGraphSource": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label"
-        ],
-        "title": "DraftGraphSource",
-        "type": "object"
-      },
-      "DraftIn": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_model_capture": {
-            "default": false,
-            "title": "Allow Model Capture",
-            "type": "boolean"
-          },
-          "internal_only": {
-            "default": false,
-            "title": "Internal Only",
-            "type": "boolean"
-          },
-          "request": {
-            "maxLength": 8000,
-            "minLength": 1,
-            "title": "Request",
-            "type": "string"
-          },
-          "request_id": {
-            "format": "uuid",
-            "title": "Request Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "request",
-          "request_id"
-        ],
-        "title": "DraftIn",
-        "type": "object"
-      },
       "DuplicateCandidate": {
         "description": "An active entity of the same type whose name or alias has the same name key.",
         "properties": {
@@ -4540,100 +4165,6 @@
         "maxItems": 20,
         "minItems": 1,
         "type": "array"
-      },
-      "KickoffIn": {
-        "additionalProperties": false,
-        "properties": {
-          "brief": {
-            "maxLength": 60000,
-            "minLength": 1,
-            "title": "Brief",
-            "type": "string"
-          },
-          "internal_only": {
-            "default": false,
-            "title": "Internal Only",
-            "type": "boolean"
-          },
-          "request_id": {
-            "format": "uuid",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "stage_records": {
-            "default": false,
-            "title": "Stage Records",
-            "type": "boolean"
-          },
-          "use_claude": {
-            "default": false,
-            "title": "Use Claude",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "brief",
-          "request_id"
-        ],
-        "title": "KickoffIn",
-        "type": "object"
-      },
-      "KickoffOut": {
-        "properties": {
-          "draft": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProposalReceipt"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "entities": {
-            "items": {
-              "$ref": "#/components/schemas/ProjectEntity"
-            },
-            "title": "Entities",
-            "type": "array"
-          },
-          "links": {
-            "items": {
-              "$ref": "#/components/schemas/ProjectLink"
-            },
-            "title": "Links",
-            "type": "array"
-          },
-          "method": {
-            "enum": [
-              "local",
-              "claude"
-            ],
-            "title": "Method",
-            "type": "string"
-          },
-          "review": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Review",
-            "type": "array"
-          },
-          "sections": {
-            "title": "Sections",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "method",
-          "sections",
-          "entities",
-          "links",
-          "review",
-          "draft"
-        ],
-        "title": "KickoffOut",
-        "type": "object"
       },
       "MeOut": {
         "properties": {
@@ -6307,115 +5838,6 @@
         "title": "ParticipantOut",
         "type": "object"
       },
-      "ProjectEntity": {
-        "properties": {
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "entity_type": {
-            "title": "Entity Type",
-            "type": "string"
-          },
-          "existing_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Existing Id"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "source": {
-            "$ref": "#/components/schemas/SourceSpan"
-          },
-          "status": {
-            "enum": [
-              "reuse",
-              "create",
-              "new_type",
-              "review"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "entity_type",
-          "description",
-          "source",
-          "status"
-        ],
-        "title": "ProjectEntity",
-        "type": "object"
-      },
-      "ProjectLink": {
-        "properties": {
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/SourceSpan"
-          },
-          "relationship": {
-            "title": "Relationship",
-            "type": "string"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "reuse",
-              "create",
-              "new_type",
-              "review"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "supporting_source": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SourceSpan"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "relationship",
-          "target",
-          "evidence",
-          "status"
-        ],
-        "title": "ProjectLink",
-        "type": "object"
-      },
       "PropertyDefOut": {
         "properties": {
           "constraints": {
@@ -6745,21 +6167,13 @@
             "title": "Distribution",
             "type": "string"
           },
-          "evidence_node_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Evidence Node Ids",
-            "type": "array"
-          },
           "fingerprint": {
             "$ref": "#/components/schemas/Fingerprint"
           },
-          "ignored_lines": {
-            "default": 0,
-            "title": "Ignored Lines",
-            "type": "integer"
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
@@ -9732,112 +9146,6 @@
         ]
       }
     },
-    "/api/v1/workspaces/{workspace_id}/ai/ask": {
-      "post": {
-        "operationId": "ask_api_v1_workspaces__workspace_id__ai_ask_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AskIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AskOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Ask",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
-    "/api/v1/workspaces/{workspace_id}/ai/capture": {
-      "post": {
-        "operationId": "capture_api_v1_workspaces__workspace_id__ai_capture_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DraftIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProposalReceipt"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Capture",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
     "/api/v1/workspaces/{workspace_id}/ai/chat": {
       "post": {
         "operationId": "chat_api_v1_workspaces__workspace_id__ai_chat_post",
@@ -9970,112 +9278,6 @@
           }
         },
         "summary": "Chat History",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
-    "/api/v1/workspaces/{workspace_id}/ai/project-kickoff": {
-      "post": {
-        "operationId": "project_kickoff_api_v1_workspaces__workspace_id__ai_project_kickoff_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KickoffIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KickoffOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Project Kickoff",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
-    "/api/v1/workspaces/{workspace_id}/ai/propose": {
-      "post": {
-        "operationId": "propose_api_v1_workspaces__workspace_id__ai_propose_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DraftIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProposalReceipt"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Propose",
         "tags": [
           "ai"
         ]

@@ -1,120 +1,39 @@
-"""Provider boundary for the first grounded Q&A slice.
-
-The provider can request bounded reads and choose which retrieved findings answer a question.
-The application owns authorization, citation identity, classification and rendered fact text.
-"""
+"""Provider boundary: one tool-using conversation call. The agent loop owns everything else."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
-
-from octopus.modules.ai.note_provider import NoteCandidate
-from octopus.modules.ai.schemas import Finding
+from typing import Protocol
 
 
-@dataclass(frozen=True)
-class EntityRead:
-    name: str | None
-    relationship_label: str | None = None
-    outgoing_label: bool = False
+class ProviderUnavailable(Exception):
+    """The provider failed to return a usable response."""
+
+    def __init__(self, detail: str | None = None, *, status_code: int | None = None) -> None:
+        super().__init__(detail or "Provider unavailable")
+        self.status_code = status_code
 
 
 @dataclass(frozen=True)
-class PathRead:
-    from_name: str | None
-    to_name: str
-
-
-@dataclass(frozen=True)
-class LeadConnectionRead:
-    project: str | None
-    destination: str
-
-
-type OpportunityField = Literal[
-    "description",
-    "champion",
-    "economic_buyer",
-    "decision_criteria",
-    "decision_process",
-    "paper_process",
-    "metrics",
-    "identify_pain",
-    "competition",
-]
-
-
-@dataclass(frozen=True)
-class OpportunityRead:
-    name: str | None
-    field: OpportunityField
-
-
-@dataclass(frozen=True)
-class WorkspaceRead:
-    kind: Literal["opportunities", "opportunity", "tasks", "evidence", "attributes", "count"]
-    name: str | None = None
-    use_focus: bool = False
-
-
-@dataclass(frozen=True)
-class NoRead:
-    decline: bool = False
-
-
-@dataclass(frozen=True)
-class ChatRead:
-    """The message is ordinary conversation, not a graph question."""
-
-
-@dataclass(frozen=True)
-class GraphToolCall:
+class ToolCall:
     id: str
     name: str
     input: dict[str, object]
 
 
 @dataclass(frozen=True)
-class GraphToolFinal:
-    kind: Literal["chat", "answer"]
-    message: str | None = None
-    indexes: Sequence[int] = ()
+class AgentTurn:
+    """One assistant turn: the blocks to echo back, any tool calls, and its plain text."""
 
-
-@dataclass(frozen=True)
-class GraphToolTurn:
-    assistant_content: Sequence[dict[str, object]] = ()
-    calls: Sequence[GraphToolCall] = ()
-    final: GraphToolFinal | None = None
-
-
-@dataclass(frozen=True)
-class GroundedAnswer:
-    indexes: Sequence[int]
-
-
-type ReadPlan = (
-    EntityRead | PathRead | LeadConnectionRead | OpportunityRead | WorkspaceRead | NoRead | ChatRead
-)
+    content: Sequence[dict[str, object]]
+    calls: Sequence[ToolCall] = ()
+    text: str = ""
 
 
 class LLMProvider(Protocol):
-    async def plan(self, question: str, *, has_focus: bool) -> ReadPlan: ...
-
-    async def interpret_question(self, question: str, *, has_focus: bool) -> ReadPlan: ...
-
-    async def select_findings(self, question: str, findings: Sequence[Finding]) -> Sequence[int]:
-        """Choose zero-based indexes from this turn's retrieved findings."""
-        ...
-
-    async def answer_from_findings(
-        self, question: str, findings: Sequence[Finding]
-    ) -> GroundedAnswer: ...
-
-    async def respond_chat(self, message: str) -> str: ...
-
-    async def graph_tool_turn(self, messages: Sequence[dict[str, object]]) -> GraphToolTurn: ...
-
-    async def extract_notes(self, excerpts: Sequence[str]) -> Sequence[NoteCandidate]:
-        """Extract candidates from the current synthetic note only."""
-        ...
+    async def converse(
+        self,
+        *,
+        system: str,
+        tools: Sequence[dict[str, object]],
+        messages: Sequence[dict[str, object]],
+    ) -> AgentTurn: ...

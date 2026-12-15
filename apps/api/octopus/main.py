@@ -55,9 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from octopus.modules.ai.anthropic import AnthropicProvider
 
         anthropic = AnthropicProvider(settings.anthropic_api_key, settings.anthropic_model)
-        app.state.llm_provider = PilotBudget(
-            anthropic, project_extractor=anthropic, bootstrap_extractor=anthropic
-        )
+        app.state.llm_provider = PilotBudget(anthropic, bootstrap_extractor=anthropic)
         app.state.llm_mode = "anthropic"
     install_error_handlers(app)
     install_access_log_filter()

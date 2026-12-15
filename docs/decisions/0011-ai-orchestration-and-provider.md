@@ -1,6 +1,6 @@
 # ADR-0011: AI orchestration — native tool calling, in-house loop, provider port
 
-- **Status:** Accepted (product owner, 2026-12-08)
+- **Status:** Accepted (product owner, 2026-12-08); the chat orchestration is superseded by [ADR-0016](0016-single-claude-agent.md) (one agent, no opt-ins, no Internal Only filtering in the AI layer).
 - **Related:** AI_DESIGN.md, ADR-0004, ADR-0006
 
 ## Context

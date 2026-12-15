@@ -1,9 +1,9 @@
-"""Private synthetic chat history; provider egress is limited to explicit opt-ins."""
+"""Private synthetic chat history, scoped to one member and workspace."""
 
 from hashlib import sha256
 from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,9 +68,13 @@ async def read_history(ctx: WorkspaceContext) -> ChatHistory:
             .mappings()
             .all()
         )
-    return ChatHistory(
-        generation=generation, turns=[ChatTurn.model_validate(row) for row in reversed(rows)]
-    )
+    turns: list[ChatTurn] = []
+    for row in reversed(rows):
+        try:
+            turns.append(ChatTurn.model_validate(row))
+        except ValidationError:
+            continue  # A turn saved by a removed chat flow (timeline, clarification, notes).
+    return ChatHistory(generation=generation, turns=turns)
 
 
 async def remembered_turn(ctx: WorkspaceContext, body: ChatIn) -> ChatOut | None:

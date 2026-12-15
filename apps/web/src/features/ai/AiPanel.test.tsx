@@ -1,0 +1,125 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { setCsrfToken } from "@/api/client"
+import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
+
+import { AiPanel } from "./AiPanel"
+
+const WS = "33333333-3333-4333-8333-333333333333"
+const ME = "11111111-1111-4111-8111-111111111111"
+const NODE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const REL = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+const CHANGE_SET = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+
+const answer = {
+  kind: "answer",
+  answer: {
+    scope: { workspace_id: WS, workspace_name: "Synthetic", focus_node_id: null, focus_name: null },
+    summary: "Demo PM leads Education Ontology.",
+    findings: [{
+      statement: "Demo PM leads Education Ontology",
+      citations: [{
+        id: REL, kind: "relationship", label: "Demo PM leads Education Ontology", focus_node_id: NODE,
+        claim_type: "fact", verification: "unverified",
+      }],
+    }],
+    truncated: false,
+    connection: null,
+  },
+}
+
+function setup({ provider = "anthropic", chat = () => jsonResponse(answer) }: {
+  provider?: "fake" | "anthropic" | "disabled"
+  chat?: (body: Record<string, unknown>) => Response
+} = {}) {
+  setCsrfToken("csrf-synthetic-token")
+  const bodies: Record<string, unknown>[] = []
+  vi.stubGlobal("fetch", vi.fn(async (request: Request) => {
+    const { pathname } = new URL(request.url)
+    if (pathname === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", data_flag: "synthetic", role: "editor" })
+    if (pathname === "/api/v1/me") return jsonResponse({ id: ME })
+    if (pathname.endsWith("/ai/status")) return jsonResponse({ provider })
+    if (pathname.endsWith("/ai/chat/history")) return jsonResponse({ generation: 1, turns: [] })
+    if (pathname.endsWith("/ai/chat")) {
+      const body = await request.json()
+      bodies.push(body)
+      return chat(body)
+    }
+    return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
+  }))
+  const onAnswerEvidence = vi.fn()
+  return {
+    bodies,
+    onAnswerEvidence,
+    mount: () => renderWithProviders(
+      <AiPanel workspaceId={WS} open onClose={() => {}} onAnswerEvidence={onAnswerEvidence} />,
+      { queryClient: createTestQueryClient(), initialPath: `/w/${WS}/graph` },
+    ),
+  }
+}
+
+async function ask(text: string) {
+  await userEvent.type(await screen.findByRole("textbox", { name: "Message" }), text)
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled())
+  await userEvent.click(screen.getByRole("button", { name: "Send" }))
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe("AiPanel (single Claude agent)", () => {
+  it("shows a not-configured notice, examples, and no opt-in controls", async () => {
+    await setup({ provider: "fake" }).mount()
+    expect(await screen.findByText(/Claude is not configured/)).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Who leads Education Ontology?" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Add Jane Doe as a Person/ })).toBeInTheDocument()
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+    expect(screen.queryByText(/internal only|local fake provider|since my last login|project/i)).not.toBeInTheDocument()
+  })
+
+  it("labels the header Claude and sends only the reduced request fields", async () => {
+    const { mount, bodies, onAnswerEvidence } = setup()
+    await mount()
+    expect(await screen.findByText("Claude", { selector: "[data-slot=badge]" })).toBeInTheDocument()
+    await ask("Who leads Education Ontology?")
+    const reply = await screen.findByRole("region", { name: "Claude's answer" })
+    expect(within(reply).getByText("Demo PM leads Education Ontology.")).toBeInTheDocument()
+    const link = within(within(reply).getByRole("list", { name: "Sources" })).getByRole("link", { name: "Demo PM leads Education Ontology" })
+    expect(link).toHaveAttribute("href", expect.stringContaining(`citation=${REL}`))
+    expect(Object.keys(bodies[0]).sort()).toEqual(["history_generation", "request", "request_id"])
+    expect(bodies[0].history_generation).toBe(1)
+    expect(onAnswerEvidence).toHaveBeenCalledWith(expect.objectContaining({ citations: [{ kind: "relationship", id: REL }] }))
+  })
+
+  it("renders plain messages and reuses the request id when retrying after an error", async () => {
+    let attempts = 0
+    const { mount, bodies } = setup({
+      chat: () => (++attempts === 1
+        ? jsonResponse({ type: "internal", title: "Server error", status: 500, detail: "Claude is unavailable." }, 500)
+        : jsonResponse({ kind: "message", message: "Hello from Claude." })),
+    })
+    await mount()
+    await ask("Hi")
+    expect(await screen.findByRole("alert")).toHaveTextContent(/unavailable/)
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Hello from Claude.")).toBeInTheDocument()
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1].request_id).toBe(bodies[0].request_id)
+  })
+
+  it("shows a draft's message above the Change Set review", async () => {
+    const { mount } = setup({
+      chat: () => jsonResponse({
+        kind: "draft",
+        message: "I prepared this change for you.",
+        draft: { change_set_id: CHANGE_SET, fingerprint: "f".repeat(64), distribution: "standard", title: "Add Jane Doe" },
+      }),
+    })
+    await mount()
+    await ask("Add Jane Doe as a Person")
+    const draft = await screen.findByRole("region", { name: "Draft result" })
+    expect(within(draft).getByText("I prepared this change for you.")).toBeInTheDocument()
+    expect(within(draft).getByRole("heading", { name: "Add Jane Doe" })).toBeInTheDocument()
+  })
+})

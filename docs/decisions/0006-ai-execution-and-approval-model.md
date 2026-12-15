@@ -1,6 +1,6 @@
 # ADR-0006: Octopus AI execution and approval model
 
-- **Status:** Accepted (product owner, 2026-12-08)
+- **Status:** Accepted (product owner, 2026-12-08); execution categories superseded for the pilot by [ADR-0016](0016-single-claude-agent.md): the agent stages every change for review and never executes directly.
 - **Related:** PRODUCT_SPEC v0.2 §7.2, ADR-0004
 
 ## Context

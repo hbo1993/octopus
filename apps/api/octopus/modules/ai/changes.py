@@ -1,0 +1,602 @@
+"""Turn the agent's typed actions into a reviewable Change Set. Nothing here applies a change."""
+
+import json
+import re
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Any, Literal
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from octopus.modules.ai.schemas import ProposalReceipt
+from octopus.modules.changesets.schemas import (
+    AddNode,
+    AddOpportunity,
+    AddRelationship,
+    AddTask,
+    ChangeItem,
+    ChangeSetOut,
+    EditNodeFields,
+    EditOpportunity,
+    EditTaskStatus,
+    ExistingNode,
+    NodeDraft,
+    StageIn,
+    TemporaryNode,
+)
+from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
+from octopus.modules.commands.bus import WorkspaceContext, dispatch
+from octopus.modules.graph.groups import list_groups
+from octopus.modules.graph.opportunity_details import get_opportunity
+from octopus.modules.graph.queries import get_node, list_nodes
+from octopus.modules.graph.schemas import NodeOut, NodeSummary
+from octopus.modules.ontology.compiler import PropertyInput, ValueInput
+from octopus.modules.ontology.queries import list_node_types, list_relationship_types
+from octopus.modules.ontology.schemas import PropertyDefOut, RelationshipTypeOut
+from octopus.modules.tasks.service import list_tasks
+from octopus.modules.workspaces.queries import get_workspace
+from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed, VersionConflict
+from octopus.platform.text import NoControl, NoControlMultiline
+
+MAX_ACTIONS = 20
+_OPPORTUNITY_NOTES = {
+    "description": "description",
+    "pain": "identify_pain",
+    "identify pain": "identify_pain",
+    "metrics": "metrics",
+    "decision criteria": "decision_criteria",
+    "decision process": "decision_process",
+    "paper process": "paper_process",
+    "competition": "competition",
+}
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+Text = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoControl
+]
+
+
+class _Action(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CreateEntity(_Action):
+    kind: Literal["create_entity"]
+    entity_type: Text
+    name: Text
+
+
+class RenameEntity(_Action):
+    kind: Literal["rename_entity"]
+    name: Text
+    new_name: Text
+
+
+class Connect(_Action):
+    kind: Literal["connect"]
+    from_name: Text
+    to_name: Text
+    relationship_type: Text | None = None
+
+
+class SetAttribute(_Action):
+    kind: Literal["set_attribute"]
+    name: Text
+    attribute: Text
+    value: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+        NoControlMultiline,
+    ]
+
+
+class AddToGroup(_Action):
+    kind: Literal["add_to_group"]
+    name: Text
+    group: Text
+
+
+class CreateTask(_Action):
+    kind: Literal["create_task"]
+    title: Text
+    assignee: Text | None = None
+    related: Text | None = None
+    due_on: Annotated[str | None, Field(max_length=40)] = None
+
+
+class SetTaskStatus(_Action):
+    kind: Literal["set_task_status"]
+    title: Text
+    status: Literal["open", "in_progress", "done", "archived"]
+
+
+class CreateOpportunity(_Action):
+    kind: Literal["create_opportunity"]
+    name: Text
+
+
+type Action = Annotated[
+    CreateEntity
+    | RenameEntity
+    | Connect
+    | SetAttribute
+    | AddToGroup
+    | CreateTask
+    | SetTaskStatus
+    | CreateOpportunity,
+    Field(discriminator="kind"),
+]
+
+
+class ProposeChanges(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160), NoControl
+    ]
+    actions: Annotated[list[Action], Field(min_length=1, max_length=MAX_ACTIONS)]
+
+
+def _inline(node: Any, defs: dict[str, Any]) -> Any:
+    if isinstance(node, dict):
+        if "$ref" in node:
+            return _inline(defs[node["$ref"].rsplit("/", 1)[-1]], defs)
+        return {
+            key: _inline(value, defs)
+            for key, value in node.items()
+            if key not in {"$defs", "title", "discriminator"}
+        }
+    if isinstance(node, list):
+        return [_inline(value, defs) for value in node]
+    return node
+
+
+def _tool_schema() -> dict[str, object]:
+    schema = ProposeChanges.model_json_schema()
+    return _inline(schema, schema.get("$defs", {}))
+
+
+PROPOSE_TOOL: dict[str, object] = {
+    "name": "propose_changes",
+    "description": (
+        "Prepare graph changes for the user to review. This only stages a Change Set; the user "
+        "applies it with one click and nothing changes until then. Use exact entity names "
+        "(search first if unsure). Up to 20 actions, applied in order."
+    ),
+    "input_schema": _tool_schema(),
+}
+
+
+def _trim(text: str) -> str:
+    return text.strip().strip('"“”').strip()
+
+
+def _key(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+async def _resolve_node(ctx: WorkspaceContext, name: str) -> NodeSummary:
+    name = _trim(name)
+    if not name or len(name) > 200:
+        raise ValidationFailed("Give an existing entity's full name or alias.")
+    result = await list_nodes(
+        ctx,
+        type_key=None,
+        q=name,
+        include_archived=False,
+        limit=2,
+        cursor=None,
+        match_exact=True,
+    )
+    if len(result.items) != 1 or result.items[0].lifecycle != "active":
+        found = "several active entities match" if result.items else "no active entity matches"
+        raise ValidationFailed(
+            f"Cannot resolve “{name}”: {found} that exact name or alias. "
+            "Use search_nodes or ask the user which one they mean.",
+            code="ambiguous_entity",
+        )
+    return result.items[0]
+
+
+def _existing(node: NodeSummary | NodeOut) -> ExistingNode:
+    return ExistingNode(kind="node", id=node.id, version=node.version)
+
+
+def _new_entity(items: list[ChangeItem], name: str) -> AddNode | None:
+    key = _key(_trim(name))
+    matches = [
+        item
+        for item in items
+        if isinstance(item, AddNode) and _key(item.node.display_name or "") == key
+    ]
+    if len(matches) > 1:
+        raise ValidationFailed("Give each new entity a distinct name.", code="ambiguous_entity")
+    return matches[0] if matches else None
+
+
+async def _target(
+    ctx: WorkspaceContext, items: list[ChangeItem], name: str
+) -> tuple[ExistingNode | TemporaryNode, str]:
+    for item in items:
+        if isinstance(item, AddOpportunity) and _key(item.display_name) == _key(_trim(name)):
+            return TemporaryNode(kind="temporary", id=item.id), "opportunity"
+    if new := _new_entity(items, name):
+        return TemporaryNode(kind="temporary", id=new.id), new.node.node_type_key
+    node = await _resolve_node(ctx, name)
+    return _existing(node), node.type.key
+
+
+async def _relationship(
+    ctx: WorkspaceContext,
+    items: list[ChangeItem],
+    item_id: UUID,
+    name: str,
+    other: str,
+    kind: str | None,
+) -> AddRelationship:
+    source, source_type = await _target(ctx, items, name)
+    target, target_type = await _target(ctx, items, other)
+    matches: list[RelationshipTypeOut] = []
+    for record in await list_relationship_types(ctx, False):
+        if kind is not None and _key(_trim(kind)) not in (
+            _key(record.label),
+            _key(record.key),
+            _key(record.forward_label),
+        ):
+            continue
+        if record.source_types is not None and source_type not in {
+            t.key for t in record.source_types
+        }:
+            continue
+        if record.target_types is not None and target_type not in {
+            t.key for t in record.target_types
+        }:
+            continue
+        matches.append(record)
+    if len(matches) != 1:
+        options = ", ".join(sorted(record.forward_label for record in matches)) or "none"
+        raise ValidationFailed(
+            f"Specify one compatible relationship type for {name} → {other} "
+            f"(compatible: {options}).",
+            code="ambiguous_ontology",
+        )
+    return AddRelationship(
+        id=item_id,
+        action="create_relationship",
+        source=source,
+        target=target,
+        relationship_type_key=matches[0].key,
+        rationale="Requested for review.",
+    )
+
+
+def _property_value(definition: PropertyDefOut, value: str) -> ValueInput:
+    raw = _trim(value)
+    parsed: Any = raw
+    if definition.datatype == "date" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        parsed = {"date": raw, "precision": "day"}
+    elif definition.datatype == "boolean":
+        booleans = {"true": True, "yes": True, "false": False, "no": False}
+        parsed = booleans.get(_key(raw), raw)
+    elif definition.datatype == "single_select":
+        options = [
+            option.key
+            for option in definition.options
+            if _key(raw) in (_key(option.key), _key(option.label))
+        ]
+        parsed = options[0] if len(options) == 1 else raw
+    elif definition.datatype in {"money", "date_range", "multi_select"}:
+        try:
+            parsed = json.loads(value)
+        except (ValueError, RecursionError):
+            raise ValidationFailed("Enter the attribute value in its configured format.") from None
+    return ValueInput(state="value", value=parsed)
+
+
+async def _edit_fields(
+    ctx: WorkspaceContext,
+    items: list[ChangeItem],
+    item_id: UUID,
+    name: str,
+    *,
+    group: str | None = None,
+    attribute: tuple[str, str] | None = None,
+    display_name: str | None = None,
+) -> None:
+    new = _new_entity(items, name)
+    existing = None if new else await _resolve_node(ctx, name)
+    prior = next(
+        (
+            item
+            for item in items
+            if isinstance(item, EditNodeFields) and existing and item.node.id == existing.id
+        ),
+        None,
+    )
+    groups: list[str] | None
+    properties: dict[str, PropertyInput | None]
+    if new is not None:
+        groups, properties = new.node.groups, dict(new.node.properties)
+        type_key = new.node.node_type_key
+    else:
+        assert existing is not None
+        if prior is not None and prior.node.version != existing.version:
+            raise VersionConflict("The entity changed while preparing the request. Try again.")
+        groups, properties = (
+            prior.groups if prior else None,
+            dict(prior.properties) if prior else {},
+        )
+        type_key = existing.type.key
+    if group is not None:
+        matches = [
+            row.name for row in await list_groups(ctx) if _key(row.name) == _key(_trim(group))
+        ]
+        if len(matches) != 1:
+            raise ValidationFailed(
+                f"“{group}” is not an existing group in this workspace.", code="unknown_group"
+            )
+        current = (
+            groups if groups is not None else (existing.groups if existing is not None else [])
+        )
+        groups = list(dict.fromkeys([*current, matches[0]]))
+    if attribute is not None:
+        property_name, value = attribute
+        node_type = next(
+            (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
+        )
+        choices = (
+            [
+                prop
+                for prop in node_type.properties
+                if _key(_trim(property_name)) in (_key(prop.key), _key(prop.label))
+            ]
+            if node_type is not None
+            else []
+        )
+        if len(choices) != 1 or choices[0].is_temporal or choices[0].datatype == "user_ref":
+            raise ValidationFailed(
+                f"“{property_name}” is not a non-temporal attribute defined for this entity type."
+            )
+        properties[choices[0].key] = _property_value(choices[0], value)
+    if new is not None:
+        values = new.node.model_dump()
+        values.update(groups=groups or [], properties=properties)
+        if display_name is not None:
+            values["display_name"] = display_name
+        items[items.index(new)] = new.model_copy(update={"node": NodeDraft.model_validate(values)})
+    else:
+        assert existing is not None
+        update = EditNodeFields(
+            id=prior.id if prior else item_id,
+            action="edit_node_fields",
+            node=_existing(existing),
+            groups=groups,
+            properties=properties,
+            display_name=display_name
+            if display_name is not None
+            else (prior.display_name if prior else None),
+        )
+        if prior:
+            items[items.index(prior)] = update
+        else:
+            items.append(update)
+
+
+def _task_due_on(raw: str | None) -> date | None:
+    if raw is None:
+        return None
+    try:
+        return date.fromisoformat(_trim(raw))
+    except ValueError:
+        if _key(raw) not in _WEEKDAYS:
+            raise ValidationFailed("Use a weekday or a date in YYYY-MM-DD format.") from None
+        today = datetime.now(UTC).date()
+        return today + timedelta(days=(_WEEKDAYS.index(_key(raw)) - today.weekday()) % 7 or 7)
+
+
+async def _edit_opportunity(
+    ctx: WorkspaceContext,
+    items: list[ChangeItem],
+    item_id: UUID,
+    name: str,
+    field: str,
+    value: str,
+) -> bool:
+    key = _key(_trim(field)).replace("_", " ")
+    if key not in {*_OPPORTUNITY_NOTES, "champion", "economic buyer"}:
+        return False
+    matching = [
+        item
+        for item in items
+        if isinstance(item, AddOpportunity) and _key(item.display_name) == _key(_trim(name))
+    ]
+    prior: AddOpportunity | EditOpportunity
+    if matching:
+        prior = matching[0]
+    else:
+        node = await _resolve_node(ctx, name)
+        if node.type.key != "opportunity":
+            return False
+        existing = next(
+            (
+                item
+                for item in items
+                if isinstance(item, EditOpportunity) and item.node.id == node.id
+            ),
+            None,
+        )
+        if existing is not None:
+            prior = existing
+        else:
+            current = await get_opportunity(ctx, node.id)
+            people = {
+                entry.id: _existing(await get_node(ctx, entry.id))
+                for entry in [*current.champion, *current.economic_buyer]
+            }
+            prior = EditOpportunity(
+                id=item_id,
+                action="update_opportunity",
+                node=_existing(node),
+                expected_version=current.version,
+                display_name=current.display_name,
+                notes=current.notes,
+                champion=[people[entry.id] for entry in current.champion],
+                economic_buyer=[people[entry.id] for entry in current.economic_buyer],
+                previous_champion=[entry.id for entry in current.champion],
+                previous_economic_buyer=[entry.id for entry in current.economic_buyer],
+            )
+            items.append(prior)
+    index = items.index(prior)
+    if key in _OPPORTUNITY_NOTES:
+        notes = type(prior.notes).model_validate(
+            prior.notes.model_dump() | {_OPPORTUNITY_NOTES[key]: _trim(value)}
+        )
+        items[index] = prior.model_copy(update={"notes": notes})
+    else:
+        person, _ = await _target(ctx, items, value)
+        items[index] = prior.model_copy(update={key.replace(" ", "_"): [person]})
+    return True
+
+
+async def _add_action(
+    ctx: WorkspaceContext, items: list[ChangeItem], action: Action, item_id: UUID
+) -> None:
+    match action:
+        case CreateEntity():
+            found = [
+                record
+                for record in await list_node_types(ctx, False)
+                if _key(action.entity_type) in (_key(record.label), _key(record.key))
+            ]
+            if len(found) != 1:
+                raise ValidationFailed(
+                    f"“{action.entity_type}” is not one configured entity type. "
+                    "Entity types: "
+                    + ", ".join(record.label for record in await list_node_types(ctx, False)),
+                    code="ambiguous_ontology",
+                )
+            if found[0].key == "opportunity":
+                raise ValidationFailed("Use create_opportunity to add an opportunity.")
+            items.append(
+                AddNode(
+                    id=item_id,
+                    action="create_node",
+                    rationale="Requested for review.",
+                    node=NodeDraft(
+                        node_type_key=found[0].key, display_name=action.name, mode="draft"
+                    ),
+                )
+            )
+        case RenameEntity():
+            await _edit_fields(ctx, items, item_id, action.name, display_name=action.new_name)
+        case Connect():
+            items.append(
+                await _relationship(
+                    ctx, items, item_id, action.from_name, action.to_name, action.relationship_type
+                )
+            )
+        case SetAttribute():
+            if not await _edit_opportunity(
+                ctx, items, item_id, action.name, action.attribute, action.value
+            ):
+                await _edit_fields(
+                    ctx, items, item_id, action.name, attribute=(action.attribute, action.value)
+                )
+        case AddToGroup():
+            await _edit_fields(ctx, items, item_id, action.name, group=action.group)
+        case CreateTask():
+            items.append(
+                AddTask(
+                    id=item_id,
+                    action="create_task",
+                    title=action.title,
+                    assignee=(await _target(ctx, items, action.assignee))[0]
+                    if action.assignee
+                    else None,
+                    related=(await _target(ctx, items, action.related))[0]
+                    if action.related
+                    else None,
+                    due_on=_task_due_on(action.due_on),
+                )
+            )
+        case SetTaskStatus():
+            matches = [
+                task for task in await list_tasks(ctx) if _key(task.title) == _key(action.title)
+            ]
+            if len(matches) != 1:
+                raise ValidationFailed(
+                    f"No single active task is titled “{action.title}”. Use list_tasks."
+                )
+            items.append(
+                EditTaskStatus(
+                    id=item_id,
+                    action="update_task_status",
+                    task_id=matches[0].id,
+                    version=matches[0].version,
+                    status=action.status,
+                )
+            )
+        case CreateOpportunity():
+            if any(
+                isinstance(item, AddOpportunity) and _key(item.display_name) == _key(action.name)
+                for item in items
+            ):
+                raise ValidationFailed("Give each new opportunity a distinct name.")
+            items.append(
+                AddOpportunity(id=item_id, action="create_opportunity", display_name=action.name)
+            )
+
+
+def _receipt(change_set: ChangeSetOut) -> ProposalReceipt:
+    return ProposalReceipt(
+        change_set_id=change_set.id,
+        fingerprint=change_set.fingerprint,
+        distribution=change_set.distribution,
+        title=change_set.title,
+    )
+
+
+async def stage_changes(
+    ctx: WorkspaceContext, arguments: dict[str, object], request_id: UUID
+) -> ProposalReceipt:
+    """Validate, resolve names and stage one Change Set. Retries with the same request reuse it."""
+    workspace = await get_workspace(ctx)
+    if workspace.data_flag != "synthetic" or workspace.role not in ("admin", "editor"):
+        raise ForbiddenAction("Your role cannot prepare changes. Ask an editor or administrator.")
+    try:
+        body = ProposeChanges.model_validate(arguments)
+    except ValidationError as error:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}"
+            for err in error.errors()[:5]
+        )
+        raise ValidationFailed(f"Invalid propose_changes input: {problems}") from None
+    proposal_id = uuid5(NAMESPACE_URL, f"octopus/{workspace.id}/{ctx.user_id}/ai_chat/{request_id}")
+    try:
+        existing = await get_change_set(ctx, proposal_id)
+    except NotFound:
+        pass
+    else:
+        if existing.proposed_by != ctx.user_id or existing.source != "ai_command":
+            raise NotFound()
+        return _receipt(existing)
+    items: list[ChangeItem] = []
+    for index, action in enumerate(body.actions):
+        try:
+            await _add_action(ctx, items, action, uuid5(proposal_id, str(index)))
+        except ValidationError:
+            raise ValidationFailed(
+                f"Action {index + 1} ({action.kind}) has an invalid name, group or value."
+            ) from None
+        except ValidationFailed as error:
+            raise ValidationFailed(f"Action {index + 1} ({action.kind}): {error.detail}") from None
+    try:
+        command = Stage(
+            body=StageIn(title=body.title, items=items, distribution="standard"),
+            source="ai_command",
+            proposal_id=proposal_id,
+        )
+    except ValidationError:
+        raise ValidationFailed("The prepared changes are invalid.") from None
+    result = await dispatch(ctx.model_copy(update={"origin": "ai"}), command, handle_stage)
+    return _receipt(result.value)

@@ -73,40 +73,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{workspace_id}/ai/ask": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ask */
-        post: operations["ask_api_v1_workspaces__workspace_id__ai_ask_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_id}/ai/capture": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Capture */
-        post: operations["capture_api_v1_workspaces__workspace_id__ai_capture_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workspaces/{workspace_id}/ai/chat": {
         parameters: {
             query?: never;
@@ -137,40 +103,6 @@ export interface paths {
         post?: never;
         /** Reset Chat History */
         delete: operations["reset_chat_history_api_v1_workspaces__workspace_id__ai_chat_history_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_id}/ai/project-kickoff": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Project Kickoff */
-        post: operations["project_kickoff_api_v1_workspaces__workspace_id__ai_project_kickoff_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_id}/ai/propose": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Propose */
-        post: operations["propose_api_v1_workspaces__workspace_id__ai_propose_post"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1546,44 +1478,6 @@ export interface components {
             supporting_spans?: components["schemas"]["SourceSpan"][];
             title: components["schemas"]["TaskTitle"];
         };
-        /** Advice */
-        Advice: {
-            /** Actions */
-            actions: components["schemas"]["AdviceAction"][];
-            /** Alternatives */
-            alternatives: components["schemas"]["AdviceAlternative"][];
-            /** Assumptions */
-            assumptions: string[];
-            /** Unknowns */
-            unknowns: components["schemas"]["AdviceUnknown"][];
-            /** Would Change If */
-            would_change_if: string[];
-        };
-        /** AdviceAction */
-        AdviceAction: {
-            /** Action */
-            action: string;
-            /** Citations */
-            citations: components["schemas"]["Citation"][];
-            /** Preconditions */
-            preconditions: string[];
-            /** Rationale */
-            rationale: string;
-        };
-        /** AdviceAlternative */
-        AdviceAlternative: {
-            /** Option */
-            option: string;
-            /** Tradeoff */
-            tradeoff: string;
-        };
-        /** AdviceUnknown */
-        AdviceUnknown: {
-            /** Question */
-            question: string;
-            /** Resolution */
-            resolution: string;
-        };
         /** AiStatus */
         AiStatus: {
             provider: components["schemas"]["ProviderMode"];
@@ -1641,41 +1535,14 @@ export interface components {
             kind: "node" | "relationship" | "task";
             version: components["schemas"]["Version"];
         };
-        /** AskIn */
-        AskIn: {
-            /** Focus Node Id */
-            focus_node_id?: string | null;
-            /**
-             * Internal Only
-             * @default false
-             */
-            internal_only: boolean;
-            /** Question */
-            question: string;
-        };
-        /** AskOut */
+        /**
+         * AskOut
+         * @description Claude's prose answer plus the server-rendered findings it cited as sources.
+         */
         AskOut: {
-            advice: components["schemas"]["Advice"] | null;
             connection: components["schemas"]["ConnectionView"] | null;
-            /**
-             * Distribution
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             /** Findings */
             findings: components["schemas"]["Finding"][];
-            /** Follow Up Node Id */
-            follow_up_node_id?: string | null;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "answer" | "unknown" | "decline" | "advice";
-            /**
-             * Provider
-             * @enum {string}
-             */
-            provider: "fake" | "anthropic" | "local";
             scope: components["schemas"]["AnswerScope"];
             /** Summary */
             summary: string;
@@ -2066,16 +1933,6 @@ export interface components {
              */
             kind: "answer";
         };
-        /** ChatClarification */
-        ChatClarification: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "clarification";
-            /** Message */
-            message: string;
-        };
         /** ChatDraft */
         ChatDraft: {
             draft: components["schemas"]["ProposalReceipt"];
@@ -2084,24 +1941,8 @@ export interface components {
              * @enum {string}
              */
             kind: "draft";
-        };
-        /** ChatDraftExplanation */
-        ChatDraftExplanation: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "draft_explanation";
             /** Message */
-            message: string;
-            /** Open Questions */
-            open_questions?: string[];
-            /** Passages */
-            passages?: string[];
-            /** Sources */
-            sources?: components["schemas"]["DraftGraphSource"][];
-            /** Title */
-            title: string;
+            message?: string | null;
         };
         /** ChatHistory */
         ChatHistory: {
@@ -2112,26 +1953,10 @@ export interface components {
         };
         /** ChatIn */
         ChatIn: {
-            /**
-             * Allow Chat To Claude
-             * @default false
-             */
-            allow_chat_to_claude: boolean;
-            /**
-             * Allow Model Capture
-             * @default false
-             */
-            allow_model_capture: boolean;
-            draft_context?: components["schemas"]["DraftContext"] | null;
             /** Focus Node Id */
             focus_node_id?: string | null;
             /** History Generation */
             history_generation?: number | null;
-            /**
-             * Internal Only
-             * @default false
-             */
-            internal_only: boolean;
             /** Request */
             request: string;
             /**
@@ -2141,8 +1966,6 @@ export interface components {
             request_id: string;
             /** Selection Id */
             selection_id?: string | null;
-            /** Timeline Before */
-            timeline_before?: string | null;
         };
         /** ChatMessage */
         ChatMessage: {
@@ -2154,14 +1977,15 @@ export interface components {
             /** Message */
             message: string;
         };
-        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatClarification"] | components["schemas"]["ChatMessage"] | components["schemas"]["ChatDraftExplanation"] | components["schemas"]["ChatTimeline"];
+        ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatMessage"];
         /** ChatTimeline */
         ChatTimeline: {
             /** Changes */
             changes?: components["schemas"]["TimelineChange"][];
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Kind
+             * @default timeline
+             * @constant
              */
             kind: "timeline";
             /** Message */
@@ -2633,45 +2457,6 @@ export interface components {
              */
             focus_node_id: string;
         };
-        /** DraftContext */
-        DraftContext: {
-            /**
-             * Change Set Id
-             * Format: uuid
-             */
-            change_set_id: string;
-            fingerprint: components["schemas"]["Fingerprint"];
-        };
-        /** DraftGraphSource */
-        DraftGraphSource: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Label */
-            label: string;
-        };
-        /** DraftIn */
-        DraftIn: {
-            /**
-             * Allow Model Capture
-             * @default false
-             */
-            allow_model_capture: boolean;
-            /**
-             * Internal Only
-             * @default false
-             */
-            internal_only: boolean;
-            /** Request */
-            request: string;
-            /**
-             * Request Id
-             * Format: uuid
-             */
-            request_id: string;
-        };
         /**
          * DuplicateCandidate
          * @description An active entity of the same type whose name or alias has the same name key.
@@ -3137,48 +2922,6 @@ export interface components {
             property_key: string | null;
         };
         Items: components["schemas"]["ChangeItem"][];
-        /** KickoffIn */
-        KickoffIn: {
-            /** Brief */
-            brief: string;
-            /**
-             * Internal Only
-             * @default false
-             */
-            internal_only: boolean;
-            /**
-             * Request Id
-             * Format: uuid
-             */
-            request_id: string;
-            /**
-             * Stage Records
-             * @default false
-             */
-            stage_records: boolean;
-            /**
-             * Use Claude
-             * @default false
-             */
-            use_claude: boolean;
-        };
-        /** KickoffOut */
-        KickoffOut: {
-            draft: components["schemas"]["ProposalReceipt"] | null;
-            /** Entities */
-            entities: components["schemas"]["ProjectEntity"][];
-            /** Links */
-            links: components["schemas"]["ProjectLink"][];
-            /**
-             * Method
-             * @enum {string}
-             */
-            method: "local" | "claude";
-            /** Review */
-            review: string[];
-            /** Sections */
-            sections: number;
-        };
         /** MeOut */
         MeOut: {
             /** Can Create Workspaces */
@@ -3856,41 +3599,6 @@ export interface components {
             /** Role Key */
             role_key: string;
         };
-        /** ProjectEntity */
-        ProjectEntity: {
-            /** Description */
-            description: string;
-            /** Entity Type */
-            entity_type: string;
-            /** Existing Id */
-            existing_id?: string | null;
-            /** Name */
-            name: string;
-            source: components["schemas"]["SourceSpan"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "reuse" | "create" | "new_type" | "review";
-        };
-        /** ProjectLink */
-        ProjectLink: {
-            /** Detail */
-            detail?: string | null;
-            evidence: components["schemas"]["SourceSpan"];
-            /** Relationship */
-            relationship: string;
-            /** Source */
-            source: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "reuse" | "create" | "new_type" | "review";
-            supporting_source?: components["schemas"]["SourceSpan"] | null;
-            /** Target */
-            target: string;
-        };
         /** PropertyDefOut */
         PropertyDefOut: {
             /** Constraints */
@@ -4007,14 +3715,12 @@ export interface components {
              * @enum {string}
              */
             distribution: "standard" | "internal_only";
-            /** Evidence Node Ids */
-            evidence_node_ids?: string[];
             fingerprint: components["schemas"]["Fingerprint"];
             /**
-             * Ignored Lines
-             * @default 0
+             * Title
+             * @default
              */
-            ignored_lines: number;
+            title: string;
         };
         /** @enum {string} */
         ProviderMode: "fake" | "anthropic" | "disabled";
@@ -5108,76 +4814,6 @@ export interface operations {
             };
         };
     };
-    ask_api_v1_workspaces__workspace_id__ai_ask_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AskIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AskOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    capture_api_v1_workspaces__workspace_id__ai_capture_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DraftIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProposalReceipt"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     chat_api_v1_workspaces__workspace_id__ai_chat_post: {
         parameters: {
             query?: never;
@@ -5262,76 +4898,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatHistory"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    project_kickoff_api_v1_workspaces__workspace_id__ai_project_kickoff_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KickoffIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KickoffOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    propose_api_v1_workspaces__workspace_id__ai_propose_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DraftIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProposalReceipt"];
                 };
             };
             /** @description Validation Error */

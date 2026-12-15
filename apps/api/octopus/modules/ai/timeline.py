@@ -1,28 +1,19 @@
-"""Read-only chat questions over workspace graph history."""
+"""Read-only timeline recap over workspace graph history (used by the replay view)."""
 
 import json
-import re
 from asyncio import timeout
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
 from sqlalchemy import text
 
-from octopus.modules.ai.schemas import ChatClarification, ChatTimeline, TimelineChange
+from octopus.modules.ai.schemas import ChatTimeline, TimelineChange
 from octopus.modules.ai.service import AiUnavailable
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph.replay import ReplaySnapshot, fetch_replay_moments, fetch_replay_snapshot
-from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.db import workspace_session
-from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed
+from octopus.platform.errors import NotFound, ValidationFailed
 
-_DAY = re.compile(r"what changed (?:on )?(.+)", re.IGNORECASE)
-_SINCE_LOGIN = re.compile(
-    r"(?:what changed|summari[sz]e(?: changes)?) since "
-    r"(?:my last (?:login|sign-in)|i last signed in)",
-    re.IGNORECASE,
-)
-_BEFORE = re.compile(r"what changed (?:just )?before that", re.IGNORECASE)
 _START = timedelta(microseconds=1)
 _STEP_LIMIT = 24
 _CHANGE_LIMIT = 24
@@ -47,27 +38,6 @@ _RECORDED = text("""
         AND r.valid_from::timestamp AT TIME ZONE 'UTC' <= :start
     ORDER BY created_at DESC LIMIT :limit
 """)
-
-
-def _day(value: str, today: date) -> date | None:
-    if value.casefold() == "today":
-        return today
-    if value.casefold() == "yesterday":
-        return today - timedelta(days=1)
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        pass
-    for fmt in ("%B %d %Y", "%b %d %Y", "%B %d", "%b %d"):
-        try:
-            cleaned = value.replace(",", "")
-            if not fmt.endswith("%Y"):
-                cleaned += f" {today.year}"
-                fmt += " %Y"
-            return datetime.strptime(cleaned, fmt).date()
-        except ValueError:
-            continue
-    return None
 
 
 def _value(value: object) -> str:
@@ -155,46 +125,6 @@ def _delta(before: ReplaySnapshot, after: ReplaySnapshot, at: datetime) -> list[
             )
         )
     return changes
-
-
-async def timeline_answer(
-    ctx: WorkspaceContext,
-    message: str,
-    previous_login: datetime | None,
-    timeline_before: datetime | None,
-) -> ChatTimeline | ChatClarification | None:
-    prompt = message.rstrip("?.!").strip()
-    is_login = bool(_SINCE_LOGIN.fullmatch(prompt))
-    is_follow_up = bool(_BEFORE.fullmatch(prompt))
-    match = _DAY.fullmatch(prompt)
-    if not (is_login or is_follow_up or match):
-        return None
-    ws = ctx.workspace_id
-    if ws is None or (await get_workspace(ctx)).data_flag != "synthetic":
-        raise ForbiddenAction()
-    now = datetime.now(UTC)
-    if is_login:
-        if previous_login is None:
-            return ChatClarification(
-                message="A previous sign-in has yet to be recorded. Try asking about a date."
-            )
-        start, end = previous_login, now
-        title = "Changes since your last sign-in"
-    elif is_follow_up:
-        if timeline_before is None:
-            return ChatClarification(message="Ask about a timeline date first.")
-        start, end = None, timeline_before.replace(tzinfo=timeline_before.tzinfo or UTC)
-        title = "The previous timeline step"
-    else:
-        assert match is not None
-        day = _day(match[1], now.date())
-        if day is None or day <= date.min or day >= date.max:
-            return ChatClarification(message="Give a date, for example “What changed on April 13?”")
-        if day > now.date():
-            return ChatClarification(message="Choose today or a past date to see recorded changes.")
-        return await summarize_timeline_day(ctx, day, now=now)
-
-    return await _bounded_timeline(ctx, ws, start, end, title, since_login=is_login)
 
 
 async def summarize_timeline_day(

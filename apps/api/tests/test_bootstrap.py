@@ -27,8 +27,28 @@ from octopus.modules.bootstrap.values import infer_datatype, to_input
 from octopus.platform.errors import ValidationFailed
 from tests.conftest import SignedInUser, create_test_session
 from tests.helpers import OwnerDB
-from tests.test_ai_deals import _apply
 from tests.test_workspaces import create_ws
+
+
+async def _apply(
+    client: httpx.AsyncClient,
+    root: str,
+    actor: SignedInUser,
+    draft: dict[str, Any],
+    approved: list[str] | None = None,
+) -> dict[str, Any]:
+    response = await client.post(
+        f"{root}/change-sets/{draft['id']}/apply",
+        json={
+            "fingerprint": draft["fingerprint"],
+            "approve": approved
+            if approved is not None
+            else [item["id"] for item in draft["items"]],
+        },
+        headers=actor.headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
 def sales_workbook() -> bytes:
@@ -638,9 +658,7 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
         provider = AnthropicProvider(
             SecretStr("synthetic-test-key"), "claude-test", client=transport
         )
-        app.state.llm_provider = PilotBudget(
-            provider, project_extractor=provider, bootstrap_extractor=provider
-        )
+        app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
         app.state.llm_mode = "anthropic"
         private = await _start(
             client, root, admin, prose.encode(), "notes.md", use_claude=True, internal_only=True
