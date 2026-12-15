@@ -1,4 +1,4 @@
-"""M1.2 ontology core: property default values, constraints and icons (Internal Only is removed)."""
+"""M1.2 ontology core: property default values, constraints and icons ."""
 
 from __future__ import annotations
 
@@ -53,58 +53,6 @@ REASON = "Synthetic reason: the type no longer holds client-sensitive notes"
 
 def _codes(r: Any) -> list[str]:
     return [e["code"] for e in r.json().get("errors", [])]
-
-
-async def test_distribution_default_is_removed(env: Env) -> None:
-    """Internal Only is gone (ADR-0017): no `distribution_default` input or output anywhere."""
-    nt = await _node_type(env)
-    assert "distribution_default" not in nt
-    r = await env.admin_post("/node-types", {"label": "Bad", "distribution_default": "standard"})
-    assert r.status_code == 422
-    r = await _prop(
-        env, nt["id"], label="Notes", datatype="long_text", distribution_default="standard"
-    )
-    assert r.status_code == 422
-    prop = (await _prop(env, nt["id"], label="Title", datatype="short_text")).json()
-    assert "distribution_default" not in prop
-    r = await env.admin_patch(
-        f"/node-types/{nt['id']}/properties/{prop['id']}",
-        {"distribution_default": "standard"},
-        prop["version"],
-    )
-    assert r.status_code == 422
-    r = await env.admin_patch(f"/node-types/{nt['id']}", {"confirm": True, "label": "X"}, 1)
-    assert r.status_code == 422
-    rt = await env.admin_post(
-        "/relationship-types",
-        {
-            "label": "Advises",
-            "forward_label": "advises",
-            "inverse_label": "advised by",
-        },
-    )
-    assert rt.status_code == 201, rt.text
-    assert "distribution_default" not in rt.json()
-    r = await env.admin_post(
-        "/relationship-types",
-        {
-            "label": "Advises 2",
-            "forward_label": "advises",
-            "inverse_label": "advised by",
-            "distribution_default": "standard",
-        },
-    )
-    assert r.status_code == 422
-    created = await env.create(nt["key"], "Synthetic Fresh", {"title": val("A")})
-    assert created.status_code == 201, created.text
-    assert "distribution" not in created.json()["claim"]
-    assert "effective_distribution" not in created.json()["claim"]
-    r = await env.client.post(
-        f"{env.root}/nodes",
-        json={"node_type_key": nt["key"], "display_name": "Synthetic Other", "distribution": "x"},
-        headers=env.editor.headers,
-    )
-    assert r.status_code == 422
 
 
 async def test_default_value_validated(env: Env) -> None:

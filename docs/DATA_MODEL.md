@@ -1,7 +1,5 @@
 # Octopus — Data model
 
-> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
-
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08
 **Inputs:** `PRODUCT_SPEC.md` v0.2 (approved), ADR-0001…0006 (accepted), `ARCHITECTURE.md` (proposed: PostgreSQL 17 only, FastAPI/Pydantic v2/SQLAlchemy 2, command layer as the only write path, RLS by `workspace_id`, UUIDv4)
@@ -179,11 +177,10 @@ CREATE TABLE undo_token (workspace_id, id, actor_id, session_id, command_id uuid
 CREATE TABLE retention_policy (workspace_id, item_kind text CHECK (item_kind IN ('assessment',
   'ai_conversation','rejected_change_set','change_set_source_text','claim_history','idempotency_key',
   'undo_token','egress_artifact')), days int NOT NULL, PRIMARY KEY (workspace_id, item_kind));
-CREATE TABLE ai_conversation (workspace_id, id, user_id uuid NOT NULL, title text, created_at, last_activity_at,
-  distribution distribution NOT NULL DEFAULT 'standard');   -- taint: max of inputs used
+CREATE TABLE ai_conversation (workspace_id, id, user_id uuid NOT NULL, title text, created_at, last_activity_at);
 CREATE TABLE ai_message (workspace_id, id, conversation_id, user_id uuid NOT NULL, role text, seq int,
   content jsonb,                                  -- text and tool calls; personal data likely
-  cited_ids uuid[], distribution distribution, created_at);
+  cited_ids uuid[], created_at);
 CREATE TABLE ai_usage (workspace_id, id, user_id, conversation_id, model text, input_tokens int,
   output_tokens int, cost_micros bigint, created_at);   -- no content
 CREATE TABLE egress_event (workspace_id, id, kind text CHECK (kind IN ('export','client_handover',
@@ -231,15 +228,12 @@ All definition tables share `workspace_id, id, key, label, description, version,
 
 ### 3.1 Tables
 ```sql
-CREATE TYPE distribution AS ENUM ('standard','internal_only');   -- declared order: max() = most restrictive
-
 CREATE TABLE node_type (
   ..., icon text, color text,
   display_name_rule jsonb NOT NULL DEFAULT '{"kind":"manual"}',  -- or {"kind":"template","template":"{assignee} – {project}"}
   is_association boolean NOT NULL DEFAULT false,
   is_context_capable boolean NOT NULL DEFAULT false,
   staleness_days int,                    -- NULL → workspace default
-  distribution_default distribution NOT NULL DEFAULT 'standard',
   match_keys text[] NOT NULL DEFAULT '{}' -- property keys used for entity matching (opt-in)
 );
 
@@ -260,7 +254,7 @@ CREATE TABLE relationship_type (
                                           -- numeric: {"min":0,"max":10,"step":1}
   strength_meaning text,                  -- shown in legend/inspector
   expected_for jsonb NOT NULL DEFAULT '[]', -- [{"node_type_id":"…","side":"target","min":1}]  insights only
-  staleness_days int, distribution_default distribution NOT NULL DEFAULT 'standard',
+  staleness_days int,
   CHECK ((strength_scale = 'none') = (strength_config IS NULL))
 );
 
@@ -274,7 +268,6 @@ CREATE TABLE property_def (
   constraints jsonb NOT NULL DEFAULT '{}',  -- {"max_length":200} {"min":0,"max":100} {"currencies":["CHF","EUR"]}
   is_temporal boolean NOT NULL DEFAULT false,                  -- values carry business validity
   is_personal_data boolean NOT NULL DEFAULT false,
-  distribution_default distribution NOT NULL DEFAULT 'standard',
   deprecated_at timestamptz, display_order int,
   CHECK (num_nonnulls(node_type_id, relationship_type_id) = 1),
   UNIQUE (workspace_id, node_type_id, key), UNIQUE (workspace_id, relationship_type_id, key)
@@ -293,9 +286,8 @@ CREATE TABLE association_participant_def (
   UNIQUE (workspace_id, node_type_id, role_key), UNIQUE (workspace_id, node_type_id, display_slot),
   UNIQUE (workspace_id, node_type_id, relationship_type_id)   -- one role per relationship type
 );
--- distribution_default (template export, §12) is not built yet; it arrives with templates.
 
-CREATE TABLE badge_def (..., icon, color, distribution_default distribution NOT NULL DEFAULT 'standard',
+CREATE TABLE badge_def (..., icon, color,
   applies_to_node_types uuid[], applies_to_relationship_types uuid[]);  -- NULL = all
 
 CREATE TABLE assessment_dimension (..., scale jsonb NOT NULL,     -- ordered options with stable keys
@@ -325,8 +317,6 @@ Endpoint lists are stored as `uuid[]` and validated in the handler against `node
 
 **M1.2 definition rules (implemented; plan decisions 2–6).**
 - **`node_type.icon`** is `null` (no icon) or one of the curated keys in `fixtures/validation/icon_keys.json` (loaded by the API as `octopus/platform/icons.py` and by the web as `GRAPH_ICON_KEYS`); anything else is `422` code `unknown_icon`. A stored value outside the set is kept, never rewritten, and is read back as `icon: null` plus `icon_unrecognised: true`; re-saving the type without touching the icon succeeds. The icon is display only: entity lists, entity pages and the live graph draw it next to (never instead of) the type label.
-- **`distribution_default`** on `node_type`, `relationship_type` and `property_def` is set by administrators through the existing `ontology.*` commands and returned on read. A **definition-default downgrade** (`internal_only` → `standard`) stays on the update commands (`ontology.update_node_type`, `ontology.update_property_def`, `ontology.update_relationship_type`) and is manual only (an AI-origin request gets `403 forbidden_action`, even with `confirm`). It needs `confirm: true` (otherwise `409 confirmation_required`) and a non-empty `reason` of at most 500 characters (otherwise `422 validation_failed`, `loc ["body","reason"]`, code `required`, or `too_short`/`too_long` from the shared `Reason` type; the same contract as `reason` on `membership.add`). The reason is stored in the append-only governance table `distribution_default_downgrade (workspace_id, id, definition_kind, definition_id, reason, actor_id, at)` (migration 0010; `octopus_app` has SELECT/INSERT only, RLS as `membership_change`), and every workspace administrator gets a notification of kind `ontology.distribution_downgraded` with the definition ID as subject, exactly as `membership.add` records `membership_change.reason` and notifies admins. The audit event records the field keys `distribution_default` and `reason`, never the reason text or the values. A `reason` sent with any other change is ignored. The downgrade affects new records only. The record-level downgrade flow (`governance.downgrade_distribution`, §12) remains M1.12.
-- **Stamping.** New writes stamp `node.distribution` from the node type, `property_value.distribution = max(property_def default, node_type default)` and `relationship.distribution` from the relationship type. A write that supersedes an active value keeps that value's classification if it is more restrictive. A value that was cleared (set back to Unknown, so no active row remains) and is later set again is a new value: it is stamped with the defaults current at that time, which can be lower than the cleared value's classification after a definition-default downgrade. This is accepted for M1.2 (the downgrade itself was confirmed, reasoned and notified); record-level classification history and overrides come with M1.3/M1.6. Effective classification and record-level overrides stay M1.6/M1.3.
 - **`property_def.default_value`** is stored as a property input (`{"state":"value","value":…}`, `{"state":"empty"}` or `{"state":"none"}`) and validated against the definition when the definition is written (`422` code `invalid_default`). It only prefills the create form; the server never applies it, so a record never gets a value its author did not send. `user_ref` defaults are limited to Empty or Not applicable.
 - **`constraints`** editable in the UI: `max_length` (short and long text); `min`, `max`, `step` (number, percentage; `min`/`max` also on money); `currencies` (money, an ISO 4217 allowlist of at most 20; empty means any); `precisions` (date, the allowed subset; default all). An unknown key or `min > max` is `422` code `invalid_constraint`. Loosening a constraint on an existing definition is allowed; tightening stays an M1.9 migration.
 
@@ -389,7 +379,6 @@ claim_type   claim_type NOT NULL DEFAULT 'fact',      -- enum fact|observation|a
 origin       claim_origin NOT NULL DEFAULT 'manual',  -- manual|import|ai_extracted|ai_inferred
 verification claim_verification NOT NULL DEFAULT 'unverified',
 lifecycle    claim_lifecycle NOT NULL DEFAULT 'active', -- enum incl. pending, but see CHECK
-distribution distribution NOT NULL DEFAULT 'standard',
 asserted_by uuid NOT NULL, accepted_by uuid, recorded_at timestamptz NOT NULL DEFAULT now(),
 last_confirmed_at timestamptz, confidence numeric(3,2),
 superseded_by_id uuid, version int NOT NULL DEFAULT 1,
@@ -414,7 +403,7 @@ Cost: table views pivot values with a join. At ≤50k active values per workspac
 ```sql
 CREATE TABLE node (
   workspace_id, id, node_type_id,
-  display_name text NOT NULL, display_name_distribution distribution NOT NULL DEFAULT 'standard',
+  display_name text NOT NULL,
   is_draft boolean NOT NULL DEFAULT false,
   saved_as_draft boolean NOT NULL DEFAULT false,              -- last save used mode "draft" (0009)
   steward_user_id uuid, merged_into_id uuid,            -- set ⇒ behaves as redirect
@@ -467,8 +456,7 @@ CREATE TABLE badge_assignment (workspace_id, id, badge_def_id, node_id, relation
 CREATE UNIQUE INDEX ON badge_assignment (workspace_id, badge_def_id, coalesce(node_id, relationship_id))
   WHERE lifecycle = 'active';
 
-CREATE TABLE "group" (workspace_id, id, name text NOT NULL, description text,
-  distribution distribution NOT NULL DEFAULT 'standard', version int);
+CREATE TABLE "group" (workspace_id, id, name text NOT NULL, description text, version int);
 CREATE TABLE group_member (workspace_id, group_id, node_id, added_by, added_at,
   PRIMARY KEY (workspace_id, group_id, node_id));          -- composite FKs to group and node, cascade
 ```
@@ -484,14 +472,13 @@ For symmetric types `source_id < target_id` (stored once and shown from both end
 **Association display (as built in M1.4, migration 0017).** An Assignment is a normal node with `ASSIGNED_PERSON` and `ASSIGNED_TO` edges (the association is the source).
 - **Create.** `graph.create_node` takes `participants: [{role_key, node_id}]` (at most 20; association types only, else 422 `not_an_association` at `["participants"]`; an unknown role is `unknown_participant_role`). In one transaction it creates the node and one relationship per participant through the rule checker; a rule violation is reported at `["participants", i, "node_id"]` and nothing is written. The audit event lists the node and every relationship in `target_ids`, with `field_keys` including `participants`.
 - **Incomplete flag.** `NodeOut.missing_participants` lists the required role keys without an *active* participant relationship (ended ones still count). It is computed at read time and never stored in `is_draft`, so it cannot go stale when a relationship is ended, deleted or archived. `NodeOut.participants` lists `{role_key, label, node, relationship_id}`.
-- **Derived display name.** `display_name` is optional on create for association types only (others: 422 `required` at `["display_name"]`). When omitted it is derived once as `"<slot 1 name> – <slot 2 name>"` (en dash), which needs exactly one participant in each slot (otherwise 422 `display_name_required`). It is then an ordinary, editable name. **No laundering (§12):** if either slot participant is Internal Only, the association is created `internal_only`.
+- **Derived display name.** `display_name` is optional on create for association types only (others: 422 `required` at `["display_name"]`). When omitted it is derived once as `"<slot 1 name> – <slot 2 name>"` (en dash), which needs exactly one participant in each slot (otherwise 422 `display_name_required`). It is then an ordinary, editable name.
 - **Collapsed edge.** `NeighbourhoodNode.collapse = {source_id, target_id, edge_ids}` (read function `association_collapse`) is set when the association has exactly one active participant in each display slot; otherwise `null` and it shows as a node. The client collapses only when both ends are in view and never the focused node.
 
 **As built in M1.3 (migrations 0011 and 0012).**
 - `node.archive_batch_id` and `relationship.archive_batch_id` name the cascade unit of one `graph.archive_node`. The node and every relationship that was active when it was archived share one fresh batch ID. A CHECK (`archive_batch_id IS NULL OR lifecycle = 'archived'`) keeps a batch on archived rows only. Relationships archived on their own (`graph.archive_relationship`) carry no batch, and `graph.restore_relationship` clears it. Restore semantics are in §5.6.
-- `node_alias` is shipped without `is_personal_data` (deferred to M3.4 with the deletion ledger). Aliases are not claims: `octopus_app` has SELECT, INSERT and DELETE under member RLS. Aliases carry no distribution of their own: at egress (exports, notifications, handovers, AI context; M1.6/M2) an alias inherits its node's record distribution, so an Internal Only node's aliases are Internal Only too. Commands replace the whole list (at most 20, each 1–300 characters, no control characters); the replacement happens when the exact alias texts change, so a case- or spacing-only edit is saved, and an identical list is a no-op with no audit event. Two aliases with the same name key, or an alias whose key equals the node's display name, give 422 `duplicate_alias` at `["aliases", i]`. Reads order by `lower(alias), id`. Audit records the field key `aliases`, never alias text.
+- `node_alias` is shipped without `is_personal_data` (deferred to M3.4 with the deletion ledger). Aliases are not claims: `octopus_app` has SELECT, INSERT and DELETE under member RLS. Commands replace the whole list (at most 20, each 1–300 characters, no control characters); the replacement happens when the exact alias texts change, so a case- or spacing-only edit is saved, and an identical list is a no-op with no audit event. Two aliases with the same name key, or an alias whose key equals the node's display name, give 422 `duplicate_alias` at `["aliases", i]`. Reads order by `lower(alias), id`. Audit records the field key `aliases`, never alias text.
 - `octopus_name_key(text) = lower(regexp_replace(btrim($1), '\s+', ' ', 'g'))` (`IMMUTABLE STRICT`) is the single name-normalisation rule. It backs `node_name_key_idx (workspace_id, node_type_id, octopus_name_key(display_name))`, `node_alias_key_idx`, the per-node alias uniqueness index, and the candidate query in §7.3. Python never re-implements it.
-- Record-level distribution on nodes: create takes `distribution` (`null` = type default; below the default → 422 `distribution_below_default`); update may upgrade `standard → internal_only` (editor, audited as `distribution`), and any downgrade returns 403 `forbidden_action` for every role and origin until `governance.downgrade_distribution` (§12, M1.12).
 
 ### 5.4 Evidence
 ```sql
@@ -500,7 +487,7 @@ CREATE TABLE evidence (workspace_id, id,
   title text, body text,              -- body may contain personal data
   reference text,                     -- URL or document reference
   author_user_id uuid NOT NULL, observed_on date, observed_precision text,
-  distribution distribution NOT NULL DEFAULT 'standard', origin claim_origin NOT NULL,
+  origin claim_origin NOT NULL,
   body_tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', coalesce(title,'')||' '||coalesce(body,''))) STORED,
   version int, created_at, created_by);
 
@@ -521,7 +508,6 @@ CREATE TABLE assessment (workspace_id, id, dimension_id uuid NOT NULL,
   value_key text NOT NULL, confidence numeric(3,2) NOT NULL, basis text,
   author_user_id uuid NOT NULL, expires_on date NOT NULL, challenge_reason text,
   claim_type claim_type NOT NULL DEFAULT 'assessment' CHECK (claim_type = 'assessment'),
-  distribution distribution NOT NULL DEFAULT 'internal_only' CHECK (distribution = 'internal_only'),
   origin claim_origin NOT NULL CHECK (origin IN ('manual','import')),   -- AI never authors (5.6)
   verification, lifecycle, superseded_by_id, recorded_at, version,
   CHECK (num_nonnulls(target_node_id, target_relationship_id) = 1),
@@ -549,7 +535,7 @@ CREATE TABLE tombstone (workspace_id, id, target_kind text, target_id uuid, reas
 - `correct_in_place`: allowed only otherwise. The prior state goes to `claim_history`.
 
 Dimension-only changes are in place with a snapshot:
-- verification, reconfirm (`last_confirmed_at`) and distribution upgrade are in place
+- verification and reconfirm (`last_confirmed_at`) are in place
 - claim type is in place but consequential for AI
 
 End relationship = set `valid_to` in place with snapshot (`reason='end'`). Delete = hard delete + tombstone (§13).
@@ -738,7 +724,6 @@ CREATE TABLE change_set (workspace_id, id,
   source text NOT NULL,          -- open list: manual, ai_command, ai_inference, capture_text, import_csv, schema_migration
   proposer_user_id uuid NOT NULL, ai_conversation_id uuid, rationale text,
   source_text text,              -- capture note / CSV rows; personal data; retention-bound
-  source_distribution distribution NOT NULL DEFAULT 'standard',  -- anti-laundering input (§12)
   state text NOT NULL CHECK (state IN ('draft','in_review','applying','applied','partially_applied',
                                        'rejected','abandoned','reverted')),
   reverts_change_set_id uuid,    -- compensating Change Set
@@ -750,7 +735,7 @@ CREATE TABLE change_set_item (workspace_id, id, change_set_id, ordinal int NOT N
   payload jsonb NOT NULL,        -- command input; references as {"$ref":"tmp:n1"} or real IDs
   temp_id text,                  -- "tmp:n1" if the item creates an entity
   depends_on uuid[] NOT NULL DEFAULT '{}',   -- derived from $refs plus explicit
-  claim jsonb NOT NULL,          -- {"claim_type":"fact","origin":"ai_extracted","verification":"unverified","distribution":"standard"}
+  claim jsonb NOT NULL,          -- {"claim_type":"fact","origin":"ai_extracted","verification":"unverified"}
   source_spans jsonb NOT NULL DEFAULT '[]',  -- [{"start":120,"end":168}] code points into source_text
   match_decision jsonb,          -- {"kind":"existing|new|ambiguous","node_id":…, "candidates":[{"node_id":…,"score":0.82}]}
   duplicate_refs jsonb NOT NULL DEFAULT '[]', contradiction_refs jsonb NOT NULL DEFAULT '[]',
@@ -798,7 +783,7 @@ CREATE TABLE perspective (workspace_id, id, owner_user_id uuid NOT NULL,
     "badge_keys": [], "group_ids": ["c41d…"],
     "project": {"node_id": "9f2a…", "mode": "related_or_context"},
     "claim": {"claim_type": ["fact", "observation"], "verification": ["verified", "unverified"],
-              "lifecycle": ["active"], "distribution": null},
+              "lifecycle": ["active"]},
     "as_of": "2026-03-15", "include_archived": false, "include_pending": false
   },
   "layout": {"algorithm": "fcose", "positions": {"5b0e…": {"x": 120.5, "y": -40, "pinned": true}}},
@@ -847,44 +832,6 @@ All ontology changes are commands. Safe changes apply directly (admin). Migratio
 6. Write the audit event.
 
 **Unmerge** replays the manifest in reverse for rows that still exist and clears the redirect. Rows created on S after the merge stay on S and are listed for review. Lookups by ID go through `node_redirect` within the workspace only; under RLS a foreign or deleted ID returns the same 404.
-
----
-
-## 12. Distribution and effective classification
-
-Effective classification is computed at **egress** by SQL views that the egress service uses, never by the UI:
-```sql
-CREATE VIEW v_effective_distribution_pv WITH (security_invoker = true) AS
-SELECT pv.workspace_id, pv.id AS property_value_id,
-       GREATEST(pv.distribution, pd.distribution_default,
-                COALESCE(nt.distribution_default, rt.distribution_default),
-                COALESCE(ev.max_dist, 'standard')) AS effective
-FROM property_value pv JOIN property_def pd ON (pd.workspace_id, pd.id) = (pv.workspace_id, pv.property_def_id)
-LEFT JOIN node_type nt ON (nt.workspace_id, nt.id) = (pd.workspace_id, pd.node_type_id)
-LEFT JOIN relationship_type rt ON (rt.workspace_id, rt.id) = (pd.workspace_id, pd.relationship_type_id)
-LEFT JOIN LATERAL (SELECT max(e.distribution) max_dist FROM evidence_link l
-                   JOIN evidence e ON (e.workspace_id, e.id) = (l.workspace_id, l.evidence_id)
-                   WHERE l.workspace_id = pv.workspace_id AND l.property_value_id = pv.id) ev ON true;
--- analogous views (all security_invoker) for node, relationship, badge_assignment, group, evidence;
--- assessment is constant 'internal_only'
-```
-Additional distribution sources (fix for derived and auxiliary content):
-| Element | Effective classification |
-|---|---|
-| Node display name derived by a `display_name_rule` | `node.display_name_distribution` = max of the source property values' effective classification. The handler recomputes it whenever the name is recomputed. The node's effective classification includes it, so an Internal Only-derived name never leaves |
-| Badge assignment | max(assignment record, `badge_def.distribution_default`, evidence, container) |
-| Group and its membership list | `group.distribution` (name and description may be sensitive) and the members' own effective classification |
-| Evidence | `evidence.distribution`. A link inherits nothing downward; the target's effective classification includes it |
-| Collapsed association edge | max(association node, its participant relationships, both displayed endpoints) |
-| Association participant definitions, assessment dimensions | `association_participant_def.distribution_default` is used for template export; **assessment dimensions are always excluded** from template export and client handover (hard rule) |
-- **Container rule:** an element leaves only if it is `standard` itself and so are its container (the node or relationship) and both endpoint nodes of an exported relationship.
-- **Anti-laundering defaults (command layer):**
-  - every create command receives `derived_from_distribution` from its context: the Change Set `source_distribution`, the maximum over evidence attached in the same item group, or the AI-turn taint (any Internal Only input read in the turn)
-  - the record's `distribution` defaults to that maximum and to the type default
-  - a lower value supplied by AI is rejected, and one supplied by a user raises a confirmation
-- **Downgrade:** the internal_only→standard change on a **record** is the separate admin command `governance.downgrade_distribution` (reason required, audited, admins notified; M1.12). It is not registered as an AI tool, and a test asserts this. A **definition-default** downgrade (node type, property definition, relationship type) goes through the `ontology.update_*` commands with `confirm: true`, a required `reason` (stored in `distribution_default_downgrade`, never in the audit log) and a notification to every administrator; it is manual only (AI gets `403`). See §3.1.
-
----
 
 ## 13. Personal-data deletion and redaction
 
@@ -944,7 +891,6 @@ All resources use stable keys, show inverse labels from the viewer's side, and r
 { "id": "5b0e…", "type": {"id": "…", "key": "person", "label": "Person"},
   "display_name": "Demo FDE A", "aliases": ["FDE A"], "is_draft": false, "version": 4,
   "claim": {"claim_type": "fact", "origin": "manual", "verification": "verified", "lifecycle": "active",
-            "distribution": "standard", "effective_distribution": "standard",
             "asserted_by": "u-1…", "recorded_at": "2026-12-01T09:00:00Z", "last_confirmed_at": null, "stale": false},
   "properties": {
     "seniority": {"id": "pv-7…", "state": "value", "value": "senior", "version": 2, "conformance": "ok",
@@ -978,7 +924,7 @@ Properties are absent when unknown. `GET …/nodes/{id}/properties/{key}/history
   "payload": {"node_type_key": "assignment", "properties": {"role": "fde", "allocation": "50",
               "period": {"from": {"date": "2026-03-01", "precision": "month"},
                          "to": {"date": "2026-06-30", "precision": "month"}}}},
-  "claim": {"claim_type": "fact", "origin": "ai_extracted", "verification": "unverified", "distribution": "standard"},
+  "claim": {"claim_type": "fact", "origin": "ai_extracted", "verification": "unverified"},
   "source_spans": [{"start": 0, "end": 82}],
   "match_decision": {"kind": "new", "candidates": []},
   "depends_on": [], "duplicate_refs": [], "contradiction_refs": [],
@@ -1019,7 +965,7 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 - **Membership:** a self-insert of a membership row into a foreign workspace is blocked, both by RLS `WITH CHECK` and by the handler. Another user's `ai_conversation` is invisible without the subject-rights path. Every view has `security_invoker=true`. A job whose initiator lost membership is cancelled at start. `Last-Event-ID` from another workspace is rejected. An idempotency key reused with a different request hash returns 422.
 - **Audit:** update or delete as `octopus_app` or `octopus_maint` fails. The close-out procedure drops exactly one partition and writes a `closeout_record`.
 - **Ledger:** a crash between intent and commit is reconciled. A restore drill on synthetic data replays ledger entries, and sentinel values deleted after the backup are absent before reopening. Tampering with an entry breaks the HMAC chain. A query with no `app.workspace_id` returns 0 rows. The policy coverage test passes. Under workspace B, a redirected ID from workspace A returns 404.
-- **Claims:** `claim_type='assessment'` is rejected on node, value, relationship and badge. `ai_inferred` without `accepted_by` is rejected. `pending` is rejected in canonical tables. An assessment with `distribution='standard'` is rejected, and so is one without context. An assessment without basis or evidence is rejected at commit.
+- **Claims:** `claim_type='assessment'` is rejected on node, value, relationship and badge. `ai_inferred` without `accepted_by` is rejected. `pending` is rejected in canonical tables. An assessment without context is rejected. An assessment without basis or evidence is rejected at commit.
 - **Values:** each datatype has valid and invalid fixtures, run through the Pydantic and zod parity suite. Unknown, empty and none round-trip distinctly. A number is never defaulted to 0.
 - **Temporal:** month-precision ranges, and as-of queries returning definite and possible results. Ending a relationship keeps it visible as of past dates.
 - **Cardinality:** each scope, with concurrent inserts from two connections (only one succeeds), tightened cardinality keeping and flagging legacy rows, and the REPORTS_TO per-project example.
@@ -1027,8 +973,6 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 - **Schema evolution:** a datatype change with mixed coercible and non-coercible values loses no rows (the row count is invariant). The conformance job resumes from its cursor after a kill, and the completion marker is set exactly once. Option deprecation. Type change preview.
 - **Merge:** moved IDs are preserved, conflicts are kept, unmerge restores the original endpoints, and the manifest contains no values.
 - **Deletion:** after personal-data deletion, sentinel strings are absent from every table, `audit_event` included (by construction), a tombstone exists, and the search index is clean.
-- **Distribution:** an internal-only evidence item on a standard value makes it effectively internal-only. A capture from an internal-only note defaults its items to internal-only. A display name derived from an internal-only property makes the node effectively internal-only. No downgrade AI tool exists.
-
 ---
 
 ## Issues for the lead
@@ -1046,7 +990,7 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 **Remaining:**
 - **L8 (residual risk, accepted).** Mentions of a person inside other records' free text and evidence are found by search and redacted manually. Completeness cannot be guaranteed automatically, and the subject-rights process must say so.
 - **L10.** The WORM ledger is a second, ID-only store. Its bucket, key management (`k_ledger` rotation) and restore drill cadence need an owner in `SECURITY.md` and the ops runbook.
-- **L11.** Treating assessment dimensions as always excluded from template export is a conservative interpretation (spec §4.4 lists only "Internal Only definitions"). The product owner should confirm.
+- **L11.** Treating assessment dimensions as always excluded from template export is a conservative interpretation (spec §4.4). The product owner should confirm.
 - **L12.** Per-workspace audit partitions mean a workspace's partition is created by a `SECURITY DEFINER` DDL function at workspace creation. Security review should confirm this narrow DDL path is acceptable at runtime, rather than only in release jobs.
 - **CP2 implementation choice (provisional), datatypes.** CP2 supports `short_text, long_text, number, percentage, boolean, date, single_select, multi_select, url`; `money`, `date_range`, `user_ref` and temporal properties follow in M1.2/M1.4 (the CHECK already lists all twelve).
 - **CP2 implementation choice (provisional), node version.** `node.version` increments on any change to the node or its property values and is the `If-Match` target; per-value `version` columns are not yet exposed.
@@ -1062,7 +1006,6 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
 - **M1.3 implementation choice (provisional), delete with preview.** `graph.delete_node` requires the `node_impact` fingerprint (`preview_required` / `preview_stale`, both 409 `confirmation_required`). Hard delete via the `SECURITY DEFINER` `octopus_delete_node`; `octopus_app` keeps no DELETE grant on claim tables. The `graph.delete_node` = editor row was transcribed from spec §4.2 and awaits product-owner review. Tombstone deferred to M3.4.
 - **M1.3 implementation choice (provisional), aliases.** `node_alias` without `is_personal_data` (M3.4); whole-list replace; `duplicate_alias` rejected rather than silently dropped. Alias search in the list `q` waits for M1.10.
 - **M1.3 implementation choice (provisional), duplicate check.** Exact `octopus_name_key` equality, same type, active nodes only, on create only (not on rename or alias edit). 409 `confirmation_required`, code `possible_duplicate`, `conflicting_ids` (at most 10); `acknowledge_duplicates=true` proceeds. An AI call with `acknowledge_duplicates=true` must be staged by the M2 classifier. No `pg_trgm`/`unaccent` until M1.10.
-- **M1.3 implementation choice (provisional), record distribution.** Nodes only; property-value and relationship record distribution and effective classification wait for M1.6. A downgrade is refused for everyone until the manual-only `governance.downgrade_distribution` (M1.12).
 - **M1.3 implementation choice (provisional), table view.** `GET …/nodes?type=<key>&with_properties=true` returns each item's active `properties`; `with_properties` without `type` gives 422 `type_required`.
 - **CP3 implementation choice (provisional), relationship-type edits.** Edits are loosening-only: label, description, colour, forward/inverse labels, adding allowed endpoint types and opening an end to any type. Tightening, and changing symmetric or self-loop, wait for M1.9 migrations.
 - **CP3 implementation choice (provisional), API errors.** A neighbourhood traversal that exceeds its time budget returns 503 with error type `traversal_timeout` (the UI offers depth 1 or retry). An unknown relationship-type key in a filter returns 422. Restoring a relationship whose type is archived is rejected.
@@ -1078,9 +1021,9 @@ Deployment: ≤100 workspaces, so about 10M rows in the largest tables. All of i
   7. Context node with a composite FK and no `ON DELETE`; node delete refuses with `node_used_as_context`.
   8. One rule checker for every write path; the 0007 unique index dropped; unknown bounds overlap; `global` counts ended rows; `possible_duplicate_ids` read-time.
   9. Temporal property values: validity columns on `property_value` without a range, `property_validity` map on create/update, one active value per property.
-  10. Associations: `association_participant_def` (no min/max counts; `required` plus the type's max), atomic create-with-participants, read-time `missing_participants`, derived display names (exactly one participant per slot; Internal Only inherited), collapsed display (focused node never collapsed; toggle "Collapse associations" with `aria-pressed`). Participant removal, display-name templates (M1.9) and derived-name recompute (M1.6) deferred.
+  10. Associations: `association_participant_def` (no min/max counts; `required` plus the type's max), atomic create-with-participants, read-time `missing_participants`, derived display names (exactly one participant per slot), collapsed display (focused node never collapsed; toggle "Collapse associations" with `aria-pressed`). Participant removal, display-name templates (M1.9) and derived-name recompute (M1.6) deferred.
   11. Relationship properties deferred to M1.7.
-  12. Also deferred: relationship record distribution (M1.6), relationship list paging, the `relationships:validate` dry run (M1.5) and list/canvas markers for possible duplicates and incomplete associations (M1.5/M1.10).
+  12. Also deferred: relationship list paging, the `relationships:validate` dry run (M1.5) and list/canvas markers for possible duplicates and incomplete associations (M1.5/M1.10).
 - **CP3 implementation choice (provisional), ontology revision on no-op edits.** A relationship-type PATCH that changes nothing still bumps `workspace.ontology_revision` by one. The bump runs first because it is the serialization lock, so ontology commands and `lock="share"` graph writes queue behind it. A no-op writes no audit event and leaves the type's `version` unchanged.
 - **Deferred to CP4: relationship list paging.** `GET /nodes/{id}/relationships` is unpaged in CP3. It is bounded by a 2 s statement timeout, which returns 503 `traversal_timeout`.
-- **Deferred after CP2 reviews.** AI overwrite/clear classification for `graph.update_node` before any AI tool (ADR-0006, M2); DB shape CHECKs, colour allowlist and frozen claim history (M1.6/M1.9); signed, filter-bound list cursors; proxy-level body limit and rate limits before any deployment; fixture error-code parity and axe accessibility checks (M1 hardening).
+- **Deferred after CP2 reviews.** DB shape CHECKs, colour allowlist and frozen claim history (M1.6/M1.9); signed, filter-bound list cursors; proxy-level body limit and rate limits before any deployment; fixture error-code parity and axe accessibility checks (M1 hardening).

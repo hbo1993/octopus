@@ -1,7 +1,5 @@
 # Octopus — Product requirements
 
-> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
-
 **Version:** 0.2 · Approved product design, pending technical architecture  
 **Date:** 2026-12-08  
 **Audience:** Product owner, engineering team and Claude Code  
@@ -68,9 +66,9 @@ Every workspace member is an authorized internal consultant. Client-facing or ex
 6. **Write as if the person concerned will read it.**
 7. **Simplest design that leaves room to grow.** Prefer extension points (reserved fields, generic mechanisms) over building full features early. Deferred items are listed explicitly.
 
-## 4. Access and distribution model
+## 4. Access and disclosure model
 
-See ADR-0001 and ADR-0002.
+See ADR-0001.
 
 ### 4.1 Workspaces
 - One **workspace per client** (for example "DGE"). The workspace is the only security boundary for knowledge.
@@ -99,7 +97,6 @@ See ADR-0001 and ADR-0002.
 | Approve a Change Set proposed by self or by AI on own request | — | ✔ | ✔ | — |
 | Approve a Change Set proposed by another member | — | ✔ | ✔ | — |
 | Create/edit/challenge assessments (when enabled) | — | ✔ | ✔ | record user-stated only |
-| Downgrade Internal Only → Standard | — | — | ✔ | — |
 | Merge nodes, undo merge | — | — | ✔ | preview |
 | Ontology / schema changes and migrations, template upgrade | — | — | ✔ | preview |
 | Template export, data export, client-facing handover | — | — | ✔ | — |
@@ -111,32 +108,26 @@ Membership, role and security-setting changes are **manual only** and never exec
 
 **Membership is the largest disclosure path:** adding a member exposes the whole workspace. Adding a member requires a recorded reason, is audited and notifies all administrators. Workspaces holding real client data must have at least two administrators or an organization-level reviewer, and the last administrator cannot be removed.
 
-### 4.3 Distribution classification: Standard and Internal Only
-**Internal Only** restricts **distribution outside the workspace**, not visibility inside it.
-- Internal Only content is fully visible to every workspace member in the graph, search and AI.
-- It is excluded by default from exports, external notifications, client-facing handovers and reusable templates.
-- It **keeps its classification** when used in an AI-generated summary, brief or recommendation. The output is marked Internal Only if any Internal Only input contributed.
-- Classification can be set as a default on node types, property definitions and relationship types, and on individual records. **Assessments are always Internal Only.**
-- **Effective classification** at egress is the most restrictive of: type/definition default, record, and attached evidence.
-- **No laundering:** records created by capture, AI or derivation from Internal Only inputs default to Internal Only.
-- **Downgrading** Internal Only → Standard is administrator-only, requires a reason, is audited, notifies administrators, and is never executable by AI.
+### 4.3 Assessments
+- Assessments about people are contextual, evidence-backed, attributed, dated and expiring. They are excluded from client-facing handovers, exports and templates. External disclosure of assessments is allowed only where an approved organizational process explicitly permits it.
+- Derived outputs, such as AI summaries or recommendations, follow the same rules as the records they use.
 
 ### 4.4 Content leaving a workspace
 | Path | Definition | Rules |
 |---|---|---|
-| **Client-facing handover** | Curated pack prepared for the client at engagement transition or close-out | Internal Only content and **all stakeholder assessments are always excluded**; no override. Requires a review step before generation. Logged. |
+| **Client-facing handover** | Curated pack prepared for the client at engagement transition or close-out | **All stakeholder assessments are always excluded**; no override. Requires a review step before generation. Logged. |
 | **Internal handover** | Onboarding or handover between Unit8 consultants | Done inside Octopus by granting workspace membership (governed as in §4.2); no export needed. |
-| **Authorized external disclosure** | Exceptional one-off release of selected content to a non-client recipient outside the workspace, for example Unit8 leadership outside the engagement or an auditor | Administrator only. Must follow an **approved organizational process** (reference recorded). Explicit selection, reason, confirmation and audit. Assessments only where that process explicitly allows it. **The client and client staff can never receive Internal Only content or assessments through this path.** |
-| **Subject-access response** | A person's legal request for data about them | Separate legal process with a recorded reference, outside product distribution rules; supported by §9 search and export. |
-| **Export** | Data export (for example CSV) for an approved purpose | Administrator only; Internal Only excluded by default; inclusion requires the authorized-disclosure flow. Logged. |
-| **Template export** | Reusable ontology for other workspaces | Administrator only, logged, with a review step. Schema only: never records, evidence or assessments; Internal Only definitions are dropped; the reviewer checks labels, options, descriptions and defaults for client or personal data. |
+| **Authorized external disclosure** | Exceptional one-off release of selected content to a non-client recipient outside the workspace, for example Unit8 leadership outside the engagement or an auditor | Administrator only. Must follow an **approved organizational process** (reference recorded). Explicit selection, reason, confirmation and audit. Assessments only where that process explicitly allows it. **The client and client staff can never receive assessments through this path.** |
+| **Subject-access response** | A person's legal request for data about them | Separate legal process with a recorded reference, outside product disclosure rules; supported by §9 search and export. |
+| **Export** | Data export (for example CSV) for an approved purpose | Administrator only; assessments excluded by default; inclusion requires the authorized-disclosure flow. Logged. |
+| **Template export** | Reusable ontology for other workspaces | Administrator only, logged, with a review step. Schema only: never records, evidence or assessments; the reviewer checks labels, options, descriptions and defaults for client or personal data. |
 | **AI provider processing** | Content sent to the approved model provider to answer requests | Only the approved provider under approved terms (§9); minimal, workspace-scoped context. |
 | **API access** | Programmatic access (if offered) | Same membership, role and egress rules as the UI; tokens are per user and revoked on offboarding. |
 | **Logs and backups** | Operational copies | No record content in logs; backups expire within a documented window (§9). |
 | **Notifications** (later) | Messages outside the app (email or chat) | Link only: no record content and no entity names, including in subject lines. |
 
 ### 4.5 Limits of technical egress controls
-Egress controls reduce **accidental** disclosure of **correctly classified** content through **governed product paths** (§4.4). They do not prevent misclassification, granting membership to the wrong person, or deliberate disclosure by an authorized member (screenshots, copy and paste of on-screen or AI output, retyping, verbal disclosure). Deliberate behaviour is governed by organizational policy, contracts, training and audit. The spec and UI must not claim stronger protection than this.
+Egress controls reduce **accidental** disclosure through **governed product paths** (§4.4). They do not prevent granting membership to the wrong person, or deliberate disclosure by an authorized member (screenshots, copy and paste of on-screen or AI output, retyping, verbal disclosure). Deliberate behaviour is governed by organizational policy, contracts, training and audit. The spec and UI must not claim stronger protection than this.
 
 ## 5. Knowledge model
 
@@ -161,16 +152,16 @@ Conceptual objects, not prescribed physical tables. See ADR-0003 and ADR-0005.
 | Object | Required behaviour |
 |---|---|
 | Workspace | Membership, roles, ontology, governance settings (assessments enabled + approval reference, retention, staleness defaults, bulk threshold), **data flag** `synthetic` / `real` set at creation (real can never be changed to synthetic) |
-| Node type | Stable key, label, icon, color, display-name rule, property definitions, default staleness period, distribution default, optional "association" and "context-capable" flags, active/archived |
+| Node type | Stable key, label, icon, color, display-name rule, property definitions, default staleness period, optional "association" and "context-capable" flags, active/archived |
 | Association participants | An association node type declares participant roles, each bound to a relationship type (for example Assignment: `assignee` via ASSIGNED_PERSON, `project` via ASSIGNED_TO), with required/optional flags; two participants are designated for collapsed edge display |
 | Node | Stable ID, type, display name, aliases, validated properties, badges, groups, steward (optional), version |
-| Property definition | Stable key, label, datatype, required (for active records only, never blocking drafts), default, options, constraints, distribution default, "personal data" flag |
+| Property definition | Stable key, label, datatype, required (for active records only, never blocking drafts), default, options, constraints, "personal data" flag |
 | Badge definition | Label, color, icon, applicable node/edge types. Cross-type, non-contextual flag |
-| Relationship type | Stable key, forward label, inverse label, symmetric flag, allowed source/target types (a list, or "any node type"), property definitions, cardinality with scope (`global` / `per active period` / `per context node`), self-loop and duplicate policy, optional "expected for target type" rule (feeds insights only, never blocks), strength scale (5.5), default staleness period, distribution default |
+| Relationship type | Stable key, forward label, inverse label, symmetric flag, allowed source/target types (a list, or "any node type"), property definitions, cardinality with scope (`global` / `per active period` / `per context node`), self-loop and duplicate policy, optional "expected for target type" rule (feeds insights only, never blocks), strength scale (5.5), default staleness period |
 | Relationship | Stable ID, source, target, type, properties, strength (optional), context node (optional, for example the project), business validity, claim dimensions, evidence, version |
 | Group | Name, description, members (overlapping allowed). Not a substitute for semantic relationships |
 | Assessment dimension | Configured kind of assessment (for example "stance on topic", "informal influence on decision"), allowed scale, applicable targets, mandatory context, default expiry |
-| Evidence | Source type, reference or text, author, observed date, distribution classification; may be attached to a node, relationship, single property value, badge assignment or assessment |
+| Evidence | Source type, reference or text, author, observed date; may be attached to a node, relationship, single property value, badge assignment or assessment |
 | Perspective | Owner, shared or personal, filters, included relationship types, groups, layout positions, visual settings. Contains no canonical facts |
 | Change Set | Source (manual, AI command, AI inference, capture, import, future integration), items, dependencies, rationale, base versions, actor, approval state per item, execution result |
 | Audit event | Actor (user, or AI acting for user, with conversation/tool-call reference and model version), approver, source, time, workspace, operation, target IDs, changed field keys. **Stores IDs and field keys, never personal-data or assessment values.** Append-only; administrators cannot modify it |
@@ -184,7 +175,6 @@ Every claim carries five **independent** dimensions. The UI, AI and queries use 
 | **Origin** | `manual` · `import` · `ai_extracted` · `ai_inferred` | AI-inferred claims exist only after a user accepts them; the record shows "accepted by X" |
 | **Verification** | `unverified` · `verified` · `disputed` | Independent of claim type: a fact can still be unverified |
 | **Lifecycle** | `pending` · `active` · `superseded` · `expired` · `invalidated` · `archived` | `pending` = staged in an unapplied Change Set, invisible to reasoning except as "pending". Superseded claims keep a link to their successor |
-| **Distribution** | `standard` · `internal_only` | Section 4.3 |
 
 Plus provenance fields: `asserted_by`, `recorded_at`, `last_confirmed_at`, evidence links. Confidence is an optional field for assessments and assumptions, separate from verification.
 
@@ -222,7 +212,7 @@ Plus provenance fields: `asserted_by`, `recorded_at`, `last_confirmed_at`, evide
 ### 5.6 Assessments
 Assessments are a core capability and are tightly governed. See ADR-0003.
 - An assessment is always **contextual**: tied to a project, topic, decision or relationship. It is never a permanent personality attribute.
-- **Required fields:** dimension, target, context, value, author, timestamp, supporting evidence or explicit basis, confidence, review or expiry date. Assessments are always Internal Only.
+- **Required fields:** dimension, target, context, value, author, timestamp, supporting evidence or explicit basis, confidence, review or expiry date. 
 - **Allowed:** professional, topic-specific, evidence-backed judgments, for example stance on a project, documented or observed decision influence on a named decision, professional communication preferences.
 - **Prohibited:** personal gossip; health, family, political, religious, union or other sensitive characteristics; private life; psychological profiling; motives, vulnerabilities or "leverage" framing.
 - Authorized users can **challenge** (sets verification to `disputed`, with a reason), **correct** (supersede) or **invalidate** an assessment.
@@ -264,7 +254,7 @@ Types, properties and enum options have stable internal keys separate from label
 The workspace opens on the full graph for every workspace member. Entity search sits above the canvas, and Octopus AI sits beside it with the selected entity available as question scope. The panel can collapse. Insights and suggested next actions, recent changes, verification items, and meeting briefs link back to their supporting graph data as those features are delivered. AI can draft changes and capture notes from this panel. Members review and apply drafts on the Change Sets page.
 
 ### 6.2 Graph workspace (first-class experience)
-- Central canvas: pan, zoom, drag, select, multi-select, focus, fit. A legend for types, badges, strength and Internal Only markers, using labels and icons as well as colour.
+- Central canvas: pan, zoom, drag, select, multi-select, focus, fit. A legend for types, badges and strength, using labels and icons as well as colour.
 - **Start focused:** open from an entity, a perspective or a question (ego network, expand depth 1 or 2), not from the whole graph.
 - **Path view:** "how are A and B connected?" highlights paths.
 - **Editing:** create and edit graph records on the entity pages. Configure ontology types on the admin pages. The graph inspector links to record details and the entity relationship controls.
@@ -306,7 +296,7 @@ Octopus AI is both a **graph operator** and a **strategic advisor**. It acts as 
 | Explicit, unambiguous, low-risk command | "Add Demo PM as LEADS of Education Ontology", "Set allocation to 50%" (where allocation is currently unknown) — a direct instruction where every target resolves to exactly one entity, the operation only adds or fills unknown values, and few items are affected | Executes directly after authorization and validation; shows the result with one-click undo; audited as "performed by AI at the request of X" |
 | Inferred, extracted or ambiguous | Meeting-note capture; "update the graph based on this"; any target that does not resolve uniquely; any change the AI decided on rather than was told | Reviewable **Change Set** (7.3); nothing applied until approved |
 | Consequential | Delete or archive, merge, bulk operations above a workspace threshold (default 10 items), schema/ontology changes, changing an existing claim's claim type or verification | Explicit preview and confirmation; ontology changes require an administrator |
-| Security and administration | Membership, roles, governance settings, assessment enablement, Internal Only downgrade, exports, handovers, external disclosure | **Manual only**; not available as AI tools |
+| Security and administration | Membership, roles, governance settings, assessment enablement, exports, handovers, external disclosure | **Manual only**; not available as AI tools |
 
 **The server, not the model, decides the category.** Direct execution is permitted only when all of these hold:
 1. the tool is on the server-side **direct-execution allowlist** (an open M2 decision; add/fill operations only);
@@ -337,7 +327,7 @@ Every recommendation and brief contains:
 6. **What would change this advice.**
 7. Optional **proposed Change Set**.
 
-Output is marked Internal Only if any Internal Only input contributed. Recommendations focus on professional collaboration, documented responsibilities, business objectives and evidence; they are advisory only. Octopus never contacts anyone, makes personnel decisions or takes external actions.
+Recommendations focus on professional collaboration, documented responsibilities, business objectives and evidence; they are advisory only. Octopus never contacts anyone, makes personnel decisions or takes external actions.
 
 ### 7.5 Trust and safety
 - Cite graph IDs and sources; distinguish claim types; treat missing relationships as unknown.
@@ -366,7 +356,7 @@ Evaluation suites: request → expected command; execution-category correctness 
 - **Offboarding:** remove membership, which immediately revokes access, sessions and API tokens and stops their running AI requests; their authored content stays attributed; their pending Change Sets are reassigned or discarded; their personal perspectives are transferred or deleted.
 - **Engagement close-out:** freeze the workspace read-only; optional client-facing handover (4.4); retention timer; then verifiable deletion, including search indexes and AI caches, with a deletion record.
 - **Audit access:** administrators can view the full workspace audit log (including membership, disclosure and governance events); every member can view the change history of individual records, consistent with shared visibility.
-- **Admin safeguards:** member additions, role changes, bulk deletions, Internal Only downgrades, assessment enablement, exports and external disclosures are logged and notify all administrators (and the organization-level reviewer where configured).
+- **Admin safeguards:** member additions, role changes, bulk deletions, assessment enablement, exports and external disclosures are logged and notify all administrators (and the organization-level reviewer where configured).
 
 ## 10. Functional requirements and acceptance criteria
 
@@ -408,7 +398,7 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 | G06 [M1] | Perspectives | Save and reopen a perspective (filters, relationship types, groups, layout, visual settings); opening or deleting it never changes canonical facts; a shared perspective shows the same nodes to every member. |
 | G07 [M1] | Time | Set business validity on relationships; filter "as of" a date returns only relationships valid then; unknown dates are displayed as unknown. |
 | G08 [M1] | Concurrent edits | Two users editing the same record: the second save on a stale version is rejected with a conflict view; no silent overwrite. |
-| G09 [M1] | Claim dimensions | Every claim shows claim type, origin, verification, lifecycle and distribution; users can filter by them; changing verification is audited. |
+| G09 [M1] | Claim dimensions | Every claim shows claim type, origin, verification and lifecycle; users can filter by them; changing verification is audited. |
 | G10 [M1] | Undo | A user can undo their own recent create, edit, connect, end-relationship, archive and badge/group operations from the current session; undoing a record modified since by another user shows a conflict instead; merges and deletes are excluded (merge has its own reversal); undo is audited. |
 | G11 [M1] | Duplicate warning | Creating a node whose name or alias matches an existing node of the same type shows a possible-duplicate warning with a link; the user can proceed. |
 | G12 [M1] | Supersede and reconfirm | Changing a claim that has evidence or business validity creates a superseded history entry linked to its successor; "reconfirm" updates `last_confirmed_at` and is audited. |
@@ -426,7 +416,7 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 | A03 [M2] | Execution model | The server assigns the category: allowlisted add/fill commands with uniquely resolved targets in a turn without untrusted content execute directly and are undoable; the same command in a turn that read pasted or evidence text produces a Change Set; overwrites, ambiguous or inferred changes produce a Change Set; consequential operations require confirmation; splitting a bulk operation below the threshold across requests still triggers confirmation; tests cover each boundary. |
 | A04 [M2] | AI Change Sets | AI-proposed Change Sets use CS01; approval binds to the exact items (editing an item invalidates approval); the approver's authorization is rechecked at apply; rejection leaves the graph unchanged; stale items are revalidated; compensating undo works. |
 | A08 [M2] | AI presentation safety | Approval screens list the exact typed changes; AI output renders no remote content; prompt logging is off by default and logs contain no record content. |
-| A05 [M2] | Advisor contract | Recommendations contain all contract sections; each action cites supporting IDs and claim types; outputs that used Internal Only inputs are marked Internal Only. |
+| A05 [M2] | Advisor contract | Recommendations contain all contract sections; each action cites supporting IDs and claim types. |
 | A06 [M2] | Context | The assistant shows its scope (workspace, selection, perspective); switching workspace clears conversation context. |
 | A07 [M2] | AI safety | Injection suites in notes, names and properties cannot trigger unrequested tools or exceed the user's role; profiling requests are declined with a reframe; AI never sets assessments or strength unless the user stated them. |
 
@@ -438,7 +428,7 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 | C03 [M3] | Contradictions | A proposal conflicting with an active claim is shown side by side with supersede / keep both / reject options. |
 | C04 [M3] | Merge | An administrator merges two nodes of the same workspace; relationships and evidence move; old ID redirects inside the workspace and returns "not found" from any other workspace; merge is audited and reversible; an editor's merge request is rejected. |
 | C05 [M3] | Staleness and expiry | Claims past their staleness period and expired assessments appear as needing review; expired assessments are excluded from AI reasoning (evaluation test). |
-| C06 [M3] | Assessments | With assessments enabled, a user records an assessment with all required fields, and evidence can be attached to it; missing context or evidence/basis is rejected; assessments are always Internal Only; challenge, correct and invalidate work and are audited; a node, property, relationship or badge with claim type `assessment` is rejected via UI, API, import and AI; with assessments disabled, none can be created and existing ones are hidden from UI, search and AI; enabling in a `real` workspace requires an approval reference. |
+| C06 [M3] | Assessments | With assessments enabled, a user records an assessment with all required fields, and evidence can be attached to it; missing context or evidence/basis is rejected; challenge, correct and invalidate work and are audited; a node, property, relationship or badge with claim type `assessment` is rejected via UI, API, import and AI; with assessments disabled, none can be created and existing ones are hidden from UI, search and AI; enabling in a `real` workspace requires an approval reference. |
 | C07 [M3] | Retention | Administrators configure retention for assessments, AI conversations and rejected/abandoned Change Sets; expired items are deleted and the deletion recorded. |
 
 ### Intelligence
@@ -448,9 +438,9 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 | N02 [M4] | Briefs | One-click brief for a person, organization or project, following the compact advisor contract with sources and unknowns. |
 | N03 [M4] | Deterministic insights | Each rule in 6.6 has a test fixture producing the expected insight; no insight lacks a graph link. |
 | N04 [M4] | Onboarding overview | A new member gets a guided overview generated from the graph (key organizations, people, projects, open risks, recent decisions). |
-| N05 [M4] | Handover and disclosure | A client-facing handover never contains Internal Only content (by effective classification) or assessments — test asserts exclusion and that no override path exists; an authorized external disclosure requires an administrator, a process reference, reason and confirmation, cannot target the client, and is logged; non-administrators are rejected. |
-| X01 [M4] | Data export | Administrators export selected data; Internal Only (by effective classification) is excluded unless included through the disclosure flow; each export is logged; non-administrators are rejected. |
-| SEC04 [M1+] | Distribution classification | Internal Only can be set as a default on node types, property definitions and relationship types, and on records; effective classification is the most restrictive of type, record and evidence; records created from Internal Only inputs default to Internal Only; downgrade is administrator-only with reason and is not available to AI; every egress path present at the milestone honours it. |
+| N05 [M4] | Handover and disclosure | A client-facing handover never contains assessments — test asserts exclusion and that no override path exists; an authorized external disclosure requires an administrator, a process reference, reason and confirmation, cannot target the client, and is logged; non-administrators are rejected. |
+| X01 [M4] | Data export | Administrators export selected data; assessments are excluded unless included through the disclosure flow; each export is logged; non-administrators are rejected. |
+| SEC04 [M1+] | Egress paths | Administrator-only export and template export; non-administrators are rejected; every egress path present at the milestone is role-checked, excludes assessments where the rules require it, and logs an event. |
 | SEC05 [M3+] | Personal data operations | An administrator locates all content about a person (including supersede history and rejected Change Sets) and corrects or deletes it; afterwards it is absent from search, AI context, history and Change Sets, a tombstone remains, and audit events are unaffected because they hold no values. |
 | SEC06 [M4] | Engagement lifecycle | Offboarding immediately rejects the user's sessions and API tokens and reassigns pending Change Sets; close-out freezes the workspace read-only while still allowing personal-data corrections and deletions; deletion after retention covers indexes and caches and is recorded. |
 
@@ -533,7 +523,7 @@ All identities are invented and labelled synthetic (badge `synthetic`).
 
 A synthetic advisory team running buy-side due diligence on "Demo Target Co".
 
-**Node types:** Company (enum `kind`: target, subsidiary, shareholder, counterparty); Person (key persons); Contract (association; participant role `party` via PARTY_TO, at least two, the first two designated for collapsed display; properties value as money, date range); Workstream (context-capable: financial, legal, commercial, tech); Finding (enum `severity`; distribution default Internal Only). Badge: `red-flag`. Data-room documents are attached as **Evidence** (document reference), not as nodes.
+**Node types:** Company (enum `kind`: target, subsidiary, shareholder, counterparty); Person (key persons); Contract (association; participant role `party` via PARTY_TO, at least two, the first two designated for collapsed display; properties value as money, date range); Workstream (context-capable: financial, legal, commercial, tech); Finding (enum `severity`). Badge: `red-flag`. Data-room documents are attached as **Evidence** (document reference), not as nodes.
 
 **Relationship types:** OWNS (Company → Company, property ownership % with validity dates, strength none); DIRECTOR_OF (Person → Company, validity); PARTY_TO (Contract → Company, role enum: customer, supplier, licensor; association participant); RELATES_TO (Finding → any node type, context = Workstream); DEPENDS_ON (Finding → Finding).
 
@@ -542,19 +532,19 @@ A synthetic advisory team running buy-side due diligence on "Demo Target Co".
 - *A contract with three parties in different roles.* → Contract association node + three PARTY_TO relationships with roles. ✔
 - *Management claims an expected renewal of a key contract.* → claim type `assumption` or `observation` with evidence = management meeting note; verification `unverified`. ✔
 - *"Clean team" data that not all members may see.* → **not representable by design** (D4): use a separate workspace for the clean team. This is an intentional limit, documented, not a gap.
-- *Client-facing deliverable* → client-facing handover excludes Findings (Internal Only by type default) unless an administrator downgrades selected ones with a reason, and always excludes assessments. ✔
+- *Client-facing deliverable* → client-facing handover excludes assessments and requires the review step. ✔
 - Money, percentage, date range and multi-party roles are all MVP property types or patterns. No code changes. ✔
 
 **Result:** both scenarios can be represented with configuration only. The one limit (sub-workspace confidentiality) follows from the approved access model and is handled by separate workspaces.
 
 ## Appendix C — Changes from v0.1
 - Repositioned as "shared memory and advisor"; added anti-goals, personas (incoming consultant, engagement director) and canonical jobs J1–J5.
-- **Access model rewritten:** workspace per client, shared visibility inside, roles govern actions only; removed evidence "access scope", project-level visibility and evidence-permission open questions; added Internal Only distribution classification, egress paths and stated limits of egress controls.
+- **Access model rewritten:** workspace per client, shared visibility inside, roles govern actions only; removed evidence "access scope", project-level visibility and evidence-permission open questions; added egress paths and stated limits of egress controls.
 - **Knowledge model:** five independent claim dimensions (claim type now includes `assumption` and `proposal`); business validity vs system time; association nodes; inverse/symmetric labels; per-type strength scales replacing a global 0–100; construct-selection rule (badge / enum / group / role); expanded property types; unknown / empty / none; schema-evolution policy table; templates copied with version; entity resolution and merge.
-- **Assessments** added as a governed, contextual, Internal Only capability, disabled by default for real data.
+- **Assessments** added as a governed, contextual capability, disabled by default for real data.
 - **AI:** execution model separating explicit commands from inferred changes; membership and security manual only; generic Change Set engine; advisor response contract; evaluation suites.
 - **Capture** moved from "Later" into the MVP (M3), pasted text only, never auto-applied.
 - **Experience:** jobs-first home derived from the graph; graph remains first-class; perspectives (AI-generation ready, not MVP); deterministic insights only for proactive intelligence.
 - **Delivery:** four independently usable milestones M1 Graph, M2 AI, M3 Capture, M4 Intelligence.
 - Walkthroughs for DGE and M&A added.
-- After independent QA and security review: command × role matrix; membership governance; workspace data flag; effective classification, anti-laundering and downgrade control; complete egress table; server-decided AI execution category; approval fingerprinting; audit without values; deletion across history, Change Sets and backups; association participants and cardinality scopes; archive/delete policy (§5.9); Change Set engine moved to M1; new criteria CS01, G11, G12, S08, S09, SEC07, SEC08, U01, A08, C07, X01.
+- After independent QA and security review: command × role matrix; membership governance; workspace data flag; complete egress table; server-decided AI execution category; approval fingerprinting; audit without values; deletion across history, Change Sets and backups; association participants and cardinality scopes; archive/delete policy (§5.9); Change Set engine moved to M1; new criteria CS01, G11, G12, S08, S09, SEC07, SEC08, U01, A08, C07, X01.

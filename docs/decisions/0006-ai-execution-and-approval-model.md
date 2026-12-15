@@ -15,7 +15,7 @@ Octopus AI acts as the requesting user, with that user's role, inside the active
 | Explicit, unambiguous, low-risk command (allowlisted add/fill tool; every target resolves uniquely; no untrusted content read in the turn; cumulative count below threshold) | Direct execution after authorization and validation; result shown with one-click undo; audited as AI at the request of the user |
 | Inferred, extracted or ambiguous changes | Reviewable Change Set (ADR-0004); nothing applied until approved |
 | Consequential: delete/archive, merge, bulk above threshold (default 10), schema/ontology, changing claim type or verification of existing claims | Explicit preview and confirmation; ontology changes require an administrator |
-| Membership, roles, governance settings, assessment enablement, Internal Only downgrade, exports, handovers, external disclosure | Manual only; no AI tool exists |
+| Membership, roles, governance settings, assessment enablement, exports, handovers, external disclosure | Manual only; no AI tool exists |
 
 - **The server, not the model, assigns the category.** This prevents prompt injection (e.g. instructions hidden in pasted notes) from producing direct writes: any turn that read untrusted content yields a Change Set.
 - **Affirmative instruction required (PO decision 2026-12-08):** direct execution additionally requires the user's message to be an affirmative, explicit, unambiguous instruction. Questions, hypotheticals/conditionals, negations, quotations and reported speech never trigger direct mutations. Intent classification is deterministic and server-side and fails closed: if intent cannot be established reliably, the operation is staged as a Change Set. Taint tracking and argument anchoring (accepted) are necessary but not sufficient.
@@ -30,4 +30,3 @@ Octopus AI acts as the requesting user, with that user's role, inside the active
 - **−** Parity is intentionally incomplete for security operations (asserted by test).
 
 ## Implementation notes
-- **Ontology distribution default downgrade (M1.2).** `ontology.update_node_type`, `ontology.update_relationship_type` and `ontology.update_property_def` are otherwise `confirmation` commands for AI. Changing a `distribution_default` from `internal_only` to `standard` is enforced as manual only in the handler: a command context with `origin="ai"` gets `403 forbidden_action`, even with `confirm: true`. `WorkspaceContext.origin` is set only by server code, never from request input.

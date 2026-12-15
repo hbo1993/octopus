@@ -59,7 +59,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - **Live evaluation:** provision the synthetic-only Anthropic account and model ID, then evaluate the single agent (ADR-0016) on synthetic cases for grounding, name resolution, change accuracy, latency, and cost. The earlier fixed-route smokes (`evaluate_ai.py`, `evaluate_kickoff.py`) were removed with the routes they exercised; the release targets remain in `evals/thresholds.yaml`.
 - **Single agent follow-ups (ADR-0016):** add tools for full evidence notes, a recap of changes since the last sign-in (the chat route was removed; only the replay recap endpoint remains), opportunity MEDPICC edits, and archive/delete changes behind explicit confirmation; enforce inline source links after reads (an answer without them falls back to a Sources list); add streaming progress and durable usage metering; add an end-to-end test of applying an agent draft; remove the now-unused `change_set.revise_task_draft` command, the `capture_text` Change Set source, and the replay `since_login` helpers; old saved chat turns of removed kinds are skipped rather than migrated.
 - **AI writes:** the agent stages every change for review (ADR-0016). Implement the direct-execution policy and cumulative bulk limits before ever enabling direct execution.
-- **AI tool schema:** omit the distribution downgrade and confirm fields. `ctx.origin` is required and fails closed.
+- **AI tool schema:** omit fields for manual-only actions. `ctx.origin` is required and fails closed.
 - **Confirmation tier:** dispatch enforces the `ai_exposure` confirmation tier, and delete requires a human-confirmation token.
 - **Changes that are always staged, never direct:**
   - `update_node` alias replace or remove;
@@ -67,7 +67,6 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
   - `acknowledge_duplicates=true`;
   - claim-type and verification changes.
 - **Bulk threshold:** participants count toward it.
-- **Distribution in AI outputs:** they inherit `effective_distribution()` from their context and participant nodes.
 - **Read tools:**
   - reuse `incident_relationships`, `as_of_certainty`, `association_collapse` and `find_paths`;
   - report "possible" as unknown;
@@ -83,17 +82,12 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 
 - **Browser suite timing:** under parallel workers the full e2e run had two 30-second timeouts (`m1-2.spec.ts:79`, `m1-3.spec.ts:166`) that passed on a single-worker rerun. Run with fewer workers or raise the timeout.
 
-## Egress controls (ADR-0017)
+## Exports and handovers
 
-- **Exports, handovers and notifications:** the Internal Only classification is gone, so nothing in the data marks content as withheld. Before building any of them (and before real client data), decide what they must exclude. At minimum, stakeholder assessments (by claim type) must stay out of client-facing handovers. | pre-real-data
-- **Old notification rows:** rows of the retired `ontology.distribution_downgraded` kind may remain in the database and should render generically or be deleted.
+- **Exports, handovers and notifications:** before building any of them (and before real client data), decide what they must exclude. At minimum, stakeholder assessments (by claim type) must stay out of client-facing handovers. | pre-real-data
 
 ## Technical debt
 
-- **Classification module:**
-  - the `ev()` SQL is duplicated in `commands.py` and `classification.py`;
-  - `max_distribution`, `check_no_downgrade` and `RANK` are loosely typed;
-  - `create_node` and `create_relationship` audit `distribution` inconsistently.
 - **API client generation:** `gen:api --default-non-nullable` remains a tooling chore.
 - **Graph page:** the `window.__octopusCanvas` dev hook breaks if two canvases are mounted.
 - **Large web chunk:** the build warns about chunk size.

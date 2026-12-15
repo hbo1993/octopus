@@ -575,7 +575,7 @@ async def test_removed_flags_endpoints_and_long_messages_are_rejected(
     client: AsyncClient, agent: Scripted
 ) -> None:
     root, admin = await _seed(client)
-    for extra in ({"internal_only": True}, {"allow_chat_to_claude": True}, {"draft_context": None}):
+    for extra in ({"unknown_flag": True}, {"allow_chat_to_claude": True}, {"draft_context": None}):
         assert (await chat(client, root, admin, "hello", **extra)).status_code == 422
     assert (await chat(client, root, admin, "x" * 2001)).status_code == 422
     assert (await chat(client, root, admin, "   ")).status_code == 422

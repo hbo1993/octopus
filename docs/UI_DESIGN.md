@@ -1,7 +1,5 @@
 # Octopus — UI and frontend design
 
-> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
-
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08
 **Inputs:** `PRODUCT_SPEC.md` v0.2 (approved), ADR-0001…0006, `ARCHITECTURE.md` §1a (canonical conventions, which this document follows), §5.3, §7 and §10 (proposed). Revised after lead review (decisions recorded in §10).
@@ -33,13 +31,13 @@ The pilot opens on the full graph. Search focuses a named entity or alias withou
 | Text | `--fg`, `--fg-muted`, `--fg-faint` | Every text and background pair is ≥ 4.5:1. `--fg-faint` is only for non-essential text at ≥ 3:1 |
 | Accent | `--accent`, `--accent-fg`, `--focus-ring` | Focus ring is 2 px, ≥ 3:1 against adjacent colours (WCAG 2.4.13 as a stretch goal) |
 | Semantic | `--ok`, `--warn`, `--danger`, `--info` | Always paired with an icon and text |
-| Claim | `--claim-pending`, `--claim-disputed`, `--claim-internal` | Used with a glyph and label, never alone |
+| Claim | `--claim-pending`, `--claim-disputed` | Used with a glyph and label, never alone |
 | Ontology palette | `--onto-1 … --onto-16` | A curated set of 16 hues, each tuned for light and dark (≥ 3:1 against the canvas). Type and badge editors pick from this palette (see Issues §I-7) |
 
 - **Light and dark** themes come from the same tokens. The default follows the OS setting and can be toggled with `⌘⇧L`. The canvas restyles from the tokens without re-running layout.
 - **Motion:** 120–180 ms ease-out for panels and highlights. No bouncing or spring physics on the canvas. Live-update arrivals get a single 600 ms halo. `prefers-reduced-motion` turns animation into instant changes. Layout never animates on its own; it animates only when the user explicitly runs a layout.
 
-### 1.3 Showing claim dimensions and Internal Only without noise
+### 1.3 Showing claim dimensions without noise
 Claim dimensions use one shared component, **ClaimMarks**, in two densities.
 
 - **Compact (lists, canvas, table cells):** shows marks only for *notable* values, as glyph + short label (the label hides at narrow widths but stays in the accessible name):
@@ -50,12 +48,9 @@ Claim dimensions use one shared component, **ClaimMarks**, in two densities.
 | Verification | verified, disputed | `✓ Verified` · `⚠ Disputed` (unverified shows nothing compactly but is counted in filters and home) |
 | Lifecycle | pending, superseded, expired, invalidated, archived | Dashed outline + `Pending` text. Other values show a text tag |
 | Origin | ai_extracted, ai_inferred | `✦ AI` with "accepted by X" in the tooltip |
-| Distribution | internal_only | `⊘ Internal only` tag |
 | Staleness (derived, M3) | past staleness period | `↻ Reconfirm` |
 
-- **Full (inspector claim row, opened with `i` or a click):** shows all five dimensions as labelled fields, plus provenance (`asserted_by`, `recorded_at`, `last_confirmed_at`), evidence count and confidence (assessments and assumptions only). This satisfies G09 ("every claim shows…") without filling every row with five chips.
-- **Internal Only is not shown as a padlock.** It controls distribution, not access (ADR-0002, §4.5). It uses an "outbound blocked" glyph `⊘` with the text "Internal only". Its tooltip explains: "Visible to all workspace members. Excluded from exports, client handovers and templates." The UI never says "private", "restricted" or "secure".
-- **Effective classification** is shown where it differs from the record value: "Internal only (from evidence)".
+- **Full (inspector claim row, opened with `i` or a click):** shows all four dimensions as labelled fields, plus provenance (`asserted_by`, `recorded_at`, `last_confirmed_at`), evidence count and confidence (assessments and assumptions only). This satisfies G09 ("every claim shows…") without filling every row with five chips.
 
 ## 2. Information architecture and routes
 
@@ -152,11 +147,11 @@ Every data region uses `<QueryBoundary>` with five explicit slots:
 │ Legend     │                                                      │ Inspector        │
 │ ● Person   │        ◆ Demo Ministry                               │ (3c)             │
 │ ■ Project  │          │ part of                                   │                  │
-│ ◆ Org      │        ◆ Demo Agency ─employs→ ● Demo PM ⊘           │                  │
+│ ◆ Org      │        ◆ Demo Agency ─employs→ ● Demo PM            │                  │
 │ ▲ Decision │                                  │ leads             │                  │
 │ ⬡ Assignment (collapsed as edge)              ▼                   │                  │
 │ ── strength: SPONSORS low│med│high           ■ Education Ontology  │                  │
-│ ┄┄ pending  ⊘ Internal  ⚠ disputed          ╎ (pending) contributes│                  │
+│ ┄┄ pending  ⚠ disputed          ╎ (pending) contributes│                  │
 │ Badges: ★ key-stakeholder                    ● Demo FDE A          │                  │
 ├────────────┴──────────────────────────────────────────────────────┴──────────────────┤
 │ Accessible list (toggle ⌥L): focused node · neighbors grouped by relationship label     │
@@ -174,7 +169,7 @@ Every data region uses `<QueryBoundary>` with five explicit slots:
 - **Focus and expand:** `F` focuses (re-centres the ego network), `E` expands depth +1 from the selection, `⇧E` collapses. Expansion places new nodes around their parent using a local layout constrained to free space. **Existing positions never move.**
 - **Drag to connect:** drag from a node's connect handle (shown on hover or focus) to a target. On drop, a **type picker** lists only relationship types whose allowed source and target include the two node types, offering both directions. Each entry reads "Demo PM **leads** Education Ontology", and inverse-direction entries read "Education Ontology **led by** Demo PM". Invalid targets dim while dragging. Cardinality and duplicate rules are checked on submit; a violation shows the server explanation inline, with links to the conflicting relationship. **Single-pointer alternative:** `C` or "Connect…" opens a target search, then the same picker.
 - **Inline creation:** double-click empty canvas or press `N` → type picker → name → an optional "connect to selection" step. A possible-duplicate warning (G11) appears inline with a link and "Create anyway".
-  - **M1.3 (built in the New entity dialog).** Save sends the create command; when the server answers 409 `possible_duplicate`, the dialog keeps the input and shows an alert "Possible duplicate" with "An active entity of this type already has this name or one of these aliases. Open it to check, or create this one anyway.", one link per candidate (opens in a new tab; "(alias “…”)" when the match was an alias) and a "Create anyway" button that resends with `acknowledge_duplicates=true`. Matching is by exact normalised name key (case and spacing), same type, active entities only; fuzzy matching arrives with M1.10 search. The dialog also offers Distribution (Standard / Internal only, defaulting to the type default; a value below the type default cannot be chosen) and aliases.
+  - **M1.3 (built in the New entity dialog).** Save sends the create command; when the server answers 409 `possible_duplicate`, the dialog keeps the input and shows an alert "Possible duplicate" with "An active entity of this type already has this name or one of these aliases. Open it to check, or create this one anyway.", one link per candidate (opens in a new tab; "(alias “…”)" when the match was an alias) and a "Create anyway" button that resends with `acknowledge_duplicates=true`. Matching is by exact normalised name key (case and spacing), same type, active entities only; fuzzy matching arrives with M1.10 search. The dialog also offers aliases.
 - **Multi-select:** ⇧-click, lasso (`⇧`-drag), `Space` toggles on the keyboard. With several elements selected, the inspector switches to a bulk panel: add badge, add to group, archive (preview), open in table. Above the bulk threshold, confirmation shows exact counts.
 - **Path view (`P`):** pick A and B (or use the two selected nodes), set max length ≤ 4 and relationship-type filters. Up to k paths are highlighted; other elements dim to 25% with a non-colour dim pattern. A side list shows each path as a readable sentence: "Demo FDE A → reports to → Demo PM → leads → Education Ontology".
   - **M1.5 as built.** Entry points: `P` or the toolbar **Path** button (`aria-keyshortcuts="P"`). With two entities selected it searches between them (first selected = A); with one, the dialog **"Find a connection from <A> to…"** searches entities by name ("Shows up to 3 of the shortest connections of at most 4 steps, over current relationships."). The result is written to the URL as `path=<A>,<B>`, so a reload or a shared link restores it. The **Paths** panel (`role="region"`) is titled "Paths from <A> to <B>" and lists each path with its step count and its sentence read along the walk (the inverse label when walking against the direction; one label for symmetric types), each with **Show only this path**. All paths are highlighted and everything else dims. The heading names both ends even when they are not in view and nothing is found (their summaries are read separately). An empty result reads "No connection found within 4 steps."; a search cut short (a hub reached but not walked through, or a search bound hit) reads "No connection found within the search limits. The search hit its limits, so a connection may still exist." (never "not connected"); a cut-short result that found paths adds "The search hit its limits, so other connections may exist." in the panel and in the announcement. A foreign or deleted end shows "Not found" ("One of these entities doesn't exist, or it isn't available to you."), an archived end shows "Archived entity" ("One of these entities is archived. Archived entities aren't searched."), while the graph stays usable. The panel's status text is plain; the page live region is the single announcement channel and says, for example, "1 path between <A> and <B>. The shortest has 2 steps." **Clear path**, `Esc` inside the panel (focus returns to the canvas, as for the inspectors), or `Esc` on the canvas with nothing selected, removes it. `F` (focus on another entity) drops the path; the depth toggle keeps it. Path entities outside the view join it while the path is shown, placed incrementally (existing nodes never move), and are offered before other parts so the 300-node cap never hides them. An association on a path is an ordinary hop; when it is drawn collapsed, its ⬡ edge is the highlighted element. Not built yet: the max-length and relationship-type controls and path as-of (M1.10); the UI always asks for up to 3 paths of length ≤ 4 (the server already takes both parameters).
@@ -182,13 +177,13 @@ Every data region uses `<QueryBoundary>` with five explicit slots:
   - **M1.4 as built (entity page only).** The entity page's Relationships section has an **As of** date input. While a day is set, a banner reads "Viewing as of 15 Feb 2026" with a **Clear** button, "Show archived" is hidden (as-of covers active relationships only), and the list shows only relationships valid on that day; an empty result reads "No recorded relationship was valid on 15 Feb 2026." Rows whose dates are unknown or too coarse to decide get the tag **"Uncertain on this day"** (with the screen-reader text "Its dates are unknown or too coarse to tell whether it held on this day."), never dropped. The graph canvas shows the present: ended relationships are hidden there. Graph as-of with presets and the "include unknown-validity" toggle are M1.10.
 - **Layout stability under live updates:** SSE patches add, remove and update elements **in place**. New remote elements are placed near existing neighbors without moving anything else and get a halo. Removed elements fade out. If the user's selected element is deleted remotely, the inspector shows "Removed by X" with a link to history. The "5 updates ●" pill lists remote changes. Global layout runs only when the user clicks "Re-layout". Layout options: "Organic" (pinned nodes stay fixed), "Hierarchical" for DAG-like types, and "Keep manual". Dragging a node pins it (pin glyph). Pinned positions live in the perspective's layout state once saved. For an unsaved view they live only in **browser session storage**, are not persisted server-side, and are lost when the tab closes (ARCHITECTURE §1a). Saving a perspective is the explicit way to keep a layout.
 - **Table view:** the same filter state (one shared filter object). Columns are generated from the selected type's property definitions, plus ClaimMarks and relationship count. Inline cell edit uses the schema-driven form controls. Rows are virtualized. Selection syncs with the canvas.
-  - **M1.3 subset (Entities page, built).** The Entities list is a read-only table (Name, Type, Status, Updated). When exactly one type is selected in the Type filter, the table (`aria-label` "Entities of type <Type>") drops the Type column and adds one column per non-deprecated property definition of that type, in display order. Each cell uses `PropertyValueView`, so Unknown, Empty and None (explicit) stay distinct. Rows come from `GET …/nodes?type=<key>&with_properties=true`. The Status column shows Draft/Incomplete, Archived and the Internal only tag.
+  - **M1.3 subset (Entities page, built).** The Entities list is a read-only table (Name, Type, Status, Updated). When exactly one type is selected in the Type filter, the table (`aria-label` "Entities of type <Type>") drops the Type column and adds one column per non-deprecated property definition of that type, in display order. Each cell uses `PropertyValueView`, so Unknown, Empty and None (explicit) stay distinct. Rows come from `GET …/nodes?type=<key>&with_properties=true`. The Status column shows Draft/Incomplete and Archived.
   - **Deferred:** the graph `view=table` toggle with the shared filter object (M1.10); inline cell edit, column sort, virtualisation, relationship counts, ClaimMarks and canvas selection sync (M1.10).
 - **Undo:** `⌘Z` when focus is not in a text field. The `↶ ▾` menu opens the undo history list. MVP has no redo (see §4.7).
 
 **States:** loading (skeleton), empty filter result ("No elements match — Clear filters"), neighborhood capped, error, viewer (connect handles hidden; disabled "Connect" with reason), AI unavailable (no effect).
 
-**Keyboard model for the canvas:** the canvas is one focusable widget (`role="application"`, `aria-roledescription="graph"`). An off-screen live region announces the active node or edge: "Demo PM, Person, 6 relationships, Internal only, selected".
+**Keyboard model for the canvas:** the canvas is one focusable widget (`role="application"`, `aria-roledescription="graph"`). An off-screen live region announces the active node or edge: "Demo PM, Person, 6 relationships, selected".
 
 | Key | Action |
 |---|---|
@@ -216,7 +211,7 @@ The first implementation (Cytoscape.js behind `GraphCanvas`) deviates from the t
 
 ### 3c. Inspector (node and relationship)
 ```text
-┌ ● Demo PM · Person                  ⊘ Internal only   v12   [⋯] ┐
+┌ ● Demo PM · Person                                  v12   [⋯] ┐
 │ Aliases: "D. PM"   Badges: ★ key-stakeholder  [+]   Groups: Steering [+] │
 ├ Properties ─────────────────────────────────────────────────────┤
 │ Title          Programme manager            ✓ Verified   [i]     │
@@ -232,12 +227,12 @@ The first implementation (Cytoscape.js behind `GraphCanvas`) deviates from the t
 └─────────────────────────────────────────────────────────────────┘
 ```
 - **Properties** come from the type's property definitions in their defined order. Each value is in one of three explicitly labelled states: Unknown, Empty, None (explicit). Non-conforming values (after a schema change) show `≠ Non-conforming` with the reason and keep the original value. Required-but-missing on a draft shows "Incomplete" at the top.
-- **Claim detail `[i]`** expands the full five dimensions, provenance, evidence links and actions: Verify / Dispute (with reason) / Reconfirm (M3) / Change claim type. Changing verification or claim type is audited. For AI this is "preview" (§4.2 matrix); manual edits need no extra confirmation.
+- **Claim detail `[i]`** expands the full four dimensions, provenance, evidence links and actions: Verify / Dispute (with reason) / Reconfirm (M3) / Change claim type. Changing verification or claim type is audited. For AI this is "preview" (§4.2 matrix); manual edits need no extra confirmation.
 - **Relationships** use the forward label when the node is the source and the inverse label when it is the target. Symmetric labels show once. Rows are grouped by label and show validity (Unknown vs open-ended are distinct), context node, strength (with the type's scale label) and ClaimMarks. "Expected" relationship types the node lacks (for example a Project with no LEADS) show as a faint "none recorded — unknown" row, never "none".
 - **Relationship inspector:** source → label → target with a "Flip view" toggle, properties, strength with assessor and basis, context node, validity, evidence, and actions: **End relationship** (sets `valid_to`) vs **Delete (entered in error)** (preview, consequential). These are visually separated, with different copy.
-- **Evidence:** source type, reference/text, author, observed date, classification. Pasted text renders as plain text only, never HTML or remote content. "Attach evidence" can target the node, a single property value, a relationship or a badge assignment.
+- **Evidence:** source type, reference/text, author, observed date. Pasted text renders as plain text only, never HTML or remote content. "Attach evidence" can target the node, a single property value, a relationship or a badge assignment.
 - **History:** per-record timeline (supersede chain, edits, verification changes, actor, source, "AI at the request of X"). Visible to all members (SEC08).
-- **Assessments** (tab only when enabled, M3) show dimension, context, value, confidence, basis/evidence, expiry, author, and an always-on `⊘ Internal only` tag. Actions: challenge (reason), correct (supersede), invalidate. The create form requires every mandatory field and shows the prohibited-content guidance inline.
+- **Assessments** (tab only when enabled, M3) show dimension, context, value, confidence, basis/evidence, expiry, author. Actions: challenge (reason), correct (supersede), invalidate. The create form requires every mandatory field and shows the prohibited-content guidance inline.
 - **Inline edit:** click or `Enter` on a value → a schema-driven control → `Enter` to save, `Esc` to cancel. Free-text fields on Person-like types (any property flagged "personal data") show the reminder "Write as if the person will read it" with a link to the prohibited-content list.
 - **Version conflict (G08):** the save sends `If-Match: v12`. On `409`, the field stays in edit mode and a conflict card opens:
 ```text
@@ -252,14 +247,13 @@ The first implementation (Cytoscape.js behind `GraphCanvas`) deviates from the t
 States: loading skeleton; element deleted or archived remotely; viewer (read-only, no edit affordances, claim detail still available); invalid deep link → Not found.
 
 **M1.5 as built (graph inspector).**
-- **Node inspector** (Enter on an entity, "Details for <name>" in the accessible list, or a click): the name with type, Open entity page, Expand, Focus and (editors) Connect; the entity's properties read-only from `GET …/nodes/{id}` with `PropertyValueView` (Unknown, Empty and None (explicit) stay distinct); the `⊘ Internal only` tag; "Incomplete — missing: <roles>" from `missing_participants`; and its relationships in view grouped by label. An open node panel follows the selection without taking focus.
+- **Node inspector** (Enter on an entity, "Details for <name>" in the accessible list, or a click): the name with type, Open entity page, Expand, Focus and (editors) Connect; the entity's properties read-only from `GET …/nodes/{id}` with `PropertyValueView` (Unknown, Empty and None (explicit) stay distinct); "Incomplete — missing: <roles>" from `missing_participants`; and its relationships in view grouped by label. An open node panel follows the selection without taking focus.
 - **Relationship inspector** (`RelationshipInspector`; a click on an edge or "Relationship details: …" in the accessible list): the sentence "<source> <label> <target>" as its heading, the type and Symmetric tags, **Possible duplicate** when `possible_duplicate_ids` is non-empty, From and To (each selects that entity), Valid (`ValidityText`, with "Ended"), the context ("in Education Ontology"), and Open on entity page. Editors get **Edit**, **End relationship** and **Delete** through the M1.4 dialogs (same commands and `If-Match`); viewers see none of them. A past end closes the panel and announces "Relationship ended. The graph shows current relationships only."; a same-day end keeps the edge and the panel and announces "Relationship ends on <date>. It stays on the graph until that day has passed."; a delete announces "Relationship deleted.". After End or Delete the edge leaves the graph through the existing query invalidation, the shown path refetches, and no node moves. A missing relationship reads "This relationship no longer exists." with Close.
 - Both panels move focus to their heading only when explicitly opened, close on `Esc` and return focus to the canvas.
-- **Deferred:** inline editing, claims, evidence and history (M1.6/M1.11); the bulk panel (M1.7/M1.10); the relationship Internal Only tag until relationships carry a record distribution (M1.6); possible-duplicate and incomplete markers on the canvas and in lists (M1.10).
+- **Deferred:** inline editing, claims, evidence and history (M1.6/M1.11); the bulk panel (M1.7/M1.10); possible-duplicate and incomplete markers on the canvas and in lists (M1.10).
 
 **M1.3 as built (entity page; the inspector reuses it in M1.5).**
 - **Aliases.** Read mode shows "Also known as" with the aliases in `lower(alias)` order. Create and edit use `AliasesField`: type and press Enter (or Add) to add a chip, each chip has "Remove alias <alias>". At most 20 aliases of up to 300 characters; a server `duplicate_alias` error is shown on the chip it refers to. Editing replaces the whole list.
-- **Internal Only.** A record marked Internal Only shows the `⊘ Internal only` tag (`InternalOnlyTag`, never a padlock) in the page header and in list rows; the tooltip and accessible description read "Visible to all workspace members. Excluded from exports, client handovers and templates." Edit mode has an "Internal only" checkbox. Once a record is Internal Only the box stays checked and disabled with "Only an administrator can change this back to Standard." (the admin governance action lands in M1.12; until then the server refuses every downgrade).
 - **Archive dialog.** The title states the server's cascade count from the impact preview: "Archive <name> and its N relationship(s)?" (or "Archive <name>?" with none). Copy: "It is hidden from lists by default and becomes read-only, and its active relationships are archived with it. Nothing is deleted, and restoring it brings them back." Restore: "Restore <name>?" with "It will appear in lists again and can be edited. Relationships archived with it come back too, once the entity at their other end is active."
 - **Delete dialog** (editors and admins, separate from Archive). Title "Delete <name> permanently?"; copy "Deleting is for correcting mistakes. The entity, its property values and every relationship below are removed and can't be restored. To keep the history, archive it instead." It lists every incident relationship from the node's point of view (archived ones badged, at most 100 with "and N more not shown") and "Evidence: none recorded" until evidence exists. Cancel has initial focus; the destructive button names the count ("Delete entity and N relationship(s)"). On `preview_stale` the dialog shows "This entity changed since the preview. Review the updated list." and reloads the preview; nothing was deleted. After deletion the page returns to Entities and the old URL shows Not found.
 - **Viewers** see no Edit, Archive, Delete or New entity controls; the server refuses forced calls with 403.
@@ -272,14 +266,14 @@ States: loading skeleton; element deleted or archived remotely; viewer (read-onl
   - **End relationship** dialog: "It stopped being true. It stays in history and in as-of views." One **Ended on** date with precision (default today, day precision) and the hint "The last day it was true (UTC): it counts as ended from the next day. Use a month, quarter or year when you don't know the exact day." Button "End relationship".
   - **Edit relationship** dialog: "Correct its dates or context. To record that it stopped being true, end it instead." Validity and context as in Connect; type and endpoints cannot change.
   - **Delete relationship (entered in error)** alert dialog: "Use this only if it was never true. It is removed permanently." It restates the sentence (with its context) and "If it was true but has stopped, end it instead so it stays in history." Buttons Cancel and Delete. End and Delete use different dialogs, titles and copy.
-- **Associations.** The New entity dialog shows a **Participants** group for association types (one search per role, limited to the role's target types, "· required" on required roles) and the Display name hint "Leave blank to name it after its participants". When the derived name would come from an Internal Only participant it warns "This entity will be Internal Only because its name comes from an Internal Only participant." The entity page lists participants by role ("Missing" for a required role without one; "Change participants through the relationships below.") and shows an **Incomplete — missing: Assignee** banner computed by the server at read time.
+- **Associations.** The New entity dialog shows a **Participants** group for association types (one search per role, limited to the role's target types, "· required" on required roles) and the Display name hint "Leave blank to name it after its participants". The entity page lists participants by role ("Missing" for a required role without one; "Change participants through the relationships below.") and shows an **Incomplete — missing: Assignee** banner computed by the server at read time.
 - **Temporal property values.** In the create dialog and entity edit mode a temporal property gets a validity field (Start/End rows) under its value; read mode shows the validity after the value with `ValidityText`.
 - **Viewers** see no Connect, Edit, End, Archive or Delete controls; forced calls get 403.
 - **Deferred:** possible-duplicate and incomplete markers in lists and on the canvas (M1.5/M1.10), relationship properties and strength (M1.7), history for relationship edits (M1.6).
 
 ### 3d. Entity page and one-click brief
 ```text
-┌ ● Demo PM · Person ⊘                 [Open in graph G] [Brief ✦ B] [⋯] ┐
+┌ ● Demo PM · Person                  [Open in graph G] [Brief ✦ B] [⋯] ┐
 │ Overview │ Relationships │ Timeline │ Evidence │ Assessments │ Brief    │
 ├──────────────────────────────────────┬─────────────────────────────────┤
 │ properties (as inspector, wider)      │ mini ego graph (depth 1)        │
@@ -288,7 +282,7 @@ States: loading skeleton; element deleted or archived remotely; viewer (read-onl
 ```
 **Brief (M4, N02), compact advisor contract:**
 ```text
-┌ Brief: Demo PM — for meeting on 12 Dec        ⊘ Internal only (2 inputs) ┐
+┌ Brief: Demo PM — for meeting on 12 Dec                                   ┐
 │ Scope  Workspace DGE · node Demo PM · depth 2 · as of today · 41 claims   │
 │ Key points                                                                │
 │  • Leads Education Ontology since Mar 2026 [1] (fact, verified)           │
@@ -303,7 +297,6 @@ States: loading skeleton; element deleted or archived remotely; viewer (read-onl
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 - Citations `[n]` are focusable chips. Hover or focus highlights the element in the mini graph, and in the main canvas if it is open. `Enter` opens the inspector. Each supporting claim shows its claim type as text.
-- The Internal Only header lists *why* ("2 inputs"), expandable to the contributing IDs. "Copy as text" keeps the "Internal only" line in the copied text, and the UI does not claim this prevents disclosure (§4.5).
 - States: generating (progress steps such as "Reading 41 claims…" and "Checking citations…", with the first progress event ≤ 1.5 s; the brief appears only after server grounding verification, within the advisor target of ≤ 30 s), AI unavailable ("Briefs need Octopus AI. The entity page has everything the brief would use."), insufficient data (the brief lists unknowns instead of padding).
 - Before M4, the Brief tab is absent. The M2 AI panel can answer "brief me on Demo PM" using the same renderer.
 
@@ -324,7 +317,7 @@ States: loading skeleton; element deleted or archived remotely; viewer (read-onl
 │ You: Who approves budget for Education Ontology?               │
 │ ✦ Unknown: no APPROVES relationship to a budget decision [1].  │
 │   Demo Director sponsors the project [2] (fact, verified)…     │
-│   Sources [1] [2]                     ⊘ Internal only          │
+│   Sources [1] [2]                                              │
 ├───────────────────────────────────────────────────────────────┤
 │ [Ask or instruct…                                   ] [Send ↵] │
 └───────────────────────────────────────────────────────────────┘
@@ -338,7 +331,6 @@ States: loading skeleton; element deleted or archived remotely; viewer (read-onl
 - **Change Set proposals** render inline as a compact item list (same item component as §3f). Larger sets (> 5 items) default to "Open full review".
 - **Confirmation dialogs** (consequential: archive, delete, merge, bulk ≥ threshold, schema change, claim type or verification change) show the typed changes as a table (command, target IDs and names, field, old → new, counts), not the AI's prose. The primary button names the action ("Archive 12 nodes"). Default focus is on Cancel.
 - **Refusal/reframe:** neutral card "I can't assess personal motives. I can show documented decision rights and stated positions on Education Ontology." with the reframe as a one-click suggestion. No red error styling.
-- **Internal Only marker:** response footer `⊘ Internal only` when the server flags that any contributing input was Internal Only.
 - **States:** AI unavailable (panel body replaced, manual functions unaffected), rate-limited, tool error (the answer explains what could not be checked), viewer (write requests return the server's role refusal as a normal message: "Viewers can't change the graph").
 
 ### 3f. Change Set review
@@ -376,7 +368,7 @@ States: loading skeleton; element deleted or archived remotely; viewer (read-onl
 ### 3g. Quick capture and quick-add grammar
 **Paste capture (M3):**
 ```text
-[Paste notes ……………………………………]  Classification: (•) inherit default  ( ) Internal only
+[Paste notes ……………………………………]
 Context: [Project: Education Ontology ×]   [Capture ⌘↵]
 → ⟳ Extracting… reading note → matching 7 entities → checking contradictions (≈ 20 s)
 → "Change Set #41 ready — 9 items" [Review now]   (you can leave; the item stays in ⇅)
@@ -403,7 +395,7 @@ Context: [Project: Education Ontology ×]   [Capture ⌘↵]
 │ Node types        │ Project  (key: project · 128 nodes)       [Archive type] │
 │ ● Person    412   │ Label [Project ]  Icon [■▾] Colour [onto-5▾]           │
 │ ■ Project   128   │ Display name rule [{name}]   Staleness [90 days] (M3)   │
-│ ◆ Org        57   │ Distribution default (•) Standard ( ) Internal only     │
+│ ◆ Org        57   │                                                     │
 │ ⬡ Assignment 203  │ Flags [x] context-capable  [ ] association               │
 │ [+ New type]      │ Properties                         [+ Add property]     │
 │                   │  ⋮ name         short text  required                    │
@@ -415,9 +407,9 @@ Context: [Project: Education Ontology ×]   [Capture ⌘↵]
 │                   │  [View 41] [Discard] [Review migration Change Set →]     │
 └───────────────────┴──────────────────────────────────────────────────────────┘
 ```
-- **Type editor:** label, stable key (read-only after creation), icon (bundled icon set), colour (curated palette), display-name rule, staleness period (**M3 only**: the field appears when staleness ships, and its template defaults are an M3 decision), distribution default, association flag with participant-role editor (role → relationship type, required, "display as edge" ×2), property list (drag or `⌥↑/↓` to reorder).
-- **Property editor:** datatype (12 MVP types), required (active records only, with a note "never blocks drafts"), default, options (enum options keep stable keys; removing an in-use option deprecates it), constraints, distribution default, personal-data flag. Datatype-specific previews show the generated control in its Unknown, Empty and None states.
-- **Relationship type editor:** forward/inverse labels with a live sentence preview ("Demo PM **leads** Education Ontology" / "Education Ontology **led by** Demo PM"), symmetric flag, allowed source/target type multi-selects (or "any"), cardinality and scope, self-loop and duplicate policy, "expected for target type", strength scale (none / ordinal labels / numeric range) with a width-mapping preview and a required "what strength means" description, staleness (M3), distribution default.
+- **Type editor:** label, stable key (read-only after creation), icon (bundled icon set), colour (curated palette), display-name rule, staleness period (**M3 only**: the field appears when staleness ships, and its template defaults are an M3 decision), association flag with participant-role editor (role → relationship type, required, "display as edge" ×2), property list (drag or `⌥↑/↓` to reorder).
+- **Property editor:** datatype (12 MVP types), required (active records only, with a note "never blocks drafts"), default, options (enum options keep stable keys; removing an in-use option deprecates it), constraints, personal-data flag. Datatype-specific previews show the generated control in its Unknown, Empty and None states.
+- **Relationship type editor:** forward/inverse labels with a live sentence preview ("Demo PM **leads** Education Ontology" / "Education Ontology **led by** Demo PM"), symmetric flag, allowed source/target type multi-selects (or "any"), cardinality and scope, self-loop and duplicate policy, "expected for target type", strength scale (none / ordinal labels / numeric range) with a width-mapping preview and a required "what strength means" description, staleness (M3).
 - **M1.4 as built (type flags, participant roles, rule fields).**
   - The node type dialog has a **Flags** group: **Context-capable** ("Relationships can name this as their context, for example a project") and **Association** ("Each item links other items in named roles, for example an assignment of a person to a project"). A server refusal (`context_type_in_use`, `association_has_participants`) is shown on the checkbox; `context_type_in_use` names the relationship types that block it.
   - An association type's expanded panel lists **Participant roles** (label, key, "via <relationship type>", Required, End 1/End 2) with "Add participant role" and per-role edit for administrators. The role form has Label, Role key (derived, permanent), Relationship type (only directed types whose source allows the association type; permanent), Required (default on) and **Display as edge** (Not shown / End 1 / End 2; a used slot is disabled and marked "(used)"). Removing a role is not offered (M1.9).
@@ -425,7 +417,7 @@ Context: [Project: Education Ontology ×]   [Capture ⌘↵]
   - The property dialog has a create-only checkbox **Values have validity dates** ("Each value records when it holds, for example a job title from March 2026. Fixed after creation."); when editing, a temporal property shows "Values have validity dates (fixed after creation)".
   - Not built: display-name rule, "expected for target type" (M4.0), strength scale (M1.7), staleness (M3).
 - **Impact preview:** safe changes apply immediately with a toast. Breaking changes (§5.7) collect into a pending migration panel with affected and non-conforming counts (server dry run), sample records, then "Review migration Change Set" → §3f with source `schema_migration` and explicit confirmation. Archiving a type or removing an in-use option shows "values stay readable and flagged".
-- **Badges:** label, colour, icon, applicable node and edge types (badge *definitions* are ontology, admin only; badge *assignment* is editor-level, done from the inspector and bulk panel). Groups are not ontology; see §3k. **Assessments:** dimension editor (scale, targets, mandatory context, expiry), shown only when enabled. **Templates:** source and version, "Remove sample data", "Remove template schema" (migration), offered upgrade diff, template export (admin, review step listing labels and options for the reviewer to check for client or personal data; Internal Only definitions are marked "will be dropped").
+- **Badges:** label, colour, icon, applicable node and edge types (badge *definitions* are ontology, admin only; badge *assignment* is editor-level, done from the inspector and bulk panel). Groups are not ontology; see §3k. **Assessments:** dimension editor (scale, targets, mandatory context, expiry), shown only when enabled. **Templates:** source and version, "Remove sample data", "Remove template schema" (migration), offered upgrade diff, template export (admin, review step listing labels and options for the reviewer to check for client or personal data).
 - **Role states:** everyone can read the ontology (it helps understanding). Non-admins see editors read-only with a header "Only administrators can change the ontology" listing admin names. The template export button is hidden for non-admins.
 
 ### 3i. Perspectives (`/perspectives` and the graph picker)
@@ -438,7 +430,7 @@ Context: [Project: Education Ontology ×]   [Capture ⌘↵]
 ### 3j. Admin (`/admin`, administrators only)
 - **Members:** table (name, role, added by, added on, reason). **Add member** dialog: user picker (org directory), role, **reason (required)**, and the notice "This person will see everything in this workspace". In a `real` workspace with one admin and no org reviewer, a **blocking warning** appears (SEC07). On submit: "All administrators will be notified". **Remove:** offboarding dialog listing what happens (sessions revoked, pending Change Sets: reassign to… / discard, personal perspectives: transfer / delete). The last admin's remove or demote control is disabled with "A workspace needs at least one administrator".
 - **Roles:** read-only matrix of the §4.2 commands × roles, rendered from server policy data. There are no custom roles in MVP.
-- **Governance:** data flag shown read-only (`SYNTHETIC` or `REAL DATA`; "Real can never return to synthetic"). Assessments toggle: in `real`, enabling requires an **approval reference** field plus a confirmation; disabling explains "existing assessments are hidden and kept under retention". Also: bulk threshold, staleness defaults, retention (M3), Internal Only downgrade log, close-out (M4). Security settings have **no AI entry points** anywhere.
+- **Governance:** data flag shown read-only (`SYNTHETIC` or `REAL DATA`; "Real can never return to synthetic"). Assessments toggle: in `real`, enabling requires an **approval reference** field plus a confirmation; disabling explains "existing assessments are hidden and kept under retention". Also: bulk threshold, staleness defaults, retention (M3), close-out (M4). Security settings have **no AI entry points** anywhere.
 - **Audit log:** filter by actor, source (manual / AI / import / capture / migration), operation, target ID and date. Rows show IDs and field keys only (as stored), with target names resolved live where the record still exists. Rows are immutable and have no edit affordances. Paginated with a cursor.
 - **Non-admins** opening `/admin/*` see "Administration is limited to workspace administrators" with the admin list and a link to per-record history (SEC08).
 
@@ -526,7 +518,6 @@ interface GraphCanvasProps {
 - Draft vs active (S01, M1.2): entity forms (create dialog and entity page) offer a primary **Save** (`mode: "active"`) and a secondary **Save as draft** (`mode: "draft"`). There is no implicit choice. A Save that leaves a required property Unknown gets the server's `missing_required` message beside each field ("<Label> is required for an active record. Fill it in or save as draft."); all input is kept and Save as draft stays available. Save with no other change promotes a draft. Status badges: "Draft" when the record was saved as a draft (`saved_as_draft`), "Incomplete (missing: …)" when it was saved active but a required value is missing (e.g. a property became required later); the entity page banner lists what is still needed. Lists receive `is_draft` and `saved_as_draft` and use the same words without the missing labels: "Draft" when `saved_as_draft`, "Incomplete" when `is_draft` but not saved as a draft (the graph inspector also says "Incomplete"). Definition `default_value`s prefill the create form only; only what the form shows when saving is sent, so a default the user sets back to Unknown is not sent.
 - New-datatype controls (M1.2): money is an amount input plus a currency select limited to the definition's allowlist (one allowed currency is preselected) and is displayed formatted to the currency's minor units with the code ("1,250,000.00 CHF"), without changing the stored canonical amount; a date range has Start (Date or Unknown) and End (Date, Open-ended or Unknown) rows, each date with the precision picker, and is displayed as e.g. "Mar 2026 – Open-ended" or "Unknown start – Unknown end"; a workspace user is a member picker (members API, readable by every member). A former member is never named: it shows "Former member", stays selectable as the current value, and can be replaced but not picked anew.
 - Clearing a money amount returns the field to Unknown even when a currency is selected or preselected; nothing is sent for it. Every part of a compound control (currency select, date-range rows, date precision selects) is described by the field's error, and a member picker that can't load its members describes the field group with the load error.
-- Distribution default downgrade (M1.2): changing a node type, property definition or relationship type default from Internal Only to Standard shows the consequence copy, a confirmation checkbox and a required **Reason** textarea ("Required. All administrators are notified. Kept in the governance record, not in the audit log."). Nothing is sent until both are given; the form sends `confirm: true` and `reason`.
 - The backend stays authoritative. Server `validation_failed` errors map onto fields via JSON Pointer paths. `invalid_format` copy depends on the datatype (number, money, member); other datatypes show the server message.
 
 ### 4.6 Error boundaries
@@ -636,13 +627,13 @@ Page-load metrics (bundle size, LCP, INP on Home and route transitions) are meas
 | Milestone | UI scope |
 |---|---|
 | **M1 Graph** | Spike M1.1 first. Shell, workspace switcher (data-flag tag), access-removed state, CSP. Graph workspace (canvas, legend, focus/expand, connect, multi-select, path, as-of, table view, list alternative, live updates, undo with history list). Inspector (claims, evidence, history, conflict). Entity page (no brief). Ontology editors with impact preview and templates (no staleness field). Groups page. Perspectives. Command palette and deterministic quick-add (slice M1.10). Change Set inbox and review (CSV import, schema migration), CSV import, admin (members with reason, roles, governance, audit), Home initial (H01), all U01 states, spike M1.1 first |
-| **M2 AI** | AI panel (scope chips, progress events and grounded release, citations, result cards with Undo, inline Change Sets, typed confirmations, refusal/reframe, Internal Only footer), "Ask AI" in palette and Home, AI fallback for quick-add, AI-unavailable states across screens |
+| **M2 AI** | AI panel (scope chips, progress events and grounded release, citations, result cards with Undo, inline Change Sets, typed confirmations, refusal/reframe), "Ask AI" in palette and Home, AI fallback for quick-add, AI-unavailable states across screens |
 | **M3 Capture** | Paste capture with async progress, source-span review, ambiguous matching, contradiction resolution, merge UI (admin, preview, reversal), staleness and reconfirm (incl. the ontology staleness field; Home stale/expiring items in M3.2), assessments tab and dimension editor, retention settings, personal-data search and deletion (admin) |
 | **M4 Intelligence** | Full Home (6 components, insights with on-demand recommendation), briefs, onboarding overview, handover review flow, export and authorized-disclosure flows (admin, reference + reason + confirmation), close-out/frozen states |
 
 ## 9. API assumptions (to confirm with backend)
 1. `GET ontology` returns all definitions with an `ontologyVersion`. Ideally it also returns per-type JSON Schema from the Pydantic compiler, so the zod compiler mirrors server rules exactly.
-2. Graph read endpoints return elements plus claim dimensions and **effective classification** per element and per AI response (`internalOnlyInputs: Id[]`).
+2. Graph read endpoints return elements plus claim dimensions and per element and per AI response.
 3. `graph/neighborhood` supports `depth`, `asOf`, filters, `maxNodes` and a truncated flag. `graph/paths` returns ordered element ID lists.
 4. Mutations return the new `version` and an `undoTokenId` for G10-eligible commands. The token is a workspace-scoped server record holding the compensating command. `POST undo/{tokenId}` runs it, and `GET undo?mine` backs the history list (lead decision).
 5. SSE events carry IDs and `seq` only (lead decision, ARCHITECTURE §1a). The server sends a distinguishable terminal event (or `401`/`404` on reconnect) when it closes the stream for access removal. A "changes since seq" endpoint supplies actor and source for the updates pill.
@@ -650,14 +641,14 @@ Page-load metrics (bundle size, LCP, INP on Home and route transitions) are meas
 7. Change Set item decisions persist server-side as drafts. Apply takes the approved item IDs plus the fingerprint the client displayed. The server recomputes it and rejects any mismatch (an edit after approval invalidates it).
 8. Per-user `last_seen_at` for "since your last visit". The policy matrix is exposed read-only for the Roles page and for disabling affordances (the server still enforces).
 9. Problem Details `type` values as listed in ARCHITECTURE §6, plus field JSON Pointers for validation errors.
-10. The AI stream emits typed progress events, then one final answer event after grounding verification, carrying citation IDs, a `citationsChecked` flag and `internalOnlyInputs`.
+10. The AI stream emits typed progress events, then one final answer event after grounding verification, carrying citation IDs and a `citationsChecked` flag.
 11. Server sets the §4.9 CSP header on the SPA and API responses.
 
 ## 10. Issues for the lead
 
 **Resolved by the lead (applied in this revision):**
 - I-1: Apply is the single approval act and binds the fingerprint of exactly the items applied. Any later edit invalidates it (§3f).
-- I-2: claim detail shows all five dimensions, and lists show notable values. G09 filters stay available in lists and the table view (§1.3).
+- I-2: claim detail shows all four dimensions, and lists show notable values. G09 filters stay available in lists and the table view (§1.3).
 - I-3: staleness and expiry on Home arrive in M3 (slice M3.2). The ontology staleness field also appears only in M3 (§3a, §3h).
 - I-4: the pending Change Set count is an in-app indicator only (§2.2).
 - I-5: group management moved out of the admin-only ontology area into the editor-level `/groups` page plus in-context controls (§3k).
@@ -669,10 +660,9 @@ Page-load metrics (bundle size, LCP, INP on Home and route transitions) are meas
 
 **Still open:**
 - **I-10 Workspace creation route** (`/workspaces/new`) and the organization-level permission holder (spec §13).
-- **I-11 Internal Only and copy limits.** UI copy must not claim protection (§4.5) and needs review by the owner of governance wording.
-- **I-12 Undo token lifetime.** The history list assumes tokens outlive a page reload within the session. The server-side expiry, and whether tokens survive logout, need a backend decision.
-- **I-13 Stream closure signal.** A distinguishable terminal SSE event for access removal (§9 item 5) must be agreed with the backend, so the UI does not mistake it for a network drop.
-- **I-14 CSP for canvas export.** If PNG export is kept, `img-src` may need `blob:`/`data:`. Confirm, or drop export from MVP.
+- **I-11 Undo token lifetime.** The history list assumes tokens outlive a page reload within the session. The server-side expiry, and whether tokens survive logout, need a backend decision.
+- **I-12 Stream closure signal.** A distinguishable terminal SSE event for access removal (§9 item 5) must be agreed with the backend, so the UI does not mistake it for a network drop.
+- **I-13 CSP for canvas export.** If PNG export is kept, `img-src` may need `blob:`/`data:`. Confirm, or drop export from MVP.
 
 ## Unit8 visual identity (apps/web)
 

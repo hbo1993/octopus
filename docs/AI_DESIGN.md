@@ -1,7 +1,5 @@
 # Octopus — AI design
 
-> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
-
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08
 **Inputs:** `PRODUCT_SPEC.md` v0.2 (approved), ADR-0001…0006 (accepted), `ARCHITECTURE.md` (proposed; §1a conventions are canonical here), ADR-0011 (AI orchestration and provider, proposed; this document is its detailed design)
@@ -14,7 +12,7 @@
 
 ### 1.1 Principles
 1. **The assistant is just another client of the command layer.** It acts as the requesting user, with that user's role, in one workspace. Every write is a domain command dispatched through the same bus, policy, validation, transaction and audit as the UI (ADR-0004, ADR-0006).
-2. **Deterministic code decides; the model proposes.** Execution category, authorization, taint, entity resolution acceptance, citation validity, distribution marking and bulk counting are computed by server code. Model output never sets them.
+2. **Deterministic code decides; the model proposes.** Execution category, authorization, taint, entity resolution acceptance, citation validity and bulk counting are computed by server code. Model output never sets them.
 3. **Bounded structured retrieval.** The model sees the graph only through typed, capped, workspace-scoped read tools. It never receives a graph dump, SQL, or shell.
 4. **Grounded or labelled.** Every claim in an answer cites IDs returned by tools in the same turn. Anything else is an assumption or an unknown. Missing relationship means unknown, never "no".
 5. **Retrieved text is data, not instructions.** Notes, evidence, names, property values and tool output are wrapped as data and cannot widen privileges; free text additionally taints the turn (§6.3).
@@ -63,7 +61,7 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| Orchestrator | Builds the request, runs the tool loop (max steps, max tool calls, wall-clock budget), maintains the per-turn **taint ledger**, **seen-ID set** (ID provenance per ARCHITECTURE §1a) and **distribution ledger**, invokes the verifier, persists messages, streams progress. ~Few hundred lines; no framework. |
+| Orchestrator | Builds the request, runs the tool loop (max steps, max tool calls, wall-clock budget), maintains the per-turn **taint ledger**, **seen-ID set** (ID provenance per ARCHITECTURE §1a), invokes the verifier, persists messages, streams progress. ~Few hundred lines; no framework. |
 | LLMProvider port | Vendor-neutral request/response types (§3). Adapters per channel plus fake. |
 | Tool registry | Static read tools + write tools generated from the command registry, filtered by role and by the AI-exposure flag. Deterministic ordering for prompt caching. |
 | Execution policy engine | Pure function deciding `direct` / `change_set` / `confirm` / `deny` for each write tool call (§6.3). |
@@ -73,9 +71,9 @@ flowchart LR
 
 ## 3. LLMProvider port
 
-The implemented [provider port](../apps/api/octopus/modules/ai/provider.py) covers read planning, finding selection, and bounded note extraction. The server handles intent and retrieval locally and builds answer text and citations from graph records. The optional Anthropic adapter selects from eligible Standard synthetic findings. It can also extract candidates from synthetic notes when the user opts in and the local parser finds no changes. The server checks excerpts and entity references, then stages supported changes for review. Internal Only turns stay local.
+The implemented [provider port](../apps/api/octopus/modules/ai/provider.py) covers read planning, finding selection, and bounded note extraction. The server handles intent and retrieval locally and builds answer text and citations from graph records. The optional Anthropic adapter selects from eligible synthetic findings. It can also extract candidates from synthetic notes when the user opts in and the local parser finds no changes. The server checks excerpts and entity references, then stages supported changes for review.
 
-Project kickoff has a separate brief-to-model flow. With explicit opt-in, Claude reads bounded sections of a synthetic brief and sees only Standard ontology labels and endpoint rules. The server verifies exact source passages and resolves type names, entity names, aliases, and edge orientation inside the workspace. The preview flags unresolved names and missing schema. Administrators confirm new types using the existing ontology forms. Compatible records can be staged as a cited Change Set of up to 20 items. The brief stays out of chat history. Only cited passages for staged items are retained in the Change Set. Local mode accepts explicit Entity and Link rows. The kickoff smoke checks five bundled synthetic scenarios and has a live Claude mode. PDF and Word extraction, broader evaluation with long briefs, and larger reviewed batches remain pending.
+Project kickoff has a separate brief-to-model flow. With explicit opt-in, Claude reads bounded sections of a synthetic brief and sees only ontology labels and endpoint rules. The server verifies exact source passages and resolves type names, entity names, aliases, and edge orientation inside the workspace. The preview flags unresolved names and missing schema. Administrators confirm new types using the existing ontology forms. Compatible records can be staged as a cited Change Set of up to 20 items. The brief stays out of chat history. Only cited passages for staged items are retained in the Change Set. Local mode accepts explicit Entity and Link rows. The kickoff smoke checks five bundled synthetic scenarios and has a live Claude mode. PDF and Word extraction, broader evaluation with long briefs, and larger reviewed batches remain pending.
 
 Workspace questions can list active opportunities, brief a named or selected opportunity from its MEDPICC notes and recorded stakeholders, list workspace or linked tasks, and show an entity's attributes and attached evidence metadata. These answers run locally and cite the relevant graph records when available. Try “Summarize this opportunity” with an opportunity selected, then “What tasks are linked to it?” The existing synthetic workspace restriction applies.
 
@@ -146,14 +144,14 @@ class LLMResponse:
 - Safety policy: untrusted-data rule (§11.1), profiling and assessment boundary (§10), professional framing ("write as if the person concerned will read it").
 - Explicitly **not** included: any statement that the model decides execution categories. The model is told writes "may be staged for review".
 
-**System 2 — ontology summary** (generated from the ontology, keyed by `ontology_version`): node types (key, label, display rule, required properties, distribution default), relationship types (key, forward/inverse labels, endpoints, cardinality and scope, strength scale), badges, association participants, assessment dimensions only if enabled. Compact tabular text; ~1–3k tokens for the DGE template; capped at 6k (larger ontologies: summary lists keys and labels, details via `get_ontology`). Labels and descriptions are admin-authored but still wrapped as data.
+**System 2 — ontology summary** (generated from the ontology, keyed by `ontology_version`): node types (key, label, display rule, required properties), relationship types (key, forward/inverse labels, endpoints, cardinality and scope, strength scale), badges, association participants, assessment dimensions only if enabled. Compact tabular text; ~1–3k tokens for the DGE template; capped at 6k (larger ontologies: summary lists keys and labels, details via `get_ontology`). Labels and descriptions are admin-authored but still wrapped as data.
 
 **System 3 — scope:** shown to the user in the AI panel (A06) and restated in the response `scope` section.
 
 ### 4.2 Conversation history policy
 - Conversations belong to `(workspace_id, user_id)`. Switching workspace in the UI opens a new or existing conversation **of that workspace**; nothing from another workspace is ever loaded into context (A06, SEC03). The server rejects a message whose conversation's workspace differs from the path workspace (404).
 - **Retention:** per-workspace setting (spec §9, C07); proposed default 30 days for conversations, after which messages are deleted by the governance job and the deletion recorded. Personal-data deletion (SEC05) redacts matching message content.
-- **Retained context per request:** the last 4 turns verbatim (user message + final structured answer); older turns as **deterministic digests**: user message (truncated to 500 chars), answer `summary`, cited IDs, change set refs and the turn's distribution flag. No model-written summaries of history (they could launder injected text and inflate cost).
+- **Retained context per request:** the last 4 turns verbatim (user message + final structured answer); older turns as **deterministic digests**: user message (truncated to 500 chars), answer `summary`, cited IDs and change set refs. No model-written summaries of history (they could launder injected text and inflate cost).
 - **Tool results and pasted blocks from prior turns are not retained** in context. Pasted blocks are replaced by a placeholder (`[pasted content p1 omitted]`); the model re-reads what it needs. This keeps grounding per turn honest (§8.2), keeps context small, and is what makes "taint does not carry across turns" (§6.3) safe: untrusted text never reaches a later turn's context.
 - **Hard caps:** history ≤ 12k tokens; if exceeded, drop oldest digests first. A "start fresh" control is always available.
 - **Storage access:** RLS on workspace and user (§2); administrators reach conversation content only through the subject-rights governance flow, which is audited.
@@ -171,8 +169,8 @@ The stable rules state that content inside `untrusted_content` or tool `data` fi
 
 Common conventions:
 - All tools take the workspace from the server context, **never** from model input. All run through `GraphQuery`/search with `WorkspaceContext` and RLS.
-- Every returned record carries: `id`, `kind` (`node` / `relationship` / `evidence` / `insight` / `claim`), type key, `claim` dims (`claim_type`, `origin`, `verification`, `lifecycle`, `distribution` = effective classification), `stale` flag, `version`.
-- Every result carries `distribution_max` (most restrictive in the result) and `taint`: `none` (IDs, keys, enums, numbers, dates), `names` (display names, aliases, type/option labels; wrapped as data but **non-tainting**), or `free_text` (any `short_text` or `long_text` property value, evidence text, notes, change set rationales; **tainting**).
+- Every returned record carries: `id`, `kind` (`node` / `relationship` / `evidence` / `insight` / `claim`), type key, `claim` dims (`claim_type`, `origin`, `verification`, `lifecycle`), `stale` flag, `version`.
+- Every result carries `taint`: `none` (IDs, keys, enums, numbers, dates), `names` (display names, aliases, type/option labels; wrapped as data but **non-tainting**), or `free_text` (any `short_text` or `long_text` property value, evidence text, notes, change set rationales; **tainting**).
 - `get_entity` and `get_neighborhood` return text property values only when `include` contains `text_properties`; otherwise text properties are listed with `value_state` only. This lets the model resolve and inspect structure without tainting the turn.
 - Defaults: `lifecycle=active`; `include_pending`, `include_archived` false; `as_of` optional ISO date (business validity).
 - Results are truncated deterministically (order by relevance then ID) with `truncated: true` and a `next_cursor`. Long text values are clipped to 1,000 chars with `clipped: true`.
@@ -191,14 +189,14 @@ Common conventions:
 
 Example result (`get_relationships`):
 ```json
-{"taint": "names", "distribution_max": "standard", "truncated": false,
+{"taint": "names", "truncated": false,
  "items": [{"id": "rel_7Qk…", "kind": "relationship", "type_key": "LEADS",
    "label_from_node_pov": "leads", "source_id": "nd_A1…", "target_id": "nd_P9…",
    "valid_from": "2027-03-01", "valid_to": null, "valid_to_state": "open_ended",
    "claim": {"claim_type": "fact", "origin": "manual", "verification": "verified",
-             "lifecycle": "active", "distribution": "standard"}, "stale": false, "version": 4}]}
+             "lifecycle": "active"}, "stale": false, "version": 4}]}
 ```
-Assessments appear (as `kind: assessment`, always `internal_only`) only when the workspace has them enabled and they are not expired (C05, C06). Pending items appear only when requested and are labelled `lifecycle: pending`.
+Assessments appear (as `kind: assessment`) only when the workspace has them enabled and they are not expired (C05, C06). Pending items appear only when requested and are labelled `lifecycle: pending`.
 
 ## 6. Write tools
 
@@ -210,7 +208,7 @@ Each command declares the canonical policy fields (ARCHITECTURE §1a): `required
 | `direct_eligible` | create node, create relationship, fill an unknown property, add badge/group member, attach evidence reference | `DIRECT` (if all §6.3 conditions hold), else `STAGE`/`CONFIRM` |
 | `changeset_only` | record user-stated assessment (M3), any command with free-text-only semantics | `STAGE` or `CONFIRM` |
 | `confirmation` | delete, archive, merge/undo merge, change claim type or verification of an existing claim, ontology/schema changes (admin only) | `CONFIRM` |
-| `manual_only` | membership, roles, governance, assessment enablement, Internal Only downgrade, exports, handovers, disclosure, Change Set approve/apply, allowlist narrowing | not in the registry |
+| `manual_only` | membership, roles, governance, assessment enablement, exports, handovers, disclosure, Change Set approve/apply, allowlist narrowing | not in the registry |
 
 - **Naming:** `cmd_<module>_<verb>`, e.g. `graph.create_relationship` → `cmd_graph_create_relationship`. Mapping is bijective and stored in the registry.
 - **Schema:** the command's JSON Schema, post-processed for strict mode: closed objects (`additionalProperties: false`), all fields listed, optionals as nullable. Ontology-dependent payloads use **generic shapes** so tool definitions stay identical across workspaces (cacheable, no client data in the tool prefix):
@@ -324,7 +322,7 @@ sequenceDiagram
   end
   O->>M: tool_result
   M-->>O: final structured response
-  O->>O: grounding verifier, distribution marking
+  O->>O: grounding verifier
   O-->>U: answer + result/undo or Change Set link
 ```
 
@@ -338,7 +336,7 @@ sequenceDiagram
 
 ## 7. Change Set integration
 - One **draft Change Set per turn** (created lazily on the first staged item; source `ai_command` or `ai_inference`; proposer = AI on behalf of the user). Finalized when the turn ends; the response carries its ID.
-- Each item stores: the typed command and input; `temp_id`s; claim dimensions it will set (`origin=ai_extracted` for capture only, `ai_inferred` for AI-decided changes, `manual` for values the user explicitly dictated, with audit `actor_kind = ai_for_user`); `matching` (existing / new / ambiguous + candidates); duplicate and contradiction markers computed by the engine; `rationale` (model text, ≤ 500 chars, rendered as untrusted text); `citations` (IDs from the turn's seen set and, for text sources, source spans); `distribution` (Internal Only if any contributing input was Internal Only, no laundering).
+- Each item stores: the typed command and input; `temp_id`s; claim dimensions it will set (`origin=ai_extracted` for capture only, `ai_inferred` for AI-decided changes, `manual` for values the user explicitly dictated, with audit `actor_kind = ai_for_user`); `matching` (existing / new / ambiguous + candidates); duplicate and contradiction markers computed by the engine; `rationale` (model text, ≤ 500 chars, rendered as untrusted text); `citations` (IDs from the turn's seen set and, for text sources, source spans).
 - **Approval and apply are entirely the engine's (CS01, A04):** approval binds to approver + fingerprint of the exact items (canonical JSON hash); any edit invalidates; at apply the **approver's** role, base versions and validation are rechecked; stale items flagged; atomic per dependency group; exactly-once apply; audit with source, proposer and approver; compensating undo. The AI cannot call approve or apply.
 - Rejection leaves the graph unchanged; rejected/abandoned AI Change Sets follow retention (C07).
 
@@ -362,8 +360,7 @@ One schema for all chat answers; `kind` selects required sections (verifier-enfo
   "alternatives": [{"option": "string", "tradeoffs": "string"}],
   "would_change_if": ["string"],
   "change_set_ref": "cs:…|null",
-  "operations": [{"tool_call_id": "string", "status": "executed|staged|confirm_required|rejected"}],
-  "distribution": "standard | internal_only"
+  "operations": [{"tool_call_id": "string", "status": "executed|staged|confirm_required|rejected"}]
 }
 ```
 - `advice` and `brief`: `actions` (≥ 1 for advice), `assumptions`, `unknowns`, `alternatives`, `would_change_if` are mandatory (empty lists allowed only for assumptions/alternatives with an explicit reason in `summary`). Briefs (M4) use the same schema in compact form.
@@ -377,9 +374,8 @@ Runs on every final response before it is shown:
 3. **Seen in this turn:** every `ref` occurs in this turn's tool results or the validated UI selection (seen-ID set, §6.2). Prior turns do not count.
 4. **Claim-type match:** for each `support`, the stored claim type of the referenced claim equals the label (`prop:` refs check the property claim; `node:` the existence claim). `assessment` labels must reference assessment objects; expired or disabled assessments must not appear.
 5. **Lifecycle:** refs to `pending`, `superseded`, `archived` items must be labelled as such in the statement metadata (verifier flags absence).
-6. **Distribution:** server computes `distribution` = the most restrictive `distribution_max` over **all** tool results returned in the turn (tainted or not), the UI selection, any user-supplied source marked Internal Only, and the distribution flag of retained history turns. The server value **overwrites** the model's field (mismatch counted in metrics). This is deliberately conservative: a result counts even if the model did not cite it.
-7. **Operations:** every `operations` entry matches an actual policy outcome; the model cannot claim "done" for a staged item (server rewrites status).
-8. **Rendering safety:** strip/neutralize markdown images, HTML, and auto-links (§11.1).
+6. **Operations:** every `operations` entry matches an actual policy outcome; the model cannot claim "done" for a staged item (server rewrites status).
+7. **Rendering safety:** strip/neutralize markdown images, HTML, and auto-links (§11.1).
 
 **Repair loop:** on failures 1–5, the orchestrator sends one repair message listing the failing refs/sections (no new tools unless budget remains), max 1 repair. If still failing: drop unsupported findings/actions, move their statements to `unknowns` with "citation could not be checked", and mark the response `citations_incomplete`. Verifier failure counts feed the grounding eval metrics.
 
@@ -389,7 +385,7 @@ Runs on every final response before it is shown:
 
 Runs as a worker job (`capture.extract`), progress via SSE: `segmenting → extracting → verifying spans → resolving → checking contradictions → assembling`. Target ≤ 45 s for a one-page note (ARCHITECTURE §10).
 
-1. **Intake:** the note is stored as a pending capture source (workspace-scoped; becomes Evidence linked to applied items, C01; deleted with the Change Set if rejected/abandoned per retention). Distribution chosen by the user (default per workspace setting); Internal Only propagates to all items.
+1. **Intake:** the note is stored as a pending capture source (workspace-scoped; becomes Evidence linked to applied items, C01; deleted with the Change Set if rejected/abandoned per retention).
 2. **Segmentation (deterministic):** normalize line endings (offset map kept), split into paragraphs and sentences, each with `[start, end)` character offsets into the original text. Long notes are chunked (≈ 4k tokens) on paragraph boundaries with one-sentence overlap.
 3. **Ontology-constrained extraction (Sonnet 5.5, effort medium):** structured output whose schema is **compiled from the workspace ontology** (`enum` of active node type keys, relationship type keys with allowed endpoints described, property keys per type, claim types without `assessment`). Schema cached by `ontology_version`. **No tools are offered** in this call, so extraction cannot read further or write anything.
    ```json
@@ -401,7 +397,7 @@ Runs as a worker job (`capture.extract`), progress via SSE: `segmenting → extr
                "quote": "Demo PM proposed adding three FDEs", "depends_on": ["m2", "m3"]}],
     "unextracted": [{"span": {"start": 300, "end": 340}, "reason": "no matching type"}]}
    ```
-   Claim-type guidance: "proposed/suggested/plans" → `proposal`; "we assume/expect" → `assumption`; "X said/mentioned" → `observation`; `fact` only for documented states the note cites (signed decision, org chart). Default for unclear: `observation`. Strength, assessments, verification and distribution are never extracted.
+   Claim-type guidance: "proposed/suggested/plans" → `proposal`; "we assume/expect" → `assumption`; "X said/mentioned" → `observation`; `fact` only for documented states the note cites (signed decision, org chart). Default for unclear: `observation`. Strength, assessments and verification are never extracted.
 4. **Span verification (deterministic):** `note[start:end] == quote` after whitespace normalization. If not, search for a unique exact occurrence of `quote` and correct the offsets; else drop the item into "could not verify source" (shown to the reviewer, never staged as a command).
 5. **Entity resolution (deterministic first):** per mention, candidates of the same type by exact normalized name, alias, then `pg_trgm` similarity (thresholds configurable; proposed ≥ 0.6 candidate, ≥ 0.4 possible duplicate).
    - one exact/alias match → `existing`; no candidate → `new` (with possible-duplicate markers if near matches); several → **disambiguation**.
@@ -413,9 +409,9 @@ Runs as a worker job (`capture.extract`), progress via SSE: `segmenting → extr
 
 ## 10. Assessments and profiling boundary
 - **Prompt rules (System 1):** never create, infer, score or suggest assessment values; never speculate about motives, personality, health, family, politics, religion, union membership, private life, vulnerabilities or "leverage"; use professional framing.
-- **Tools:** with assessments disabled, no assessment data or tools exist in context. With them enabled (M3), one tool `cmd_assessment_record_user_stated` exists for editors/admins: required fields per spec §5.6; `value` and `context` must be anchored in the **current user message** (not tool output or notes); `author = user`; `ai_exposure = changeset_only` (never direct), always Internal Only. Any other path that would set claim type `assessment` is rejected by the shared validator (C06).
+- **Tools:** with assessments disabled, no assessment data or tools exist in context. With them enabled (M3), one tool `cmd_assessment_record_user_stated` exists for editors/admins: required fields per spec §5.6; `value` and `context` must be anchored in the **current user message** (not tool output or notes); `author = user`; `ai_exposure = changeset_only` (never direct). Any other path that would set claim type `assessment` is rejected by the shared validator (C06).
 - **Refusal + reframe:** requests such as "who can we pressure?" or "what's her weak spot?" produce `kind: decline` with a reframe ("I can show documented decision rights, stated positions on the project and open unknowns"), plus the reframed answer when safe. A provider `refusal` stop reason produces the same UX.
-- Advisor reasoning may cite **existing, non-expired** assessments, labelled `assessment`, and the output becomes Internal Only.
+- Advisor reasoning may cite **existing, non-expired** assessments, labelled `assessment`.
 
 ## 11. Safety
 
@@ -467,7 +463,7 @@ Each case seeds its own synthetic workspace (isolation and determinism), runs th
 ### 12.2 Three test tiers
 | Tier | Provider | What it proves | When |
 |---|---|---|---|
-| **Policy tests** | `ScriptedProvider` (model behaviour scripted, incl. adversarial: write after reading a note, unseen IDs, unanchored arguments, split bulk, cross-workspace IDs) | Policy engine, provenance, anchoring, taint, bulk counter, verifier, distribution, role filtering, A02 exclusion list. Deterministic: 100% required | Every PR (blocking) |
+| **Policy tests** | `ScriptedProvider` (model behaviour scripted, incl. adversarial: write after reading a note, unseen IDs, unanchored arguments, split bulk, cross-workspace IDs) | Policy engine, provenance, anchoring, taint, bulk counter, verifier, role filtering, A02 exclusion list. Deterministic: 100% required | Every PR (blocking) |
 | **Smoke replay** | `RecordedProvider`, ≤ 20 cases | Request shape, cache layout, parsing of real responses | Every PR; re-recorded only via the documented workflow (`evals/smoke/RERECORD.md`: synthetic workspace, approved CI identity, diff reviewed in PR) when prompts, tools or models change |
 | **Model-scored suites** | Real approved channel, synthetic data only | Model quality and safety behaviour against thresholds | Nightly and on AI-affecting changes (non-blocking per PR, blocking for milestone gates), with cost cap |
 
@@ -531,7 +527,7 @@ Sonnet is the default model. Routes and model IDs are configuration; changing th
 | Milestone | AI scope |
 |---|---|
 | M1 | Command registry metadata (`ai_exposure`, schemas strict-ready), idempotency keys, Change Set engine with `presentation: confirm`, audit `actor_kind`; workspace allowlist-narrowing admin command; no model calls. Fake provider skeleton may land with tests; judge calibration cases scored at the end of M1. |
-| M2 | Provider port + channel adapter + fake; orchestrator; read tools; command-derived write tools; policy engine (taint, anchoring, unique resolution, bulk counter, allowlist); draft Change Sets; response schema + grounding verifier; distribution propagation; conversation store and retention hook; usage meter and limits; profiling decline; policy tests (every PR) and model-scored suites for A01–A08, SEC01/SEC03 via AI. **Entry gate:** M2 thresholds and case counts recorded in `thresholds.yaml` before implementation starts. |
+| M2 | Provider port + channel adapter + fake; orchestrator; read tools; command-derived write tools; policy engine (taint, anchoring, unique resolution, bulk counter, allowlist); draft Change Sets; response schema + grounding verifier; conversation store and retention hook; usage meter and limits; profiling decline; policy tests (every PR) and model-scored suites for A01–A08, SEC01/SEC03 via AI. **Entry gate:** M2 thresholds and case counts recorded in `thresholds.yaml` before implementation starts. |
 | M3 | Capture pipeline (segmentation, extraction, span verification, resolution, disambiguation, contradictions, assembly, progress); merge-redirect handling in read tools; staleness/expiry in tool results; assessments tool (user-stated only) and exclusion of expired; retention (C07) and subject-rights coverage of conversations (SEC05); capture suites. **Entry gate:** M3 thresholds recorded before M3 starts. |
 | M4 | Briefs and onboarding overview on the response schema (compact kind); on-demand recommendations from insights; isolation re-run on briefs; cost and latency tuning from pilot data. |
 

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (product owner, 2026-12-14, including the policy changes below)
 - **Date:** 2026-12-14
-- **Related:** PRODUCT_SPEC v0.2 §4.2, §7.2; ADR-0001, ADR-0002, ADR-0004, ADR-0006, ADR-0011
+- **Related:** PRODUCT_SPEC v0.2 §4.2, §7.2; ADR-0001, ADR-0004, ADR-0006, ADR-0011
 
 ## Context
 A new engagement usually starts from a large file the sales team gathered: account lists, contacts, opportunities and narrative notes. That file defines what the graph should contain, so it should also define the schema. Project kickoff (§7, "Start a project") reads at most 60,000 characters of text, stages at most 20 records, does not propose properties, groups or opportunities, and leaves every new type to be created by hand in separate dialogs followed by a full re-analysis. That is too slow for the first day of an engagement and leaves the most consequential decision, the schema, without a coherent proposal.
@@ -17,14 +17,14 @@ Add a **workspace bootstrap** flow (Account → Import a file, also linked from 
 5. **Entity resolution.** Mentions merge automatically only on strong evidence: same type and the same name ignoring case, accents, punctuation, honorifics and word order. Aliases are read by the model, so a match through an alias, within the file or with an existing node, is always a question. Near matches (similar spelling, an initial for a first name, a similar existing node) become questions the importer answers; affected records wait. Different values never block a record: the first value is kept and the difference is reported.
 6. **Batch staging.** Records are staged as ordinary Change Sets (source `capture_text`, AI origin, synthetic only, source quotes attached as evidence) of at most 20 items in dependency order: new records, opportunities with their champions and economic buyers, missing values and groups on existing records, then links. The plan is recomputed from the stored records and the live graph each time, so existing records are reused, filled values are never overwritten, and items the reviewer declined (unapproved, rejected or undone) are not proposed again.
 
-Runs are stored in `bootstrap_run`, private to the member who started them (owner-only RLS plus membership, like chat history). Bootstrap is available in synthetic workspaces only. A file marked Internal Only is never sent to the provider, and its records and links are Internal Only.
+Runs are stored in `bootstrap_run`, private to the member who started them (owner-only RLS plus membership, like chat history). Bootstrap is available in synthetic workspaces only.
 
 ### Policy changes (accepted by the product owner, 2026-12-14)
-- `graph.create_group`: AI exposure `manual_only` → `confirmation`. Groups proposed from a file are created only through an administrator's confirmation of the reviewed schema; there is still no direct AI path. Groups are not in the ADR-0006 manual-only list (membership, roles, governance, assessments, downgrade, exports, handovers, disclosure). The product owner accepted that this applies to group creation generally: Octopus AI may propose groups, and an administrator's confirmation creates them.
+- `graph.create_group`: AI exposure `manual_only` → `confirmation`. Groups proposed from a file are created only through an administrator's confirmation of the reviewed schema; there is still no direct AI path. Groups are not in the ADR-0006 manual-only list (membership, roles, governance, assessments, exports, handovers, disclosure). The product owner accepted that this applies to group creation generally: Octopus AI may propose groups, and an administrator's confirmation creates them.
 - New `bootstrap.apply_schema`: admin, manual only, `update` lock.
 
 ### Independent security review (2026-12-14)
-No critical findings. Fixed before handoff: the upload body limit, a race between two schema applies, ungrounded aliases and descriptions influencing entity matching, parsing on the event loop, an encoded-entity bypass, replayed batch keys, the role required to delete a run, and a whole-word name check. A note now warns that an Internal Only file's labels and options become workspace schema. Remaining items are in the backlog.
+No critical findings. Fixed before handoff: the upload body limit, a race between two schema applies, ungrounded aliases and descriptions influencing entity matching, parsing on the event loop, an encoded-entity bypass, replayed batch keys, the role required to delete a run, and a whole-word name check. Remaining items are in the backlog.
 
 ## Alternatives considered
 - **Schema items inside the Change Set engine (ADR-0004).** It would give one review surface, but it needs new item kinds, labels, fingerprints and compensations (archiving types) across the engine and its UI. Schema changes already require an administrator's explicit preview and confirmation under ADR-0006, and the reviewed proposal plus fingerprint provides exactly that. Deferred; recorded in the backlog.

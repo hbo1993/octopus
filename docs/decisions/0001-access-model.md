@@ -1,7 +1,7 @@
 # ADR-0001: Access model — client workspace isolation, shared visibility inside
 
 - **Status:** Accepted (product owner, 2026-12-08)
-- **Related:** PRODUCT_SPEC v0.2 §4, ADR-0002
+- **Related:** PRODUCT_SPEC v0.2 §4
 
 ## Context
 v0.1 left project-level visibility and evidence permissions open. Reviews proposed sensitivity levels, clearances and project compartments to protect candid assessments. The product owner's goal is collective intelligence across all Unit8 consultants on the same client; internal compartments would fragment that knowledge and add heavy leak-testing burden (hidden nodes leaking via counts, paths, search and AI).

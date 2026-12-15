@@ -18,7 +18,6 @@
 | Configurable ontology, no hardcoded domain | Spec §5 | Metadata-driven model: types and properties are data; validation is generated at runtime |
 | One mutation path for UI, AI, import, capture | ADR-0004/0006, CLAUDE.md | A **domain command layer** is the only way to change state; AI tools and Change Sets are built from it |
 | Strict workspace isolation, shared visibility inside | ADR-0001 | Every row carries `workspace_id`; app-layer scoping **plus** PostgreSQL row-level security |
-| Egress-only classification | ADR-0002 | One egress service; classification computed, never inferred from UI |
 | Evidence, claims, time, history | ADR-0003 | Claim metadata as first-class columns; supersede history; business validity |
 | AI that is safe by construction | ADR-0006 | Server-side policy decides execution; taint tracking; grounding verification |
 | Small team, incremental delivery | Spec §12 | **Modular monolith**, one database, one deployable, few moving parts |
@@ -45,7 +44,7 @@
 | Undo | Undo only (no redo) in MVP |
 | AI latency targets | First progress event ≤ 1.5 s; grounded Q&A ≤ 10 s; advisor recommendation ≤ 30 s; direct operation ≤ 8 s (p90, synthetic workloads) |
 | Bulk threshold | Counted per user per workspace across conversations, rolling 10-minute window (default 10 items) |
-| Template export | Schema only; Internal Only definitions and all assessment dimensions excluded |
+| Template export | Schema only; all assessment dimensions excluded |
 | Graph spike | 5 days; essential gates + weighted score per ADR-0010; highest score wins, no incumbent advantage |
 
 ## 2. Recommended stack (summary)
@@ -144,7 +143,7 @@ flowchart TB
 | `ai` | Provider port, orchestration loop, tool registry derived from commands, execution policy, grounding verifier, conversation store, evals | `ai_conversation`, `ai_message`, `ai_usage` |
 | `capture` | Pasted-text extraction pipeline → Change Set | (uses `change_set`) |
 | `insights` | Deterministic graph-derived insight rules | (computed; optional `insight_snapshot`) |
-| `egress` | Exports, handovers, disclosures, template export; effective classification | `egress_event` |
+| `egress` | Exports, handovers, disclosures, template export | `egress_event` |
 | `governance` | Retention, personal-data search/deletion, close-out, tombstones | `tombstone`, `retention_policy` |
 | `jobs` | Postgres job queue, scheduler | `job` |
 

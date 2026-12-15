@@ -2,10 +2,10 @@
 
 - **Status:** Accepted (product owner, 2026-12-15)
 - **Supersedes in part:** ADR-0006 (execution categories for AI), ADR-0011 (provider contract and opt-ins)
-- **Related:** ADR-0002, ADR-0004
+- **Related:** ADR-0004
 
 ## Context
-The pilot AI routed each message through regular expressions and fixed read plans, a separate note-capture pipeline, project kickoff, timeline and follow-up shortcuts, opt-in toggles, and an Internal Only egress filter. Pilot feedback: it does not understand natural language, answers with canned text, fails on ordinary questions, and is too complicated to extend.
+The pilot AI routed each message through regular expressions and fixed read plans, a separate note-capture pipeline, project kickoff, timeline and follow-up shortcuts, opt-in toggles. Pilot feedback: it does not understand natural language, answers with canned text, fails on ordinary questions, and is too complicated to extend.
 
 ## Decision
 - Octopus AI is **one agent**. Claude receives the user's message and recent chat, decides which tools to call, and answers in its own words. There is no message router, no deterministic fake question answering, and no per-feature opt-in.
@@ -13,7 +13,7 @@ The pilot AI routed each message through regular expressions and fixed read plan
 - **Changes** the user could make in the graph are prepared with one `propose_changes` tool. Every change is staged as a Change Set (ADR-0004) and applied only when the user selects **Apply**. The agent never executes a graph write directly. This replaces the direct-execution categories in ADR-0006 for the pilot: one uniform rule is simpler and keeps the user in control. Pasted notes need no separate pipeline; Claude reads them and proposes changes the same way.
 - Membership, roles, governance, workspace settings, schema changes and exports remain **manual only**. There is no agent tool for them.
 - The agent acts as the requesting user with that user's role, in the active workspace only. Viewers can ask questions; staging requires an editor. Authorization, validation, audit (`ai_for_user`) and workspace isolation stay server-side and unchanged.
-- **Internal Only is removed from the AI layer.** Claude may see and cite any record in a synthetic workspace. The synthetic-data-only guard stays: Claude chat is unavailable in a workspace flagged real.
+- Claude may see and cite any record in a synthetic workspace. The synthetic-data-only guard stays: Claude chat is unavailable in a workspace flagged real.
 - Without a configured Claude provider the AI panel says so. Tests use scripted providers.
 
 ## Consequences

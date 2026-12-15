@@ -12,13 +12,12 @@ v0.1 asked the AI to distinguish facts, assessments and inference, but the model
 - Origin: `manual` · `import` · `ai_extracted` · `ai_inferred` (inferred only after user acceptance)
 - Verification: `unverified` · `verified` · `disputed`
 - Lifecycle: `pending` · `active` · `superseded` · `expired` · `invalidated` · `archived`
-- Distribution: `standard` · `internal_only`
 
 Claim type `assessment` is valid only on Assessment objects, so assessment governance cannot be bypassed by labelling an ordinary property or edge as an assessment. A node's existence is itself a claim (e.g. a Decision recorded as a `proposal`).
 
 **Time** — business validity (`valid_from/valid_to`, unknown distinct from open-ended) separate from system recording time. MVP supports "as of" on business validity only; full bitemporal queries are deferred. "End" ≠ "delete". Supersede rather than overwrite. Audit events hold IDs and field keys, never values; personal-data deletion removes or redacts values in supersede history and Change Sets, so future bitemporal support must never rely on retaining deleted personal data.
 
-**Assessments** — contextual (project, topic, decision or relationship), never personality attributes; require dimension, target, context, value, author, timestamp, evidence or basis, confidence, expiry. Always Internal Only. Challenge / correct / invalidate supported. Expired ⇒ excluded from AI reasoning. Prohibited content listed in spec. AI never creates, infers or scores assessments. Capability built in MVP, **disabled by default**. Each workspace has an immutable-upward data flag (`synthetic` → `real`, never back); enabling assessments in a `real` workspace requires a recorded privacy, security and client approval reference. Disabling hides existing assessments, which remain under retention.
+**Assessments** — contextual (project, topic, decision or relationship), never personality attributes; require dimension, target, context, value, author, timestamp, evidence or basis, confidence, expiry. Challenge / correct / invalidate supported. Expired ⇒ excluded from AI reasoning. Prohibited content listed in spec. AI never creates, infers or scores assessments. Capability built in MVP, **disabled by default**. Each workspace has an immutable-upward data flag (`synthetic` → `real`, never back); enabling assessments in a `real` workspace requires a recorded privacy, security and client approval reference. Disabling hides existing assessments, which remain under retention.
 
 ## Consequences
 - **+** AI can be held to explicit, testable rules (e.g. "proposal is never reported as fact").

@@ -1,10 +1,8 @@
 # Octopus — Security architecture
 
-> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
-
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08  
-**Inputs:** PRODUCT_SPEC v0.2 §4, §7.5, §9; ADR-0001, 0002, 0003, 0006; `ARCHITECTURE.md`  
+**Inputs:** PRODUCT_SPEC v0.2 §4, §7.5, §9; ADR-0001, 0003, 0006; `ARCHITECTURE.md`  
 **Scope:** design-level controls. Not an audit; controls must be verified by the tests listed in §11.
 
 ## 1. Security model in one page
@@ -14,12 +12,12 @@
 | **Client workspaces are strictly isolated** | Workspace in every URL and row; membership check per request; PostgreSQL RLS as a second, independent layer; composite foreign keys preventing cross-workspace links; workspace-scoped caches, conversations, jobs and search |
 | **Inside a workspace everyone sees the same knowledge** | No visibility filters by project, entity, relationship or role. Reads require membership only |
 | **Roles govern actions** | Command × role matrix (spec §4.2) declared once in code, enforced in the command bus, tested exhaustively |
-| **Internal Only governs distribution** | One egress service computes effective classification and enforces exclusions on every outbound path |
+| **Egress is governed** | One egress service enforces the export, handover and disclosure rules on every outbound path |
 | **AI is a constrained client of the same commands** | Same policy, plus server-assigned execution category, taint tracking, grounding verification; no admin tools exist |
 | **Audit without leaking** | Append-only events with IDs and field keys, never values |
 | **Data minimization & deletion** | Retention jobs, tombstones, deletion across history/Change Sets/indexes/caches, backup expiry |
 
-Threats explicitly **out of scope** by product decision: protecting knowledge from authorized members of the same workspace (ADR-0001); deliberate exfiltration by an authorized member via screenshots/copy (ADR-0002 §limits).
+Threats explicitly **out of scope** by product decision: protecting knowledge from authorized members of the same workspace (ADR-0001); deliberate exfiltration by an authorized member via screenshots/copy (PRODUCT_SPEC §4.5).
 
 ## 2. Threat model (STRIDE summary)
 
@@ -29,7 +27,7 @@ Threats explicitly **out of scope** by product decision: protecting knowledge fr
 | Tampering | Modify audit or bypass validation | Only command handlers write; app DB role has no UPDATE/DELETE on `audit_event`; version checks; strict input schemas |
 | Repudiation | "The AI did it" | Audit records actor, approver, source, AI conversation/tool-call reference and model version |
 | Information disclosure — cross-client | IDOR to another workspace's node; search index or AI cache bleed | Membership check + RLS + composite FKs; non-member → 404; caches keyed by workspace; no global indexes without workspace filter |
-| Information disclosure — egress | Export or handover leaks assessments | Egress service; effective classification; client-facing handover hard-excludes assessments and Internal Only |
+| Information disclosure — egress | Export or handover leaks assessments | Egress service; client-facing handover hard-excludes assessments |
 | Information disclosure — AI provider | Content sent to unapproved model/region | Single provider adapter; channel/region from config; outbound allowlist; synthetic-only until approvals |
 | Denial of service | Runaway traversal or AI loop | Depth/size caps; query timeouts; AI step and token budgets; per-user and per-workspace rate limits |
 | Elevation of privilege | Viewer triggers write via AI; injection triggers direct write; editor runs admin command | Policy in command bus regardless of caller; server-assigned AI category; manual-only commands absent from AI registry |
@@ -70,24 +68,24 @@ flowchart LR
 - Read endpoints require membership only (shared visibility). Admin screens are action-gated, not visibility-gated, except the full audit log and governance events (SEC08).
 - **Membership governance:** add-member requires reason; audit + notify all admins; `real` workspaces require two admins or an organization reviewer; last admin cannot be removed.
 
-## 6. Internal Only and egress
+## 6. Egress
 
 ```mermaid
 flowchart LR
   src[Export / handover / disclosure / template export / AI-generated document] --> eg[Egress service]
-  eg --> ec[Compute effective classification\nmax(type default, record, evidence)]
-  ec --> rule{Path rules}
-  rule -- client-facing handover --> ex1[Exclude Internal Only + all assessments\nno override]
-  rule -- export --> ex2[Exclude Internal Only unless disclosure flow]
-  rule -- authorized disclosure --> ex3[Admin + process reference + reason + confirm\nnever to client]
-  rule -- template export --> ex4[Schema only, review, drop Internal Only defs]
+  eg --> rule{Path rules}
+  rule -- client-facing handover --> ex1[Exclude all assessments
+no override]
+  rule -- export --> ex2[Administrator only, logged]
+  rule -- authorized disclosure --> ex3[Admin + process reference + reason + confirm
+never to client]
+  rule -- template export --> ex4[Schema only, review]
   ex1 & ex2 & ex3 & ex4 --> log[egress_event + audit + admin notification]
 ```
 
-- Effective classification is computed by one function used by the egress service and by the AI layer (to mark outputs).
-- **Anti-laundering:** Change Set items and AI-created records derived from Internal Only inputs default to Internal Only (provenance carried in the item).
-- **Downgrade** is an admin-only, manual, audited command with reason.
-- **AI outputs** carry `distribution` derived from the classifications of tool results used in the turn; UI shows an Internal Only marker; copy buttons on Internal Only outputs show a reminder (cannot prevent copying — documented limit).
+- Client-facing handovers hard-exclude all stakeholder assessments, with no override path.
+- Exports and template exports are administrator-only and logged. Authorized disclosure is administrator-only, requires an approved process reference, a reason and confirmation, and never reaches the client.
+- Every egress path writes an `egress_event`, an audit entry and an administrator notification.
 - Notifications (later) contain links only.
 
 ## 7. AI security
@@ -95,7 +93,7 @@ flowchart LR
 | Control | Detail |
 |---|---|
 | Same authorization | AI acts as the requesting user; tools call the command bus; role checks identical |
-| Tool registry | Read tools + command-derived write tools; manual-only commands (membership, roles, governance, assessment enablement, downgrade, exports, handovers, disclosure) are **not registered** — test asserts absence |
+| Tool registry | Read tools + command-derived write tools; manual-only commands (membership, roles, governance, assessment enablement, exports, handovers, disclosure) are **not registered** — test asserts absence |
 | Server-assigned execution category | Allowlisted add/fill tools only (code-level allowlist is the maximum; workspaces may only narrow it via an audited manual admin command); **taint**: if any tool result or the user message in the turn contained untrusted free text (pasted text, evidence text, short/long text property values), direct execution is disabled for that turn → Change Set. Node names do not taint, but **intent anchoring** applies: every argument (targets, relationship type, property key, option keys, numbers, dates) must map deterministically from the user's own message or validated UI selection, **and** the message must be classified as an affirmative, explicit instruction (questions, hypotheticals, negations, quotations, reported speech ⇒ Change Set; AI_DESIGN §6.3a); unique target resolution; cumulative bulk threshold per user per workspace (rolling 10-minute window, across conversations) |
 | Entity references | Write tools accept only IDs returned by tools **in the current turn** or present in the user's validated UI selection (prevents ID guessing and cross-workspace attempts; RLS backs it up) |
 | Grounding verifier | Cited IDs must exist in the workspace and appear in this turn's tool results; claim-type labels checked; otherwise repair or fail closed |
@@ -105,7 +103,7 @@ flowchart LR
 | Profiling boundary | System policy + tool design: no tool can create assessments from inference; assessment tools require user-stated values; refusal-and-reframe tested |
 | Budgets | Max tool steps per turn, max tokens, per-user and per-workspace rate and cost limits |
 | Provider | Single adapter to the approved channel/region; outbound allowlist; provider data terms recorded (no training, retention); synthetic-only until approvals |
-| Logging | Prompts and completions not logged by default; usage metadata only (tokens, model, latency, cost, tool names); AI output distribution = most restrictive classification across all tool results used in the turn |
+| Logging | Prompts and completions not logged by default; usage metadata only (tokens, model, latency, cost, tool names) |
 
 ## 8. Audit, retention and deletion
 - `audit_event`: append-only (no UPDATE/DELETE grants; immutability trigger), **list-partitioned by workspace** (partition created at workspace creation by a narrow, audited `SECURITY DEFINER` owner function) so close-out can detach and drop a workspace's partition through an approved, recorded owner procedure; fields: id, workspace_id, time, actor_id, actor_kind (user / ai_on_behalf), approver_id, source, command, target IDs, changed field keys, request ID, AI conversation/tool-call reference, model version. **No values.**
@@ -139,10 +137,10 @@ flowchart LR
 | RLS bypass attempts (handler bug simulation without app filter) | SEC03 | M1 |
 | Audit content scanner (no values in events) | SEC02 | M1+ |
 | Membership governance | SEC07 | M1 |
-| Egress exclusion & effective classification, anti-laundering, downgrade | SEC04, N05, X01 | M1+ / M4 |
+| Egress exclusion and disclosure rules | SEC04, N05, X01 | M1+ / M4 |
 | AI: execution category boundaries, injection corpus, registry absence of manual-only tools, grounding, profiling refusal | A03, A07, A08 | M2 |
 | Personal-data deletion completeness, ledger replay after restore | SEC05 | M3 |
-| Negative tests: membership self-insert into foreign workspace; SSE after offboarding; job after initiator removal; data migration under RLS; idempotency-key replay in another workspace; Standard display name derived from Internal Only property; anchoring bypass via type/option arguments | SEC03, SEC04, SEC06, A03 | M1–M3 |
+| Negative tests: membership self-insert into foreign workspace; SSE after offboarding; job after initiator removal; data migration under RLS; idempotency-key replay in another workspace; anchoring bypass via type/option arguments | SEC03, SEC04, SEC06, A03 | M1–M3 |
 | Offboarding & close-out | SEC06 | M4 |
 
 ## 12. Residual risks
