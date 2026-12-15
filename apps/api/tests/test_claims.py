@@ -157,7 +157,6 @@ async def test_claim_shape_on_every_kind(env: Env) -> None:
         _assert_default_claim(item["claim"], "Synthetic Editor")
         for value in item["properties"].values():
             _assert_default_claim(value["claim"], "Synthetic Editor")
-    assert items["Demo PM"]["properties"]["title"]["claim"]["distribution"] == "standard"
 
 
 async def test_create_with_claim(env: Env) -> None:
@@ -522,7 +521,6 @@ async def test_node_list_claim_filters(env: Env) -> None:
                 "node_type_key": s.nt["key"],
                 "display_name": "Demo Sponsor",
                 "claim": {"claim_type": "proposal"},
-                "distribution": "internal_only",
             },
             headers=env.editor.headers,
         )
@@ -545,11 +543,10 @@ async def test_node_list_claim_filters(env: Env) -> None:
     assert await names(claim_type="proposal") == ["Demo Sponsor"]
     assert await names(origin="manual") == ["Demo FDE", "Demo PM", "Demo Sponsor"]
     assert await names(origin="import") == []
-    assert await names(distribution="internal_only") == ["Demo Sponsor"]
-    assert await names(distribution="standard", claim_type="fact") == ["Demo FDE", "Demo PM"]
+    assert await names(claim_type="fact") == ["Demo FDE", "Demo PM"]
     assert await names(verification="unverified", type=s.nt["key"]) == ["Demo PM", "Demo Sponsor"]
-    assert sponsor["claim"]["distribution"] == "internal_only"
-    for param in ("verification", "claim_type", "origin", "distribution"):
+    assert sponsor["claim"]["claim_type"] == "proposal"
+    for param in ("verification", "claim_type", "origin"):
         r = await env.client.get(
             f"{env.root}/nodes", params={param: "bogus"}, headers=env.viewer.cookies
         )

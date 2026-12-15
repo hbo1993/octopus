@@ -6,7 +6,6 @@ import type { CanvasClaimMark, CanvasEdge, CanvasNode } from "../types"
 const CLAIM_TEXT: Record<CanvasClaimMark, string> = {
   pending: "Pending ·",
   disputed: "⚠",
-  internal: "⊘",
 }
 
 /** Longest name drawn on the canvas; the full name stays in the inspector and path panel. */

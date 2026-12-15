@@ -1,6 +1,6 @@
 # ADR-0002: "Internal Only" is a distribution classification, not an access control
 
-- **Status:** Accepted (product owner, 2026-12-08)
+- **Status:** Superseded by [ADR-0017](0017-remove-internal-only.md) (product owner, 2026-12-15). Originally accepted 2026-12-08.
 - **Related:** PRODUCT_SPEC v0.2 §4.3–4.5, ADR-0001, ADR-0003
 
 ## Context

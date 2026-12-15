@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from octopus.modules.changesets.schemas import Fingerprint
-from octopus.modules.graph.schemas import ClaimType, Distribution, Verification
+from octopus.modules.graph.schemas import ClaimType, Verification
 from octopus.platform.text import NoControlMultiline
 
 
@@ -58,7 +58,6 @@ class AskOut(BaseModel):
 class ProposalReceipt(BaseModel):
     change_set_id: UUID
     fingerprint: Fingerprint
-    distribution: Distribution
     title: str = ""
 
 

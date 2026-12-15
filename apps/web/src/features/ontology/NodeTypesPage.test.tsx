@@ -22,7 +22,6 @@ const nodeType: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
-  distribution_default: "standard",
   color: "#1343F0",
   archived_at: null,
   version: 3,
@@ -35,7 +34,6 @@ const nodeType: NodeType = {
       datatype: "single_select",
       required_for_complete: false,
       is_personal_data: false,
-      distribution_default: "standard",
       default_value: null,
       is_temporal: false,
       options: [{ key: "energy", label: "Energy", order: 1, deprecated: false }],
@@ -345,25 +343,6 @@ describe("NodeTypesPage", () => {
       expect(container.querySelector('svg[data-icon="building-2"]')).toHaveAttribute("aria-hidden", "true")
     })
 
-    it("edits a classified type without sending a distribution change", async () => {
-      const user = userEvent.setup()
-      setCsrfToken("csrf-synthetic-token")
-      const internal = { ...nodeType, distribution_default: "internal_only" as const }
-      const fetchMock = vi.fn(async (request: Request) =>
-        request.method === "PATCH" ? jsonResponse({ ...internal, distribution_default: "standard", version: 4 }) : jsonResponse([internal]),
-      )
-      vi.stubGlobal("fetch", fetchMock)
-      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [internal]) })
-
-      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
-      const dialog = await screen.findByRole("dialog")
-      expect(within(dialog).queryByRole("group", { name: /distribution/i })).not.toBeInTheDocument()
-      await user.type(within(dialog).getByLabelText(/^label/i), " updated")
-      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
-      expect((await patchBodies(fetchMock))[0]).not.toHaveProperty("distribution_default")
-    })
-
     it("edits money currencies allowlist", async () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
@@ -510,7 +489,7 @@ describe("NodeTypesPage", () => {
       expect(within(dialog).getByText("Constraint is not valid.")).toBeInTheDocument()
       expect(within(dialog).getByRole("alert")).toHaveTextContent(/check the highlighted fields/i)
       expect(within(dialog).getByRole("alert")).not.toHaveTextContent(/constraint is not valid/i)
-      expect((await patchBodies(fetchMock))[0]).toEqual({ constraints: { max_length: 100 }, confirm: false })
+      expect((await patchBodies(fetchMock))[0]).toEqual({ constraints: { max_length: 100 } })
     })
     it("Escape closes only the icon picker and keeps the dialog edits", async () => {
       const user = userEvent.setup()
@@ -606,27 +585,6 @@ describe("NodeTypesPage", () => {
       expect(input).not.toHaveAttribute("aria-invalid")
     })
 
-    it("edits a property without sending classification fields", async () => {
-      const user = userEvent.setup()
-      setCsrfToken("csrf-synthetic-token")
-      const internalProp: PropertyDef = { ...nodeType.properties[0], distribution_default: "internal_only" }
-      const withProp = { ...nodeType, properties: [internalProp] }
-      const fetchMock = vi.fn(async (request: Request) =>
-        request.method === "PATCH" ? jsonResponse({ ...internalProp, distribution_default: "standard", version: 2 }) : jsonResponse([withProp]),
-      )
-      vi.stubGlobal("fetch", fetchMock)
-      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withProp]) })
-      await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
-      await user.click(await screen.findByRole("button", { name: /edit property sector/i }))
-      const dialog = await screen.findByRole("dialog")
-      expect(within(dialog).queryByRole("group", { name: /distribution/i })).not.toBeInTheDocument()
-      const label = within(dialog).getByLabelText(/^label/i)
-      await user.clear(label)
-      await user.type(label, "Updated sector")
-      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
-      expect((await patchBodies(fetchMock))[0]).toEqual({ label: "Updated sector", confirm: false })
-    })
   })
 
   describe("M1.4 ontology rules", () => {
@@ -792,7 +750,6 @@ describe("NodeTypesPage", () => {
       max_per_target: null,
       cardinality_scope: "global",
       duplicate_policy: "flag_overlapping",
-      distribution_default: "standard",
       source_types: null,
       target_types: null,
       archived_at: null,

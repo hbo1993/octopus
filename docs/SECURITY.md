@@ -1,5 +1,7 @@
 # Octopus — Security architecture
 
+> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
+
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08  
 **Inputs:** PRODUCT_SPEC v0.2 §4, §7.5, §9; ADR-0001, 0002, 0003, 0006; `ARCHITECTURE.md`  

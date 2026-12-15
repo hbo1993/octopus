@@ -37,7 +37,6 @@ const leads: RelationshipType = {
   max_per_target: null,
   cardinality_scope: "global",
   duplicate_policy: "flag_overlapping",
-  distribution_default: "standard",
   source_types: [PERSON],
   target_types: [PROJECT],
   archived_at: null,

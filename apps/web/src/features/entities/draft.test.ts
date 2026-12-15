@@ -13,7 +13,6 @@ function def(key: string, label: string, required: boolean): PropertyDef {
     datatype: "short_text",
     required_for_complete: required,
     is_personal_data: false,
-    distribution_default: "standard",
     default_value: null,
     is_temporal: false,
     options: [],

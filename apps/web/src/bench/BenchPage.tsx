@@ -461,7 +461,7 @@ function BenchCanvas({ params }: { params: BenchParams }) {
       const n = nodesById.get(id)
       if (!n) return ""
       const degree = incident.get(id)?.length ?? 0
-      const claim = n.claim === "internal" ? ", Internal only" : n.claim === "disputed" ? ", disputed" : n.claim === "pending" ? ", pending" : ""
+      const claim = n.claim === "disputed" ? ", disputed" : n.claim === "pending" ? ", pending" : ""
       return `${n.label}, ${typeLabels.get(n.typeKey) ?? n.typeKey}, ${degree} relationships${claim}`
     },
     [nodesById, incident, typeLabels],

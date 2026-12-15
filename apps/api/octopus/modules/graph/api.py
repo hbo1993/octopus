@@ -86,7 +86,6 @@ from octopus.modules.graph.schemas import (
     DeletedRelationshipOut,
     DeleteNodeIn,
     DeleteRelationshipIn,
-    Distribution,
     DuplicateCandidates,
     EndRelationshipIn,
     EvidenceList,
@@ -148,10 +147,6 @@ async def list_nodes(
         Verification | None, Query(description="Only nodes with this verification.")
     ] = None,
     origin: Annotated[Origin | None, Query(description="Only nodes with this origin.")] = None,
-    distribution: Annotated[
-        Distribution | None,
-        Query(description="Only nodes with this record distribution (not the effective one)."),
-    ] = None,
 ) -> NodePage:
     return await queries.list_nodes(
         ctx,
@@ -165,7 +160,6 @@ async def list_nodes(
         claim_type=claim_type,
         verification=verification,
         origin=origin,
-        distribution=distribution,
     )
 
 
@@ -220,7 +214,6 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         mode=body.mode,
         aliases=body.aliases,
         groups=body.groups,
-        distribution=body.distribution,
         claim=body.claim,
         property_validity=body.property_validity,
         acknowledge_duplicates=body.acknowledge_duplicates,
@@ -239,7 +232,6 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         mode=body.mode,
         aliases=body.aliases,
         groups=body.groups,
-        distribution=body.distribution,
         property_validity=body.property_validity,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_update_node)).value
@@ -295,7 +287,6 @@ async def create_relationship(body: CreateRelationshipIn, ctx: Member) -> Relati
         validity=body.validity,
         context_node_id=body.context_node_id,
         claim=body.claim,
-        distribution=body.distribution,
     )
     out: RelationshipOut = (await dispatch(ctx, cmd, handle_create_relationship)).value
     return out
@@ -373,17 +364,16 @@ async def restore_relationship(
 async def update_claim(
     kind: ClaimKind, claim_id: UUID, body: UpdateClaimIn, request: Request, ctx: Member
 ) -> ClaimChangeOut:
-    """Change the claim type, verification and/or record distribution (upgrade only) of a node,
+    """Change the claim type and/or verification of a node,
     relationship or property value in place. `If-Match` is the owner's version (the node for
     node and property-value claims, the relationship for relationship claims). A superseded or
     archived value is 422 `claim_not_current`; an archived node `node_archived`; an archived
-    relationship `relationship_archived`. A distribution downgrade is 403 for every role."""
+    relationship `relationship_archived`."""
     cmd = UpdateClaim(
         target=ClaimRef(kind=kind, id=claim_id),
         expected_version=parse_if_match(request),
         claim_type=body.claim_type,
         verification=body.verification,
-        distribution=body.distribution,
         note=body.note,
     )
     out: ClaimChangeOut = (await dispatch(ctx, cmd, handle_update_claim)).value
@@ -414,7 +404,6 @@ async def attach_evidence(body: AttachEvidenceIn, ctx: Member) -> EvidenceOut:
         body=body.body,
         reference=body.reference,
         observed_on=body.observed_on,
-        distribution=body.distribution,
     )
     out: EvidenceOut = (await dispatch(ctx, cmd, handle_attach_evidence)).value
     return out

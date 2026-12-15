@@ -24,15 +24,13 @@ export function badgeGlyph(key: string): string {
 }
 
 /**
- * The bench data has claim type and verification but no lifecycle or distribution, so the compact
- * mark is a synthetic stand-in: disputed → disputed; an unverified proposal → pending; an assessment →
- * internal (assessments default to Internal Only distribution). Real data maps the record fields.
+ * The bench data has claim type and verification but no lifecycle, so the compact mark is a synthetic
+ * stand-in: disputed → disputed; an unverified proposal → pending. Real data maps the record fields.
  */
 export function claimMark(claim: BenchNode["claim"]): CanvasClaimMark | undefined {
   if (!claim) return undefined
   if (claim.verification === "disputed") return "disputed"
   if (claim.claimType === "proposal" && claim.verification === "unverified") return "pending"
-  if (claim.claimType === "assessment") return "internal"
   return undefined
 }
 

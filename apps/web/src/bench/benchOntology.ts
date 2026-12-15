@@ -37,7 +37,6 @@ export function toRelationshipTypes(types: BenchRelationshipType[]): Relationshi
     max_per_target: null,
     cardinality_scope: "global",
     duplicate_policy: "flag_overlapping",
-    distribution_default: "standard",
     archived_at: null,
     color: null,
     description: null,

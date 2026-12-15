@@ -26,7 +26,6 @@ function nodeType(id: string, key: string, label: string, contextCapable = false
     color: null,
     archived_at: null,
     version: 1,
-    distribution_default: "standard",
     properties: [],
     participants: [],
   }
@@ -49,7 +48,6 @@ const leads: RelationshipType = {
   max_per_target: null,
   cardinality_scope: "global",
   duplicate_policy: "flag_overlapping",
-  distribution_default: "standard",
   version: 2,
   archived_at: null,
 }
@@ -199,54 +197,6 @@ describe("RelationshipTypesPage", () => {
 
     expect(await within(dialog).findByText(/changed while you were working/i)).toBeInTheDocument()
     expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Leads more")
-  })
-
-  it("edits a classified relationship type without changing its distribution", async () => {
-    const user = userEvent.setup()
-    setCsrfToken("csrf-synthetic-token")
-    const internal = { ...leads, distribution_default: "internal_only" as const }
-    const fetchMock = vi.fn(async (request: Request) =>
-      request.method === "PATCH" ? jsonResponse({ ...internal, distribution_default: "standard", version: 3 }) : jsonResponse([internal]),
-    )
-    vi.stubGlobal("fetch", fetchMock)
-    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [internal]) })
-
-    await user.click(await screen.findByRole("button", { name: /edit leads/i }))
-    const dialog = await screen.findByRole("dialog")
-    expect(within(dialog).queryByRole("group", { name: /distribution/i })).not.toBeInTheDocument()
-    await user.type(within(dialog).getByLabelText(/^label/i), " updated")
-    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "PATCH")).toBe(true))
-    const patch = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0]
-    expect(await patch.clone().json()).not.toHaveProperty("distribution_default")
-  })
-
-
-
-  it("an unexpected confirmation_required offers a reload instead of a missing checkbox", async () => {
-    const user = userEvent.setup()
-    setCsrfToken("csrf-synthetic-token")
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (request: Request) =>
-        request.method === "PATCH"
-          ? jsonResponse({ type: "confirmation_required", title: "Confirmation required", status: 409 }, 409)
-          : jsonResponse([leads]),
-      ),
-    )
-    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
-    await user.click(await screen.findByRole("button", { name: /edit leads/i }))
-    const dialog = await screen.findByRole("dialog")
-    await user.type(within(dialog).getByLabelText(/^label/i), " more")
-    await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
-    expect(
-      await within(dialog).findByText("These settings changed since you opened them. Reload to see the current values."),
-    ).toBeInTheDocument()
-    expect(within(dialog).queryByText(/tick the confirmation/i)).not.toBeInTheDocument()
-    expect(within(dialog).queryByRole("checkbox", { name: /confirm the change/i })).not.toBeInTheDocument()
-    expect(within(dialog).getByLabelText(/^label/i)).toHaveValue("Leads more")
-    await user.click(within(dialog).getByRole("button", { name: /reload latest/i }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
   })
 
   it.each([

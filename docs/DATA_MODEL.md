@@ -1,5 +1,7 @@
 # Octopus — Data model
 
+> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
+
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08
 **Inputs:** `PRODUCT_SPEC.md` v0.2 (approved), ADR-0001…0006 (accepted), `ARCHITECTURE.md` (proposed: PostgreSQL 17 only, FastAPI/Pydantic v2/SQLAlchemy 2, command layer as the only write path, RLS by `workspace_id`, UUIDv4)

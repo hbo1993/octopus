@@ -24,7 +24,6 @@ function rt(key: string, extra: Partial<RelationshipType> = {}): RelationshipTyp
     max_per_target: null,
     cardinality_scope: "global",
     duplicate_policy: "flag_overlapping",
-    distribution_default: "standard",
     source_types: null,
     target_types: null,
     archived_at: null,

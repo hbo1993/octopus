@@ -264,7 +264,6 @@ async def test_propose_changes_stages_unapplied_and_retry_is_idempotent(
     receipt = first.json()
     assert receipt["kind"] == "draft"
     assert receipt["message"] == "I prepared the new person and link."
-    assert receipt["draft"]["distribution"] == "standard"
     assert receipt["draft"]["title"] == "Add a delivery lead"
     assert "NOT applied" in agent.tool_results(1)[0]["content"]
 

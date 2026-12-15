@@ -551,7 +551,6 @@ def _receipt(change_set: ChangeSetOut) -> ProposalReceipt:
     return ProposalReceipt(
         change_set_id=change_set.id,
         fingerprint=change_set.fingerprint,
-        distribution=change_set.distribution,
         title=change_set.title,
     )
 
@@ -592,7 +591,7 @@ async def stage_changes(
             raise ValidationFailed(f"Action {index + 1} ({action.kind}): {error.detail}") from None
     try:
         command = Stage(
-            body=StageIn(title=body.title, items=items, distribution="standard"),
+            body=StageIn(title=body.title, items=items),
             source="ai_command",
             proposal_id=proposal_id,
         )

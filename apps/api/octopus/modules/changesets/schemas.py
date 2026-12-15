@@ -16,7 +16,6 @@ from octopus.modules.graph.schemas import (
     ClaimType,
     CreateNodeIn,
     DisplayName,
-    Distribution,
     GroupLabels,
     ParticipantIn,
     Participants,
@@ -100,7 +99,6 @@ class AddRelationship(Item):
     context: NodeRef | None = None
     validity: Validity | None = None
     claim: ClaimIn | None = None
-    distribution: Distribution | None = None
     acknowledge_duplicates: bool = False
 
 
@@ -202,7 +200,6 @@ type Items = Annotated[list[ChangeItem], Field(min_length=1, max_length=20)]
 class StageIn(Input):
     title: Title
     items: Items
-    distribution: Distribution = "standard"
 
 
 class EditIn(Input):
@@ -299,7 +296,6 @@ class Summary(BaseModel):
     id: UUID
     title: Title
     status: Literal["draft", "applied", "rejected", "undone"]
-    distribution: Distribution
     created_at: datetime
     reverts_id: UUID | None
 

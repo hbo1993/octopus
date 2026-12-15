@@ -61,7 +61,6 @@ from octopus.modules.graph.rules import (
 from octopus.modules.graph.schemas import (
     ClaimRef,
     ClaimType,
-    Distribution,
     NodeOut,
     PropertyValueOut,
     RelationshipOut,
@@ -103,49 +102,33 @@ def node_refs(item: ChangeItem) -> list[NodeRef]:
     return []
 
 
-async def proposed_distribution(
+async def validate_proposed_items(
     session: AsyncSession,
     ws: UUID,
     items: list[ChangeItem],
-) -> Distribution:
-    """Protect proposals containing records and values with Internal Only defaults."""
-    distribution: Distribution = "standard"
+) -> None:
+    """Resolve what an add item names: its groups, its node type or its relationship type
+    (``NotFound`` when the type does not exist)."""
     for item in items:
         if isinstance(item, AddNode):
             await resolve_groups(session, ws, item.node.groups)
-            default = (
+            found = (
                 await session.execute(
-                    text("""
-                    SELECT nt.distribution_default = 'internal_only' OR EXISTS (
-                        SELECT 1 FROM property_def p
-                        WHERE p.workspace_id = :ws AND p.node_type_id = nt.id
-                          AND p.key = ANY(CAST(:keys AS text[]))
-                          AND p.distribution_default = 'internal_only'
-                    )
-                    FROM node_type nt WHERE nt.workspace_id = :ws AND nt.key = :key
-                """),
-                    {"ws": ws, "key": item.node.node_type_key, "keys": list(item.node.properties)},
+                    text("SELECT 1 FROM node_type WHERE workspace_id = :ws AND key = :key"),
+                    {"ws": ws, "key": item.node.node_type_key},
                 )
             ).scalar_one_or_none()
-            requested = item.node.distribution
         elif isinstance(item, AddRelationship):
-            default = (
+            found = (
                 await session.execute(
-                    text("""
-                    SELECT distribution_default = 'internal_only' FROM relationship_type
-                    WHERE workspace_id = :ws AND key = :key
-                """),
+                    text("SELECT 1 FROM relationship_type WHERE workspace_id = :ws AND key = :key"),
                     {"ws": ws, "key": item.relationship_type_key},
                 )
             ).scalar_one_or_none()
-            requested = item.distribution
         else:
             continue
-        if default is None:
+        if found is None:
             raise NotFound()
-        if default or requested == "internal_only":
-            distribution = "internal_only"
-    return distribution
 
 
 async def inspect_references(
@@ -154,7 +137,7 @@ async def inspect_references(
     items: list[ChangeItem],
     *,
     preview: bool = False,
-) -> tuple[Distribution, ReferenceLabels]:
+) -> ReferenceLabels:
     nodes: dict[UUID, NodeOut] = {}
     relationships: dict[UUID, RelationshipOut] = {}
     opportunities: dict[UUID, OpportunityDetails] = {}
@@ -181,7 +164,6 @@ async def inspect_references(
             if task.version != item.version:
                 raise VersionConflict("A task in this proposal has changed.")
             tasks[task.id] = task
-    properties: list[Distribution] = []
     node_fields: dict[UUID, NodeFields] = {}
     for item in items:
         if isinstance(item, SetRole):
@@ -192,13 +174,9 @@ async def inspect_references(
                 raise ValidationFailed(
                     "This entity type needs a non-temporal text property with the key role."
                 )
-            properties.append(prop.distribution_default)
-            current = node.properties.get("role")
-            if current is not None:
-                properties.append(current.claim.effective_distribution)
         elif isinstance(item, EditNodeFields):
             node = nodes[item.node.id]
-            properties.extend(await _validate_node_fields(session, ws, node, item))
+            await _validate_node_fields(session, ws, node, item)
             node_fields[node.id] = _previous_node_fields(node, item)
     labels = ReferenceLabels(
         nodes={key: node.display_name for key, node in nodes.items()},
@@ -216,22 +194,9 @@ async def inspect_references(
         opportunities=opportunities,
         tasks=tasks,
     )
-    overlap_distribution: Distribution = "standard"
     if preview:
-        labels.overlapping_relationships, overlap_distribution = await _preview_overlaps(
-            session, ws, items
-        )
-    distribution = (
-        "internal_only"
-        if overlap_distribution == "internal_only"
-        or "internal_only" in properties
-        or any(
-            obj.claim.effective_distribution == "internal_only"
-            for obj in [*nodes.values(), *relationships.values()]
-        )
-        else "standard"
-    )
-    return distribution, labels
+        labels.overlapping_relationships = await _preview_overlaps(session, ws, items)
+    return labels
 
 
 def _property_input(value: PropertyValueOut | None) -> PropertyInput | None:
@@ -254,25 +219,21 @@ def _previous_node_fields(node: NodeOut, item: EditNodeFields) -> NodeFields:
 
 async def _validate_node_fields(
     session: AsyncSession, ws: UUID, node: NodeOut, item: EditNodeFields
-) -> list[Distribution]:
+) -> None:
     if node.lifecycle != "active":
         raise ValidationFailed("Choose an active entity.", code="node_archived")
     if item.groups is not None:
         await resolve_groups(session, ws, item.groups)
     if not item.properties:
-        return []
+        return
     node_type = await fetch_node_type(session, ws, node.type.id)
     by_key = {prop.key: prop for prop in node_type.properties}
-    floors: list[Distribution] = []
     for key in item.properties:
         prop = by_key.get(key)
         if prop is None or prop.is_temporal or prop.datatype == "user_ref":
             raise ValidationFailed(
                 "Choose a non-temporal attribute that does not reference a user."
             )
-        floors.append(prop.distribution_default)
-        if (current := node.properties.get(key)) is not None:
-            floors.append(current.claim.effective_distribution)
     compiled = await get_compiled(session, ws, node.type.id)
     compiled.validate_inputs(
         {
@@ -281,15 +242,12 @@ async def _validate_node_fields(
         },
         existing={key: value.value for key, value in node.properties.items()},
     )
-    return floors
 
 
 async def _preview_overlaps(
     session: AsyncSession, ws: UUID, items: list[ChangeItem]
-) -> tuple[dict[UUID, list[UUID]], Distribution]:
+) -> dict[UUID, list[UUID]]:
     overlaps: dict[UUID, list[UUID]] = {}
-    distribution: Distribution = "standard"
-    classified: set[UUID] = set()
     for item in items:
         if not isinstance(item, AddRelationship) or any(
             not isinstance(ref, ExistingNode) for ref in node_refs(item)
@@ -307,14 +265,7 @@ async def _preview_overlaps(
         )
         if ids:
             overlaps[item.id] = ids
-            for record_id in ids:
-                if distribution == "internal_only":
-                    break
-                if record_id not in classified:
-                    rel = await fetch_relationship(session, ws, record_id)
-                    distribution = rel.claim.effective_distribution
-                    classified.add(record_id)
-    return overlaps, distribution
+    return overlaps
 
 
 def _resolve(ref: NodeRef, temporary: dict[UUID, UUID]) -> UUID:
@@ -327,14 +278,6 @@ def _check_duplicates(rel: RelationshipOut, acknowledged: bool) -> None:
             "Review the overlapping relationships before approving this change.",
             code="possible_duplicate_relationship",
             conflicting_ids=[str(i) for i in rel.possible_duplicate_ids],
-        )
-
-
-def _check_private_update(ctx: WorkspaceContext, record: Distribution) -> None:
-    if ctx.derived_from == "internal_only" and record != "internal_only":
-        raise ValidationFailed(
-            "Mark this record Internal only before applying this change.",
-            code="distribution_below_source",
         )
 
 
@@ -417,7 +360,6 @@ async def apply_item(
             context_node_id=_resolve(item.context, temporary) if item.context else None,
             validity=item.validity,
             claim=item.claim,
-            distribution=item.distribution,
         )
         result = await dispatch_reviewed(
             session, ctx, cmd, handle_create_relationship, source=source
@@ -434,7 +376,6 @@ async def apply_item(
 
     if isinstance(item, RenameNode):
         before = await fetch_node(session, ws, item.node.id)
-        _check_private_update(ctx, before.claim.distribution)
         cmd = UpdateNode(
             node_id=item.node.id,
             expected_version=item.node.version,
@@ -493,8 +434,6 @@ async def apply_item(
 
     if isinstance(item, EditNodeFields):
         before = await fetch_node(session, ws, item.node.id)
-        if item.groups is not None or item.display_name is not None:
-            _check_private_update(ctx, before.claim.distribution)
         result = await dispatch_reviewed(
             session,
             ctx,
@@ -523,7 +462,6 @@ async def apply_item(
         )
 
     before_rel = await fetch_relationship(session, ws, item.relationship_id)
-    _check_private_update(ctx, before_rel.claim.distribution)
     cmd = UpdateRelationship(
         relationship_id=item.relationship_id, expected_version=item.version, validity=item.validity
     )

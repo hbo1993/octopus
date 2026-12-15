@@ -3,7 +3,7 @@
 A run is private to the member who started it (RLS on ``bootstrap_run``). Everything it
 creates goes through the same reviewed commands as the manual forms: the schema through an
 administrator's confirmation, records through Change Sets that any editor can review.
-Synthetic workspaces only. Internal Only files never reach the model provider.
+Synthetic workspaces only.
 """
 
 from __future__ import annotations
@@ -73,7 +73,6 @@ class BootstrapCreateRunIn(BaseModel):
     ]
     content_base64: Annotated[str, StringConstraints(min_length=1, max_length=MAX_UPLOAD)]
     use_claude: bool = False
-    internal_only: bool = False
 
 
 class BootstrapProposalIn(BaseModel):
@@ -153,7 +152,6 @@ class BootstrapRunSummary(BaseModel):
     filename: str
     file_format: str
     method: Literal["local", "claude"]
-    distribution: Literal["standard", "internal_only"]
     phase: Phase
     sections: int
     cursor: int
@@ -182,8 +180,7 @@ class BootstrapStageOut(BaseModel):
 
 _EXTRACTION = TypeAdapter(Extraction)
 _COLUMNS = (
-    "id, filename, file_format, method, distribution, phase, sections, cursor, version, "
-    "created_at, updated_at"
+    "id, filename, file_format, method, phase, sections, cursor, version, created_at, updated_at"
 )
 
 
@@ -292,7 +289,7 @@ async def create_run(
     ctx: WorkspaceContext, body: BootstrapCreateRunIn, extractor: BootstrapExtractor | None
 ) -> BootstrapRunOut:
     await _member(ctx)
-    if body.use_claude and (body.internal_only or extractor is None):
+    if body.use_claude and extractor is None:
         raise ValidationFailed(
             "Claude requires an eligible synthetic file and a configured provider."
         )
@@ -322,12 +319,6 @@ async def create_run(
     merge_same_relationships(proposal, [local])
     node_types, rel_types, groups = await _ontology(ctx)
     reconcile(proposal, node_types, rel_types, groups)
-    if body.internal_only and (proposal.node_types or proposal.groups):
-        proposal.notes.append(
-            "This file is Internal Only, but the schema is shared workspace configuration and is "
-            "included in template exports. Check labels, choice options and group names for "
-            "content that should not leave the workspace."
-        )
     sections = prose_sections(document.text) if body.use_claude else []
     phase: Phase = "scanning" if sections else "schema_review"
     async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
@@ -336,9 +327,9 @@ async def create_run(
                 text("""
                     INSERT INTO bootstrap_run (
                         workspace_id, user_id, request_id, filename, file_format, method,
-                        distribution, phase, document, sections, proposal, local_records, records
+                        phase, document, sections, proposal, local_records, records
                     ) VALUES (
-                        :ws, :uid, :rid, :filename, :format, :method, :distribution, :phase,
+                        :ws, :uid, :rid, :filename, :format, :method, :phase,
                         :document, :sections, CAST(:proposal AS jsonb), CAST(:local AS jsonb),
                         CAST(:records AS jsonb)
                     ) RETURNING id
@@ -350,7 +341,6 @@ async def create_run(
                     "filename": body.filename,
                     "format": ingest.file_format(body.filename),
                     "method": "claude" if body.use_claude else "local",
-                    "distribution": "internal_only" if body.internal_only else "standard",
                     "phase": phase,
                     "document": document.text,
                     "sections": len(sections),
@@ -491,7 +481,6 @@ async def _plan(ctx: WorkspaceContext, row: dict[str, Any], skipped: set[str]) -
         existing=existing,
         edges=edges,
         skipped=skipped,
-        internal_only=row["distribution"] == "internal_only",
     )
 
 
@@ -788,7 +777,7 @@ async def advance(
         raise VersionConflict("The import changed. Refresh and try again.")
     if row["phase"] not in ("scanning", "extracting"):
         return await _out(ctx, row)
-    if extractor is None or row["method"] != "claude" or row["distribution"] != "standard":
+    if extractor is None or row["method"] != "claude":
         raise ValidationFailed("Claude is not available for this import.")
     sections = prose_sections(row["document"])
     proposal = SchemaProposal.model_validate(row["proposal"])
@@ -889,12 +878,11 @@ async def stage_next(
         return BootstrapStageOut(run=await _out(ctx, row), change_set_id=None, message=message)
     number = len(row["staged"]) + 1
     staged = await dispatch(
-        ctx.model_copy(update={"origin": "ai", "derived_from": row["distribution"]}),
+        ctx.model_copy(update={"origin": "ai"}),
         Stage(
             body=StageIn(
                 title=f"Import {row['filename']}"[:140] + f" · batch {number}",
                 items=plan.items,
-                distribution=row["distribution"],
             ),
             source="capture_text",
             proposal_id=item_id(row["id"], f"batch:{number}"),

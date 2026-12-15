@@ -65,7 +65,7 @@ test("M1.6: evidence and supersede history", async ({ browser, baseURL }) => {
     await page.goto(entityPage)
     await openTitle(page)
     await expect(titleClaim(page)).toBeVisible()
-    await expect(titleClaim(page).getByText(/Claim type|Verification|Distribution/)).toHaveCount(0)
+    await expect(titleClaim(page).getByText(/Claim type|Verification/)).toHaveCount(0)
   })
 
   await test.step("evidence stays visible when the editor supersedes the value", async () => {
@@ -74,7 +74,6 @@ test("M1.6: evidence and supersede history", async ({ browser, baseURL }) => {
     const evidence = page.getByRole("dialog", { name: "Attach evidence to Title" })
     await evidence.getByLabel("Source").selectOption({ label: "Meeting record" })
     await evidence.getByLabel("Text").fill("<b>meeting note</b>")
-    await expect(evidence.getByLabel("Internal only")).toHaveCount(0)
     await evidence.getByRole("button", { name: "Save" }).click()
     await expect(titleClaim(page).getByText("<b>meeting note</b>", { exact: true })).toBeVisible()
 

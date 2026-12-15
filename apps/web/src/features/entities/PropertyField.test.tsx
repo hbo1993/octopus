@@ -18,7 +18,6 @@ function def(datatype: PropertyDef["datatype"], overrides: Partial<PropertyDef> 
     datatype,
     required_for_complete: false,
     is_personal_data: false,
-    distribution_default: "standard",
     default_value: null,
     is_temporal: false,
     options: [],

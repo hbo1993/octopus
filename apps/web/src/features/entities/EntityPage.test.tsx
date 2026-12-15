@@ -26,7 +26,6 @@ function def(key: string, label: string, datatype: string, extra: Record<string,
     datatype,
     required_for_complete: false,
     is_personal_data: false,
-    distribution_default: "standard" as const,
     default_value: null,
     is_temporal: false,
     options: [],
@@ -46,7 +45,6 @@ const nodeType: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
-  distribution_default: "standard",
   color: null,
   archived_at: null,
   version: 1,
@@ -72,7 +70,6 @@ function node(overrides: Partial<Node> = {}): Node {
     display_name: "Synthetic Org",
     is_draft: false,
     lifecycle: "active",
-    distribution: "standard",
     version: 4,
     properties: {
       beta: { id: "a1", state: "empty", version: 1, conformance: "ok", claim: CLAIM },
@@ -87,9 +84,8 @@ function node(overrides: Partial<Node> = {}): Node {
     missing_participants: [],
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
+    claim: claim(),
     ...overrides,
-    // Like the server: an Internal Only record is effectively Internal Only.
-    claim: overrides.claim ?? claim({ distribution: overrides.distribution ?? "standard" }),
   }
 }
 
@@ -149,7 +145,7 @@ describe("EntityPage", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     const region = screen.getByRole("region", { name: "Evidence and history for Delta" })
     expect(toggle).toHaveAttribute("aria-controls", region.id)
-    expect(region).not.toHaveTextContent(/Claim type|Verification|Distribution/)
+    expect(region).not.toHaveTextContent(/Claim type|Verification/)
     await userEvent.click(screen.getByRole("button", { name: "Evidence and history for Synthetic Org" }))
     expect(screen.getByRole("region", { name: "Evidence and history for Synthetic Org" })).toHaveTextContent("Recorded by")
   })
@@ -166,17 +162,15 @@ describe("EntityPage", () => {
       body: null,
       reference: null,
       observed_on: "2026-11-20",
-      distribution: "internal_only",
       author: { id: "11111111-1111-4111-8111-111111111111", display_name: "Synthetic Editor" },
       created_at: "2026-12-01T09:00:00Z",
       version: 1,
     }
-    const internal = claim({ distribution: "internal_only" })
     const current = () =>
       node({
         properties: {
           ...node().properties,
-          delta: { id: "a3", state: "value", value: "12.5", version: 1, conformance: "ok", claim: { ...internal, evidence_count: attached ? 1 : 0 } },
+          delta: { id: "a3", state: "value", value: "12.5", version: 1, conformance: "ok", claim: { ...claim(), evidence_count: attached ? 1 : 0 } },
         },
       })
     const fetchMock = setup("editor", (request) => {
@@ -204,7 +198,6 @@ describe("EntityPage", () => {
     expect(text.tagName).toBe("TEXTAREA")
     const reference = within(dialog).getByRole("textbox", { name: "Reference" })
     const observed = within(dialog).getByLabelText("Observed on")
-    expect(within(dialog).queryByRole("checkbox", { name: "Internal only" })).not.toBeInTheDocument()
     const save = within(dialog).getByRole("button", { name: "Save" })
     expect(save).toBeDisabled()
     await user.type(reference, "  ")
@@ -399,29 +392,6 @@ describe("EntityPage", () => {
     await screen.findByRole("heading", { name: "Synthetic Org" })
     expect(screen.getByText("Also known as")).toBeInTheDocument()
     expect(screen.getByText("S. Org, Synth Org")).toBeInTheDocument()
-  })
-
-  it("edits a classified record without a distribution control", async () => {
-    const user = userEvent.setup()
-    const fetchMock = setup("editor", (request) =>
-      request.method === "PATCH" ? jsonResponse(node({ distribution: "internal_only", version: 5 })) : undefined,
-      node({ distribution: "internal_only" }),
-    )
-    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
-    await user.click(await screen.findByRole("button", { name: /^edit$/i }))
-    expect(screen.queryByLabelText("Internal only")).not.toBeInTheDocument()
-    await user.type(screen.getByRole("textbox", { name: "Alpha" }), "Updated")
-    await user.click(screen.getByRole("button", { name: /^save$/i }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([request]) => request.method === "PATCH")).toBe(true))
-    const [patch] = fetchMock.mock.calls.find(([request]) => request.method === "PATCH")!
-    expect(await patch.clone().json()).not.toHaveProperty("distribution")
-  })
-
-  it("viewer can open a classified record without a distribution badge", async () => {
-    setup("viewer", undefined, node({ distribution: "internal_only" }))
-    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
-    await screen.findByRole("heading", { name: "Synthetic Org" })
-    expect(screen.queryByText("Internal only")).not.toBeInTheDocument()
   })
 
   it("edits aliases and maps duplicate_alias to the alias field", async () => {

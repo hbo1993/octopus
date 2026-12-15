@@ -21,7 +21,6 @@ function type(key: string, label: string, properties: NodeType["properties"] = [
     icon_unrecognised: false,
     is_association: false,
     is_context_capable: false,
-    distribution_default: "standard",
     color: null,
     archived_at: null,
     version: 1,
@@ -38,7 +37,6 @@ const organisation = type("organisation", "Organisation", [
     datatype: "short_text",
     required_for_complete: true,
     is_personal_data: false,
-    distribution_default: "standard",
     default_value: null,
     is_temporal: false,
     options: [],
@@ -57,12 +55,10 @@ function summary(i: number, overrides: Partial<NodeSummary> = {}): NodeSummary {
     is_draft: false,
     saved_as_draft: false,
     lifecycle: "active",
-    distribution: "standard",
     version: 1,
     updated_at: "2026-01-02T00:00:00Z",
+    claim: claim(),
     ...overrides,
-    // Like the server: an Internal Only record is effectively Internal Only.
-    claim: overrides.claim ?? claim({ distribution: overrides.distribution ?? "standard" }),
   }
 }
 
@@ -433,13 +429,13 @@ describe("EntitiesPage", () => {
     })
   })
 
-  it("creates a record using the type default", async () => {
+  it("creates a record of the chosen type", async () => {
     const user = userEvent.setup()
-    const internal = { ...type("dossier", "Dossier"), distribution_default: "internal_only" as const }
+    const dossier = type("dossier", "Dossier")
     const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
     const inner = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (r) => {
-      if (new URL(r.url).pathname.endsWith("/node-types")) return jsonResponse([organisation, person, internal])
+      if (new URL(r.url).pathname.endsWith("/node-types")) return jsonResponse([organisation, person, dossier])
       if (r.method === "POST")
         return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "Synthetic Person" }, 201)
       return inner(r)
@@ -449,7 +445,6 @@ describe("EntitiesPage", () => {
     const dialog = await screen.findByRole("dialog")
     await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
     await user.click(await screen.findByRole("option", { name: "Dossier" }))
-    expect(within(dialog).queryByRole("group", { name: "Distribution" })).not.toBeInTheDocument()
     await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Synthetic Person")
     await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
 
@@ -539,21 +534,12 @@ describe("EntitiesPage", () => {
     const user = userEvent.setup()
     const fetchMock = setup("viewer", () => ({ items: [summary(1)], next_cursor: null }))
     await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
-    for (const name of ["Claim type", "Verification", "Distribution"]) {
+    for (const name of ["Claim type", "Verification"]) {
       expect(screen.queryByRole("combobox", { name })).not.toBeInTheDocument()
     }
     await user.click(screen.getByRole("combobox", { name: "Origin" }))
     await user.click(await screen.findByRole("option", { name: "AI extracted" }))
     await waitFor(() => expect(nodeCalls(fetchMock).at(-1)?.searchParams.get("origin")).toBe("ai_extracted"))
-  })
-
-  it("lists omit distribution badges", async () => {
-    setup("viewer", () => ({ items: [summary(1, { distribution: "internal_only" }), summary(2)], next_cursor: null }))
-    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
-    const row = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement
-    expect(within(await row("Synthetic Org 1")).queryByText("Internal only")).not.toBeInTheDocument()
-    expect(within(await row("Synthetic Org 2")).queryByText("Internal only")).not.toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/private|restricted|secure/i)
   })
 
   describe("page states", () => {
@@ -621,7 +607,6 @@ describe("EntitiesPage", () => {
       max_per_target: null,
       cardinality_scope: "global",
       duplicate_policy: "flag_overlapping",
-      distribution_default: "standard",
       source_types: [ref(assignment)],
       target_types: [ref(target)],
       archived_at: null,
@@ -641,7 +626,7 @@ describe("EntitiesPage", () => {
         const t = url.searchParams.get("type")
         const q = url.searchParams.get("q")
         if (t === "person" && q)
-          return jsonResponse({ items: [summary(1, { id: FDE, display_name: "Demo FDE A", type: ref(person), distribution: "internal_only" })], next_cursor: null })
+          return jsonResponse({ items: [summary(1, { id: FDE, display_name: "Demo FDE A", type: ref(person) })], next_cursor: null })
         if (t === "project" && q)
           return jsonResponse({ items: [summary(2, { id: EDU, display_name: "Education Ontology", type: ref(project) })], next_cursor: null })
         return jsonResponse({ items: [], next_cursor: null })
@@ -663,7 +648,6 @@ describe("EntitiesPage", () => {
     await user.type(within(participants).getByRole("searchbox", { name: "Search Project entities for Project" }), "Edu")
     await user.click(await within(participants).findByRole("button", { name: /Education Ontology/ }))
     expect(within(participants).getByRole("button", { name: "Clear Assignee Demo FDE A" })).toBeInTheDocument()
-    expect(within(dialog).queryByText(/Internal Only/i)).not.toBeInTheDocument()
     const searches = nodeCalls(fetchMock).filter((u) => u.searchParams.get("q"))
     expect(searches.map((u) => u.searchParams.get("type"))).toEqual(expect.arrayContaining(["person", "project"]))
 

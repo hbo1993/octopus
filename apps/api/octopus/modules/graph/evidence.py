@@ -13,11 +13,6 @@ D10). Rules shared by every caller (HTTP now, AI tools later):
   node delete (``FOR UPDATE`` on the node) therefore either sees the new link in its
   fingerprint or runs after the attach. Attaching never bumps the target's version, so it never
   conflicts with an edit.
-* Distribution: omitted = the target's effective classification (``effective_distribution``:
-  record, type default, existing evidence, owner, endpoints, context and association
-  participants), floored by ``ctx.derived_from``. An explicit ``standard`` is accepted
-  (evidence only ever raises its target) unless ``derived_from`` is Internal Only
-  (``distribution_below_source``).
 * Audit: ``target_ids = [claim, evidence, link]``, ``field_keys = ["evidence"]``. Evidence text
   and references are untrusted data and never reach the audit log.
 * Reads (every member): a node's list holds its own links and those on its property values of
@@ -39,11 +34,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.claims import load_current_claim
-from octopus.modules.graph.classification import effective_distribution, floor_distribution
 from octopus.modules.graph.schemas import (
     IMPACT_EVIDENCE_LIMIT,
     ClaimRef,
-    Distribution,
     EvidenceBody,
     EvidenceList,
     EvidenceOut,
@@ -83,7 +76,6 @@ class AttachEvidence(Command):
     body: EvidenceBody | None = None
     reference: EvidenceReference | None = None
     observed_on: date | None = None
-    distribution: Distribution | None = None
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -151,25 +143,6 @@ async def lock_owner_nodes(session: AsyncSession, ws: UUID, ref: ClaimRef) -> No
             raise NotFound()
 
 
-async def _default_distribution(
-    session: AsyncSession, ctx: WorkspaceContext, ws: UUID, cmd: AttachEvidence
-) -> Distribution:
-    """Omitted = the target's effective classification, floored by the command's source; an
-    explicit ``standard`` is accepted unless the content was derived from Internal Only material
-    (``distribution_below_source``)."""
-    loc: list[str | int] = ["distribution"]
-    if cmd.distribution is not None:
-        return floor_distribution(
-            cmd.distribution, type_default="standard", derived_from=ctx.derived_from, loc=loc
-        )
-    effective = (await effective_distribution(session, ws, [cmd.target])).get(cmd.target)
-    if effective is None:
-        raise NotFound()
-    return floor_distribution(
-        None, type_default=effective.distribution, derived_from=ctx.derived_from, loc=loc
-    )
-
-
 # --- Reads ---------------------------------------------------------------------------------
 
 _ARC: dict[str, str] = {
@@ -180,7 +153,7 @@ _ARC: dict[str, str] = {
 
 _SELECT = (
     "SELECT l.id AS link_id, e.id, e.source_type, e.title, e.body, e.reference, e.observed_on, "
-    "e.distribution::text AS distribution, e.created_at, e.version, e.created_by, "
+    "e.created_at, e.version, e.created_by, "
     "u.display_name AS author_name, "
     "CASE WHEN l.node_id IS NOT NULL THEN 'node' "
     "WHEN l.relationship_id IS NOT NULL THEN 'relationship' ELSE 'property_value' END AS kind, "
@@ -228,7 +201,6 @@ def _out(row: Any) -> EvidenceOut:
         body=row["body"],
         reference=row["reference"],
         observed_on=row["observed_on"],
-        distribution=row["distribution"],
         author=UserRef(id=row["created_by"], display_name=row["author_name"]),
         created_at=row["created_at"],
         version=row["version"],
@@ -338,13 +310,12 @@ async def handle_attach_evidence(
         )
     await lock_owner_nodes(session, ws, cmd.target)
     await load_current_claim(session, ws, cmd.target)
-    distribution = await _default_distribution(session, ctx, ws, cmd)
     evidence_id: UUID = (
         await session.execute(
             text(
                 "INSERT INTO evidence (workspace_id, source_type, title, body, reference, "
-                "observed_on, distribution, created_by) VALUES (:ws, :st, :title, :body, :ref, "
-                ":obs, CAST(:dist AS distribution), :uid) RETURNING id"
+                "observed_on, created_by) VALUES (:ws, :st, :title, :body, :ref, "
+                ":obs, :uid) RETURNING id"
             ),
             {
                 "ws": ws,
@@ -353,7 +324,6 @@ async def handle_attach_evidence(
                 "body": cmd.body,
                 "ref": cmd.reference,
                 "obs": cmd.observed_on,
-                "dist": distribution,
                 "uid": ctx.user_id,
             },
         )

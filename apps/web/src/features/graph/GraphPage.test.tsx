@@ -84,7 +84,6 @@ const peers: RelationshipType = {
   max_per_target: null,
   cardinality_scope: "global",
   duplicate_policy: "flag_overlapping",
-  distribution_default: "standard",
   source_types: [PERSON_T],
   target_types: [PERSON_T],
   archived_at: null,
@@ -868,26 +867,16 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(screen.getByRole("application")).toHaveFocus()
   })
 
-  it("relationship inspector omits the distribution badge for a classified relationship", async () => {
-    setupRelationship({ relationship: { claim: { ...CLAIM, effective_distribution: "internal_only", effective_reasons: ["endpoint"] } } })
-    await mount(PM)
-    await canvasWidget()
-    act(() => canvas.props!.on.select(["e1"]))
-    const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
-    expect(within(panel).queryByText(/Internal only/)).not.toBeInTheDocument()
-  })
-
-  it("relationship inspector shows no Internal only tag for a standard relationship", async () => {
+  it("relationship inspector shows the validity period", async () => {
     setupRelationship()
     await mount(PM)
     await canvasWidget()
     act(() => canvas.props!.on.select(["e1"]))
     const panel = await screen.findByRole("complementary", { name: "Demo PM leads Education Ontology" })
     expect(await within(panel).findByText("Mar 2026 → open")).toBeInTheDocument()
-    expect(within(panel).queryByText(/Internal only/)).not.toBeInTheDocument()
   })
 
-  it("node inspector shows properties and completeness without a distribution badge", async () => {
+  it("node inspector shows properties and completeness", async () => {
     const AS1 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
     const ASSIGNMENT_T = { id: "66666666-6666-4666-8666-666666666663", key: "assignment", label: "Assignment", color: null }
     const propDef = (key: string, label: string, order: number) => ({
@@ -898,7 +887,6 @@ describe("GraphPage inspector, legend and keyboard", () => {
       datatype: "short_text",
       required_for_complete: false,
       is_personal_data: false,
-      distribution_default: "standard",
       default_value: null,
       is_temporal: false,
       options: [],
@@ -913,7 +901,6 @@ describe("GraphPage inspector, legend and keyboard", () => {
       icon_unrecognised: false,
       is_association: true,
       is_context_capable: false,
-      distribution_default: "standard",
       archived_at: null,
       version: 1,
       properties: [propDef("role", "Role", 1), propDef("rate", "Rate", 2), propDef("notes", "Notes", 3), propDef("scope", "Scope", 4)],
@@ -947,9 +934,8 @@ describe("GraphPage inspector, legend and keyboard", () => {
             display_name: "Demo Assignment",
             is_draft: false,
             lifecycle: "active",
-            distribution: "internal_only",
             version: 2,
-            claim: { ...CLAIM, distribution: "internal_only", effective_distribution: "internal_only", effective_reasons: ["record"] },
+            claim: CLAIM,
             properties: {
               role: { id: "v1", state: "value", value: "Synthetic lead role", version: 1, conformance: "ok", claim: CLAIM },
               notes: { id: "v2", state: "empty", version: 1, conformance: "ok", claim: CLAIM },
@@ -980,8 +966,6 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(within(props).getByRole("group", { name: "Rate" })).toHaveTextContent("Unknown")
     expect(within(props).getByRole("group", { name: "Notes" })).toHaveTextContent("Empty")
     expect(within(props).getByRole("group", { name: "Scope" })).toHaveTextContent("Not applicable")
-    expect(within(panel).queryByText("Internal only")).not.toBeInTheDocument()
-    expect(within(panel).queryByText("⊘")).not.toBeInTheDocument()
     expect(within(panel).getByText("Incomplete — missing: Assignee")).toBeInTheDocument()
   })
 

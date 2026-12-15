@@ -73,18 +73,15 @@ describe("buildStylesheet", () => {
     cy.destroy()
   })
 
-  it("claim pending dashed; disputed warns; internal shows the outbound-blocked glyph", () => {
+  it("claim pending dashed; disputed warns", () => {
     const cy = headless([
       { data: nodeData(node("p", { claim: "pending" })) },
       { data: nodeData(node("d", { claim: "disputed" })) },
-      { data: nodeData(node("i", { claim: "internal" })) },
     ])
     expect(cy.getElementById("p").style("border-style")).toBe("dashed")
     expect(cy.getElementById("p").style("label")).toBe("Pending · \u2068Demo p\u2069")
     expect(cy.getElementById("d").style("border-style")).toBe("solid")
     expect(cy.getElementById("d").style("label")).toBe("⚠ \u2068Demo d\u2069")
-    expect(cy.getElementById("i").style("label")).toBe("⊘ \u2068Demo i\u2069")
-    expect(cy.getElementById("i").style("label")).not.toMatch(/lock|private/i)
     cy.destroy()
   })
 

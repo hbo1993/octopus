@@ -46,19 +46,14 @@ from octopus.modules.ontology.schemas import (
     Datatype,
     Description,
     DisplaySlot,
-    Distribution,
     DuplicatePolicy,
     Icon,
     Label,
     MaxPer,
     OptionIn,
 )
-from octopus.modules.workspaces.commands import admin_ids
-from octopus.modules.workspaces.schemas import Reason
 from octopus.platform.currencies import ISO_4217
 from octopus.platform.errors import (
-    ConfirmationRequired,
-    ForbiddenAction,
     NotFound,
     ValidationFailed,
     VersionConflict,
@@ -101,16 +96,12 @@ class CreateNodeType(Command):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
-    distribution_default: Distribution = "standard"
     is_association: bool = False
     is_context_capable: bool = False
 
 
 class UpdateNodeType(Command):
-    """Only fields in ``model_fields_set`` change (so description/icon/color can be cleared).
-
-    ``confirm`` and a ``reason`` are required to downgrade ``distribution_default`` from
-    internal_only (the reason is stored as a governance record, never in the audit log)."""
+    """Only fields in ``model_fields_set`` change (so description/icon/color can be cleared)."""
 
     name: ClassVar[str] = "ontology.update_node_type"
     node_type_id: UUID
@@ -120,11 +111,8 @@ class UpdateNodeType(Command):
     icon: Icon | None = None
     color: Color | None = None
     secondary_display_property_id: UUID | None = None
-    distribution_default: Distribution | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
-    confirm: bool = False
-    reason: Reason | None = None
 
 
 class ArchiveNodeType(Command):
@@ -150,7 +138,6 @@ class AddPropertyDef(Command):
     is_personal_data: bool = False
     options: list[OptionIn] | None = None
     constraints: Constraints | None = None
-    distribution_default: Distribution = "standard"
     default_value: PropertyInput | None = None
     is_temporal: bool = False  # create only; changing it later is an M1.9 migration
 
@@ -168,10 +155,7 @@ class UpdatePropertyDef(Command):
     add_options: list[OptionIn] = Field(default_factory=lambda: list[OptionIn]())
     deprecate_option_keys: list[str] = Field(default_factory=lambda: list[str]())
     constraints: Constraints | None = None
-    distribution_default: Distribution | None = None
     default_value: PropertyInput | None = None
-    confirm: bool = False
-    reason: Reason | None = None
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -358,67 +342,7 @@ def _checked_default(spec: PropertyDefSpec, default: dict[str, Any] | None) -> s
         raise _default_error() from None
 
 
-NOTIFICATION_DISTRIBUTION_DOWNGRADED: Final = "ontology.distribution_downgraded"
-
-
-def _check_downgrade(
-    ctx: WorkspaceContext, current: str, wanted: str | None, confirm: bool, reason: str | None
-) -> bool:
-    """Internal Only -> Standard is manual only (ADR-0006): never via AI, even with confirm.
-
-    A downgrade also needs ``confirm: true`` (409 otherwise) and a ``reason`` (422 otherwise),
-    as SEC04 / ADR-0002 require. Returns True when the change is a downgrade."""
-    if current != "internal_only" or wanted != "standard":
-        return False
-    if ctx.origin != "manual":
-        raise ForbiddenAction("Downgrading an Internal Only default is a manual-only action")
-    if not confirm:
-        raise ConfirmationRequired(
-            "Changing the distribution default from Internal Only to Standard needs confirm: "
-            "true. New records will no longer default to Internal Only; existing records keep "
-            "their classification."
-        )
-    if reason is None:
-        raise ValidationFailed(
-            "A reason is required to change the distribution default from Internal Only to "
-            "Standard",
-            errors=[{"loc": ["body", "reason"], "code": "required", "msg": "Field is required."}],
-        )
-    return True
-
-
-async def _record_downgrade(
-    session: AsyncSession, ctx: WorkspaceContext, kind: str, definition_id: UUID, reason: str
-) -> None:
-    """Governance record (reason kept out of the audit log) and a notification to every admin,
-    the same pattern as ``membership.add`` (membership_change + notification)."""
-    ws = _ws(ctx)
-    await session.execute(
-        text(
-            "INSERT INTO distribution_default_downgrade "
-            "(workspace_id, definition_kind, definition_id, reason, actor_id) "
-            "VALUES (:ws, :kind, :did, :reason, :actor)"
-        ),
-        {"ws": ws, "kind": kind, "did": definition_id, "reason": reason, "actor": ctx.user_id},
-    )
-    for admin_id in await admin_ids(session, ws):
-        await session.execute(
-            text(
-                "INSERT INTO notification (workspace_id, recipient_id, kind, subject_id) "
-                "VALUES (:ws, :rid, :kind, :sid)"
-            ),
-            {
-                "ws": ws,
-                "rid": admin_id,
-                "kind": NOTIFICATION_DISTRIBUTION_DOWNGRADED,
-                "sid": definition_id,
-            },
-        )
-
-
 def _set_sql(name: str) -> str:
-    if name == "distribution_default":
-        return f"{name} = CAST(:{name} AS distribution)"
     return f"{name} = :{name}"
 
 
@@ -491,9 +415,9 @@ async def handle_create_node_type(
     await session.execute(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
-            "distribution_default, is_association, is_context_capable, created_by, updated_by) "
+            "is_association, is_context_capable, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
-            "CAST(:dist AS distribution), :assoc, :ctx, :uid, :uid)"
+            ":assoc, :ctx, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -503,7 +427,6 @@ async def handle_create_node_type(
             "description": cmd.description,
             "icon": cmd.icon,
             "color": cmd.color,
-            "dist": cmd.distribution_default,
             "assoc": cmd.is_association,
             "ctx": cmd.is_context_capable,
             "uid": ctx.user_id,
@@ -512,8 +435,6 @@ async def handle_create_node_type(
     fields = ["key", "label"] + [
         f for f in ("description", "icon", "color") if getattr(cmd, f) is not None
     ]
-    if cmd.distribution_default != "standard":
-        fields.append("distribution_default")
     fields += [f for f in ("is_association", "is_context_capable") if getattr(cmd, f)]
     return CommandResult(
         value=await fetch_node_type(session, ws, type_id), target_ids=[type_id], field_keys=fields
@@ -534,7 +455,6 @@ async def handle_update_node_type(
             "icon",
             "color",
             "secondary_display_property_id",
-            "distribution_default",
             "is_association",
             "is_context_capable",
         )
@@ -542,7 +462,7 @@ async def handle_update_node_type(
     ]
     if not changed:
         raise ValidationFailed("At least one field is required")
-    for f in ("label", "distribution_default", "is_association", "is_context_capable"):
+    for f in ("label", "is_association", "is_context_capable"):
         if f in changed and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
     if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
@@ -559,11 +479,6 @@ async def handle_update_node_type(
                 "Choose an attribute defined on this node type.",
                 code="invalid_secondary_display_property",
             ) from None
-    downgrade = False
-    if "distribution_default" in changed:
-        downgrade = _check_downgrade(
-            ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm, cmd.reason
-        )
     sets = ", ".join(_set_sql(f) for f in changed)
     await session.execute(
         text(
@@ -577,9 +492,6 @@ async def handle_update_node_type(
             "id": cmd.node_type_id,
         },
     )
-    if downgrade:
-        await _record_downgrade(session, ctx, "node_type", cmd.node_type_id, cast(str, cmd.reason))
-        changed.append("reason")
     return CommandResult(
         value=await fetch_node_type(session, ws, cmd.node_type_id),
         target_ids=[cmd.node_type_id],
@@ -749,11 +661,11 @@ async def handle_add_property_def(
         text(
             "INSERT INTO property_def (workspace_id, id, node_type_id, key, label, description, "
             "datatype, required_for_complete, options, constraints, is_personal_data, "
-            "display_order, distribution_default, default_value, is_temporal, created_by, "
+            "display_order, default_value, is_temporal, created_by, "
             "updated_by) "
             "VALUES (:ws, :id, :nt, :key, :label, :description, :datatype, :req, "
             "CAST(:options AS jsonb), CAST(:constraints AS jsonb), :pd, :ord, "
-            "CAST(:dist AS distribution), CAST(:default AS jsonb), :temporal, :uid, :uid)"
+            "CAST(:default AS jsonb), :temporal, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -768,7 +680,6 @@ async def handle_add_property_def(
             "constraints": to_jsonb(constraints),
             "pd": cmd.is_personal_data,
             "ord": order,
-            "dist": cmd.distribution_default,
             "default": default_json,
             "temporal": cmd.is_temporal,
             "uid": ctx.user_id,
@@ -781,8 +692,6 @@ async def handle_add_property_def(
         fields.append("options")
     if constraints:
         fields.append("constraints")
-    if cmd.distribution_default != "standard":
-        fields.append("distribution_default")
     if default_json is not None:
         fields.append("default_value")
     if cmd.is_temporal:
@@ -840,21 +749,15 @@ async def handle_update_property_def(
             "required_for_complete",
             "is_personal_data",
             "display_order",
-            "distribution_default",
         )
         if f in fs
     ]
-    for f in ("label", "required_for_complete", "is_personal_data", "distribution_default"):
+    for f in ("label", "required_for_complete", "is_personal_data"):
         if f in scalar and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be null")
     touches_options = bool(cmd.add_options or cmd.deprecate_option_keys)
     if not scalar and not touches_options and "constraints" not in fs and "default_value" not in fs:
         raise ValidationFailed("At least one field is required")
-    downgrade = False
-    if "distribution_default" in scalar:
-        downgrade = _check_downgrade(
-            ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm, cmd.reason
-        )
 
     params: dict[str, Any] = {f: getattr(cmd, f) for f in scalar}
     sets = [_set_sql(f) for f in scalar]
@@ -921,11 +824,6 @@ async def handle_update_property_def(
         and cmd.required_for_complete != row["required_for_complete"]
     ):
         await _recompute_drafts(session, ws, cmd.node_type_id)
-    if downgrade:
-        await _record_downgrade(
-            session, ctx, "property_def", cmd.property_def_id, cast(str, cmd.reason)
-        )
-        changed.append("reason")
     return CommandResult(
         value=await fetch_property_def(session, ws, cmd.node_type_id, cmd.property_def_id),
         target_ids=[cmd.node_type_id, cmd.property_def_id],
@@ -949,7 +847,6 @@ class CreateRelationshipType(Command):
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
     allow_self_loop: bool = False
-    distribution_default: Distribution = "standard"
     context_type_ids: list[UUID] | None = Field(
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
@@ -981,7 +878,6 @@ class UpdateRelationshipType(Command):
     )
     source_any: bool = False
     target_any: bool = False
-    distribution_default: Distribution | None = None
     add_context_type_ids: list[UUID] = Field(
         default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
     )
@@ -989,8 +885,6 @@ class UpdateRelationshipType(Command):
     max_per_target: MaxPer | None = None
     cardinality_scope: CardinalityScope | None = None
     duplicate_policy: DuplicatePolicy | None = None
-    confirm: bool = False
-    reason: Reason | None = None
 
 
 class ArchiveRelationshipType(Command):
@@ -1169,10 +1063,10 @@ async def handle_create_relationship_type(
         text(
             "INSERT INTO relationship_type (workspace_id, id, key, label, description, color, "
             "forward_label, inverse_label, is_symmetric, source_types, target_types, "
-            "allow_self_loop, distribution_default, context_types, max_per_source, "
+            "allow_self_loop, context_types, max_per_source, "
             "max_per_target, cardinality_scope, duplicate_policy, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :color, :fwd, :inv, :sym, "
-            "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, CAST(:dist AS distribution), "
+            "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, "
             "CAST(:ctx_types AS uuid[]), :max_src, :max_tgt, :scope, :dup, :uid, :uid)"
         ),
         {
@@ -1188,7 +1082,6 @@ async def handle_create_relationship_type(
             "src": source,
             "tgt": target,
             "loop": cmd.allow_self_loop,
-            "dist": cmd.distribution_default,
             "ctx_types": context,
             "max_src": cmd.max_per_source,
             "max_tgt": cmd.max_per_target,
@@ -1208,8 +1101,6 @@ async def handle_create_relationship_type(
         fields.append("target_types")
     if cmd.allow_self_loop:
         fields.append("allow_self_loop")
-    if cmd.distribution_default != "standard":
-        fields.append("distribution_default")
     if context is not None:
         fields.append("context_types")
     fields += [f for f in ("max_per_source", "max_per_target") if getattr(cmd, f) is not None]
@@ -1260,7 +1151,6 @@ async def handle_update_relationship_type(
             "color",
             "forward_label",
             "inverse_label",
-            "distribution_default",
         )
         if f in fs
     ]
@@ -1278,17 +1168,11 @@ async def handle_update_relationship_type(
         "label",
         "forward_label",
         "inverse_label",
-        "distribution_default",
         "cardinality_scope",
         "duplicate_policy",
     ):
         if f in fs and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
-    downgrade = False
-    if "distribution_default" in simple:
-        downgrade = _check_downgrade(
-            ctx, row["distribution_default"], cmd.distribution_default, cmd.confirm, cmd.reason
-        )
     values: dict[str, Any] = {f: getattr(cmd, f) for f in simple}
     symmetric: bool = row["is_symmetric"]
     if symmetric:
@@ -1375,11 +1259,6 @@ async def handle_update_relationship_type(
             ),
             {**params, "uid": ctx.user_id, "ws": ws, "id": cmd.relationship_type_id},
         )
-    if downgrade:  # a downgrade always changes distribution_default, so this is not a no-op
-        await _record_downgrade(
-            session, ctx, "relationship_type", cmd.relationship_type_id, cast(str, cmd.reason)
-        )
-        changed.append("reason")
     return CommandResult(
         value=await fetch_relationship_type(session, ws, cmd.relationship_type_id),
         target_ids=[cmd.relationship_type_id],

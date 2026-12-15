@@ -47,14 +47,13 @@ function Quote({ text }: { text?: string }) {
 function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; claude: boolean; onStarted: (id: string) => void }) {
   const start = useStartImport(workspaceId)
   const [file, setFile] = useState<File>()
-  const [internal, setInternal] = useState(false)
   const [useClaude, setUseClaude] = useState(claude)
   const tooLarge = file !== undefined && file.size > MAX_IMPORT_BYTES
 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!file || tooLarge || start.isPending) return
-    start.mutate({ file, useClaude, internalOnly: internal }, { onSuccess: (run) => onStarted(run.id) })
+    start.mutate({ file, useClaude }, { onSuccess: (run) => onStarted(run.id) })
   }
 
   return (
@@ -73,13 +72,9 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
       </label>
       {tooLarge ? <p role="alert" className="text-sm text-destructive">Choose a file of 10 MB or less.</p> : null}
       <div className="grid gap-2 text-sm">
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={internal} disabled={start.isPending} onChange={(event) => setInternal(event.target.checked)} />
-          Mark this file Internal Only (it stays local and its records are Internal Only)
-        </label>
         {claude ? (
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={useClaude && !internal} disabled={start.isPending || internal}
+            <input type="checkbox" checked={useClaude} disabled={start.isPending}
               onChange={(event) => setUseClaude(event.target.checked)} />
             Send this synthetic file to Claude to read prose. Tables are always read locally.
           </label>
@@ -494,7 +489,6 @@ function RunView({ workspaceId, runId, admin, close }: { workspaceId: string; ru
         <Button variant="ghost" size="sm" onClick={close}>All imports</Button>
         <h2 className="font-semibold wrap-anywhere">{data.filename}</h2>
         <Badge variant="outline">{phaseLabels[data.phase]}</Badge>
-        {data.distribution === "internal_only" ? <Badge variant="outline">Internal Only</Badge> : null}
         <Badge variant="secondary">{data.method === "claude" ? "Claude" : "Local"}</Badge>
       </div>
       {data.review.length ? <ul className="grid gap-1 text-xs text-muted-foreground">{data.review.map((line) => <li key={line}>{line}</li>)}</ul> : null}

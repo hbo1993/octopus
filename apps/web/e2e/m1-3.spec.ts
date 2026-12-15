@@ -263,9 +263,6 @@ test("M1.3: duplicate warning, archive cascade, delete preview, table view and v
   await expect(list.getByRole("link", { name: /^demo pm$/i })).toHaveCount(2)
 
   await page.goto(`/w/${workspaceId}/entities/${pmId}`)
-  await page.getByRole("button", { name: "Edit", exact: true }).click()
-  await expect(page.getByLabel("Internal only", { exact: true })).toHaveCount(0)
-  await page.getByRole("button", { name: "Cancel", exact: true }).click()
 
   // Archive cascade (G01): the dialog states the server count; the project loses the relationship until restore.
   await connectFromEntityPage(page, workspaceId, pmId, "Demo PM", projectName, `Demo PM contributes to ${projectName}`)

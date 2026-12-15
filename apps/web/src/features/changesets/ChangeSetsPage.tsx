@@ -308,7 +308,6 @@ function StageEntity({ workspaceId, onStaged }: { workspaceId: string; onStaged:
     const displayName = name.trim()
     if (!displayName || !type) return
     stage.mutate({
-      distribution: "standard",
       title: `Add ${displayName}`.slice(0, 160),
       items: [{
         id: crypto.randomUUID(),

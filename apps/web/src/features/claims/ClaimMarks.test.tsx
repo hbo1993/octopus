@@ -6,8 +6,8 @@ import { claim } from "@/test/claims"
 import { ClaimMarks } from "./ClaimMarks"
 
 describe("ClaimMarks", () => {
-  it("hides claim type, verification and distribution", () => {
-    const { container } = render(<ClaimMarks claim={claim({ claim_type: "proposal", verification: "disputed", distribution: "internal_only" })} />)
+  it("hides claim type and verification", () => {
+    const { container } = render(<ClaimMarks claim={claim({ claim_type: "proposal", verification: "disputed" })} />)
     expect(container).toBeEmptyDOMElement()
   })
 

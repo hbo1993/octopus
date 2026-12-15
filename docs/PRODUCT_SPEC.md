@@ -1,5 +1,7 @@
 # Octopus — Product requirements
 
+> **Update 2026-12-15:** the Internal Only classification (distribution, effective classification, egress filtering, anti-laundering) was removed from the product by [ADR-0017](decisions/0017-remove-internal-only.md). References to it below describe the superseded design and no longer apply.
+
 **Version:** 0.2 · Approved product design, pending technical architecture  
 **Date:** 2026-12-08  
 **Audience:** Product owner, engineering team and Claude Code  

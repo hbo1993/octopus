@@ -16,11 +16,10 @@ export interface EntityFilters {
   excludeOpportunities?: boolean
   /** Add each item's active property values (the type table view); sent only together with `type`. */
   withProperties?: boolean
-  /** Claim filters on the node's own claim (G09); null/omitted = any. `distribution` is the record value. */
+  /** Claim filters on the node's own claim (G09); null/omitted = any. */
   claimType?: Claim["claim_type"] | null
   verification?: Claim["verification"] | null
   origin?: Claim["origin"] | null
-  distribution?: Claim["distribution"] | null
 }
 
 export const PAGE_SIZE = 50
@@ -52,7 +51,6 @@ export function useNodes(workspaceId: string, filters: EntityFilters, options: {
               ...(filters.claimType ? { claim_type: filters.claimType } : {}),
               ...(filters.verification ? { verification: filters.verification } : {}),
               ...(filters.origin ? { origin: filters.origin } : {}),
-              ...(filters.distribution ? { distribution: filters.distribution } : {}),
               limit: PAGE_SIZE,
               ...(pageParam ? { cursor: pageParam } : {}),
             },
@@ -225,7 +223,6 @@ const CODE_COPY: Record<string, string> = {
   required: "This field is required.",
   unknown_property: "This property is not defined for this type.",
   duplicate_alias: "This alias repeats the name or another alias.",
-  distribution_below_default: "This type now defaults to Internal only. Choose Internal only, or reload the type.",
   endpoint_not_allowed: "An entity of this type can't fill this role.",
   cardinality_violation: "This role can't take another participant here.",
   duplicate_relationship: "This participant is already linked in an overlapping period.",

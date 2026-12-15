@@ -1,4 +1,4 @@
-"""M1.2 ontology core: distribution defaults, property default values, constraints and icons."""
+"""M1.2 ontology core: property default values, constraints and icons (Internal Only is removed)."""
 
 from __future__ import annotations
 
@@ -55,304 +55,56 @@ def _codes(r: Any) -> list[str]:
     return [e["code"] for e in r.json().get("errors", [])]
 
 
-async def test_property_def_distribution_default_roundtrip(env: Env) -> None:
+async def test_distribution_default_is_removed(env: Env) -> None:
+    """Internal Only is gone (ADR-0017): no `distribution_default` input or output anywhere."""
     nt = await _node_type(env)
-    assert nt["distribution_default"] == "standard"
-    r = await _prop(
-        env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
-    )
-    assert r.status_code == 201, r.text
-    prop = r.json()
-    assert prop["distribution_default"] == "internal_only"
-    assert prop["default_value"] is None
-    plain = (await _prop(env, nt["id"], label="Title", datatype="short_text")).json()
-    assert plain["distribution_default"] == "standard"
-    listed = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()[0]
-    by_key = {p["key"]: p for p in listed["properties"]}
-    assert by_key["notes"]["distribution_default"] == "internal_only"
-    assert by_key["title"]["distribution_default"] == "standard"
-    # Upgrading needs no confirmation.
-    r = await env.admin_patch(
-        f"/node-types/{nt['id']}/properties/{plain['id']}",
-        {"distribution_default": "internal_only"},
-        plain["version"],
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["distribution_default"] == "internal_only"
-    # Node types and relationship types carry the default too.
-    other = await _node_type(env, label="Other", distribution_default="internal_only")
-    assert other["distribution_default"] == "internal_only"
-    r = await env.admin_post(
-        "/relationship-types",
-        {
-            "label": "Advises",
-            "forward_label": "advises",
-            "inverse_label": "advised by",
-            "distribution_default": "internal_only",
-        },
-    )
-    assert r.status_code == 201, r.text
-    assert r.json()["distribution_default"] == "internal_only"
-    r = await env.admin_post("/node-types", {"label": "Bad", "distribution_default": "secret"})
+    assert "distribution_default" not in nt
+    r = await env.admin_post("/node-types", {"label": "Bad", "distribution_default": "standard"})
     assert r.status_code == 422
-
-
-async def test_distribution_default_downgrade_requires_confirmation(
-    env: Env, owner_db: OwnerDB
-) -> None:
-    nt = await _node_type(env, distribution_default="internal_only")
-    existing = await env.create(nt["key"], "Synthetic Existing")
-    assert existing.status_code == 201, existing.text
-    path = f"/node-types/{nt['id']}"
-    r = await env.admin_patch(path, {"distribution_default": "standard"}, nt["version"])
-    assert r.status_code == 409, r.text
-    assert r.json()["type"] == "confirmation_required"
-    assert (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()[0][
-        "distribution_default"
-    ] == "internal_only"
-    r = await env.admin_patch(
-        path, {"distribution_default": "standard", "confirm": True, "reason": REASON}, nt["version"]
+    r = await _prop(
+        env, nt["id"], label="Notes", datatype="long_text", distribution_default="standard"
     )
-    assert r.status_code == 200, r.text
-    assert r.json()["distribution_default"] == "standard"
-    events = await _audit(owner_db, env, "ontology.update_node_type")
-    assert [e["field_keys"] for e in events] == [["distribution_default", "reason"]]
-    node, _ = await _distributions(owner_db, env, existing.json()["id"])
-    assert node == "internal_only"  # existing records keep their classification
-    fresh = await env.create(nt["key"], "Synthetic Fresh")
-    assert fresh.status_code == 201, fresh.text
-    assert fresh.json()["claim"]["distribution"] == "standard"
-
-    # The same rule applies to property definitions and relationship types.
-    prop = (
-        await _prop(
-            env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
-        )
-    ).json()
-    ppath = f"/node-types/{nt['id']}/properties/{prop['id']}"
-    r = await env.admin_patch(ppath, {"distribution_default": "standard"}, prop["version"])
-    assert r.status_code == 409 and r.json()["type"] == "confirmation_required"
+    assert r.status_code == 422
+    prop = (await _prop(env, nt["id"], label="Title", datatype="short_text")).json()
+    assert "distribution_default" not in prop
     r = await env.admin_patch(
-        ppath,
-        {"distribution_default": "standard", "confirm": True, "reason": REASON},
+        f"/node-types/{nt['id']}/properties/{prop['id']}",
+        {"distribution_default": "standard"},
         prop["version"],
     )
-    assert r.status_code == 200, r.text
-    events = await _audit(owner_db, env, "ontology.update_property_def")
-    assert [e["field_keys"] for e in events] == [["distribution_default", "reason"]]
-
-    rt = (
-        await env.admin_post(
-            "/relationship-types",
-            {
-                "label": "Advises",
-                "forward_label": "advises",
-                "inverse_label": "advised by",
-                "distribution_default": "internal_only",
-            },
-        )
-    ).json()
-    rpath = f"/relationship-types/{rt['id']}"
-    r = await env.admin_patch(rpath, {"distribution_default": "standard"}, rt["version"])
-    assert r.status_code == 409 and r.json()["type"] == "confirmation_required"
-    r = await env.admin_patch(
-        rpath,
-        {"distribution_default": "standard", "confirm": True, "reason": REASON},
-        rt["version"],
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["distribution_default"] == "standard"
-    events = await _audit(owner_db, env, "ontology.update_relationship_type")
-    assert [e["field_keys"] for e in events] == [["distribution_default", "reason"]]
-
-
-async def test_downgrade_requires_reason_notifies_admins_and_keeps_reason_out_of_audit(
-    client: AsyncClient, env: Env, owner_db: OwnerDB
-) -> None:
-    """SEC04 / ADR-0002: a definition-default downgrade needs a reason and notifies every admin.
-    The reason lives in the governance record only; the audit event names the key, not the text."""
-    second_admin = await create_test_session("admin2@synthetic.test")
-    r = await client.post(
-        f"{env.root}/members",
-        json={"email": second_admin.email, "role": "admin", "reason": "Synthetic setup"},
-        headers=env.admin.headers,
-    )
-    assert r.status_code == 201, r.text
-    nt = await _node_type(env, distribution_default="internal_only")
-    prop = (
-        await _prop(
-            env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
-        )
-    ).json()
-    rt = (
-        await env.admin_post(
-            "/relationship-types",
-            {
-                "label": "Advises",
-                "forward_label": "advises",
-                "inverse_label": "advised by",
-                "distribution_default": "internal_only",
-            },
-        )
-    ).json()
-    targets = [
-        ("node_type", nt["id"], f"/node-types/{nt['id']}", nt["version"]),
-        (
-            "property_def",
-            prop["id"],
-            f"/node-types/{nt['id']}/properties/{prop['id']}",
-            prop["version"],
-        ),
-        ("relationship_type", rt["id"], f"/relationship-types/{rt['id']}", rt["version"]),
-    ]
-    ws = uuid.UUID(env.ws)
-    for _, _, path, version in targets:
-        for bad in ({}, {"reason": ""}, {"reason": "   "}):
-            r = await env.admin_patch(
-                path, {"distribution_default": "standard", "confirm": True, **bad}, version
-            )
-            assert r.status_code == 422, r.text
-            assert r.json()["type"] == "validation_failed"
-            assert [(e["loc"], e["code"]) for e in r.json()["errors"]] == [
-                (["body", "reason"], "required" if not bad else "too_short")
-            ]
-    # Nothing was changed, recorded or notified by the rejected attempts.
-    assert (
-        await owner_db.fetch("SELECT id FROM distribution_default_downgrade", workspace_id=ws) == []
-    )
-    listed = (await client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
-    assert listed[0]["distribution_default"] == "internal_only"
-
-    for _, _, path, version in targets:
-        r = await env.admin_patch(
-            path, {"distribution_default": "standard", "confirm": True, "reason": REASON}, version
-        )
-        assert r.status_code == 200, r.text
-        assert r.json()["distribution_default"] == "standard"
-
-    records = await owner_db.fetch(
-        "SELECT definition_kind, definition_id, reason, actor_id FROM "
-        "distribution_default_downgrade ORDER BY at",
-        workspace_id=ws,
-    )
-    assert [(r["definition_kind"], str(r["definition_id"])) for r in records] == [
-        (kind, def_id) for kind, def_id, _, _ in targets
-    ]
-    assert all(r["reason"] == REASON and r["actor_id"] == env.admin.user_id for r in records)
-
-    defs = sorted(uuid.UUID(def_id) for _, def_id, _, _ in targets)
-    for admin in (env.admin.user_id, second_admin.user_id):
-        notes = await owner_db.fetch(
-            "SELECT kind, subject_id FROM notification WHERE kind LIKE 'ontology.%'",
-            None,
-            ws,
-            admin,
-        )
-        assert {n["kind"] for n in notes} == {"ontology.distribution_downgraded"}
-        assert sorted(n["subject_id"] for n in notes) == defs
-    editor_notes = await owner_db.fetch("SELECT id FROM notification", None, ws, env.editor.user_id)
-    assert editor_notes == []
-
-    audit = await owner_db.fetch(
-        "SELECT to_jsonb(a) AS row, field_keys FROM audit_event a WHERE command IN "
-        "('ontology.update_node_type', 'ontology.update_property_def', "
-        "'ontology.update_relationship_type')",
-        workspace_id=ws,
-    )
-    assert [a["field_keys"] for a in audit] == [["distribution_default", "reason"]] * 3
-    assert all(REASON not in str(a["row"]) for a in audit)
-
-    # A reason sent with any other change is ignored: not stored, not audited.
-    nt2 = await _node_type(env, label="Plain")
-    r = await env.admin_patch(f"/node-types/{nt2['id']}", {"label": "Plainer", "reason": REASON}, 1)
-    assert r.status_code == 200, r.text
-    events = await _audit(owner_db, env, "ontology.update_node_type")
-    assert events[-1]["field_keys"] == ["label"]
-    assert (
-        len(await owner_db.fetch("SELECT id FROM distribution_default_downgrade", workspace_id=ws))
-        == 3
-    )
-
-
-async def _distributions(owner_db: OwnerDB, env: Env, node_id: str) -> tuple[str, dict[str, str]]:
-    ws = uuid.UUID(env.ws)
-    node = await owner_db.fetch(
-        "SELECT distribution::text AS d FROM node WHERE id = :id", {"id": uuid.UUID(node_id)}, ws
-    )
-    values = await owner_db.fetch(
-        "SELECT pd.key, pv.distribution::text AS d FROM property_value pv "
-        "JOIN property_def pd ON pd.workspace_id = pv.workspace_id AND pd.id = pv.property_def_id "
-        "WHERE pv.node_id = :id AND pv.lifecycle = 'active'",
-        {"id": uuid.UUID(node_id)},
-        ws,
-    )
-    return node[0]["d"], {v["key"]: v["d"] for v in values}
-
-
-async def test_new_node_and_values_stamp_distribution_defaults(env: Env, owner_db: OwnerDB) -> None:
-    secret = await _node_type(env, label="Internal Thing", distribution_default="internal_only")
-    for label in ("Title", "Notes"):
-        r = await _prop(env, secret["id"], label=label, datatype="short_text")
-        assert r.status_code == 201, r.text
-    r = await env.create(secret["key"], "Synthetic A", {"title": val("A"), "notes": val("B")})
-    assert r.status_code == 201, r.text
-    assert r.json()["claim"]["distribution"] == "internal_only"
-    node, values = await _distributions(owner_db, env, r.json()["id"])
-    assert node == "internal_only"
-    assert values == {"title": "internal_only", "notes": "internal_only"}
-
-    plain = await _node_type(env, label="Plain Thing")
-    r = await _prop(
-        env, plain["id"], label="Notes", datatype="short_text", distribution_default="internal_only"
-    )
-    assert r.status_code == 201
-    notes = r.json()
-    assert (await _prop(env, plain["id"], label="Title", datatype="short_text")).status_code == 201
-    r = await env.create(plain["key"], "Synthetic B", {"title": val("A"), "notes": val("B")})
-    assert r.status_code == 201, r.text
-    created = r.json()
-    node, values = await _distributions(owner_db, env, created["id"])
-    assert node == "standard"
-    assert values == {"title": "standard", "notes": "internal_only"}
-
-    # Downgrading the default affects new records only; a superseding write keeps internal_only.
-    r = await env.admin_patch(
-        f"/node-types/{plain['id']}/properties/{notes['id']}",
-        {"distribution_default": "standard", "confirm": True, "reason": REASON},
-        notes["version"],
-    )
-    assert r.status_code == 200, r.text
-    r = await env.patch(created["id"], {"properties": {"notes": val("C")}}, created["version"])
-    assert r.status_code == 200, r.text
-    _, values = await _distributions(owner_db, env, created["id"])
-    assert values["notes"] == "internal_only"
-    r = await env.create(plain["key"], "Synthetic C", {"notes": val("D")})
-    assert r.status_code == 201, r.text
-    _, values = await _distributions(owner_db, env, r.json()["id"])
-    assert values == {"notes": "standard"}
-
-    # Relationships take the relationship type's default.
+    assert r.status_code == 422
+    r = await env.admin_patch(f"/node-types/{nt['id']}", {"confirm": True, "label": "X"}, 1)
+    assert r.status_code == 422
     rt = await env.admin_post(
         "/relationship-types",
         {
             "label": "Advises",
             "forward_label": "advises",
             "inverse_label": "advised by",
-            "distribution_default": "internal_only",
         },
     )
     assert rt.status_code == 201, rt.text
-    r = await env.client.post(
-        f"{env.root}/relationships",
-        json={
-            "relationship_type_key": rt.json()["key"],
-            "source_id": created["id"],
-            "target_id": r.json()["id"],
+    assert "distribution_default" not in rt.json()
+    r = await env.admin_post(
+        "/relationship-types",
+        {
+            "label": "Advises 2",
+            "forward_label": "advises",
+            "inverse_label": "advised by",
+            "distribution_default": "standard",
         },
+    )
+    assert r.status_code == 422
+    created = await env.create(nt["key"], "Synthetic Fresh", {"title": val("A")})
+    assert created.status_code == 201, created.text
+    assert "distribution" not in created.json()["claim"]
+    assert "effective_distribution" not in created.json()["claim"]
+    r = await env.client.post(
+        f"{env.root}/nodes",
+        json={"node_type_key": nt["key"], "display_name": "Synthetic Other", "distribution": "x"},
         headers=env.editor.headers,
     )
-    assert r.status_code == 201, r.text
-    assert r.json()["claim"]["distribution"] == "internal_only"
+    assert r.status_code == 422
 
 
 async def test_default_value_validated(env: Env) -> None:
@@ -512,7 +264,6 @@ async def test_audit_has_no_default_values(env: Env, owner_db: OwnerDB) -> None:
         label="Title",
         datatype="short_text",
         default_value=val("ZebraDefault991"),
-        distribution_default="internal_only",
     )
     assert r.status_code == 201, r.text
     prop = r.json()
@@ -529,9 +280,8 @@ async def test_audit_has_no_default_values(env: Env, owner_db: OwnerDB) -> None:
     assert len(rows) == 3
     for row in rows:
         assert "ZebraDefault" not in str(row)
-        assert "internal_only" not in str(row)
     keys = {k for row in rows for k in row["field_keys"]}
-    assert {"default_value", "distribution_default"} <= keys
+    assert "default_value" in keys
 
 
 async def test_node_type_icon_must_be_known(env: Env) -> None:
@@ -594,82 +344,15 @@ def test_validate_default_is_pure_and_returns_codes() -> None:
     )
 
 
-async def test_ai_origin_cannot_downgrade_internal_only_default(
-    env: Env, owner_db: OwnerDB
-) -> None:
+async def test_ai_origin_ontology_edit_is_audited_as_ai(env: Env, owner_db: OwnerDB) -> None:
     from octopus.modules.commands.bus import WorkspaceContext, dispatch
-    from octopus.modules.ontology.commands import (
-        UpdateNodeType,
-        UpdatePropertyDef,
-        UpdateRelationshipType,
-        handle_update_node_type,
-        handle_update_property_def,
-        handle_update_relationship_type,
-    )
-    from octopus.platform.errors import ForbiddenAction
+    from octopus.modules.ontology.commands import UpdateNodeType, handle_update_node_type
 
-    nt = await _node_type(env, distribution_default="internal_only")
-    prop = (
-        await _prop(
-            env, nt["id"], label="Notes", datatype="long_text", distribution_default="internal_only"
-        )
-    ).json()
-    rt = (
-        await env.admin_post(
-            "/relationship-types",
-            {
-                "label": "Advises",
-                "forward_label": "advises",
-                "inverse_label": "advised by",
-                "distribution_default": "internal_only",
-            },
-        )
-    ).json()
+    nt = await _node_type(env)
     ai = WorkspaceContext(
         workspace_id=uuid.UUID(env.ws), user_id=env.admin.user_id, request_id="r-ai", origin="ai"
     )
     nt_id = uuid.UUID(nt["id"])
-    with pytest.raises(ForbiddenAction):
-        await dispatch(
-            ai,
-            UpdateNodeType(
-                node_type_id=nt_id,
-                expected_version=nt["version"],
-                distribution_default="standard",
-                confirm=True,
-                reason=REASON,
-            ),
-            handle_update_node_type,
-        )
-    with pytest.raises(ForbiddenAction):
-        await dispatch(
-            ai,
-            UpdatePropertyDef(
-                node_type_id=nt_id,
-                property_def_id=uuid.UUID(prop["id"]),
-                expected_version=prop["version"],
-                distribution_default="standard",
-                confirm=True,
-                reason=REASON,
-            ),
-            handle_update_property_def,
-        )
-    with pytest.raises(ForbiddenAction):
-        await dispatch(
-            ai,
-            UpdateRelationshipType(
-                relationship_type_id=uuid.UUID(rt["id"]),
-                expected_version=rt["version"],
-                distribution_default="standard",
-                confirm=True,
-                reason=REASON,
-            ),
-            handle_update_relationship_type,
-        )
-    listed = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
-    assert listed[0]["distribution_default"] == "internal_only"
-    assert listed[0]["properties"][0]["distribution_default"] == "internal_only"
-    # Other edits from AI stay governed by the existing policy; they are audited as AI.
     out = await dispatch(
         ai,
         UpdateNodeType(node_type_id=nt_id, expected_version=nt["version"], label="Renamed"),
@@ -681,38 +364,6 @@ async def test_ai_origin_cannot_downgrade_internal_only_default(
         workspace_id=uuid.UUID(env.ws),
     )
     assert rows == [{"actor_kind": "ai_for_user", "source": "ai"}]
-
-
-async def test_downgrade_needs_admin_and_same_workspace(client: AsyncClient, env: Env) -> None:
-    nt = await _node_type(env, distribution_default="internal_only")
-    viewer = await create_test_session("viewer@synthetic.test")
-    r = await client.post(
-        f"{env.root}/members",
-        json={"email": viewer.email, "role": "viewer", "reason": "Synthetic setup"},
-        headers=env.admin.headers,
-    )
-    assert r.status_code == 201, r.text
-    body = {"distribution_default": "standard", "confirm": True}
-    for user in (env.editor, viewer):
-        r = await client.patch(
-            f"{env.root}/node-types/{nt['id']}",
-            json=body,
-            headers={**user.headers, "If-Match": f'"{nt["version"]}"'},
-        )
-        assert r.status_code == 403, r.text
-        assert r.json()["type"] == "forbidden_action"
-    # An admin of another workspace cannot see the type at all.
-    other = await create_test_session("other-admin@synthetic.test")
-    other_ws = await create_ws(client, other, "Other Synthetic WS")
-    r = await client.patch(
-        f"/api/v1/workspaces/{other_ws}/node-types/{nt['id']}",
-        json=body,
-        headers={**other.headers, "If-Match": f'"{nt["version"]}"'},
-    )
-    assert r.status_code == 404, r.text
-    assert r.json()["type"] == "not_found"
-    listed = (await client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
-    assert listed[0]["distribution_default"] == "internal_only"
 
 
 async def test_step_counts_from_zero_not_min(env: Env) -> None:

@@ -368,7 +368,6 @@ async def test_create_assignment_with_participants(env: Env, owner_db: OwnerDB) 
     assert r.status_code == 201, r.text
     node = r.json()
     assert node["display_name"] == "Demo FDE A \u2013 Education Ontology"  # en dash
-    assert node["distribution"] == "standard"
     assert node["missing_participants"] == []
     parts = {p["role_key"]: p for p in node["participants"]}
     assert parts["assignee"]["node"]["id"] == s.fde["id"]
@@ -474,43 +473,6 @@ async def test_display_name_rules(env: Env) -> None:
     assert r.json()["display_name"] == "Synthetic Assignment"
 
 
-async def test_derived_name_inherits_internal_only(env: Env) -> None:
-    s = await Scene(env).build()
-    r = await env.client.post(
-        f"{env.root}/nodes",
-        json={
-            "node_type_key": s.person["key"],
-            "display_name": "Demo FDE C",
-            "distribution": "internal_only",
-        },
-        headers=env.editor.headers,
-    )
-    assert r.status_code == 201, r.text
-    hidden = r.json()
-    r = await s.assign(
-        [
-            {"role_key": "assignee", "node_id": hidden["id"]},
-            {"role_key": "project", "node_id": s.edu["id"]},
-        ]
-    )
-    assert r.status_code == 201, r.text
-    assert r.json()["distribution"] == "internal_only"
-    # An explicit standard request does not launder the derived name either.
-    other = await env.node(s.project["key"], "Other Project")
-    r = await s.assign(
-        [
-            {"role_key": "assignee", "node_id": hidden["id"]},
-            {"role_key": "project", "node_id": other["id"]},
-        ],
-        distribution="standard",
-    )
-    assert r.status_code == 201, r.text
-    assert r.json()["distribution"] == "internal_only"
-    r = await s.assign(s.both())
-    assert r.status_code == 201, r.text
-    assert r.json()["distribution"] == "standard"
-
-
 async def test_missing_participant_is_read_time(env: Env) -> None:
     s = await Scene(env).build()
     r = await s.assign(s.both())
@@ -613,7 +575,7 @@ async def test_ended_participant_has_no_collapse(env: Env) -> None:
     assert r.json()["missing_participants"] == []
 
 
-async def test_internal_only_non_slot_participant_keeps_standard(env: Env) -> None:
+async def test_non_slot_participant_does_not_change_derived_name(env: Env) -> None:
     s = await Scene(env).build()
     sponsored_by = await env.rel_type(
         "Sponsored By",
@@ -635,17 +597,12 @@ async def test_internal_only_non_slot_participant_keeps_standard(env: Env) -> No
     assert r.status_code == 201, r.text
     r = await env.client.post(
         f"{env.root}/nodes",
-        json={
-            "node_type_key": s.person["key"],
-            "display_name": "Demo Sponsor",
-            "distribution": "internal_only",
-        },
+        json={"node_type_key": s.person["key"], "display_name": "Demo Sponsor"},
         headers=env.editor.headers,
     )
-    hidden = r.json()
-    r = await s.assign([*s.both(), {"role_key": "sponsor", "node_id": hidden["id"]}])
+    sponsor = r.json()
+    r = await s.assign([*s.both(), {"role_key": "sponsor", "node_id": sponsor["id"]}])
     assert r.status_code == 201, r.text
     out = r.json()
     assert out["display_name"] == "Demo FDE A \u2013 Education Ontology"  # en dash
-    assert out["distribution"] == "standard"
     assert sorted(p["role_key"] for p in out["participants"]) == ["assignee", "project", "sponsor"]

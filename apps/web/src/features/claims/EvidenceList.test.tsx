@@ -18,7 +18,6 @@ function evidence(overrides: Partial<Evidence> = {}): Evidence {
     body: null,
     reference: null,
     observed_on: "2026-11-20",
-    distribution: "standard",
     author: { id: "11111111-1111-4111-8111-111111111111", display_name: "Synthetic Editor" },
     created_at: "2026-12-01T09:00:00Z",
     version: 1,
@@ -53,7 +52,7 @@ describe("EvidenceList", () => {
   it("shows source, title, author, observed date and markers", () => {
     renderList([
       evidence({ id: "e1", source_type: "note", title: "Synthetic note", observed_on: null }),
-      evidence({ id: "e2", source_type: "document_ref", title: "Synthetic doc", distribution: "internal_only" }),
+      evidence({ id: "e2", source_type: "document_ref", title: "Synthetic doc" }),
       evidence({ id: "e3", source_type: "meeting_record", title: "Synthetic meeting" }),
       evidence({
         id: "e4",
@@ -67,10 +66,7 @@ describe("EvidenceList", () => {
     expect(note).toHaveTextContent("Synthetic note")
     expect(note).toHaveTextContent(/Added by Synthetic Editor on .*2026/)
     expect(note).toHaveTextContent("Observed date unknown")
-    expect(note).not.toHaveTextContent("Internal only")
     expect(doc).toHaveTextContent("Document reference")
-    expect(doc).not.toHaveTextContent("⊘")
-    expect(doc).not.toHaveTextContent("Internal only")
     expect(meeting).toHaveTextContent("Meeting record")
     expect(meeting).toHaveTextContent("Observed 20 Nov 2026")
     expect(meeting).not.toHaveTextContent("on a previous value")

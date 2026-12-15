@@ -52,7 +52,7 @@ Octopus AI uses `OCTOPUS_LLM=anthropic`, a synthetic-only `OCTOPUS_ANTHROPIC_API
 
 ### Set up a workspace from a file
 
-In a synthetic workspace, editors and administrators open **Account → Import a file** (also in the Octopus AI panel). Upload a sales intelligence file of up to 10 MB: .xlsx, .csv, .tsv, .docx, .pptx, .pdf, .md or .txt. Tables are read locally: each sheet becomes a node type, columns become typed properties, columns that name rows of another sheet become relationship types, and grouping columns such as Region become groups. Deal sheets map to opportunities, with Champion and Economic buyer columns filling MEDPICC. With Anthropic configured, opt in to let Claude read prose; Internal Only files stay local.
+In a synthetic workspace, editors and administrators open **Account → Import a file** (also in the Octopus AI panel). Upload a sales intelligence file of up to 10 MB: .xlsx, .csv, .tsv, .docx, .pptx, .pdf, .md or .txt. Tables are read locally: each sheet becomes a node type, columns become typed properties, columns that name rows of another sheet become relationship types, and grouping columns such as Region become groups. Deal sheets map to opportunities, with Champion and Economic buyer columns filling MEDPICC. With Anthropic configured, opt in to let Claude read prose.
 
 Review the proposed schema, with a source passage for each proposal, and apply it (an administrator is needed when new types are created). Answer any "Are these the same?" questions, then **Stage next batch** repeatedly. Each batch is a Change Set of up to 20 changes in dependency order. Importing an updated file only fills missing values. See [ADR-0015](docs/decisions/0015-workspace-bootstrap-from-a-file.md).
 

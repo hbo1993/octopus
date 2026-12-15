@@ -17,11 +17,10 @@ const SHAPES: Record<CanvasNodeShape, string> = {
   octagon: "M11.5 2H24.5L34 11.5V24.5L24.5 34H11.5L2 24.5V11.5Z",
 }
 
-/** Compact ClaimMarks (UI_DESIGN §1.3): glyph + short label; Internal Only is ⊘, never a padlock. */
+/** Compact ClaimMarks (UI_DESIGN §1.3): glyph + short label. */
 const CLAIM: Record<CanvasClaimMark, { glyph: string; text: string }> = {
   pending: { glyph: "", text: "Pending" },
   disputed: { glyph: "⚠", text: "Disputed" },
-  internal: { glyph: "⊘", text: "Internal only" },
 }
 
 function OntologyNodeView({ id, data }: NodeProps<OntologyNodeType>) {

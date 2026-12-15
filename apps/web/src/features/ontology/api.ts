@@ -254,8 +254,6 @@ export function useSetRelationshipTypeArchived(workspaceId: string) {
   })
 }
 
-export const CONFIRM_DOWNGRADE_MESSAGE = "Tick the confirmation to change the default to Standard."
-
 export const TIGHTENING_MESSAGE = "Narrowing this rule needs a migration (not available yet)."
 const CONTEXT_IN_USE_TAIL = "so it can't be turned off. Context types can't be removed yet."
 
@@ -311,9 +309,6 @@ export interface OntologyFieldErrors {
   constraints: ConstraintErrors
   default_value?: string
   icon?: string
-  distribution_default?: string
-  /** Downgrade reason (422 `required` at ["body", "reason"]). */
-  reason?: string
   /** M1.4 rule fields (flags, context types, cardinality, scope, duplicate policy). */
   rules: Partial<Record<RuleField, string>>
 }
@@ -321,15 +316,11 @@ export interface OntologyFieldErrors {
 const CONSTRAINT_NAMES = new Set(["max_length", "min", "max", "step", "currencies", "precisions"])
 
 /**
- * Map a 422 `loc` (["body", field, ...]) or a 409 confirmation_required onto dialog fields. The
- * per-field `msg` is preferred; the server `detail` (fixed copy, never submitted values) is the
- * fallback. A confirmation_required maps to the distribution field only while the downgrade
- * confirmation is on screen (`downgradeShown`); otherwise it means the stored values changed and
- * the dialog offers a reload instead (MutationAlert `staleConfirmation`).
+ * Map a 422 `loc` (["body", field, ...]) onto dialog fields. The per-field `msg` is preferred; the
+ * server `detail` (fixed copy, never submitted values) is the fallback.
  */
-export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): OntologyFieldErrors {
+export function ontologyFieldErrors(error: unknown): OntologyFieldErrors {
   const out: OntologyFieldErrors = { constraints: {}, rules: {} }
-  if (isApiError(error, "confirmation_required") && downgradeShown) out.distribution_default = CONFIRM_DOWNGRADE_MESSAGE
   if (!isApiError(error, "validation_failed")) return out
   for (const fe of error.fieldErrors) {
     const loc = fe.loc[0] === "body" ? fe.loc.slice(1) : fe.loc
@@ -339,8 +330,6 @@ export function ontologyFieldErrors(error: unknown, downgradeShown: boolean): On
       out.constraints[name] ??= message
     } else if (loc[0] === "default_value") out.default_value ??= message
     else if (loc[0] === "icon") out.icon ??= message
-    else if (loc[0] === "distribution_default") out.distribution_default ??= message
-    else if (loc[0] === "reason") out.reason ??= message
     else if (typeof loc[0] === "string" && loc[0] in RULE_FIELDS)
       out.rules[RULE_FIELDS[loc[0]]] ??=
         fe.code === "context_type_in_use" ? contextInUseMessage(error.conflictingIds.length) : (RULE_COPY[fe.code] ?? message)
@@ -354,8 +343,6 @@ export function hasFieldErrors(errors: OntologyFieldErrors): boolean {
     Object.keys(errors.constraints).length ||
       errors.default_value ||
       errors.icon ||
-      errors.distribution_default ||
-      errors.reason ||
       Object.keys(errors.rules).length,
   )
 }

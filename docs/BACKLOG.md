@@ -18,7 +18,6 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | SSE live updates, remote layout stability (M1.11) | G10 | A small pilot can refresh. If-Match version checks already prevent lost updates. | post-feedback |
 | Workspace-scoped undo tokens for manual edits (M1.11) | G08 (part) | The graph supports undo for view changes, and applied Change Sets can be reverted. General undo for manual data edits and direct AI execution remain pending. | with M2.2 |
 | Full home page (M1.12) | H01 | Home is owned by M4. A minimal "recent changes" view is optional. | M4 |
-| Admin Internal Only downgrade flow (M1.12) | SEC08 (part) | It is manual only, and the downgrade stays 403 for everyone until then, so it is safe. | pre-real-data |
 | Full admin audit controls and member per-record views (M1.12) | SEC08 (part) | The admin audit list already shows append-only events. | pre-real-data |
 | Accessibility pass (canvas key for relationship details, canvas contrast, screen-reader check) | U01 | The basics already pass axe. | post-feedback |
 | Performance validation beyond the M1.5 bench | — | The pilot is small. | post-feedback |
@@ -78,11 +77,16 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 ## Known limitations and risks (accepted for MVP)
 
 - **`find_paths` recall:** it can miss a path when a hub sits midway along an expanding side. `truncated` is then true, so it never reports "not connected".
-- **Recreate to launder:** deliberately deleting and recreating a node or relationship sheds Internal Only. This is policy, not a control (ADR-0002).
-- **Association classification drop:** a hard delete of an association participant, or removing a `display_slot`, lowers the association's effective classification. Changing a relationship's context away from an Internal Only node drops that reason.
 - **Late evidence lost:** a relationship delete does not fingerprint evidence attached after the dialog opened (target: with Change Set or concurrency work).
 - **Delete preview:** it counts evidence links, not items. Shared evidence arrives in M3.0, which then needs an orphan-only count and FOR UPDATE before the orphan check.
 - **Re-dispute note:** an `update_claim` that changes nothing but carries a note returns 200 and does not record the note.
+
+- **Browser suite timing:** under parallel workers the full e2e run had two 30-second timeouts (`m1-2.spec.ts:79`, `m1-3.spec.ts:166`) that passed on a single-worker rerun. Run with fewer workers or raise the timeout.
+
+## Egress controls (ADR-0017)
+
+- **Exports, handovers and notifications:** the Internal Only classification is gone, so nothing in the data marks content as withheld. Before building any of them (and before real client data), decide what they must exclude. At minimum, stakeholder assessments (by claim type) must stay out of client-facing handovers. | pre-real-data
+- **Old notification rows:** rows of the retired `ontology.distribution_downgraded` kind may remain in the database and should render generically or be deleted.
 
 ## Technical debt
 

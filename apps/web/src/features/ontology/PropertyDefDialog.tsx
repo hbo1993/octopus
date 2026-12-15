@@ -102,7 +102,7 @@ function PropertyForm({
   const selectType = isSelectType(datatype)
   const activeSaved = property?.options.filter((o) => !o.deprecated && !deprecateKeys.includes(o.key)).length ?? 0
   const built = buildConstraints(datatype, constraintDraft)
-  const server = ontologyFieldErrors(mutation.error, false)
+  const server = ontologyFieldErrors(mutation.error)
   const constraintErrors = { ...built.errors, ...server.constraints }
   // The definition as edited, so the default is entered and checked against the new constraints.
   const editedDef: PropertyDef = {
@@ -113,7 +113,6 @@ function PropertyForm({
     datatype,
     required_for_complete: false,
     is_personal_data: false,
-    distribution_default: "standard",
     default_value: null,
     is_temporal: false,
     options: property?.options ?? [],
@@ -157,7 +156,7 @@ function PropertyForm({
     }
     const trimmedDescription = description.trim()
     if (property) {
-      const body: Omit<PropertyDefUpdate, "confirm"> = {}
+      const body: PropertyDefUpdate = {}
       if (trimmed !== property.label) body.label = trimmed
       if (trimmedDescription !== (property.description ?? "")) body.description = trimmedDescription || null
       if (required !== property.required_for_complete) body.required_for_complete = required
@@ -171,7 +170,7 @@ function PropertyForm({
         {
           nodeTypeId: nodeType.id,
           property,
-          body: { ...body, confirm: false },
+          body,
         },
         { onSuccess: done },
       )
@@ -185,7 +184,6 @@ function PropertyForm({
             required_for_complete: required,
             is_personal_data: false,
             is_temporal: temporal,
-            distribution_default: "standard",
             ...(Object.keys(built.constraints).length ? { constraints: built.constraints } : {}),
             ...(defaultDraft !== null ? { default_value: defaultDraft } : {}),
             ...(trimmedDescription ? { description: trimmedDescription } : {}),
@@ -326,7 +324,7 @@ function PropertyForm({
         ) : null}
       </div>
 
-      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation onFields={hasFieldErrors(server)} />
+      <MutationAlert error={mutation.error} onReload={reload} onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

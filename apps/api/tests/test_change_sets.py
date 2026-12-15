@@ -87,10 +87,9 @@ async def test_review_and_concurrent_apply_then_undo(env: Env, owner_db: OwnerDB
     person = await env.node_type("Person")
     rt = await env.rel_type()
     existing = await env.node(person["key"], "Existing Person")
-    creation = _new_node(person["key"], "Synthetic private person", distribution="internal_only")
+    creation = _new_node(person["key"], "Synthetic new person")
     relationship = _link(rt["key"], _temp(creation), _existing(existing))
     draft = await _stage(env, [relationship, creation])
-    assert draft["distribution"] == "internal_only"
     assert draft["labels"]["nodes"] == {existing["id"]: existing["display_name"]}
     responses = await asyncio.gather(
         *[_apply(env, draft, creation, relationship) for _ in range(2)]
@@ -106,7 +105,6 @@ async def test_review_and_concurrent_apply_then_undo(env: Env, owner_db: OwnerDB
     for path, row_id in (("nodes", node_id), ("relationships", rel_id)):
         result = await env.client.get(f"{env.root}/{path}/{row_id}", headers=env.viewer.cookies)
         assert result.status_code == 200, result.text
-        assert result.json()["claim"]["distribution"] == "internal_only"
 
     audits = await owner_db.fetch(
         "SELECT approver_id FROM audit_event WHERE command = 'graph.create_relationship'",
@@ -222,15 +220,11 @@ async def test_undo_refuses_later_relationship_without_partial_changes(env: Env)
         assert response.json()["lifecycle"] == "active"
 
 
-async def test_proposal_uses_property_default_and_validates_json(env: Env) -> None:
+async def test_proposal_validates_json(env: Env) -> None:
     person = await env.node_type("Person")
     await env.admin_post(
         f"/node-types/{person['id']}/properties",
-        {
-            "label": "Private note",
-            "datatype": "short_text",
-            "distribution_default": "internal_only",
-        },
+        {"label": "Private note", "datatype": "short_text"},
     )
     bad = _new_node(
         person["key"],
@@ -251,7 +245,7 @@ async def test_proposal_uses_property_default_and_validates_json(env: Env) -> No
         },
     )
     draft = await _stage(env, [valid])
-    assert draft["distribution"] == "internal_only"
+    assert draft["status"] == "draft"
 
 
 async def test_update_proposals_validate_current_labels_and_compensate(env: Env) -> None:

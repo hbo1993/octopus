@@ -29,7 +29,6 @@ from octopus.modules.graph.schemas import (
     ClaimType,
     CollapseRef,
     DisplayName,
-    Distribution,
     DuplicateCandidate,
     DuplicateCandidates,
     EndpointRef,
@@ -107,18 +106,16 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
         is_draft=row["is_draft"],
         saved_as_draft=row["saved_as_draft"],
         lifecycle=row["lifecycle"],
-        distribution=row["distribution"],
         updated_at=row["updated_at"],
         version=row["version"],
         claim=claim,
     )
 
 
-# Claim dimensions come from claim_outs (the only ClaimOut builder); distribution is also a
-# summary field.
+# Claim dimensions come from claim_outs (the only ClaimOut builder).
 _NODE_COLS = (
     "n.id, n.display_name, n.is_draft, n.saved_as_draft, n.lifecycle, n.updated_at, n.version, "
-    "n.created_at, n.distribution, n.groups, n.starts_on, "
+    "n.created_at, n.groups, n.starts_on, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
 )
 
@@ -324,11 +321,10 @@ async def list_nodes(
     claim_type: ClaimType | None = None,
     verification: Verification | None = None,
     origin: Origin | None = None,
-    distribution: Distribution | None = None,
 ) -> NodePage:
     """One page of node summaries. ``with_properties`` (only with ``type_key``) adds each item's
     active property values, loaded for the whole page in one query (the type table view).
-    ``claim_type``, ``verification``, ``origin`` and ``distribution`` (record value) are AND-ed
+    ``claim_type``, ``verification`` and ``origin`` are AND-ed
     filters on the node's own claim (plan M1.6 decision 11)."""
     if with_properties and type_key is None:
         raise ValidationFailed(
@@ -364,8 +360,6 @@ async def list_nodes(
                         "OR n.verification = CAST(:ver AS claim_verification)) "
                         "AND (CAST(:org AS claim_origin) IS NULL "
                         "OR n.origin = CAST(:org AS claim_origin)) "
-                        "AND (CAST(:dist AS distribution) IS NULL "
-                        "OR n.distribution = CAST(:dist AS distribution)) "
                         "AND (CAST(:pat AS text) IS NULL "
                         "OR CASE WHEN :exact THEN octopus_name_key(n.display_name) = "
                         "octopus_name_key(CAST(:q AS text)) "
@@ -388,7 +382,6 @@ async def list_nodes(
                         "ct": claim_type,
                         "ver": verification,
                         "org": origin,
-                        "dist": distribution,
                         "pat": pattern,
                         "q": q,
                         "exact": match_exact,

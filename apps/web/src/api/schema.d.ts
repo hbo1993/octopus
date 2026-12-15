@@ -365,11 +365,11 @@ export interface paths {
         head?: never;
         /**
          * Update Claim
-         * @description Change the claim type, verification and/or record distribution (upgrade only) of a node,
+         * @description Change the claim type and/or verification of a node,
          *     relationship or property value in place. `If-Match` is the owner's version (the node for
          *     node and property-value claims, the relationship for relationship claims). A superseded or
          *     archived value is 422 `claim_not_current`; an archived node `node_archived`; an archived
-         *     relationship `relationship_archived`. A distribution downgrade is 403 for every role.
+         *     relationship `relationship_archived`.
          */
         patch: operations["update_claim_api_v1_workspaces__workspace_id__claims__kind___claim_id__patch"];
         trace?: never;
@@ -1398,12 +1398,6 @@ export interface components {
             /** Description */
             description?: string | null;
             /**
-             * Distribution Default
-             * @default standard
-             * @enum {string}
-             */
-            distribution_default: "standard" | "internal_only";
-            /**
              * Is Personal Data
              * @default false
              */
@@ -1439,8 +1433,6 @@ export interface components {
             action: "create_relationship";
             claim?: components["schemas"]["ClaimIn"] | null;
             context?: components["schemas"]["NodeRef"] | null;
-            /** Distribution */
-            distribution?: ("standard" | "internal_only") | null;
             /**
              * Id
              * Format: uuid
@@ -1561,11 +1553,6 @@ export interface components {
              */
             body?: string | null;
             /**
-             * Distribution
-             * @description Omitted = the target's effective classification (`claim.effective_distribution`: its record, type default, evidence and container). `standard` may be chosen explicitly: evidence only ever raises its target's classification.
-             */
-            distribution?: ("standard" | "internal_only") | null;
-            /**
              * Observed On
              * @description When the evidence was observed; omitted = unknown.
              */
@@ -1654,11 +1641,6 @@ export interface components {
             content_base64: string;
             /** Filename */
             filename: string;
-            /**
-             * Internal Only
-             * @default false
-             */
-            internal_only: boolean;
             /**
              * Request Id
              * Format: uuid
@@ -1762,11 +1744,6 @@ export interface components {
             created_at: string;
             /** Cursor */
             cursor: number;
-            /**
-             * Distribution
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             /** File Format */
             file_format: string;
             /** Filename */
@@ -1819,11 +1796,6 @@ export interface components {
             created_at: string;
             /** Cursor */
             cursor: number;
-            /**
-             * Distribution
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             /** File Format */
             file_format: string;
             /** Filename */
@@ -1889,11 +1861,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /**
-             * Distribution
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             fingerprint: components["schemas"]["Fingerprint"];
             /**
              * Id
@@ -2075,7 +2042,7 @@ export interface components {
         /**
          * ClaimIn
          * @description The claim dimensions a user may state when creating a node or relationship. ``origin``
-         *     is never an input (the server sets it); lifecycle and distribution have their own paths.
+         *     is never an input (the server sets it); lifecycle has its own path.
          */
         ClaimIn: {
             /**
@@ -2113,23 +2080,6 @@ export interface components {
              * @enum {string}
              */
             claim_type: "fact" | "observation" | "assessment" | "assumption" | "proposal";
-            /**
-             * Distribution
-             * @description Record distribution (ADR-0002).
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
-            /**
-             * Effective Distribution
-             * @description Effective classification (spec 4.3): the most restrictive of the record, its type default, its evidence and its container (owning node; endpoints and context; association participants). Egress and AI outputs use this value.
-             * @enum {string}
-             */
-            effective_distribution: "standard" | "internal_only";
-            /**
-             * Effective Reasons
-             * @description Every Internal Only source, in a fixed order: `record`, `type_default`, `evidence`, `owner`, `endpoint`, `context`, `participant`. Empty when Standard.
-             */
-            effective_reasons: ("record" | "type_default" | "evidence" | "owner" | "endpoint" | "context" | "participant")[];
             /**
              * Evidence Count
              * @description Evidence items linked to this claim; 0 = no evidence recorded.
@@ -2233,14 +2183,9 @@ export interface components {
             claim?: components["schemas"]["ClaimIn"] | null;
             /**
              * Display Name
-             * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). A name derived from an Internal Only participant makes the association Internal Only. Afterwards it is an ordinary, editable name.
+             * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.
              */
             display_name?: string | null;
-            /**
-             * Distribution
-             * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
-             */
-            distribution?: ("standard" | "internal_only") | null;
             /** Groups */
             groups?: string[];
             /**
@@ -2283,12 +2228,6 @@ export interface components {
             color?: string | null;
             /** Description */
             description?: string | null;
-            /**
-             * Distribution Default
-             * @default standard
-             * @enum {string}
-             */
-            distribution_default: "standard" | "internal_only";
             /** Icon */
             icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /**
@@ -2315,11 +2254,6 @@ export interface components {
              * @description The node in whose context the relationship holds (for example the project a reporting line applies to). Allowed only when the type lists context types and the node's type is one of them (`context_not_allowed`); a newly set context must be active (`node_archived`).
              */
             context_node_id?: string | null;
-            /**
-             * Distribution
-             * @description Record distribution (ADR-0002). Omitted = the relationship type's default; a value below it is `distribution_below_default`. Raise it later through `PATCH /claims/relationship/{id}`; lowering it is never possible here.
-             */
-            distribution?: ("standard" | "internal_only") | null;
             /** Relationship Type Key */
             relationship_type_key: string;
             /**
@@ -2354,12 +2288,6 @@ export interface components {
             context_type_ids?: string[] | null;
             /** Description */
             description?: string | null;
-            /**
-             * Distribution Default
-             * @default standard
-             * @enum {string}
-             */
-            distribution_default: "standard" | "internal_only";
             /**
              * Duplicate Policy
              * @default flag_overlapping
@@ -2650,11 +2578,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /**
-             * Distribution
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             /**
              * Id
              * Format: uuid
@@ -3075,14 +2998,9 @@ export interface components {
             claim?: components["schemas"]["ClaimIn"] | null;
             /**
              * Display Name
-             * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). A name derived from an Internal Only participant makes the association Internal Only. Afterwards it is an ordinary, editable name.
+             * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.
              */
             display_name?: string | null;
-            /**
-             * Distribution
-             * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
-             */
-            distribution?: ("standard" | "internal_only") | null;
             /** Groups */
             groups?: string[];
             /**
@@ -3193,12 +3111,6 @@ export interface components {
             created_at: string;
             /** Display Name */
             display_name: string;
-            /**
-             * Distribution
-             * @description Record distribution. Internal Only is visible to every member (ADR-0002).
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             /** Groups */
             groups?: string[];
             /**
@@ -3298,12 +3210,6 @@ export interface components {
             claim: components["schemas"]["ClaimOut"];
             /** Display Name */
             display_name: string;
-            /**
-             * Distribution
-             * @description Record distribution. Internal Only is visible to every member (ADR-0002).
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             /** Groups */
             groups?: string[];
             /**
@@ -3346,11 +3252,6 @@ export interface components {
             color: string | null;
             /** Description */
             description: string | null;
-            /**
-             * Distribution Default
-             * @enum {string}
-             */
-            distribution_default: "standard" | "internal_only";
             /** Icon */
             icon: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /** Icon Unrecognised */
@@ -3614,11 +3515,6 @@ export interface components {
             /** Display Order */
             display_order: number | null;
             /**
-             * Distribution Default
-             * @enum {string}
-             */
-            distribution_default: "standard" | "internal_only";
-            /**
              * Id
              * Format: uuid
              */
@@ -3710,11 +3606,6 @@ export interface components {
              * Format: uuid
              */
             change_set_id: string;
-            /**
-             * Distribution
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             fingerprint: components["schemas"]["Fingerprint"];
             /**
              * Title
@@ -3832,11 +3723,6 @@ export interface components {
             context_types: components["schemas"]["EndpointTypeOut"][] | null;
             /** Description */
             description: string | null;
-            /**
-             * Distribution Default
-             * @enum {string}
-             */
-            distribution_default: "standard" | "internal_only";
             /**
              * Duplicate Policy
              * @enum {string}
@@ -4197,12 +4083,6 @@ export interface components {
         };
         /** StageIn */
         StageIn: {
-            /**
-             * Distribution
-             * @default standard
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             items: components["schemas"]["Items"];
             title: components["schemas"]["Title"];
         };
@@ -4237,11 +4117,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /**
-             * Distribution
-             * @enum {string}
-             */
-            distribution: "standard" | "internal_only";
             /**
              * Id
              * Format: uuid
@@ -4380,8 +4255,8 @@ export interface components {
         };
         /**
          * UpdateClaimIn
-         * @description Change a claim's type, verification and/or record distribution in place. At least one is
-         *     required; a value equal to the current one is a no-op (no audit event, no history).
+         * @description Change a claim's type and/or verification in place. At least one is required; a value
+         *     equal to the current one is a no-op (no audit event, no history).
          */
         UpdateClaimIn: {
             /**
@@ -4389,11 +4264,6 @@ export interface components {
              * @description Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are recorded through the governed assessment feature, never as a claim type.
              */
             claim_type?: ("fact" | "observation" | "assessment" | "assumption" | "proposal") | null;
-            /**
-             * Distribution
-             * @description Record distribution, upgrade only: `standard` -> `internal_only` is audited as `distribution`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
-             */
-            distribution?: ("standard" | "internal_only") | null;
             /**
              * Note
              * @description Reason for the change (at most 1000 characters, multi-line). Stored only in the claim history; the audit event records the key `note`, never the text.
@@ -4417,11 +4287,6 @@ export interface components {
             aliases?: string[] | null;
             /** Display Name */
             display_name?: string | null;
-            /**
-             * Distribution
-             * @description Record distribution (ADR-0002): a classification, never access control. Omitted = the node type's default on create and unchanged on update. On create a value below the type default is `distribution_below_default`. `internal_only` -> `standard` is 403 `forbidden_action` for every role and origin: it is the administrator governance command `governance.downgrade_distribution` (not yet available).
-             */
-            distribution?: ("standard" | "internal_only") | null;
             /** Groups */
             groups?: string[] | null;
             /**
@@ -4446,26 +4311,12 @@ export interface components {
                 [key: string]: components["schemas"]["Validity"];
             };
         };
-        /**
-         * UpdateNodeTypeIn
-         * @description ``confirm`` must be true to change ``distribution_default`` from internal_only to
-         *     standard (409 confirmation_required otherwise) and ``reason`` must be given (422
-         *     ``required`` at ``["body", "reason"]`` otherwise). Neither is a field: ``confirm`` is not
-         *     audited, and the reason is stored as a governance record and audited as the key ``reason``
-         *     only (never its text). Admins are notified. ``reason`` is ignored for any other change.
-         */
+        /** UpdateNodeTypeIn */
         UpdateNodeTypeIn: {
             /** Color */
             color?: string | null;
-            /**
-             * Confirm
-             * @default false
-             */
-            confirm: boolean;
             /** Description */
             description?: string | null;
-            /** Distribution Default */
-            distribution_default?: ("standard" | "internal_only") | null;
             /** Icon */
             icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /** Is Association */
@@ -4474,8 +4325,6 @@ export interface components {
             is_context_capable?: boolean | null;
             /** Label */
             label?: string | null;
-            /** Reason */
-            reason?: string | null;
             /** Secondary Display Property Id */
             secondary_display_property_id?: string | null;
         };
@@ -4494,16 +4343,11 @@ export interface components {
         /**
          * UpdatePropertyDefIn
          * @description ``constraints`` replaces the whole object and may only loosen (422 invalid_constraint);
-         *     ``default_value: null`` removes the default; ``confirm`` as on node types.
+         *     ``default_value: null`` removes the default.
          */
         UpdatePropertyDefIn: {
             /** Add Options */
             add_options?: components["schemas"]["OptionIn"][];
-            /**
-             * Confirm
-             * @default false
-             */
-            confirm: boolean;
             /** Constraints */
             constraints?: {
                 [key: string]: unknown;
@@ -4516,14 +4360,10 @@ export interface components {
             description?: string | null;
             /** Display Order */
             display_order?: number | null;
-            /** Distribution Default */
-            distribution_default?: ("standard" | "internal_only") | null;
             /** Is Personal Data */
             is_personal_data?: boolean | null;
             /** Label */
             label?: string | null;
-            /** Reason */
-            reason?: string | null;
             /** Required For Complete */
             required_for_complete?: boolean | null;
         };
@@ -4559,15 +4399,8 @@ export interface components {
             cardinality_scope?: ("global" | "per_active_period" | "per_context_node") | null;
             /** Color */
             color?: string | null;
-            /**
-             * Confirm
-             * @default false
-             */
-            confirm: boolean;
             /** Description */
             description?: string | null;
-            /** Distribution Default */
-            distribution_default?: ("standard" | "internal_only") | null;
             /** Duplicate Policy */
             duplicate_policy?: ("allow" | "flag_overlapping" | "reject_overlapping") | null;
             /** Forward Label */
@@ -4580,8 +4413,6 @@ export interface components {
             max_per_source?: number | null;
             /** Max Per Target */
             max_per_target?: number | null;
-            /** Reason */
-            reason?: string | null;
             /**
              * Source Any
              * @default false
@@ -6400,8 +6231,6 @@ export interface operations {
                 verification?: ("unverified" | "verified" | "disputed") | null;
                 /** @description Only nodes with this origin. */
                 origin?: ("manual" | "import" | "ai_extracted" | "ai_inferred") | null;
-                /** @description Only nodes with this record distribution (not the effective one). */
-                distribution?: ("standard" | "internal_only") | null;
             };
             header?: never;
             path: {

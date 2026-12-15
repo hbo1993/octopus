@@ -56,11 +56,6 @@ ALIASES_DOC = (
     "(case and spacing ignored), or an alias equal to the display name, are `duplicate_alias`."
 )
 Lifecycle = Literal["active", "archived"]
-Distribution = Literal["standard", "internal_only"]
-# Why a claim is effectively Internal Only (plan M1.6 decision 6); see graph.classification.
-EffectiveReason = Literal[
-    "record", "type_default", "evidence", "owner", "endpoint", "context", "participant"
-]
 # Claim dimensions (spec 5.3, ADR-0003). Re-exported by ``graph.claims``, which owns the claim
 # commands; defined here so the HTTP schemas can use them without an import cycle.
 ClaimKind = Literal["node", "relationship", "property_value"]
@@ -109,13 +104,6 @@ class ClaimRef(BaseModel):
 CLAIM_TYPE_DOC = (
     "Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are "
     "recorded through the governed assessment feature, never as a claim type."
-)
-DISTRIBUTION_DOC = (
-    "Record distribution (ADR-0002): a classification, never access control. Omitted = the "
-    "node type's default on create and unchanged on update. On create a value below the type "
-    "default is `distribution_below_default`. `internal_only` -> `standard` is 403 "
-    "`forbidden_action` for every role and origin: it is the administrator governance command "
-    "`governance.downgrade_distribution` (not yet available)."
 )
 SaveMode = Annotated[
     Literal["active", "draft"],
@@ -187,15 +175,14 @@ Participants = Annotated[
 DISPLAY_NAME_DOC = (
     "Required, except for association types: omitted there, it is derived once as "
     '"<end 1 participant> \u2013 <end 2 participant>" (en dash) from the participants in the two '
-    "display slots (`display_name_required` when either is not given exactly once). A name "
-    "derived from an Internal Only participant makes the association Internal Only. Afterwards "
+    "display slots (`display_name_required` when either is not given exactly once). Afterwards "
     "it is an ordinary, editable name."
 )
 
 
 class ClaimIn(_In):
     """The claim dimensions a user may state when creating a node or relationship. ``origin``
-    is never an input (the server sets it); lifecycle and distribution have their own paths."""
+    is never an input (the server sets it); lifecycle has its own path."""
 
     claim_type: ClaimType = Field(default="fact", description=CLAIM_TYPE_DOC)
     verification: Verification = "unverified"
@@ -218,7 +205,6 @@ class CreateNodeIn(_In):
     )
     mode: SaveMode = "active"
     aliases: Aliases = Field(default_factory=lambda: list[str](), description=ALIASES_DOC)
-    distribution: Distribution | None = Field(default=None, description=DISTRIBUTION_DOC)
     claim: ClaimIn | None = Field(default=None, description=CLAIM_IN_DOC)
     property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
     acknowledge_duplicates: bool = Field(
@@ -243,7 +229,6 @@ class UpdateNodeIn(_In):
     aliases: Aliases | None = Field(
         default=None, description=f"Replaces the whole list; omitted keeps it. {ALIASES_DOC}"
     )
-    distribution: Distribution | None = Field(default=None, description=DISTRIBUTION_DOC)
     property_validity: PropertyValidities = Field(default_factory=lambda: dict[str, Validity]())
 
 
@@ -261,7 +246,6 @@ class ClaimOut(BaseModel):
     origin: Origin
     verification: Verification
     lifecycle: ClaimLifecycle
-    distribution: Distribution = Field(description="Record distribution (ADR-0002).")
     asserted_by: UUID
     asserted_by_name: str = Field(description="Display name of the user who recorded it.")
     recorded_at: datetime
@@ -271,38 +255,16 @@ class ClaimOut(BaseModel):
     evidence_count: int = Field(
         description="Evidence items linked to this claim; 0 = no evidence recorded."
     )
-    effective_distribution: Distribution = Field(
-        description=(
-            "Effective classification (spec 4.3): the most restrictive of the record, its type "
-            "default, its evidence and its container (owning node; endpoints and context; "
-            "association participants). Egress and AI outputs use this value."
-        )
-    )
-    effective_reasons: list[EffectiveReason] = Field(
-        description=(
-            "Every Internal Only source, in a fixed order: `record`, `type_default`, "
-            "`evidence`, `owner`, `endpoint`, `context`, `participant`. Empty when Standard."
-        )
-    )
 
 
 class UpdateClaimIn(_In):
-    """Change a claim's type, verification and/or record distribution in place. At least one is
-    required; a value equal to the current one is a no-op (no audit event, no history)."""
+    """Change a claim's type and/or verification in place. At least one is required; a value
+    equal to the current one is a no-op (no audit event, no history)."""
 
     claim_type: ClaimType | None = Field(default=None, description=CLAIM_TYPE_DOC)
     verification: Verification | None = Field(
         default=None,
         description="`disputed` needs a `note` (the reason); otherwise 422 `note_required`.",
-    )
-    distribution: Distribution | None = Field(
-        default=None,
-        description=(
-            "Record distribution, upgrade only: `standard` -> `internal_only` is audited as "
-            "`distribution`. `internal_only` -> `standard` is 403 `forbidden_action` for every "
-            "role and origin: it is the administrator governance command "
-            "`governance.downgrade_distribution` (not yet available)."
-        ),
     )
     note: Note | None = Field(
         default=None,
@@ -314,8 +276,8 @@ class UpdateClaimIn(_In):
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateClaimIn:
-        if self.claim_type is None and self.verification is None and self.distribution is None:
-            raise ValueError("claim_type, verification or distribution is required")
+        if self.claim_type is None and self.verification is None:
+            raise ValueError("claim_type or verification is required")
         return self
 
 
@@ -355,14 +317,6 @@ class AttachEvidenceIn(_In):
     observed_on: date | None = Field(
         default=None, description="When the evidence was observed; omitted = unknown."
     )
-    distribution: Distribution | None = Field(
-        default=None,
-        description=(
-            "Omitted = the target's effective classification (`claim.effective_distribution`: "
-            "its record, type default, evidence and container). `standard` may be chosen "
-            "explicitly: evidence only ever raises its target's classification."
-        ),
-    )
 
 
 class EvidenceTarget(BaseModel):
@@ -390,7 +344,6 @@ class EvidenceOut(BaseModel):
     body: str | None
     reference: str | None
     observed_on: date | None = Field(description="null = unknown, never a date.")
-    distribution: Distribution
     author: UserRef = Field(description="The member who recorded it.")
     created_at: datetime
     version: int
@@ -501,9 +454,6 @@ class _NodeFields(BaseModel):
         )
     )
     lifecycle: str
-    distribution: Distribution = Field(
-        description="Record distribution. Internal Only is visible to every member (ADR-0002)."
-    )
     updated_at: datetime
     version: int
 
@@ -599,14 +549,6 @@ class CreateRelationshipIn(_In):
     )
     context_node_id: UUID | None = Field(default=None, description=CONTEXT_DOC)
     claim: ClaimIn | None = Field(default=None, description=CLAIM_IN_DOC)
-    distribution: Distribution | None = Field(
-        default=None,
-        description=(
-            "Record distribution (ADR-0002). Omitted = the relationship type's default; a value "
-            "below it is `distribution_below_default`. Raise it later through "
-            "`PATCH /claims/relationship/{id}`; lowering it is never possible here."
-        ),
-    )
 
 
 class UpdateRelationshipIn(_In):

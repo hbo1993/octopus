@@ -30,7 +30,6 @@ def _claim() -> list[Column[Any]]:
         Column("origin", Text, nullable=False),
         Column("verification", Text, nullable=False),
         Column("lifecycle", Text, nullable=False),
-        Column("distribution", Text, nullable=False),
         Column("asserted_by", UUID(as_uuid=True), nullable=False),
         Column("recorded_at", DateTime(timezone=True), nullable=False),
         Column("last_confirmed_at", DateTime(timezone=True)),  # null = never reconfirmed
@@ -125,7 +124,6 @@ evidence = Table(
     Column("body", Text),
     Column("reference", Text),
     Column("observed_on", Date),  # null = unknown
-    Column("distribution", Text, nullable=False),
     Column("origin", Text, nullable=False),
     Column("version", Integer, nullable=False),
     Column("created_by", UUID(as_uuid=True), nullable=False),  # the author

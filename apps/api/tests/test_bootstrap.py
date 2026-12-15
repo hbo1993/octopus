@@ -474,8 +474,7 @@ async def test_bootstrap_access_and_data_rules(
     outsider = await create_test_session("bootstrap-outsider@synthetic.test")
     assert (await _start(client, root, outsider, sales_workbook())).status_code == 404
     editor = await _member(client, root, admin, "editor")
-    run = (await _start(client, root, editor, sales_workbook(), internal_only=True)).json()
-    assert run["distribution"] == "internal_only"
+    run = (await _start(client, root, editor, sales_workbook())).json()
     denied = await client.post(
         f"{root}/bootstrap/{run['id']}/schema",
         headers=editor.headers,
@@ -660,15 +659,6 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
         )
         app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
         app.state.llm_mode = "anthropic"
-        private = await _start(
-            client, root, admin, prose.encode(), "notes.md", use_claude=True, internal_only=True
-        )
-        assert private.status_code == 422 and not calls
-        local = (
-            await _start(client, root, admin, prose.encode(), "notes.md", internal_only=True)
-        ).json()
-        assert local["method"] == "local" and not calls
-
         run = (
             await _start(client, root, admin, prose.encode(), "notes.md", use_claude=True)
         ).json()

@@ -111,7 +111,7 @@ Check at zoom 100% (`__octopusBench.zoom()` ≈ 1; use `dataset=labels` for scri
 |---|---|
 | 1 | Type is not distinguishable beyond colour. There is no icon, and badges or claim marks are missing or illegible. |
 | 2 | Shape and colour are shown. The icon is missing, or blurry, or has insufficient contrast. Badges and claim marks are shown but overlap the label or are cut off. |
-| 3 | Icon, shape, colour, up to two badges and the compact ClaimMark (Pending tag, ⚠ disputed, ⊘ Internal only) are all legible at 100%. Long labels ellipsise. RTL (Arabic) and CJK labels render, but direction or truncation is wrong in some cases (for example the ellipsis is on the wrong side, or marks are reordered). |
+| 3 | Icon, shape, colour, up to two badges and the compact ClaimMark (Pending tag, ⚠ disputed) are all legible at 100%. Long labels ellipsise. RTL (Arabic) and CJK labels render, but direction or truncation is wrong in some cases (for example the ellipsis is on the wrong side, or marks are reordered). |
 | 4 | As 3, and RTL and CJK labels read correctly (bidi-isolated, ellipsis at the logical end). Marks stay visible when the name is truncated. Dark theme contrast is ≥ 3:1 for icons and outlines. The hover card shows the full label. |
 | 5 | As 4, and the card can carry more context without clutter (for example a second line, multiple icons, or a richer hover card anchored to the node) at no visible performance cost at S. |
 

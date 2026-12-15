@@ -206,33 +206,6 @@ async def test_evidence_on_previous_value_stays_listed(env: Env) -> None:
     assert item["target"]["property_key"] == "title"
 
 
-async def test_evidence_distribution_default(env: Env) -> None:
-    s = await Scene(env).build()
-    r = await env.client.post(
-        f"{env.root}/nodes",
-        json={
-            "node_type_key": s.nt["key"],
-            "display_name": "Demo Internal",
-            "distribution": "internal_only",
-        },
-        headers=env.editor.headers,
-    )
-    assert r.status_code == 201, r.text
-    internal = r.json()
-    r = await _attach(env, _evidence({"kind": "node", "id": internal["id"]}))
-    assert r.status_code == 201 and r.json()["distribution"] == "internal_only", r.text
-    r = await _attach(env, _evidence({"kind": "node", "id": s.pm["id"]}))
-    assert r.status_code == 201 and r.json()["distribution"] == "standard", r.text
-    r = await _attach(
-        env, _evidence({"kind": "node", "id": internal["id"]}, distribution="standard")
-    )
-    assert r.status_code == 201 and r.json()["distribution"] == "standard", r.text
-    r = await _attach(
-        env, _evidence({"kind": "node", "id": s.pm["id"]}, distribution="internal_only")
-    )
-    assert r.status_code == 201 and r.json()["distribution"] == "internal_only", r.text
-
-
 async def test_delete_preview_stale_after_attach(env: Env, owner_db: OwnerDB) -> None:
     """Review Focus 2: evidence attached between the preview and the confirm."""
     s = await Scene(env).build()

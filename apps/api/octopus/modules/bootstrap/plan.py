@@ -145,7 +145,6 @@ def build_plan(
     existing: list[ExistingNode],
     edges: set[ExistingEdge],
     skipped: set[str],
-    internal_only: bool,
 ) -> Plan:
     types_by_key = {t.key: t for t in node_types}
     type_keys = {
@@ -349,7 +348,6 @@ def build_plan(
                         "aliases": cluster.aliases,
                         "groups": [groups[g][:80] for g in cluster.groups if g in groups][:20],
                         "claim": claim.model_dump(),
-                        **({"distribution": "internal_only"} if internal_only else {}),
                     }
                 ),
                 source_span=span,
@@ -477,7 +475,6 @@ def build_plan(
                 source_span=quote,
                 supporting_spans=[context] if context else [],
                 rationale=rationale,
-                distribution="internal_only" if internal_only else None,
             )
 
         add(link_key, link_item)

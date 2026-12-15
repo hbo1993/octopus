@@ -149,7 +149,6 @@ async def test_editor_creates_node_with_valid_properties(env: Env, stake: dict[s
     assert node["lifecycle"] == "active"
     assert node["claim"]["claim_type"] == "fact"
     assert node["claim"]["origin"] == "manual"
-    assert node["claim"]["distribution"] == "standard"
     assert node["claim"]["asserted_by"] == str(env.editor.user_id)
     assert node["properties"]["budget"]["value"] == "12.5"  # canonical decimal
     assert node["properties"]["active"]["value"] is True
@@ -483,7 +482,6 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
         "is_draft",
         "saved_as_draft",
         "lifecycle",
-        "distribution",
         "updated_at",
         "version",
         "claim",

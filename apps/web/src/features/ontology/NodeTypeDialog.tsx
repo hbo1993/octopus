@@ -102,7 +102,7 @@ function NodeTypeForm({
     associationHint: useId(),
     associationError: useId(),
   }
-  const server = ontologyFieldErrors(mutation.error, false)
+  const server = ontologyFieldErrors(mutation.error)
   // context_type_in_use: name the blocking relationship types (archived ones count too).
   const inUseIds =
     isApiError(mutation.error, "validation_failed") && mutation.error.code === "context_type_in_use"
@@ -135,7 +135,7 @@ function NodeTypeForm({
       close()
     }
     if (nodeType) {
-      const body: NodeTypeUpdate = { label: trimmed, description: description.trim() || null, color, confirm: false }
+      const body: NodeTypeUpdate = { label: trimmed, description: description.trim() || null, color }
       // Only a deliberate icon change is sent, so re-saving a type with an unsupported stored icon never touches it.
       if (iconTouched && (icon !== nodeType.icon || nodeType.icon_unrecognised)) body.icon = icon as IconKey | null
       if (contextCapable !== nodeType.is_context_capable) body.is_context_capable = contextCapable
@@ -147,7 +147,6 @@ function NodeTypeForm({
       create.mutate(
         {
           label: trimmed,
-          distribution_default: "standard",
           is_context_capable: contextCapable,
           is_association: association,
           ...(icon ? { icon: icon as IconKey } : {}),
@@ -312,7 +311,7 @@ function NodeTypeForm({
         />
       </fieldset>
 
-      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation onFields={hasFieldErrors(server)} />
+      <MutationAlert error={mutation.error} onReload={reload} onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

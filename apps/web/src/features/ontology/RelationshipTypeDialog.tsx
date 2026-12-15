@@ -160,7 +160,7 @@ function RelationshipTypeForm({
     duplicatesError: useId(),
   }
 
-  const server = ontologyFieldErrors(mutation.error, false)
+  const server = ontologyFieldErrors(mutation.error)
   // Symmetric: the inverse is the forward label and the target mirrors the source.
   const effectiveInverse = symmetric ? forward : inverse
   const effectiveTarget = symmetric ? source : target
@@ -224,7 +224,6 @@ function RelationshipTypeForm({
           relationshipType,
           body: {
             label: trimmed,
-            confirm: false,
             description: description.trim() || null,
             color,
             forward_label: forward.trim(),
@@ -254,7 +253,6 @@ function RelationshipTypeForm({
           source_type_ids: source.any ? null : source.ids,
           target_type_ids: effectiveTarget.any ? null : effectiveTarget.ids,
           allow_self_loop: selfLoop,
-          distribution_default: "standard",
           context_type_ids: context.ids.length ? context.ids : null,
           max_per_source: symmetric ? null : parseMax(maxSource),
           max_per_target: symmetric ? null : parseMax(maxTarget),
@@ -585,7 +583,7 @@ function RelationshipTypeForm({
         </div>
       </fieldset>
 
-      <MutationAlert error={mutation.error} onReload={reload} staleConfirmation onFields={hasFieldErrors(server)} />
+      <MutationAlert error={mutation.error} onReload={reload} onFields={hasFieldErrors(server)} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close}>

@@ -75,7 +75,7 @@ describe("AiPanel (single Claude agent)", () => {
     expect(await screen.findByRole("button", { name: "Who leads Education Ontology?" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Add Jane Doe as a Person/ })).toBeInTheDocument()
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
-    expect(screen.queryByText(/internal only|local fake provider|since my last login|project/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/local fake provider|since my last login|project/i)).not.toBeInTheDocument()
   })
 
   it("labels the header Claude and sends only the reduced request fields", async () => {
@@ -125,7 +125,7 @@ describe("AiPanel (single Claude agent)", () => {
       chat: () => jsonResponse({
         kind: "draft",
         message: "I prepared this change for you.",
-        draft: { change_set_id: CHANGE_SET, fingerprint: "f".repeat(64), distribution: "standard", title: "Add Jane Doe" },
+        draft: { change_set_id: CHANGE_SET, fingerprint: "f".repeat(64), title: "Add Jane Doe" },
       }),
     })
     await mount()

@@ -102,15 +102,14 @@ function useRunUpdate(workspaceId: string) {
 export function useStartImport(workspaceId: string) {
   const update = useRunUpdate(workspaceId)
   return useMutation({
-    mutationFn: async ({ file, useClaude, internalOnly }: { file: File; useClaude: boolean; internalOnly: boolean }) =>
+    mutationFn: async ({ file, useClaude }: { file: File; useClaude: boolean }) =>
       unwrap(api.POST(collection, {
         params: { path: { workspace_id: workspaceId } },
         body: {
           request_id: crypto.randomUUID(),
           filename: file.name,
           content_base64: await readBase64(file),
-          use_claude: useClaude && !internalOnly,
-          internal_only: internalOnly,
+          use_claude: useClaude,
         },
       })),
     onSuccess: update,

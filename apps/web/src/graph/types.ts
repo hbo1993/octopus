@@ -7,9 +7,9 @@ export type CanvasNodeShape = "ellipse" | "rectangle" | "round-rectangle" | "dia
 
 /**
  * Compact claim mark drawn on the node (UI_DESIGN §1.3): pending = dashed outline + "Pending" text,
- * disputed = warning outline + ⚠, internal = ⊘ (distribution, never a padlock).
+ * disputed = warning outline + ⚠.
  */
-export type CanvasClaimMark = "pending" | "disputed" | "internal"
+export type CanvasClaimMark = "pending" | "disputed"
 
 /** Display-only element data; ids are domain ids. Never carries layout. */
 export interface CanvasNode {

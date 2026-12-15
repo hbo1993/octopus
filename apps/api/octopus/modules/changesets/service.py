@@ -15,8 +15,8 @@ from octopus.modules.changesets.graph import (
     apply_item,
     inspect_references,
     node_refs,
-    proposed_distribution,
     undo_item,
+    validate_proposed_items,
 )
 from octopus.modules.changesets.schemas import (
     AddNode,
@@ -44,7 +44,6 @@ from octopus.modules.changesets.schemas import (
     UndoIn,
 )
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
-from octopus.modules.graph.schemas import Distribution
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import (
     DomainError,
@@ -68,7 +67,7 @@ _READ = f"""
       FROM change_set WHERE workspace_id = :ws AND id = :id
 """  # noqa: S608 - static status projection
 _LIST = text(f"""
-    SELECT id, title, distribution, created_at, reverts_id, {_STATUS}
+    SELECT id, title, created_at, reverts_id, {_STATUS}
       FROM change_set WHERE workspace_id = :ws ORDER BY created_at DESC, id DESC LIMIT 100
 """)  # noqa: S608 - static status projection
 
@@ -160,7 +159,6 @@ def _fingerprint(row: RowMapping) -> str:
             row["revision"],
             row["ontology_revision"],
             row["source"],
-            row["distribution"],
             row["title"],
             row["items"],
             row["labels"],
@@ -242,10 +240,6 @@ def _validate_items(items: list[ChangeItem]) -> None:
         raise ValidationFailed("A new opportunity's temporary stakeholders must be new entities.")
 
 
-def _floor(*values: Distribution) -> Distribution:
-    return "internal_only" if "internal_only" in values else "standard"
-
-
 async def _ontology_revision(session: AsyncSession, ws: UUID) -> int:
     return int(
         (
@@ -260,16 +254,14 @@ async def _proposal(
     session: AsyncSession,
     ws: UUID,
     items: list[ChangeItem],
-    floor: Distribution,
     *,
     capture_conflicts: list[CaptureConflict],
-) -> tuple[Distribution, str]:
+) -> str:
     _validate_items(items)
-    refs, labels = await inspect_references(session, ws, items, preview=True)
+    labels = await inspect_references(session, ws, items, preview=True)
+    await validate_proposed_items(session, ws, items)
     labels.capture_conflicts = capture_conflicts
-    return _floor(
-        floor, refs, await proposed_distribution(session, ws, items)
-    ), labels.model_dump_json()
+    return labels.model_dump_json()
 
 
 async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage) -> CommandResult:
@@ -302,18 +294,15 @@ async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage)
     items = cmd.body.items
     if cmd.source == "capture_text":
         items = [_stamp_provenance(item) for item in items]
-    floor = _floor(cmd.body.distribution, ctx.derived_from)
-    distribution, labels = await _proposal(
-        session, ws, items, floor, capture_conflicts=cmd.capture_conflicts
-    )
+    labels = await _proposal(session, ws, items, capture_conflicts=cmd.capture_conflicts)
     change_set_id = (
         await session.execute(
             text("""
             INSERT INTO change_set (
-                workspace_id, id, proposed_by, ontology_revision, source, distribution, title,
+                workspace_id, id, proposed_by, ontology_revision, source, title,
                 items, labels
             ) VALUES (:ws, COALESCE(CAST(:id AS uuid), gen_random_uuid()), :uid, :ont, :source,
-                      CAST(:dist AS distribution), :title, CAST(:items AS jsonb),
+                      :title, CAST(:items AS jsonb),
                       CAST(:labels AS jsonb))
             ON CONFLICT (workspace_id, id) DO NOTHING RETURNING id
         """),
@@ -323,7 +312,6 @@ async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage)
                 "uid": ctx.user_id,
                 "ont": await _ontology_revision(session, ws),
                 "source": cmd.source,
-                "dist": distribution,
                 "title": cmd.body.title,
                 "items": _serialize_items(items),
                 "labels": labels,
@@ -431,18 +419,13 @@ async def handle_revise_task_draft(
 async def _save_revision(
     session: AsyncSession, ws: UUID, previous: ChangeSetOut, items: list[ChangeItem]
 ) -> CommandResult:
-    distribution, labels = await _proposal(
-        session,
-        ws,
-        items,
-        previous.distribution,
-        capture_conflicts=previous.labels.capture_conflicts,
+    labels = await _proposal(
+        session, ws, items, capture_conflicts=previous.labels.capture_conflicts
     )
     await session.execute(
         text("""
             UPDATE change_set SET items = CAST(:items AS jsonb), labels = CAST(:labels AS jsonb),
-                revision = revision + 1, ontology_revision = :ont,
-                distribution = CAST(:dist AS distribution)
+                revision = revision + 1, ontology_revision = :ont
             WHERE workspace_id = :ws AND id = :id
         """),
         {
@@ -450,7 +433,6 @@ async def _save_revision(
             "id": previous.id,
             "items": _serialize_items(items),
             "ont": await _ontology_revision(session, ws),
-            "dist": distribution,
             "labels": labels,
         },
     )
@@ -501,18 +483,13 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
             raise VersionConflict(
                 "The ontology changed. Review the proposal against the current schema."
             )
-        refs, labels = await inspect_references(session, ws, items)
-        if _floor(out.distribution, refs) != out.distribution:
-            raise VersionConflict(
-                "The proposal's distribution changed. Review an updated proposal."
-            )
+        labels = await inspect_references(session, ws, items)
         if any(out.labels.nodes.get(key) != label for key, label in labels.nodes.items()) or any(
             out.labels.relationships.get(key) != label
             for key, label in labels.relationships.items()
         ):
             raise VersionConflict("A referenced label changed. Review an updated proposal.")
 
-    effective = ctx.model_copy(update={"derived_from": out.distribution})
     temporary: dict[UUID, UUID] = {}
     effects: list[Effect] = []
     compensation: list[Compensation] = []
@@ -536,7 +513,7 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
                 if isinstance(item, AddOpportunity) and item.suggestion
                 else "ai_extracted"
             )
-        item_context = effective.model_copy(update={"claim_origin": claim_origin})
+        item_context = ctx.model_copy(update={"claim_origin": claim_origin})
         try:
             effect, inverse = await apply_item(session, item_context, out.source, item, temporary)
         except DomainError as exc:
@@ -581,10 +558,9 @@ async def handle_undo(session: AsyncSession, ctx: WorkspaceContext, cmd: Undo) -
         )
     assert original.application is not None
     effects: list[Effect] = []
-    effective = ctx.model_copy(update={"derived_from": original.distribution})
     for inverse in original.application.compensation:
         try:
-            effects.append(await undo_item(session, effective, inverse))
+            effects.append(await undo_item(session, ctx, inverse))
         except NotFound:
             raise VersionConflict("A record changed after this proposal was applied.") from None
     application = Application(
@@ -599,9 +575,9 @@ async def handle_undo(session: AsyncSession, ctx: WorkspaceContext, cmd: Undo) -
         await session.execute(
             text("""
             INSERT INTO change_set (
-                workspace_id, proposed_by, ontology_revision, source, distribution, title,
+                workspace_id, proposed_by, ontology_revision, source, title,
                 items, labels, reviewed_by, application, reverts_id
-            ) VALUES (:ws, :uid, :ont, 'change_set_undo', CAST(:dist AS distribution), :title,
+            ) VALUES (:ws, :uid, :ont, 'change_set_undo', :title,
                       '[]'::jsonb, '{"nodes":{},"relationships":{}}'::jsonb,
                       :uid, CAST(:app AS jsonb), :id)
             RETURNING id
@@ -610,7 +586,6 @@ async def handle_undo(session: AsyncSession, ctx: WorkspaceContext, cmd: Undo) -
                 "ws": ws,
                 "uid": ctx.user_id,
                 "ont": await _ontology_revision(session, ws),
-                "dist": original.distribution,
                 "title": f"Undo {original.title}"[:160],
                 "app": application.model_dump_json(),
                 "id": cmd.id,

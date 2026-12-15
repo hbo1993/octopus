@@ -82,7 +82,7 @@ describe("ReactFlowCanvas", () => {
             iconKey: "user",
             shape: "diamond",
             badges: ["★", "⚑", "⛔"],
-            claim: "internal",
+            claim: "disputed",
           },
           { id: "b", label: "Demo Risk", typeKey: "risk", color: null, isDraft: false, claim: "pending" },
         ],
@@ -96,9 +96,8 @@ describe("ReactFlowCanvas", () => {
     // At most two badge glyphs.
     expect(node).toHaveTextContent("★ ⚑")
     expect(node).not.toHaveTextContent("⛔")
-    // Internal Only: ⊘ glyph with the text label, never a padlock.
-    expect(node).toHaveTextContent("⊘")
-    expect(node).toHaveTextContent("Internal only")
+    expect(node).toHaveTextContent("⚠")
+    expect(node).toHaveTextContent("Disputed")
     expect(node.querySelector("svg.on-shape path")).not.toBeNull()
     expect(node.querySelectorAll("svg svg").length).toBe(1) // inline lucide icon
     const pending = await screen.findByTestId("rf-node-b")

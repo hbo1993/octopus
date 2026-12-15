@@ -4,12 +4,12 @@ Octopus is available as a synthetic-data pilot. You can try the graph and Octopu
 
 ## Next
 
-- **Remove Internal Only.** Remove the Internal Only classification from the whole product so that every record is treated the same, starting with the data model and exports.
 - **More things the agent can do.** Let Octopus AI read full evidence notes, recap what changed since your last sign-in, edit opportunity details, and prepare archive and delete changes behind an explicit confirmation.
 - **Claude pilot evaluation.** Run live evaluations on synthetic data and check answer quality, grounding, latency, and cost.
 
 ## Done
 
+- **No more Internal Only.** The Internal Only label and its settings are gone from the whole product: entities, relationships, evidence, attributes, types, imports, and Octopus AI. Every record is treated the same, and roles still decide what each person can do. This removes a setting that complicated every screen and kept Octopus AI from using what you recorded. Existing records keep their content; their old Internal Only marks were deleted for good. Open proposed changes should be reloaded before applying.
 - **Import a file to set up a workspace.** Upload a spreadsheet, Word, PowerPoint, PDF or text file of sales intelligence. Octopus proposes node types with typed properties, relationship types, groups and opportunity details, each with a passage from the file. An administrator reviews and applies the schema in one step. Octopus then matches people and organizations across the file and the graph, asks about near matches, and stages the records in reviewed batches of 20. Importing an updated file fills missing values without creating duplicates.
 - **Roadmap updates.** Every change now includes an update here so users can see what shipped and what remains planned.
 - **Graph workspace.** Search and filter in place, inspect node attributes, click legend filters, expand, isolate, hide, and undo view changes. The graph keeps its view while you visit other workspace pages.

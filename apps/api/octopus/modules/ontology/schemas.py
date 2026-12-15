@@ -21,7 +21,6 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from octopus.modules.ontology.compiler import PropertyInput
-from octopus.modules.workspaces.schemas import Reason
 from octopus.platform.icons import ICON_KEYS, ICON_KEYS_ORDERED
 from octopus.platform.text import NoControl, NoControlMultiline
 
@@ -49,7 +48,6 @@ Icon = Annotated[
     WithJsonSchema(_ICON_SCHEMA),
 ]
 IconOut = Annotated[str, WithJsonSchema(_ICON_SCHEMA)]
-Distribution = Literal["standard", "internal_only"]
 Color = Annotated[str, StringConstraints(max_length=32), NoControl]
 # Relationship type rules (M1.4 decision 1). Loosening orders live in ontology/commands.py.
 CardinalityScope = Literal["global", "per_active_period", "per_context_node"]
@@ -92,7 +90,7 @@ class OptionIn(_In):
 
 
 def _require_set(model: BaseModel, non_null: tuple[str, ...]) -> None:
-    if not model.model_fields_set - {"confirm", "reason"}:
+    if not model.model_fields_set:
         raise ValueError("at least one field is required")
     for name in non_null:
         if name in model.model_fields_set and getattr(model, name) is None:
@@ -105,34 +103,22 @@ class CreateNodeTypeIn(_In):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
-    distribution_default: Distribution = "standard"
     is_association: bool = False
     is_context_capable: bool = False
 
 
 class UpdateNodeTypeIn(_In):
-    """``confirm`` must be true to change ``distribution_default`` from internal_only to
-    standard (409 confirmation_required otherwise) and ``reason`` must be given (422
-    ``required`` at ``["body", "reason"]`` otherwise). Neither is a field: ``confirm`` is not
-    audited, and the reason is stored as a governance record and audited as the key ``reason``
-    only (never its text). Admins are notified. ``reason`` is ignored for any other change."""
-
     label: Label | None = None
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
     secondary_display_property_id: UUID | None = None
-    distribution_default: Distribution | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
-    confirm: bool = False
-    reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
-        _require_set(
-            self, ("label", "distribution_default", "is_association", "is_context_capable")
-        )
+        _require_set(self, ("label", "is_association", "is_context_capable"))
         return self
 
 
@@ -145,7 +131,6 @@ class AddPropertyDefIn(_In):
     is_personal_data: bool = False
     options: list[OptionIn] | None = Field(default=None, max_length=200)
     constraints: Constraints | None = None
-    distribution_default: Distribution = "standard"
     # Prefills create forms only; validated against this definition, never applied by the server.
     default_value: PropertyInput | None = None
     # Values carry validity dates. Set on create only (not a field of UpdatePropertyDefIn).
@@ -154,7 +139,7 @@ class AddPropertyDefIn(_In):
 
 class UpdatePropertyDefIn(_In):
     """``constraints`` replaces the whole object and may only loosen (422 invalid_constraint);
-    ``default_value: null`` removes the default; ``confirm`` as on node types."""
+    ``default_value: null`` removes the default."""
 
     label: Label | None = None
     description: Description | None = None
@@ -164,16 +149,11 @@ class UpdatePropertyDefIn(_In):
     add_options: list[OptionIn] = Field(default_factory=lambda: list[OptionIn](), max_length=200)
     deprecate_option_keys: list[Key] = Field(default_factory=lambda: list[str](), max_length=200)
     constraints: Constraints | None = None
-    distribution_default: Distribution | None = None
     default_value: PropertyInput | None = None
-    confirm: bool = False
-    reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdatePropertyDefIn:
-        _require_set(
-            self, ("label", "required_for_complete", "is_personal_data", "distribution_default")
-        )
+        _require_set(self, ("label", "required_for_complete", "is_personal_data"))
         return self
 
 
@@ -196,7 +176,6 @@ class PropertyDefOut(BaseModel):
     constraints: dict[str, Any]
     display_order: int | None
     version: int
-    distribution_default: Distribution
     default_value: PropertyInput | None
     is_temporal: bool
 
@@ -212,7 +191,6 @@ class NodeTypeOut(BaseModel):
     secondary_display_property_id: UUID | None = None
     version: int
     archived_at: datetime | None
-    distribution_default: Distribution
     is_association: bool
     is_context_capable: bool
     properties: list[PropertyDefOut]
@@ -241,7 +219,6 @@ class CreateRelationshipTypeIn(_In):
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
     allow_self_loop: bool = False
-    distribution_default: Distribution = "standard"
     # NULL = no context allowed; each listed type must be active and context-capable.
     context_type_ids: list[UUID] | None = Field(
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
@@ -280,7 +257,6 @@ class UpdateRelationshipTypeIn(_In):
     )
     source_any: bool = False
     target_any: bool = False
-    distribution_default: Distribution | None = None
     add_context_type_ids: list[UUID] = Field(
         default_factory=lambda: list[UUID](), max_length=MAX_ENDPOINT_TYPES
     )
@@ -288,8 +264,6 @@ class UpdateRelationshipTypeIn(_In):
     max_per_target: MaxPer | None = None
     cardinality_scope: CardinalityScope | None = None
     duplicate_policy: DuplicatePolicy | None = None
-    confirm: bool = False
-    reason: Reason | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateRelationshipTypeIn:
@@ -299,7 +273,6 @@ class UpdateRelationshipTypeIn(_In):
                 "label",
                 "forward_label",
                 "inverse_label",
-                "distribution_default",
                 "cardinality_scope",
                 "duplicate_policy",
             ),
@@ -327,7 +300,6 @@ class RelationshipTypeOut(BaseModel):
     allow_self_loop: bool
     version: int
     archived_at: datetime | None
-    distribution_default: Distribution
     context_types: list[EndpointTypeOut] | None
     max_per_source: int | None
     max_per_target: int | None
