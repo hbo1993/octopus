@@ -16,7 +16,7 @@ Octopus is available as a synthetic-data pilot. You can try the graph and Octopu
 - **Groups and layout.** Define and rename reusable groups, lay them out vertically or horizontally, and order members by graph influence.
 - **Opportunities and tasks.** Manage MEDPICC notes, champions, and economic buyers. See opportunity-specific badges and relationships on the graph, and assign tasks linked to graph entities.
 - **One simple Octopus AI.** Octopus AI is now a single Claude agent that understands plain language. Ask a question and it can search, inspect, count, and connect records, tasks, and opportunities, combine several lookups in one turn, and answer with the sources linked right inside the sentences, so one click focuses the graph on the record behind a statement. Ask it to change the graph, or paste meeting notes, and it prepares the changes for you to review and apply with one click. It never changes the graph by itself. The panel remembers your recent conversation and your latest 50 turns return after a reload. The earlier opt-in checkboxes, separate note capture, and Start a project screen are gone, and this replaces fixed question patterns that missed natural wording.
-- **Time travel.** Replay changes directly on the Graph page with the timeline docked below. Search, filter, group, and inspect historical records while keeping Octopus AI beside the graph.
+- **Time travel.** Replay changes directly on the Graph page with the timeline docked below. Search, filter, group, and inspect historical records while keeping Octopus AI beside the graph. Today's recap now includes the changes recorded just before you open it, even when the server clock runs slightly behind the database.
 
 ## Later
 

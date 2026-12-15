@@ -1,7 +1,10 @@
 """The replay recap summarises one day of recorded graph steps (chat no longer routes here)."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 
+import pytest
+
+from octopus.modules.ai import timeline
 from tests.conftest import create_test_session
 from tests.helpers import Env
 from tests.test_relationships import env as env
@@ -57,3 +60,34 @@ async def test_timeline_recap_replays_same_day_reversals(env: Env) -> None:
     )
     assert other_recap.status_code == 200
     assert other_recap.json()["changes"] == []
+
+
+async def test_timeline_recap_bounds_the_day_by_the_database_clock(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recorded steps carry database time, so an API clock behind it must not hide them."""
+    person = await env.node_type("Person")
+    source = await env.node(person["key"], "Clock Source")
+    target = await env.node(person["key"], "Clock Target")
+    relation = await env.create((await env.rel_type())["key"], source["id"], target["id"])
+    assert relation.status_code == 201, relation.text
+    archived = await env.act(relation.json(), "archive")
+    restored = await env.act(archived.json(), "restore")
+    assert restored.status_code == 200, restored.text
+
+    class _ApiClockBehind(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> "_ApiClockBehind":
+            moment = datetime.now(tz) - timedelta(seconds=5)
+            return cls.fromtimestamp(moment.timestamp(), moment.tzinfo)
+
+    monkeypatch.setattr(timeline, "datetime", _ApiClockBehind)
+    recap = await env.client.get(
+        f"{env.root}/ai/timeline/recap",
+        headers=env.viewer.cookies,
+        params={"day": str(datetime.now(UTC).date())},
+    )
+    assert recap.status_code == 200, recap.text
+    assert "disappeared and later reappeared" in recap.json()["message"]
+    actions = [c["action"] for c in recap.json()["changes"] if c["id"] == relation.json()["id"]]
+    assert actions == ["added", "removed", "added"]

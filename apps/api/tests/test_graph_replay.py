@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from typing import Any
 
-from tests.helpers import Env
+from tests.helpers import Env, OwnerDB
 from tests.test_relationships import env as env
 
 
@@ -110,7 +110,7 @@ async def test_explicit_dates_override_creation_time_for_replay(env: Env) -> Non
     assert days["2020-01-04"]["daily_relationships"] == 1
 
 
-async def test_replays_medpicc_changes(env: Env) -> None:
+async def test_replays_medpicc_changes(env: Env, owner_db: OwnerDB) -> None:
     person = await env.node_type("Person")
     member = await env.node(person["key"], "Ada")
     response = await env.client.post(
@@ -151,6 +151,8 @@ async def test_replays_medpicc_changes(env: Env) -> None:
     initial = await snapshot(node["created_at"])
     assert [edge["stakeholder_role"] for edge in initial["edges"]] == ["champion"]
     assert initial["attributes"][opportunity["id"]]["identify_pain"] == "Manual review"
-    latest = await snapshot(datetime.now().astimezone().isoformat())
+    # Revisions are stamped by the database clock, which may run ahead of this process's clock.
+    [clock] = await owner_db.fetch("SELECT clock_timestamp() AS now")
+    latest = await snapshot(clock["now"].isoformat())
     assert latest["edges"] == []
     assert latest["attributes"][opportunity["id"]]["identify_pain"] == "Queue delays"

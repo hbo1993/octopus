@@ -39,6 +39,9 @@ _RECORDED = text("""
     ORDER BY created_at DESC LIMIT :limit
 """)
 
+# Every row this read-only snapshot sees was committed before the transaction started.
+_DATABASE_NOW = text("SELECT transaction_timestamp()")
+
 
 def _value(value: object) -> str:
     if value is None:
@@ -134,18 +137,19 @@ async def summarize_timeline_day(
         raise NotFound()
     if day <= date.min or day >= date.max:
         raise ValidationFailed("Choose a valid timeline date.")
-    now = now or datetime.now(UTC)
     midnight = datetime.combine(day, time.min, tzinfo=UTC)
     title = f"Changes on {day:%B} {day.day}, {day.year}"
-    if midnight > now:
+    if midnight > (now or datetime.now(UTC)):
         return ChatTimeline(title=title, message="No recorded changes for that date yet.")
+    end = midnight + timedelta(days=1)
     return await _bounded_timeline(
         ctx,
         ctx.workspace_id,
         midnight - _START,
-        min(midnight + timedelta(days=1), now),
+        min(end, now) if now else end,
         title,
         since_login=False,
+        until_database_now=now is None,
     )
 
 
@@ -157,10 +161,19 @@ async def _bounded_timeline(
     title: str,
     *,
     since_login: bool,
+    until_database_now: bool = False,
 ) -> ChatTimeline:
     try:
         async with timeout(8):
-            return await _read_timeline(ctx, ws, start, end, title, since_login=since_login)
+            return await _read_timeline(
+                ctx,
+                ws,
+                start,
+                end,
+                title,
+                since_login=since_login,
+                until_database_now=until_database_now,
+            )
     except TimeoutError:
         raise AiUnavailable("The timeline took too long. Try a smaller range.") from None
 
@@ -218,10 +231,15 @@ async def _read_timeline(
     title: str,
     *,
     since_login: bool,
+    until_database_now: bool = False,
 ) -> ChatTimeline:
     limit = 1 if start is None else _STEP_LIMIT
     anchor = end if start is None else start if since_login else start + _START
     async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
+        if until_database_now:
+            # Recorded steps carry database time; the API host's clock may run behind it.
+            database_now = (await session.execute(_DATABASE_NOW)).scalar_one()
+            end = min(end, database_now)
         descending = await fetch_replay_moments(session, ws, start, end, limit + 1)
         moments = list(reversed(descending[:limit]))
         truncated = start is not None and len(descending) > limit
