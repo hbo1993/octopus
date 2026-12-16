@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import text
 
 from octopus.modules.ai.schemas import Citation, ConnectionView, Finding
+from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph import queries
 from octopus.modules.graph.milestones import milestone_events
@@ -129,6 +130,17 @@ READ_TOOLS: list[dict[str, object]] = [
         "name": "list_tasks",
         "description": "List workspace tasks, optionally only those related to one entity.",
         "input_schema": _object({"related_name": _NAME}, []),
+    },
+    {
+        "name": "get_client_context",
+        "description": (
+            "Read the workspace's client entries: engagement-wide information such as the "
+            "engagement overview, rules of engagement or the sponsor's stated priorities, with "
+            "each entry's title, author, date and claim type."
+        ),
+        "input_schema": _object(
+            {"title": {"type": "string", "minLength": 1, "maxLength": 120}}, []
+        ),
     },
     {
         "name": "get_opportunity",
@@ -548,6 +560,62 @@ async def _read_tasks(ctx: WorkspaceContext, tool: _ListTasksInput, evidence: Re
         )
 
 
+MAX_CLIENT_ENTRIES = MAX_FINDINGS
+MAX_CLIENT_TEXT = 2000
+
+
+class _ClientContextInput(_ToolInput):
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+
+
+async def _client_context(ctx: WorkspaceContext, title: str | None, evidence: Retrieved) -> None:
+    """Client entries as evidence (ADR-0022), each cited by its title and author. With a title,
+    only the entries with that title, so one beyond the first page can be read."""
+    entries = await list_entries(ctx)
+    if title is not None:
+        entries = [e for e in entries if e.title.casefold() == title.casefold()]
+    if not entries:
+        evidence.summary = (
+            "No client entry has that title."
+            if title
+            else "This workspace has no client entries yet."
+        )
+        return
+    for entry in entries[:MAX_CLIENT_ENTRIES]:
+        author = entry.author.display_name if entry.author else "a former member"
+        day = entry.updated_at.date().isoformat()
+        body = entry.body
+        if len(body) > MAX_CLIENT_TEXT:
+            body = body[:MAX_CLIENT_TEXT] + " […] (shortened; too long to rewrite here)"
+            evidence.truncated = True
+        evidence.findings.append(
+            Finding(
+                statement=(
+                    f"Client entry “{entry.title}” by {author}, last edited {day} "
+                    f"({entry.claim_type}): {body}"
+                ),
+                citations=[
+                    Citation(
+                        id=entry.id,
+                        kind="client_entry",
+                        label=f"{entry.title}, by {author}",
+                        claim_type=entry.claim_type,
+                        verification="unverified",
+                    )
+                ],
+            )
+        )
+    if len(entries) > MAX_CLIENT_ENTRIES:
+        evidence.truncated = True
+        evidence.summary = (
+            f"Showing the first {MAX_CLIENT_ENTRIES} of {len(entries)} entries; "
+            "read another by its title."
+        )
+
+
 async def run_read_tool(
     ctx: WorkspaceContext, name: str, arguments: dict[str, object], focus: ResolvedNode | None
 ) -> Retrieved:
@@ -569,6 +637,8 @@ async def run_read_tool(
         await _count_node_type(ctx, _CountNodesInput.model_validate(arguments).node_type, evidence)
     elif name == "list_tasks":
         await _read_tasks(ctx, _ListTasksInput.model_validate(arguments), evidence)
+    elif name == "get_client_context":
+        await _client_context(ctx, _ClientContextInput.model_validate(arguments).title, evidence)
     elif name == "get_opportunity":
         tool = _GetOpportunityInput.model_validate(arguments)
         entity = await _resolve(ctx, tool.name, focus, type_key="opportunity")

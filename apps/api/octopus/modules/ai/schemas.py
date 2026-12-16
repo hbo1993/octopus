@@ -20,9 +20,11 @@ class AnswerScope(BaseModel):
 
 class Citation(BaseModel):
     id: UUID
-    kind: Literal["node", "relationship"]
+    kind: Literal["node", "relationship", "client_entry"]
     label: str
-    focus_node_id: UUID
+    focus_node_id: UUID | None = Field(
+        default=None, description="The entity to open on the graph; null for a client entry."
+    )
     claim_type: ClaimType
     verification: Verification
 

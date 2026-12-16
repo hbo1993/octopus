@@ -395,6 +395,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/client-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Client Entries
+         * @description The workspace's active client entries, in order. Viewers can read them.
+         */
+        get: operations["get_client_entries_api_v1_workspaces__workspace_id__client_entries_get"];
+        put?: never;
+        /**
+         * Add Client Entry
+         * @description Add an entry at the end of the list.
+         */
+        post: operations["add_client_entry_api_v1_workspaces__workspace_id__client_entries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/client-entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Client Entry
+         * @description Edit or move an entry. Earlier text is kept as a revision; the audit records field keys.
+         */
+        patch: operations["update_client_entry_api_v1_workspaces__workspace_id__client_entries__entry_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/client-entries/{entry_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Client Entry
+         * @description Remove an entry from the list. It is archived, not deleted; its revisions stay.
+         */
+        post: operations["archive_client_entry_api_v1_workspaces__workspace_id__client_entries__entry_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/demo-seed": {
         parameters: {
             query?: never;
@@ -1412,6 +1476,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AddClientEntryItem
+         * @description A new client entry, added at the end of the workspace's list (ADR-0022).
+         */
+        AddClientEntryItem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create_client_entry";
+            body: components["schemas"]["EntryBody"];
+            /** @default observation */
+            claim_type: components["schemas"]["ClientClaimType"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
+            title: components["schemas"]["EntryTitle"];
+        };
         /** AddMemberIn */
         AddMemberIn: {
             /** Email */
@@ -1669,7 +1757,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             version: components["schemas"]["Version"];
         };
         /**
@@ -1989,7 +2077,7 @@ export interface components {
             /** Quotes */
             quotes: components["schemas"]["SourceSpan"][];
         };
-        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"] | components["schemas"]["AddOpportunity"] | components["schemas"]["EditOpportunity"] | components["schemas"]["AddTask"] | components["schemas"]["EditTaskStatus"] | components["schemas"]["AddNodeNote"];
+        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"] | components["schemas"]["AddOpportunity"] | components["schemas"]["EditOpportunity"] | components["schemas"]["AddTask"] | components["schemas"]["EditTaskStatus"] | components["schemas"]["AddNodeNote"] | components["schemas"]["AddClientEntryItem"] | components["schemas"]["EditClientEntryItem"];
         /** ChangeRoleIn */
         ChangeRoleIn: {
             /**
@@ -2134,9 +2222,9 @@ export interface components {
             claim_type: "fact" | "observation" | "assessment" | "assumption" | "proposal";
             /**
              * Focus Node Id
-             * Format: uuid
+             * @description The entity to open on the graph; null for a client entry.
              */
-            focus_node_id: string;
+            focus_node_id?: string | null;
             /**
              * Id
              * Format: uuid
@@ -2146,7 +2234,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship";
+            kind: "node" | "relationship" | "client_entry";
             /** Label */
             label: string;
             /**
@@ -2273,6 +2361,69 @@ export interface components {
              */
             kind: "node" | "relationship" | "property_value";
         };
+        /** @enum {string} */
+        ClientClaimType: "fact" | "observation" | "assumption" | "proposal";
+        /** ClientEntryArchiveIn */
+        ClientEntryArchiveIn: {
+            /** Expected Version */
+            expected_version: number;
+        };
+        /** ClientEntryIn */
+        ClientEntryIn: {
+            body: components["schemas"]["EntryBody"];
+            /** @default observation */
+            claim_type: components["schemas"]["ClientClaimType"];
+            title: components["schemas"]["EntryTitle"];
+        };
+        /** ClientEntryOut */
+        ClientEntryOut: {
+            /** Archived */
+            archived: boolean;
+            /** @description Who wrote the entry; null if the account is gone. */
+            author: components["schemas"]["UserRef"] | null;
+            /** Body */
+            body: string;
+            claim_type: components["schemas"]["ClientClaimType"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Edited
+             * @description True when the entry was changed after it was written.
+             */
+            edited: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** ClientEntryUpdateIn */
+        ClientEntryUpdateIn: {
+            body?: components["schemas"]["EntryBody"] | null;
+            claim_type?: components["schemas"]["ClientClaimType"] | null;
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Position
+             * @description New place in the list, from 0.
+             */
+            position?: number | null;
+            title?: components["schemas"]["EntryTitle"] | null;
+        };
         /**
          * CollapseRef
          * @description An association drawn as one edge: from its end 1 to its end 2 participant, replacing the
@@ -2292,7 +2443,7 @@ export interface components {
              */
             target_id: string;
         };
-        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreRole"] | components["schemas"]["RestoreValidity"] | components["schemas"]["RestoreNodeFields"] | components["schemas"]["RestoreOpportunity"] | components["schemas"]["RestoreTask"];
+        Compensation: components["schemas"]["ArchiveEffect"] | components["schemas"]["RestoreName"] | components["schemas"]["RestoreRole"] | components["schemas"]["RestoreValidity"] | components["schemas"]["RestoreNodeFields"] | components["schemas"]["RestoreOpportunity"] | components["schemas"]["RestoreTask"] | components["schemas"]["RestoreClientEntry"];
         /** ConnectionView */
         ConnectionView: {
             /**
@@ -2511,6 +2662,11 @@ export interface components {
         /** CreateWorkspaceIn */
         CreateWorkspaceIn: {
             /**
+             * Client Entries
+             * @description Optional client entries to add when the workspace is created.
+             */
+            client_entries?: components["schemas"]["ClientEntryIn"][];
+            /**
              * Data Flag
              * @constant
              */
@@ -2608,6 +2764,35 @@ export interface components {
         DuplicateCandidates: {
             /** Items */
             items: components["schemas"]["DuplicateCandidate"][];
+        };
+        /**
+         * EditClientEntryItem
+         * @description A changed title, text or claim type of an existing client entry.
+         */
+        EditClientEntryItem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "update_client_entry";
+            body?: components["schemas"]["EntryBody"] | null;
+            claim_type?: components["schemas"]["ClientClaimType"] | null;
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
+            title?: components["schemas"]["EntryTitle"] | null;
+            version: components["schemas"]["Version"];
         };
         /** EditIn */
         EditIn: {
@@ -2717,7 +2902,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             version: components["schemas"]["Version"];
         };
         /** EmptyInput */
@@ -2757,6 +2942,8 @@ export interface components {
             /** Label */
             label: string;
         };
+        EntryBody: string;
+        EntryTitle: string;
         /** EvidenceList */
         EvidenceList: {
             /**
@@ -4158,6 +4345,10 @@ export interface components {
         ReferenceLabels: {
             /** Capture Conflicts */
             capture_conflicts?: components["schemas"]["CaptureConflict"][];
+            /** Client Entries */
+            client_entries?: {
+                [key: string]: components["schemas"]["ClientEntryOut"];
+            };
             /** Node Fields */
             node_fields?: {
                 [key: string]: components["schemas"]["NodeFields"];
@@ -4415,6 +4606,30 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["ReplayStep"][];
         };
+        /** RestoreClientEntry */
+        RestoreClientEntry: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore_client_entry";
+            /** Body */
+            body: string;
+            claim_type: components["schemas"]["ClientClaimType"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
+            /** Title */
+            title: string;
+            version: components["schemas"]["Version"];
+        };
         /** RestoreName */
         RestoreName: {
             /**
@@ -4433,7 +4648,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             /** Saved As Draft */
             saved_as_draft: boolean;
             version: components["schemas"]["Version"];
@@ -4460,7 +4675,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             /** Milestone Status */
             milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
             /**
@@ -4495,7 +4710,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             version: components["schemas"]["Version"];
         };
         /** RestoreRole */
@@ -4516,7 +4731,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             /** Previous */
             previous: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Saved As Draft */
@@ -4540,7 +4755,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             version: components["schemas"]["Version"];
         };
         /** RestoreValidity */
@@ -4559,7 +4774,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task" | "note";
+            kind: "node" | "relationship" | "task" | "note" | "client_entry";
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
         };
@@ -6020,6 +6235,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_client_entries_api_v1_workspaces__workspace_id__client_entries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientEntryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_client_entry_api_v1_workspaces__workspace_id__client_entries_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientEntryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientEntryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_client_entry_api_v1_workspaces__workspace_id__client_entries__entry_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientEntryUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientEntryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_client_entry_api_v1_workspaces__workspace_id__client_entries__entry_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientEntryArchiveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientEntryOut"];
                 };
             };
             /** @description Validation Error */

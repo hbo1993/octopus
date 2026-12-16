@@ -13,6 +13,7 @@ import { isApiError } from "@/api/problem"
 import { PlainShell } from "@/components/shell/AppShell"
 import { WorkspaceContent } from "@/components/shell/WorkspaceContent"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
+import { ClientPage } from "@/features/client/ClientPage"
 import { AuditPage } from "@/features/admin/AuditPage"
 import { MembersPage } from "@/features/admin/MembersPage"
 import { ChangeSetsPage } from "@/features/changesets/ChangeSetsPage"
@@ -147,6 +148,15 @@ const tasksRoute = createRoute({
   component: function TasksRouteComponent() {
     const { workspaceId } = tasksRoute.useParams()
     return <TasksPage workspaceId={workspaceId} />
+  },
+})
+
+const clientRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "client",
+  component: function ClientRouteComponent() {
+    const { workspaceId } = clientRoute.useParams()
+    return <ClientPage workspaceId={workspaceId} />
   },
 })
 
@@ -304,6 +314,7 @@ export const routeTree = rootRoute.addChildren([
     opportunitiesRoute,
     tasksRoute,
     milestonesRoute,
+    clientRoute,
     importRoute,
     opportunityRoute,
     graphRoute,

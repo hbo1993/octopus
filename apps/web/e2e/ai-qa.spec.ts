@@ -10,7 +10,8 @@ async function openSeededGraph(page: Page, baseURL: string | undefined, label: s
   await page.waitForURL((url) => url.origin === new URL(baseURL).origin && !url.pathname.startsWith("/auth/"))
   await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
   await page.getByLabel(/name/i).fill(`Synthetic chat ${Date.now()}`)
-  await page.getByRole("button", { name: /^create/i }).last().click()
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Skip" }).click()
   const seeding = page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/demo-seed"),
   )

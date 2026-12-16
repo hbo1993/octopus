@@ -1,6 +1,68 @@
 {
   "components": {
     "schemas": {
+      "AddClientEntryItem": {
+        "additionalProperties": false,
+        "description": "A new client entry, added at the end of the workspace's list (ADR-0022).",
+        "properties": {
+          "action": {
+            "const": "create_client_entry",
+            "title": "Action",
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/EntryBody"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/ClientClaimType",
+            "default": "observation"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/EntryTitle"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "title",
+          "body"
+        ],
+        "title": "AddClientEntryItem",
+        "type": "object"
+      },
       "AddMemberIn": {
         "additionalProperties": false,
         "properties": {
@@ -759,7 +821,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -1585,6 +1648,7 @@
       "ChangeItem": {
         "discriminator": {
           "mapping": {
+            "create_client_entry": "#/components/schemas/AddClientEntryItem",
             "create_node": "#/components/schemas/AddNode",
             "create_note": "#/components/schemas/AddNodeNote",
             "create_opportunity": "#/components/schemas/AddOpportunity",
@@ -1594,6 +1658,7 @@
             "rename_node": "#/components/schemas/RenameNode",
             "set_node_role": "#/components/schemas/SetRole",
             "set_relationship_validity": "#/components/schemas/SetValidity",
+            "update_client_entry": "#/components/schemas/EditClientEntryItem",
             "update_opportunity": "#/components/schemas/EditOpportunity",
             "update_task_status": "#/components/schemas/EditTaskStatus"
           },
@@ -1632,6 +1697,12 @@
           },
           {
             "$ref": "#/components/schemas/AddNodeNote"
+          },
+          {
+            "$ref": "#/components/schemas/AddClientEntryItem"
+          },
+          {
+            "$ref": "#/components/schemas/EditClientEntryItem"
           }
         ]
       },
@@ -2043,9 +2114,17 @@
             "type": "string"
           },
           "focus_node_id": {
-            "format": "uuid",
-            "title": "Focus Node Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The entity to open on the graph; null for a client entry.",
+            "title": "Focus Node Id"
           },
           "id": {
             "format": "uuid",
@@ -2055,7 +2134,8 @@
           "kind": {
             "enum": [
               "node",
-              "relationship"
+              "relationship",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -2078,7 +2158,6 @@
           "id",
           "kind",
           "label",
-          "focus_node_id",
           "claim_type",
           "verification"
         ],
@@ -2285,6 +2364,182 @@
         "title": "ClaimRef",
         "type": "object"
       },
+      "ClientClaimType": {
+        "enum": [
+          "fact",
+          "observation",
+          "assumption",
+          "proposal"
+        ],
+        "type": "string"
+      },
+      "ClientEntryArchiveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ClientEntryArchiveIn",
+        "type": "object"
+      },
+      "ClientEntryIn": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/EntryBody"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/ClientClaimType",
+            "default": "observation"
+          },
+          "title": {
+            "$ref": "#/components/schemas/EntryTitle"
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "title": "ClientEntryIn",
+        "type": "object"
+      },
+      "ClientEntryOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who wrote the entry; null if the account is gone."
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/ClientClaimType"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "edited": {
+            "description": "True when the entry was changed after it was written.",
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "title",
+          "body",
+          "claim_type",
+          "author",
+          "created_at",
+          "updated_at",
+          "edited",
+          "archived",
+          "version"
+        ],
+        "title": "ClientEntryOut",
+        "type": "object"
+      },
+      "ClientEntryUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claim_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientClaimType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New place in the list, from 0.",
+            "title": "Position"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ClientEntryUpdateIn",
+        "type": "object"
+      },
       "CollapseRef": {
         "description": "An association drawn as one edge: from its end 1 to its end 2 participant, replacing the\nnode and its two participant edges (``edge_ids``).",
         "properties": {
@@ -2319,6 +2574,7 @@
         "discriminator": {
           "mapping": {
             "archive": "#/components/schemas/ArchiveEffect",
+            "restore_client_entry": "#/components/schemas/RestoreClientEntry",
             "restore_name": "#/components/schemas/RestoreName",
             "restore_node_fields": "#/components/schemas/RestoreNodeFields",
             "restore_opportunity": "#/components/schemas/RestoreOpportunity",
@@ -2349,6 +2605,9 @@
           },
           {
             "$ref": "#/components/schemas/RestoreTask"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreClientEntry"
           }
         ]
       },
@@ -2935,6 +3194,15 @@
       "CreateWorkspaceIn": {
         "additionalProperties": false,
         "properties": {
+          "client_entries": {
+            "description": "Optional client entries to add when the workspace is created.",
+            "items": {
+              "$ref": "#/components/schemas/ClientEntryIn"
+            },
+            "maxItems": 20,
+            "title": "Client Entries",
+            "type": "array"
+          },
           "data_flag": {
             "const": "synthetic",
             "title": "Data Flag",
@@ -3119,6 +3387,96 @@
           "items"
         ],
         "title": "DuplicateCandidates",
+        "type": "object"
+      },
+      "EditClientEntryItem": {
+        "additionalProperties": false,
+        "description": "A changed title, text or claim type of an existing client entry.",
+        "properties": {
+          "action": {
+            "const": "update_client_entry",
+            "title": "Action",
+            "type": "string"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claim_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientClaimType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry_id": {
+            "format": "uuid",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "entry_id",
+          "version"
+        ],
+        "title": "EditClientEntryItem",
         "type": "object"
       },
       "EditIn": {
@@ -3498,7 +3856,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -3591,6 +3950,16 @@
         ],
         "title": "EndpointTypeOut",
         "type": "object"
+      },
+      "EntryBody": {
+        "maxLength": 8000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "EntryTitle": {
+        "maxLength": 120,
+        "minLength": 1,
+        "type": "string"
       },
       "EvidenceList": {
         "properties": {
@@ -7049,6 +7418,16 @@
             "title": "Capture Conflicts",
             "type": "array"
           },
+          "client_entries": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClientEntryOut"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Client Entries",
+            "type": "object"
+          },
           "node_fields": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NodeFields"
@@ -7773,6 +8152,57 @@
         "title": "ReplayTimeline",
         "type": "object"
       },
+      "RestoreClientEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "restore_client_entry",
+            "default": "restore_client_entry",
+            "title": "Action",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/ClientClaimType"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "relationship",
+              "task",
+              "note",
+              "client_entry"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "title",
+          "body",
+          "claim_type"
+        ],
+        "title": "RestoreClientEntry",
+        "type": "object"
+      },
       "RestoreName": {
         "additionalProperties": false,
         "properties": {
@@ -7798,7 +8228,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -7885,7 +8316,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -8012,7 +8444,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -8067,7 +8500,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -8142,7 +8576,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -8179,7 +8614,8 @@
               "node",
               "relationship",
               "task",
-              "note"
+              "note",
+              "client_entry"
             ],
             "title": "Kind",
             "type": "string"
@@ -11369,6 +11805,234 @@
         "summary": "Reconfirm Claim",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/client-entries": {
+      "get": {
+        "description": "The workspace's active client entries, in order. Viewers can read them.",
+        "operationId": "get_client_entries_api_v1_workspaces__workspace_id__client_entries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClientEntryOut"
+                  },
+                  "title": "Response Get Client Entries Api V1 Workspaces  Workspace Id  Client Entries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Client Entries",
+        "tags": [
+          "client"
+        ]
+      },
+      "post": {
+        "description": "Add an entry at the end of the list.",
+        "operationId": "add_client_entry_api_v1_workspaces__workspace_id__client_entries_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientEntryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Client Entry",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/client-entries/{entry_id}": {
+      "patch": {
+        "description": "Edit or move an entry. Earlier text is kept as a revision; the audit records field keys.",
+        "operationId": "update_client_entry_api_v1_workspaces__workspace_id__client_entries__entry_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientEntryUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Client Entry",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/client-entries/{entry_id}/archive": {
+      "post": {
+        "description": "Remove an entry from the list. It is archived, not deleted; its revisions stay.",
+        "operationId": "archive_client_entry_api_v1_workspaces__workspace_id__client_entries__entry_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientEntryArchiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Client Entry",
+        "tags": [
+          "client"
         ]
       }
     },

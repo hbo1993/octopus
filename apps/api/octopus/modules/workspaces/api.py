@@ -64,7 +64,9 @@ async def create_workspace(
     ctx = WorkspaceContext(
         workspace_id=None, user_id=user.id, role=None, request_id=request.state.request_id
     )
-    cmd = CreateWorkspace(workspace_name=body.name, data_flag=body.data_flag)
+    cmd = CreateWorkspace(
+        workspace_name=body.name, data_flag=body.data_flag, client_entries=body.client_entries
+    )
     result = await dispatch(ctx, cmd, handle_create_workspace)
     out: WorkspaceOut = result.value
     return out

@@ -14,7 +14,8 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
 
   await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
   await page.getByLabel(/name/i).fill(`DGE demo ${stamp}`)
-  await page.getByRole("button", { name: /^create/i }).last().click()
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Skip" }).click()
   const seeding = page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/demo-seed"),
   )

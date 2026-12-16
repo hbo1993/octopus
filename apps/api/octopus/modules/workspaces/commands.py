@@ -5,10 +5,17 @@ from __future__ import annotations
 from typing import ClassVar, cast
 from uuid import UUID, uuid4
 
+from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
+from octopus.modules.client.service import (
+    MAX_CREATION_ENTRIES,
+    AddClientEntry,
+    ClientEntryIn,
+    handle_add_client_entry,
+)
+from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext, dispatch_nested
 from octopus.modules.graph.groups import GroupDefinitionIn, insert_group
 from octopus.modules.workspaces.models import (
     NOTIFICATION_MEMBER_ADDED,
@@ -26,6 +33,9 @@ class CreateWorkspace(Command):
     name: ClassVar[str] = "workspace.create"
     workspace_name: WorkspaceName
     data_flag: str = "synthetic"
+    client_entries: list[ClientEntryIn] = Field(
+        default_factory=list, max_length=MAX_CREATION_ENTRIES
+    )
 
 
 class AddMember(Command):
@@ -83,6 +93,12 @@ async def handle_create_workspace(
     )
     team_group = get_settings().team_group_name
     await insert_group(session, workspace_id, GroupDefinitionIn(name=team_group))
+    # Client entries given at creation: the same command as later edits, each with its own audit.
+    entry_ctx = ctx.model_copy(update={"workspace_id": workspace_id})
+    for entry in cmd.client_entries:
+        await dispatch_nested(
+            session, entry_ctx, AddClientEntry(body=entry), handle_add_client_entry
+        )
     out = WorkspaceOut(
         id=workspace_id,
         name=cmd.workspace_name,

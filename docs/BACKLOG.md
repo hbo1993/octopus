@@ -24,6 +24,20 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Production CSP header served by the app | — | Dev and local pilot only. | pre-real-data |
 | DPIA, legal basis and transparency notice cover relationship-building assessments and shared interests (ADR-0017); set short retention defaults for them | §9 | Assessments are not built yet and the pilot uses synthetic data only. | pre-real-data |
 
+## Client entries follow-ups (ADR-0022)
+
+| Item | Requirement | Why it can wait | Target |
+|---|---|---|---|
+| Show an entry's earlier versions | Edits keep the original text | Revisions are stored (`client_entry_revision`) but not shown yet | After pilot feedback |
+| Restore a removed entry | Entry lifecycle | Removing archives the entry; there is no restore button yet | After pilot feedback |
+| Drag-and-drop ordering | Ordered list | Move up and move down cover the pilot | After pilot feedback |
+| Entries in Time travel | Replay | Replay shows the graph only; entries are workspace context | With replay follow-ups |
+| Entries in graph search and pasted-text capture | Capture and search | Claude reads entries through its own tool; capture still proposes graph changes only | M3 |
+| Entries in client exports and handovers | Exports | No export exists yet; decide inclusion with the export process | With exports |
+| More negative tests from the security review | Security review | Covered paths: foreign entry in staging, foreign title lookup, roles; still to add: a viewer applying a client-entry Change Set, revision table append-only at the database level, an edit item staged then archived, concurrent adds at the limit | After pilot feedback |
+| Entry text in AI evidence is untrusted | Security review L5 | Same exposure as notes; the prompt marks it as data and AI changes are reviewed | Ongoing |
+| Lost unsaved draft at creation | UX | Text typed in the creation step but not added with "Add entry" is dropped on create | After pilot feedback |
+
 ## Notes follow-ups (ADR-0021)
 
 | Item | Requirement | Why it can wait | Target |

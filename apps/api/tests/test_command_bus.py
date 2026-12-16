@@ -168,6 +168,7 @@ def test_lock_modes_in_policy() -> None:
             "bootstrap.apply_schema",
             "change_set.apply",
             "change_set.undo",
+            "client.add_entry",
         ):
             assert policy.lock == "update", name
         else:

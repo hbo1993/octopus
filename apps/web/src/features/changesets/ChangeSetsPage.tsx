@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Page, PageHeader } from "@/components/layout/Page"
 import { useNodeTypes } from "@/features/ontology/api"
+import { clientClaimLabel } from "@/features/client/api"
 import { noteFields } from "@/features/opportunities/medpicc"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { ValidityText } from "@/features/relationships/ValidityText"
@@ -37,6 +38,8 @@ const actions = {
   create_task: "Create task",
   create_note: "Add note",
   update_task_status: "Change task status",
+  create_client_entry: "Add client entry",
+  update_client_entry: "Change client entry",
 }
 
 const actionBadge = {
@@ -222,6 +225,18 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
     data.push(field("Note", item.body))
     data.push(field("Claim type", item.claim_type[0].toUpperCase() + item.claim_type.slice(1)))
     if (item.personal) data.push(field("Personal information", "Yes"))
+  } else if (item.action === "create_client_entry") {
+    data.push(field("Title", item.title))
+    data.push(field("Text", item.body))
+    data.push(field("Claim type", clientClaimLabel(item.claim_type)))
+  } else if (item.action === "update_client_entry") {
+    const previous = proposal.labels.client_entries?.[item.entry_id]
+    if (item.title != null) data.push(valueChange("Title", previous?.title, item.title))
+    else data.push(field("Entry", previous?.title ?? item.entry_id))
+    if (item.body != null) data.push(valueChange("Text", previous?.body, item.body))
+    if (item.claim_type != null) {
+      data.push(valueChange("Claim type", previous && clientClaimLabel(previous.claim_type), clientClaimLabel(item.claim_type)))
+    }
   } else if (item.action === "update_task_status") {
     const previous = proposal.labels.tasks?.[item.task_id]
     data.push(field("Task", previous?.title ?? item.task_id))

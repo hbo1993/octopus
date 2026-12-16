@@ -9,7 +9,9 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from octopus.modules.ai.schemas import ProposalReceipt
+from octopus.modules.ai.service import MAX_CLIENT_TEXT
 from octopus.modules.changesets.schemas import (
+    AddClientEntryItem,
     AddNode,
     AddNodeNote,
     AddOpportunity,
@@ -17,6 +19,7 @@ from octopus.modules.changesets.schemas import (
     AddTask,
     ChangeItem,
     ChangeSetOut,
+    EditClientEntryItem,
     EditNodeFields,
     EditOpportunity,
     EditTaskStatus,
@@ -26,6 +29,7 @@ from octopus.modules.changesets.schemas import (
     TemporaryNode,
 )
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
+from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.groups import list_groups
 from octopus.modules.graph.opportunity_details import get_opportunity
@@ -229,6 +233,36 @@ class AddNoteAction(_Action):
     personal: bool = Field(default=False, description="True when it is personal information.")
 
 
+class AddClientEntryAction(_Action):
+    """Workspace-level information about the client that belongs to no single entity: the
+    engagement overview, rules of engagement, the sponsor's stated priorities (ADR-0022)."""
+
+    kind: Literal["add_client_entry"]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    claim_type: Literal["fact", "observation", "assumption", "proposal"] = Field(
+        default="observation", description="observation unless the user says otherwise."
+    )
+
+
+class EditClientEntryAction(_Action):
+    """Change the title, text or claim type of an existing client entry."""
+
+    kind: Literal["edit_client_entry"]
+    entry_title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ] = Field(description="The entry's current title, exactly as get_client_context shows it.")
+    new_title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+    text: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+        | None
+    ) = Field(default=None, description="The whole new text, not only the added part.")
+    claim_type: Literal["fact", "observation", "assumption", "proposal"] | None = None
+
+
 type Action = Annotated[
     CreateEntity
     | RenameEntity
@@ -243,7 +277,9 @@ type Action = Annotated[
     | UpdateEvent
     | CreateMilestone
     | UpdateMilestone
-    | AddNoteAction,
+    | AddNoteAction
+    | AddClientEntryAction
+    | EditClientEntryAction,
     Field(discriminator="kind"),
 ]
 
@@ -812,6 +848,48 @@ async def _add_action(
                 action.name,
                 event_status=action.status,
                 starts_on=_event_date(action.date) if action.date else None,
+            )
+        case AddClientEntryAction():
+            items.append(
+                AddClientEntryItem(
+                    id=item_id,
+                    action="create_client_entry",
+                    rationale="Requested for review.",
+                    title=action.title,
+                    body=action.text,
+                    claim_type=action.claim_type,
+                )
+            )
+        case EditClientEntryAction():
+            if action.new_title is None and action.text is None and action.claim_type is None:
+                raise ValidationFailed("Say what to change: the title, the text or the claim type.")
+            wanted = action.entry_title.casefold()
+            matches = [e for e in await list_entries(ctx) if e.title.casefold() == wanted]
+            if len(matches) != 1:
+                raise ValidationFailed(
+                    f"I couldn't identify one client entry titled “{action.entry_title}”. "
+                    "Use get_client_context to read the exact titles.",
+                    code="client_entry_not_found",
+                )
+            entry = matches[0]
+            if action.text is not None and len(entry.body) > MAX_CLIENT_TEXT:
+                # Claude only sees a shortened copy, so a "whole new text" would drop the rest.
+                raise ValidationFailed(
+                    f"“{entry.title}” is too long to rewrite here. Change its title or claim "
+                    "type, add a new entry, or edit the text on the Client page.",
+                    code="client_entry_too_long",
+                )
+            items.append(
+                EditClientEntryItem(
+                    id=item_id,
+                    action="update_client_entry",
+                    rationale="Requested for review.",
+                    entry_id=entry.id,
+                    version=entry.version,
+                    title=action.new_title,
+                    body=action.text,
+                    claim_type=action.claim_type,
+                )
             )
         case AddNoteAction():
             ref, type_key = await _target(ctx, items, action.name)
