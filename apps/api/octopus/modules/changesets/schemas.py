@@ -6,6 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from octopus.modules.client.service import (
+    ClientClaimType,
+    ClientEntryOut,
+    EntryBody,
+    EntryTitle,
+)
 from octopus.modules.graph.opportunity_details import (
     OpportunityDetails,
     OpportunityNotes,
@@ -193,6 +199,32 @@ class AddNodeNote(Item):
     personal: bool = False
 
 
+class AddClientEntryItem(Item):
+    """A new client entry, added at the end of the workspace's list (ADR-0022)."""
+
+    action: Literal["create_client_entry"]
+    title: EntryTitle
+    body: EntryBody
+    claim_type: ClientClaimType = "observation"
+
+
+class EditClientEntryItem(Item):
+    """A changed title, text or claim type of an existing client entry."""
+
+    action: Literal["update_client_entry"]
+    entry_id: UUID
+    version: Version
+    title: EntryTitle | None = None
+    body: EntryBody | None = None
+    claim_type: ClientClaimType | None = None
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> "EditClientEntryItem":
+        if self.title is None and self.body is None and self.claim_type is None:
+            raise ValueError("Change the title, the text or the claim type.")
+        return self
+
+
 class EditTaskStatus(Item):
     action: Literal["update_task_status"]
     task_id: UUID
@@ -218,7 +250,9 @@ type ChangeItem = Annotated[
     | EditOpportunity
     | AddTask
     | EditTaskStatus
-    | AddNodeNote,
+    | AddNodeNote
+    | AddClientEntryItem
+    | EditClientEntryItem,
     Field(discriminator="action"),
 ]
 type Items = Annotated[list[ChangeItem], Field(min_length=1, max_length=20)]
@@ -244,7 +278,7 @@ class UndoIn(Input):
 
 
 class Effect(Input):
-    kind: Literal["node", "relationship", "task", "note"]
+    kind: Literal["node", "relationship", "task", "note", "client_entry"]
     id: UUID
     version: Version
 
@@ -257,6 +291,13 @@ class RestoreName(Effect):
     action: Literal["restore_name"] = "restore_name"
     display_name: DisplayName
     saved_as_draft: bool
+
+
+class RestoreClientEntry(Effect):
+    action: Literal["restore_client_entry"] = "restore_client_entry"
+    title: str
+    body: str
+    claim_type: ClientClaimType
 
 
 class RestoreValidity(Effect):
@@ -293,7 +334,8 @@ type Compensation = Annotated[
     | RestoreValidity
     | RestoreNodeFields
     | RestoreOpportunity
-    | RestoreTask,
+    | RestoreTask
+    | RestoreClientEntry,
     Field(discriminator="action"),
 ]
 
@@ -314,6 +356,7 @@ class ReferenceLabels(Input):
     node_fields: dict[UUID, NodeFields] = Field(default_factory=dict)
     opportunities: dict[UUID, OpportunityDetails] = Field(default_factory=dict)
     tasks: dict[UUID, TaskOut] = Field(default_factory=dict)
+    client_entries: dict[UUID, ClientEntryOut] = Field(default_factory=dict)
     relationship_validities: dict[UUID, Validity] = Field(default_factory=dict)
     overlapping_relationships: dict[UUID, list[UUID]] = Field(default_factory=dict)
     capture_conflicts: list[CaptureConflict] = Field(default_factory=list)

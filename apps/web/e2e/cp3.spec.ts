@@ -22,7 +22,8 @@ async function newUser(browser: Browser, username: string) {
 async function createWorkspace(page: Page, name: string): Promise<string> {
   await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
   await page.getByLabel(/name/i).fill(name)
-  await page.getByRole("button", { name: /^create/i }).last().click()
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Skip" }).click()
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}\//)
   return new URL(page.url()).pathname.split("/")[2]
 }

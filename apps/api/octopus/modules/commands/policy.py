@@ -87,6 +87,12 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.add_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.update_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.archive_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    # Client entries (ADR-0022): workspace-level context, not graph facts; independent of the
+    # ontology, so the lightest workspace lock. Row locks on the entries serialize edits.
+    # Adds take the workspace row lock so the 50-entry limit and positions hold under concurrency.
+    "client.add_entry": Policy(required_role="editor", ai_exposure="confirmation", lock="update"),
+    "client.update_entry": Policy(required_role="editor", ai_exposure="confirmation"),
+    "client.archive_entry": Policy(required_role="editor", ai_exposure="confirmation"),
     # Entity commands: editors act directly; archive/restore need confirmation when AI-driven.
     "graph.create_node": Policy(
         required_role="editor", ai_exposure="direct_eligible", lock="share"

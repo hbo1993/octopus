@@ -16,7 +16,8 @@ test("user signs in, creates a workspace and sees it in the switcher", async ({ 
 
   await page.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
   await page.getByLabel(/name/i).fill(name)
-  await page.getByRole("button", { name: /^create/i }).last().click()
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Skip" }).click()
 
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}\//)
   await expect(page.getByText(name).first()).toBeVisible()
@@ -29,7 +30,8 @@ test("a second user cannot open the first user's workspace", async ({ browser })
   await signIn(owner, `owner-${Date.now()}`)
   await owner.getByRole("button", { name: /create workspace|new workspace/i }).first().click()
   await owner.getByLabel(/name/i).fill(`Private ${Date.now()}`)
-  await owner.getByRole("button", { name: /^create/i }).last().click()
+  await owner.getByRole("button", { name: "Next" }).click()
+  await owner.getByRole("button", { name: "Skip" }).click()
   await expect(owner).toHaveURL(/\/w\/[0-9a-f-]{36}\//)
   const workspaceUrl = owner.url()
 

@@ -171,6 +171,24 @@ async def dispatch_reviewed[C: Command](
     )
 
 
+async def dispatch_nested[C: Command](
+    session: AsyncSession, ctx: WorkspaceContext, cmd: C, handler: Handler[C]
+) -> CommandResult:
+    """Run a further command inside an outer command's transaction, with its own role check and
+    audit event (e.g. client entries given when a workspace is created)."""
+    policy = POLICY.get(cmd.name)
+    if policy is None or policy.required_role == "org_creator" or ctx.origin != "manual":
+        raise ForbiddenAction()
+    if await current_workspace_context(session) != ctx.workspace_id:
+        raise RuntimeError("nested command outside its workspace context")
+    role = await _resolve_role(session, ctx)
+    if role is None:
+        raise NotFound()
+    if not role_allows(role, policy.required_role):
+        raise ForbiddenAction()
+    return await _execute(session, ctx.model_copy(update={"role": role}), cmd, handler)
+
+
 async def _execute[C: Command](
     session: AsyncSession,
     ctx: WorkspaceContext,

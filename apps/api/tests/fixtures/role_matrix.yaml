@@ -90,6 +90,24 @@ commands:
     viewer: deny
     editor: allow
     admin: allow
+  client.add_entry:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  client.update_entry:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  client.archive_entry:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
   change_set.stage:
     requires: workspace_role
     ai: manual_only

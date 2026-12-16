@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Boxes, Flag, ListChecks, Network, Target, type LucideIcon } from "lucide-react"
+import { Boxes, Building2, Flag, ListChecks, Network, Target, type LucideIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
@@ -23,6 +23,7 @@ import { UserMenu } from "./UserMenu"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
 type WorkspaceNavPath =
+  | "/w/$workspaceId/client"
   | "/w/$workspaceId/entities"
   | "/w/$workspaceId/opportunities"
   | "/w/$workspaceId/graph"
@@ -130,6 +131,9 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
 
   const nav = (
     <nav aria-label="Workspace" className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b bg-sidebar px-3 py-1.5">
+      <NavItem to="/w/$workspaceId/client" workspaceId={workspaceId} icon={Building2}>
+        Client
+      </NavItem>
       <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network} search={graphSearch}>
         Graph
       </NavItem>

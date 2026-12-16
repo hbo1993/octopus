@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.changesets.deals import apply_deal_item, check_opportunity, undo_deal_item
 from octopus.modules.changesets.schemas import (
+    AddClientEntryItem,
     AddNode,
     AddNodeNote,
     AddOpportunity,
@@ -15,6 +16,7 @@ from octopus.modules.changesets.schemas import (
     ArchiveEffect,
     ChangeItem,
     Compensation,
+    EditClientEntryItem,
     EditNodeFields,
     EditOpportunity,
     EditTaskStatus,
@@ -24,6 +26,7 @@ from octopus.modules.changesets.schemas import (
     NodeRef,
     ReferenceLabels,
     RenameNode,
+    RestoreClientEntry,
     RestoreName,
     RestoreNodeFields,
     RestoreOpportunity,
@@ -32,6 +35,18 @@ from octopus.modules.changesets.schemas import (
     RestoreValidity,
     SetRole,
     SetValidity,
+)
+from octopus.modules.client.service import (
+    AddClientEntry,
+    ArchiveClientEntry,
+    ClientEntryIn,
+    ClientEntryOut,
+    ClientEntryUpdateIn,
+    UpdateClientEntry,
+    fetch_entry,
+    handle_add_client_entry,
+    handle_archive_client_entry,
+    handle_update_client_entry,
 )
 from octopus.modules.commands.bus import WorkspaceContext, dispatch_reviewed
 from octopus.modules.graph.claims import UpdateClaim, handle_update_claim
@@ -151,6 +166,7 @@ async def inspect_references(
     relationships: dict[UUID, RelationshipOut] = {}
     opportunities: dict[UUID, OpportunityDetails] = {}
     tasks: dict[UUID, TaskOut] = {}
+    client_entries: dict[UUID, ClientEntryOut] = {}
     for item in items:
         for ref in node_refs(item):
             if isinstance(ref, ExistingNode):
@@ -173,6 +189,15 @@ async def inspect_references(
             if task.version != item.version:
                 raise VersionConflict("A task in this proposal has changed.")
             tasks[task.id] = task
+        if isinstance(item, EditClientEntryItem):
+            entry = await fetch_entry(session, ws, item.entry_id)
+            if entry.version != item.version:
+                raise VersionConflict("A client entry in this proposal has changed.")
+            if entry.archived:
+                raise ValidationFailed(
+                    "This client entry was removed.", code="client_entry_archived"
+                )
+            client_entries[entry.id] = entry
     node_fields: dict[UUID, NodeFields] = {}
     for item in items:
         if isinstance(item, SetRole):
@@ -202,6 +227,7 @@ async def inspect_references(
         node_fields=node_fields,
         opportunities=opportunities,
         tasks=tasks,
+        client_entries=client_entries,
     )
     if preview:
         labels.overlapping_relationships = await _preview_overlaps(session, ws, items)
@@ -377,6 +403,52 @@ async def apply_item(
             ArchiveEffect(kind="node", id=node.id, version=node.version),
         )
 
+    if isinstance(item, AddClientEntryItem):
+        added = await dispatch_reviewed(
+            session,
+            ctx,
+            AddClientEntry(
+                body=ClientEntryIn(title=item.title, body=item.body, claim_type=item.claim_type)
+            ),
+            handle_add_client_entry,
+            source=source,
+        )
+        entry: ClientEntryOut = added.value
+        return (
+            Effect(kind="client_entry", id=entry.id, version=entry.version),
+            ArchiveEffect(kind="client_entry", id=entry.id, version=entry.version),
+        )
+
+    if isinstance(item, EditClientEntryItem):
+        before = await fetch_entry(session, ws, item.entry_id)
+        edited = await dispatch_reviewed(
+            session,
+            ctx,
+            UpdateClientEntry(
+                entry_id=item.entry_id,
+                body=ClientEntryUpdateIn(
+                    title=item.title,
+                    body=item.body,
+                    claim_type=item.claim_type,
+                    expected_version=item.version,
+                ),
+            ),
+            handle_update_client_entry,
+            source=source,
+        )
+        after: ClientEntryOut = edited.value
+        return (
+            Effect(kind="client_entry", id=after.id, version=after.version),
+            RestoreClientEntry(
+                kind="client_entry",
+                id=after.id,
+                version=after.version,
+                title=before.title,
+                body=before.body,
+                claim_type=before.claim_type,
+            ),
+        )
+
     if isinstance(item, AddNodeNote):
         result = await dispatch_reviewed(
             session,
@@ -533,6 +605,32 @@ async def undo_item(
     if isinstance(item, RestoreOpportunity | RestoreTask):
         return await undo_deal_item(session, ctx, item)
     source = "change_set_undo"
+    if isinstance(item, RestoreClientEntry):
+        restored = await dispatch_reviewed(
+            session,
+            ctx,
+            UpdateClientEntry(
+                entry_id=item.id,
+                body=ClientEntryUpdateIn(
+                    title=item.title,
+                    body=item.body,
+                    claim_type=item.claim_type,
+                    expected_version=item.version,
+                ),
+            ),
+            handle_update_client_entry,
+            source=source,
+        )
+        return Effect(kind="client_entry", id=item.id, version=restored.value.version)
+    if item.kind == "client_entry":
+        removed = await dispatch_reviewed(
+            session,
+            ctx,
+            ArchiveClientEntry(entry_id=item.id, expected_version=item.version),
+            handle_archive_client_entry,
+            source=source,
+        )
+        return Effect(kind="client_entry", id=item.id, version=removed.value.version)
     if isinstance(item, RestoreName):
         result = await dispatch_reviewed(
             session,

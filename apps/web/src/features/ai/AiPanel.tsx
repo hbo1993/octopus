@@ -62,6 +62,25 @@ function requestError(error: unknown) {
 }
 
 function SourceLink({ workspaceId, citation, inline = false }: { workspaceId: string; citation: Citation; inline?: boolean }) {
+  const className = cn(
+    inline
+      ? "text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-primary"
+      : "inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent",
+  )
+  const content = (
+    <>
+      <span className="min-w-0">{citation.label}</span>
+      {inline ? null : <ArrowUpRight aria-hidden className="size-3 shrink-0" />}
+    </>
+  )
+  // A client entry is workspace context, not a graph record: it opens on the Client page.
+  if (citation.kind === "client_entry" || !citation.focus_node_id) {
+    return (
+      <Link to="/w/$workspaceId/client" params={{ workspaceId }} hash={`client-entry-${citation.id}`} className={className}>
+        {content}
+      </Link>
+    )
+  }
   return (
     <Link
       to="/w/$workspaceId/graph"
@@ -70,14 +89,9 @@ function SourceLink({ workspaceId, citation, inline = false }: { workspaceId: st
         focus: citation.focus_node_id,
         citation: citation.kind === "relationship" ? citation.id : undefined,
       }}
-      className={cn(
-        inline
-          ? "text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-primary"
-          : "inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent",
-      )}
+      className={className}
     >
-      <span className="min-w-0">{citation.label}</span>
-      {inline ? null : <ArrowUpRight aria-hidden className="size-3 shrink-0" />}
+      {content}
     </Link>
   )
 }

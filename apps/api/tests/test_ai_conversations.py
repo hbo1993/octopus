@@ -736,6 +736,8 @@ def test_propose_changes_tool_schema_is_inline_strict_and_bounded() -> None:
         "create_milestone",
         "update_milestone",
         "add_note",
+        "add_client_entry",
+        "edit_client_entry",
         "add_to_group",
         "create_task",
         "set_task_status",

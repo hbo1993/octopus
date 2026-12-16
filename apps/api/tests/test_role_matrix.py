@@ -427,6 +427,49 @@ async def test_graph_role_matrix_api_cells(
         assert r.json()["type"] == "forbidden_action"
 
 
+def _client_cells() -> list[tuple[str, str, str]]:
+    return [
+        (command, role, row[role])
+        for command, row in load_matrix().items()
+        if command.startswith("client.")
+        for role in ROLES
+    ]
+
+
+@pytest.mark.parametrize(("command", "role", "outcome"), _client_cells())
+async def test_client_entry_role_matrix_api_cells(
+    client: AsyncClient, command: str, role: str, outcome: str
+) -> None:
+    admin = await create_test_session("admin@synthetic.test")
+    ws, actor = await _setup(client, role)
+    url = f"/api/v1/workspaces/{ws}/client-entries"
+    body = {"title": "Fixture", "body": "Fixture"}
+    if command == "client.add_entry":
+        r = await client.post(url, json=body, headers=actor.headers)
+    else:
+        created = await client.post(url, json=body, headers=admin.headers)
+        assert created.status_code == 201, created.text
+        entry = created.json()
+        if command == "client.update_entry":
+            r = await client.patch(
+                f"{url}/{entry['id']}",
+                json={"body": "Changed", "expected_version": entry["version"]},
+                headers=actor.headers,
+            )
+        else:
+            assert command == "client.archive_entry"
+            r = await client.post(
+                f"{url}/{entry['id']}/archive",
+                json={"expected_version": entry["version"]},
+                headers=actor.headers,
+            )
+    if outcome == "allow":
+        assert r.status_code in (200, 201), r.text
+    else:
+        assert r.status_code == 403, r.text
+        assert r.json()["type"] == "forbidden_action"
+
+
 def _change_set_cells() -> list[tuple[str, str, str]]:
     return [
         (command, role, row[role])
@@ -572,6 +615,7 @@ def test_every_matrix_command_has_an_http_cell_test() -> None:
         + workspace_role_cells()
         + _graph_cells()
         + _change_set_cells()
+        + _client_cells()
         + _bootstrap_cells()
     )
     covered = {command for command, _, _ in cells}

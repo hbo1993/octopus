@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from octopus.modules.client.service import MAX_CREATION_ENTRIES, ClientEntryIn
 from octopus.modules.workspaces.models import DataFlag, Role
 
 WorkspaceName = Annotated[
@@ -33,6 +34,11 @@ class _In(BaseModel):
 class CreateWorkspaceIn(_In):
     name: WorkspaceName
     data_flag: Literal["synthetic"]  # CP1 offers synthetic only
+    client_entries: list[ClientEntryIn] = Field(
+        default_factory=list,
+        max_length=MAX_CREATION_ENTRIES,
+        description="Optional client entries to add when the workspace is created.",
+    )
 
 
 class WorkspaceSummary(BaseModel):
