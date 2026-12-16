@@ -11,8 +11,11 @@ import { cn } from "@/lib/utils"
 
 import type { NeighbourhoodNode } from "./api"
 import type { GraphView } from "./view"
+import { POWER_INTEREST, powerInterestBadgeUrl, powerInterestLabel } from "./powerInterest"
 
-export type ColumnLayout = "group" | "type" | "medpicc"
+const POWER_INTEREST_ORDER: readonly string[] = POWER_INTEREST.map((entry) => entry.key)
+
+export type ColumnLayout = "group" | "type" | "medpicc" | "power_interest"
 const laneWidth = 248
 const laneGap = 88
 const headerHeight = 48
@@ -24,6 +27,8 @@ type Lane = {
   label: string
   orientation: GroupDefinition["orientation"]
   nodes: GraphElements["nodes"]
+  /** Badge shown before the lane label (power / interest lanes). */
+  badgeUrl?: string
 }
 
 function influence(node: NeighbourhoodNode | undefined) {
@@ -71,14 +76,18 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     const firstGroup = record.groups?.[0]
     const primaryTag = medpicc?.[node.id]?.tags[0]
     const isOpportunity = record.type.key === OPPORTUNITY_KEY
+    const powerInterest = record.power_interest ?? undefined
     const key = layout === "medpicc" ? isOpportunity ? "opportunities" : primaryTag ?? "" :
+      layout === "power_interest" ? powerInterest ?? "" :
       layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
     const definition = layout === "group" ? definitions.get(key) : undefined
     const lane = byGroup.get(key) ?? {
       key,
       label: layout === "medpicc" ? isOpportunity ? "Opportunities" : primaryTag ? MEDPICC[primaryTag] : "Untagged" :
+        layout === "power_interest" ? powerInterest ? powerInterestLabel(powerInterest) : "Not set" :
         layout === "type" ? record.type.label : definition?.name ?? firstGroup ?? "Ungrouped",
       orientation: definition?.orientation ?? "vertical",
+      ...(layout === "power_interest" && powerInterest ? { badgeUrl: powerInterestBadgeUrl(powerInterest) } : {}),
       nodes: [],
     }
     lane.nodes.push(node)
@@ -88,6 +97,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     if (first.key === "") return 1
     if (second.key === "") return -1
     if (layout === "medpicc") return MEDPICC_ORDER.indexOf(first.key as MedpiccTag) - MEDPICC_ORDER.indexOf(second.key as MedpiccTag)
+    if (layout === "power_interest") return POWER_INTEREST_ORDER.indexOf(first.key) - POWER_INTEREST_ORDER.indexOf(second.key)
     return first.label.localeCompare(second.label)
   })
   for (const lane of lanes) {
@@ -144,14 +154,18 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
 
   return (
     <section ref={frame} aria-label={layout === "medpicc" ? "Graph grouped by MEDPICC" :
+      layout === "power_interest" ? "Graph grouped by power / interest" :
       layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
       tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
       <div className="relative m-auto shrink-0" style={{ width, height, zoom: scale }}>
         {panels.map((panel) => (
           <div key={panel.lane.key} className="absolute rounded-xl border bg-muted/60 px-3 pt-2"
             style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}>
-            <span className="block truncate text-xs font-semibold tracking-wide uppercase"
-              title={panel.lane.label}>{panel.lane.label}</span>
+            <span className="flex items-center gap-1.5 truncate text-xs font-semibold tracking-wide uppercase"
+              title={panel.lane.label}>
+              {panel.lane.badgeUrl ? <img src={panel.lane.badgeUrl} alt="" className="size-4 shrink-0" /> : null}
+              {panel.lane.label}
+            </span>
           </div>
         ))}
         <svg width={width} height={height} className="pointer-events-none absolute inset-0 overflow-visible text-muted-foreground" aria-hidden>

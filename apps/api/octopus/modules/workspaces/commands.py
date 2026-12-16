@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
+from octopus.modules.graph.groups import GroupDefinitionIn, insert_group
 from octopus.modules.workspaces.models import (
     NOTIFICATION_MEMBER_ADDED,
     MembershipChangeKind,
@@ -16,6 +17,7 @@ from octopus.modules.workspaces.models import (
 )
 from octopus.modules.workspaces.queries import fetch_member
 from octopus.modules.workspaces.schemas import Email, Reason, WorkspaceName, WorkspaceOut
+from octopus.platform.config import get_settings
 from octopus.platform.db import set_workspace_context
 from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed
 
@@ -42,6 +44,13 @@ class ChangeMemberRole(Command):
 class RemoveMember(Command):
     name: ClassVar[str] = "membership.remove"
     user_id: UUID
+
+
+class LinkSelfNode(Command):
+    """Pick (or clear) the node that represents the caller. Only ever the caller's own link."""
+
+    name: ClassVar[str] = "membership.link_self_node"
+    node_id: UUID | None
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -72,8 +81,15 @@ async def handle_create_workspace(
         ),
         {"ws": workspace_id, "uid": ctx.user_id},
     )
+    team_group = get_settings().team_group_name
+    await insert_group(session, workspace_id, GroupDefinitionIn(name=team_group))
     out = WorkspaceOut(
-        id=workspace_id, name=cmd.workspace_name, data_flag="synthetic", role="admin", version=1
+        id=workspace_id,
+        name=cmd.workspace_name,
+        data_flag="synthetic",
+        role="admin",
+        version=1,
+        team_group=team_group,
     )
     return CommandResult(value=out, target_ids=[workspace_id], field_keys=["name", "data_flag"])
 
@@ -210,3 +226,64 @@ async def handle_remove_member(
         {"ws": ws, "uid": cmd.user_id},
     )
     return CommandResult(value=None, target_ids=[cmd.user_id], field_keys=[])
+
+
+async def handle_link_self_node(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: LinkSelfNode
+) -> CommandResult:
+    ws = _ws(ctx)
+    if cmd.node_id is None:
+        await session.execute(
+            text("DELETE FROM member_node WHERE workspace_id = :ws AND user_id = :uid"),
+            {"ws": ws, "uid": ctx.user_id},
+        )
+        return CommandResult(value=None, target_ids=[ctx.user_id], field_keys=["self_node"])
+    node = (
+        (
+            await session.execute(
+                text(
+                    "SELECT n.lifecycle, nt.is_association, nt.is_event, nt.has_power_interest, "
+                    "EXISTS (SELECT 1 FROM node_type p WHERE p.workspace_id = n.workspace_id "
+                    "AND p.has_power_interest AND p.archived_at IS NULL) AS has_people_types "
+                    "FROM node n "
+                    "JOIN node_type nt ON nt.workspace_id = n.workspace_id "
+                    "AND nt.id = n.node_type_id "
+                    "WHERE n.workspace_id = :ws AND n.id = :id FOR SHARE OF n"
+                ),
+                {"ws": ws, "id": cmd.node_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if node is None:
+        raise NotFound()
+    # People types are the ones with power / interest; when a workspace has any, only those can
+    # represent a member, so no one can claim an organization or project and block it.
+    not_person = node["has_people_types"] and not node["has_power_interest"]
+    if node["lifecycle"] != "active" or node["is_association"] or node["is_event"] or not_person:
+        raise ValidationFailed(
+            "Choose an active person to represent you.", code="invalid_self_node"
+        )
+    taken = (
+        await session.execute(
+            text(
+                "SELECT user_id FROM member_node WHERE workspace_id = :ws AND node_id = :id "
+                "AND user_id <> :uid"
+            ),
+            {"ws": ws, "id": cmd.node_id, "uid": ctx.user_id},
+        )
+    ).first()
+    if taken is not None:
+        raise ValidationFailed("Another member already chose this node.", code="self_node_taken")
+    await session.execute(
+        text(
+            "INSERT INTO member_node (workspace_id, user_id, node_id) VALUES (:ws, :uid, :id) "
+            "ON CONFLICT (workspace_id, user_id) DO UPDATE SET node_id = EXCLUDED.node_id, "
+            "linked_at = now()"
+        ),
+        {"ws": ws, "uid": ctx.user_id, "id": cmd.node_id},
+    )
+    return CommandResult(
+        value=None, target_ids=[ctx.user_id, cmd.node_id], field_keys=["self_node"]
+    )

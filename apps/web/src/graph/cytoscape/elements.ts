@@ -57,11 +57,16 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
     ...(n.shape ? { shape: n.shape } : {}),
     ...(n.claim ? { claim: n.claim } : {}),
     ...(n.iconKey ? { icon: n.iconKey, iconUrl: iconUrl(n.iconKey, n.color) } : {}),
+    ...(n.cornerBadgeUrl ? { badgeUrl: n.cornerBadgeUrl } : {}),
   }
 }
 
 export function edgeData(e: CanvasEdge): Record<string, unknown> {
-  return { id: e.id, source: e.source, target: e.target, label: e.label, symmetric: e.symmetric, ...(e.color ? { color: e.color } : {}) }
+  return {
+    id: e.id, source: e.source, target: e.target, label: e.label, symmetric: e.symmetric,
+    ...(e.color ? { color: e.color } : {}),
+    ...(e.planned ? { planned: true } : {}),
+  }
 }
 
 /**

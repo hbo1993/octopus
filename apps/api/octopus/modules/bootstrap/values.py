@@ -71,6 +71,20 @@ def split_values(value: str) -> list[str]:
     return [part for part in _SPLIT.split(value.strip()) if part]
 
 
+_PEOPLE: Final = frozenset({
+    "person", "people", "contact", "stakeholder", "contractor", "consultant", "employee", "staff",
+    "member", "contributor", "freelancer", "individual", "colleague", "advisor", "adviser",
+    "expert", "executive", "sponsor", "champion", "manager", "engineer", "developer",
+    "analyst", "architect", "fde", "pm",
+})  # fmt: skip
+
+
+def is_people_label(label: str) -> bool:
+    """True when a node type label names people; the last word decides ("Client contact")."""
+    words = key(singular(label)).split()
+    return bool(words) and words[-1] in _PEOPLE
+
+
 def is_personal(header: str) -> bool:
     lowered = header.casefold()
     return any(hint in lowered for hint in _PERSONAL)

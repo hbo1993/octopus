@@ -48,6 +48,11 @@ class ScannedProperty(_Strict):
 class ScannedType(_Strict):
     label: Label
     description: Short
+    is_person: bool = Field(
+        description="True only when each record is one individual person taking part in the work "
+        "(employee, contractor, consultant, client contact, stakeholder). False for organizations, "
+        "teams, projects, opportunities, systems, products, places and decisions."
+    )
     properties: list[ScannedProperty] = Field(max_length=20)
     quote: Quote
 
@@ -136,6 +141,10 @@ Use singular, general labels ("Person", not "Head of IT"). Reuse a known type wh
 fits; otherwise propose a new one. A job title or seniority is a property of a person. A role
 someone plays on a project or opportunity is a relationship, never a node type. Do not make
 types from section headings, statuses or one-off mentions.
+Set is_person to true only for types whose records are individual people who contribute to or
+take part in the work: employees, contractors, consultants, client contacts, stakeholders. These
+types get a power / interest grid value. Set it to false for everything else, including
+organizations, teams, projects, opportunities, systems, products, places and decisions.
 
 Properties are facts recorded about one thing of that type (title, industry, revenue, stage,
 close date, website). Pick the datatype that fits the values: short_text, long_text, number,

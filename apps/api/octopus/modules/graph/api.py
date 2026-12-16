@@ -92,6 +92,7 @@ from octopus.modules.graph.schemas import (
     EvidenceOut,
     GraphEdges,
     GraphPaths,
+    LinkedEvents,
     MedpiccAssignment,
     Neighbourhood,
     NodeImpact,
@@ -181,6 +182,11 @@ async def get_node(node_id: UUID, ctx: Member) -> NodeOut:
     return await queries.get_node(ctx, node_id)
 
 
+@router.get("/nodes/{node_id}/events")
+async def get_linked_events(node_id: UUID, ctx: Member) -> LinkedEvents:
+    return await queries.linked_events(ctx, node_id)
+
+
 @router.get("/groups")
 async def get_groups(ctx: Member) -> list[GroupDefinitionOut]:
     return await list_groups(ctx)
@@ -214,6 +220,8 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         mode=body.mode,
         aliases=body.aliases,
         groups=body.groups,
+        power_interest=body.power_interest,
+        event_status=body.event_status,
         claim=body.claim,
         property_validity=body.property_validity,
         acknowledge_duplicates=body.acknowledge_duplicates,
@@ -232,6 +240,9 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         mode=body.mode,
         aliases=body.aliases,
         groups=body.groups,
+        power_interest=body.power_interest,
+        event_status=body.event_status,
+        starts_on=body.starts_on,
         property_validity=body.property_validity,
     )
     out: NodeOut = (await dispatch(ctx, cmd, handle_update_node)).value

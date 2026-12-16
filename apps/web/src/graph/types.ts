@@ -26,6 +26,11 @@ export interface CanvasNode {
   shape?: CanvasNodeShape
   /** Badge glyphs (already resolved from badge definitions); at most two are drawn. */
   badges?: string[]
+  /**
+   * Same-origin image drawn small over the node's icon (top-right corner). It never changes the node's size, so
+   * adding or removing it keeps the layout. Implementations that cannot draw it may ignore it.
+   */
+  cornerBadgeUrl?: string
   claim?: CanvasClaimMark
   /**
    * Present = an association node rendered collapsed as an edge between its two participants with a
@@ -41,6 +46,8 @@ export interface CanvasEdge {
   target: string
   label: string
   symmetric: boolean
+  /** A link to an event that is still planned: drawn dotted until the event is confirmed. */
+  planned?: boolean
 }
 
 export interface GraphElements {

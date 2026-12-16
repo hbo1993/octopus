@@ -98,6 +98,8 @@ class CreateNodeType(Command):
     color: Color | None = None
     is_association: bool = False
     is_context_capable: bool = False
+    has_power_interest: bool = False
+    is_event: bool = False
 
 
 class UpdateNodeType(Command):
@@ -113,6 +115,8 @@ class UpdateNodeType(Command):
     secondary_display_property_id: UUID | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
+    has_power_interest: bool | None = None
+    is_event: bool | None = None
 
 
 class ArchiveNodeType(Command):
@@ -392,6 +396,12 @@ async def _node_type_row(session: AsyncSession, ws: UUID, node_type_id: UUID, ex
     )
 
 
+def _event_association() -> ValidationFailed:
+    return ValidationFailed(
+        "An association type cannot also be an event type.", code="event_association"
+    )
+
+
 async def handle_create_node_type(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateNodeType
 ) -> CommandResult:
@@ -406,6 +416,8 @@ async def handle_create_node_type(
     )
     if len(keys) >= MAX_NODE_TYPES:
         raise ValidationFailed(f"A workspace can have at most {MAX_NODE_TYPES} node types")
+    if cmd.is_event and cmd.is_association:
+        raise _event_association()
     key = (
         _explicit_key(cmd.key, keys, "node type")
         if cmd.key is not None
@@ -415,9 +427,10 @@ async def handle_create_node_type(
     await session.execute(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
-            "is_association, is_context_capable, created_by, updated_by) "
+            "is_association, is_context_capable, has_power_interest, is_event, "
+            "created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
-            ":assoc, :ctx, :uid, :uid)"
+            ":assoc, :ctx, :pi, :event, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -429,13 +442,19 @@ async def handle_create_node_type(
             "color": cmd.color,
             "assoc": cmd.is_association,
             "ctx": cmd.is_context_capable,
+            "pi": cmd.has_power_interest,
+            "event": cmd.is_event,
             "uid": ctx.user_id,
         },
     )
     fields = ["key", "label"] + [
         f for f in ("description", "icon", "color") if getattr(cmd, f) is not None
     ]
-    fields += [f for f in ("is_association", "is_context_capable") if getattr(cmd, f)]
+    fields += [
+        f
+        for f in ("is_association", "is_context_capable", "has_power_interest", "is_event")
+        if getattr(cmd, f)
+    ]
     return CommandResult(
         value=await fetch_node_type(session, ws, type_id), target_ids=[type_id], field_keys=fields
     )
@@ -457,14 +476,20 @@ async def handle_update_node_type(
             "secondary_display_property_id",
             "is_association",
             "is_context_capable",
+            "has_power_interest",
+            "is_event",
         )
         if f in cmd.model_fields_set
     ]
     if not changed:
         raise ValidationFailed("At least one field is required")
-    for f in ("label", "is_association", "is_context_capable"):
+    for f in ("label", "is_association", "is_context_capable", "has_power_interest", "is_event"):
         if f in changed and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
+    is_event = cmd.is_event if "is_event" in changed else row["is_event"]
+    is_association = cmd.is_association if "is_association" in changed else row["is_association"]
+    if is_event and is_association:
+        raise _event_association()
     if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
         await _check_context_type_unused(session, ws, cmd.node_type_id)
     if "is_association" in changed and row["is_association"] and not cmd.is_association:

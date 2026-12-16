@@ -22,6 +22,7 @@ const nodeType: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
+  has_power_interest: false, is_event: false,
   color: "#1343F0",
   archived_at: null,
   version: 3,
@@ -46,7 +47,7 @@ const nodeType: NodeType = {
 }
 
 function workspace(role: Workspace["role"]): Workspace {
-  return { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1 }
+  return { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1, team_group: "Unit8" }
 }
 
 function seeded(role: Workspace["role"], types: NodeType[] = [nodeType]) {
@@ -630,6 +631,26 @@ describe("NodeTypesPage", () => {
       await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
       const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
       expect(await post.clone().json()).toMatchObject({ is_association: true, is_context_capable: false })
+    })
+
+    it("type editor turns power / interest on and off, sending only that flag", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...nodeType, has_power_interest: true, is_event: false, version: 4 }) : jsonResponse([nodeType]),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      const flag = within(dialog).getByRole("checkbox", { name: "Power / interest" })
+      expect(flag).not.toBeChecked() // off by default
+      expect(flag).toHaveAccessibleDescription(/hides existing values without deleting them/)
+      await user.click(flag)
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+      expect(await patch.clone().json()).toEqual({ label: "Organisation", description: null, color: nodeType.color, has_power_interest: true })
     })
 
     const LEADS_ID = "99999999-9999-4999-8999-999999999991"

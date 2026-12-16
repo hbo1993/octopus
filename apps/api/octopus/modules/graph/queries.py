@@ -36,6 +36,8 @@ from octopus.modules.graph.schemas import (
     GraphPath,
     GraphPaths,
     GraphSecondaryValue,
+    LinkedEvent,
+    LinkedEvents,
     MedpiccAssignment,
     Neighbourhood,
     NeighbourhoodEdge,
@@ -102,6 +104,8 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
         type=TypeRef(id=row["type_id"], key=row["type_key"], label=row["type_label"]),
         display_name=row["display_name"],
         groups=row["groups"],
+        power_interest=row["power_interest"],
+        event_status=row["event_status"],
         starts_on=row["starts_on"],
         is_draft=row["is_draft"],
         saved_as_draft=row["saved_as_draft"],
@@ -116,6 +120,8 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
 _NODE_COLS = (
     "n.id, n.display_name, n.is_draft, n.saved_as_draft, n.lifecycle, n.updated_at, n.version, "
     "n.created_at, n.groups, n.starts_on, "
+    "CASE WHEN nt.has_power_interest THEN n.power_interest END AS power_interest, "
+    "CASE WHEN nt.is_event THEN coalesce(n.event_status, 'planned') END AS event_status, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
 )
 
@@ -724,6 +730,8 @@ async def incident_relationships(
                     f"{VALIDITY_COLUMNS_SQL}, {ENDED_SQL} AS ended, "
                     "rt.key AS rt_key, rt.is_symmetric, rt.forward_label, rt.inverse_label, "
                     "o.id AS o_id, o.display_name AS o_name, "
+                    "CASE WHEN ot.is_event THEN coalesce(o.event_status, 'planned') END "
+                    "AS o_event_status, CASE WHEN ot.is_event THEN o.starts_on END AS o_starts_on, "
                     "ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
                     f"ot.color AS ot_color, {_CONTEXT_COLS} "
                     "FROM relationship r "
@@ -782,6 +790,8 @@ async def incident_relationships(
                 other=OtherNodeRef(
                     id=r["o_id"],
                     display_name=r["o_name"],
+                    event_status=r["o_event_status"],
+                    starts_on=r["o_starts_on"],
                     type=StyledTypeRef(
                         id=r["ot_id"], key=r["ot_key"], label=r["ot_label"], color=r["ot_color"]
                     ),
@@ -1112,6 +1122,10 @@ async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUI
                 f"""
                 WITH info AS MATERIALIZED (
                     SELECT n.id, n.display_name, n.is_draft, n.groups, nt.id AS t_id,
+                        CASE WHEN nt.has_power_interest THEN n.power_interest END
+                            AS power_interest,
+                        CASE WHEN nt.is_event THEN coalesce(n.event_status, 'planned') END
+                            AS event_status, n.starts_on,
                         nt.key AS t_key, nt.label AS t_label, nt.color AS t_color,
                         nt.secondary_display_property_id
                     FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id
@@ -1200,6 +1214,9 @@ def _neighbourhood_node(
             else None
         ),
         groups=i["groups"],
+        power_interest=i["power_interest"],
+        event_status=i["event_status"],
+        starts_on=i["starts_on"],
         type=StyledTypeRef(id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]),
         is_draft=i["is_draft"],
         depth=depth,
@@ -1780,4 +1797,62 @@ async def find_paths(
         ],
         edges=[_edge(e) for e in edge_rows],
         truncated=cut_short or over,
+    )
+
+
+LINKED_EVENTS_LIMIT = 5
+
+
+async def linked_events(ctx: WorkspaceContext, node_id: UUID) -> LinkedEvents:
+    """Active events linked to a node by a shown relationship, either direction."""
+    ws = ctx.workspace_id
+    assert ws is not None
+    async with workspace_session(ws, ctx.user_id) as s:
+        await fetch_node(s, ws, node_id)  # NotFound for foreign or missing nodes
+        rows = (
+            (
+                await s.execute(
+                    text(
+                        f"""
+                    WITH linked AS (
+                        SELECT DISTINCT e.id, e.display_name, e.starts_on,
+                            coalesce(e.event_status, 'planned') AS event_status
+                        FROM relationship r
+                        JOIN node e ON e.workspace_id = r.workspace_id
+                            AND e.id = CASE WHEN r.source_id = :id THEN r.target_id
+                                            ELSE r.source_id END
+                        JOIN node_type et ON et.workspace_id = e.workspace_id
+                            AND et.id = e.node_type_id AND et.is_event
+                        WHERE r.workspace_id = :ws AND (r.source_id = :id OR r.target_id = :id)
+                            AND e.id <> :id AND e.lifecycle = 'active' AND {_SHOWN}
+                    ), ranked AS (
+                        SELECT *, event_status = 'planned' AND starts_on >= current_date
+                            AS upcoming
+                        FROM linked
+                    )
+                    SELECT *, count(*) OVER () AS total FROM ranked
+                    ORDER BY upcoming DESC,
+                        CASE WHEN upcoming THEN starts_on END ASC,
+                        starts_on DESC NULLS LAST, id
+                    LIMIT :limit
+                    """  # noqa: S608 - fixed fragments only
+                    ),
+                    {"ws": ws, "id": node_id, "limit": LINKED_EVENTS_LIMIT},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return LinkedEvents(
+        items=[
+            LinkedEvent(
+                id=r["id"],
+                display_name=r["display_name"],
+                starts_on=r["starts_on"],
+                event_status=r["event_status"],
+                upcoming=bool(r["upcoming"]),
+            )
+            for r in rows
+        ],
+        total=int(rows[0]["total"]) if rows else 0,
     )

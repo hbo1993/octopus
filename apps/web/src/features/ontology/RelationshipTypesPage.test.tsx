@@ -23,6 +23,7 @@ function nodeType(id: string, key: string, label: string, contextCapable = false
     icon_unrecognised: false,
     is_association: false,
     is_context_capable: contextCapable,
+    has_power_interest: false, is_event: false,
     color: null,
     archived_at: null,
     version: 1,
@@ -54,7 +55,7 @@ const leads: RelationshipType = {
 
 function seeded(role: Workspace["role"], types: RelationshipType[] = [leads]) {
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(workspaceKeys.detail(WS), { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1 })
+  queryClient.setQueryData(workspaceKeys.detail(WS), { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1, team_group: "Unit8" })
   queryClient.setQueryData(["w", WS, "node-types"], [nodeType(PERSON, "person", "Person"), nodeType(PROJECT, "project", "Project", true)])
   queryClient.setQueryData(["w", WS, "relationship-types"], types)
   return queryClient
@@ -323,7 +324,7 @@ describe("RelationshipTypesPage", () => {
       }),
     )
     const qc = createTestQueryClient()
-    qc.setQueryData(workspaceKeys.detail(WS), { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "admin", version: 1 })
+    qc.setQueryData(workspaceKeys.detail(WS), { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "admin", version: 1, team_group: "Unit8" })
     qc.setQueryData(["w", WS, "relationship-types"], [leads])
     await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: qc })
 

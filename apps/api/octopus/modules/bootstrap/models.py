@@ -80,6 +80,8 @@ class NodeTypeProposal(_Model):
     description: Text = ""
     include: bool = True
     existing_key: Key | None = None
+    # Power / interest applies to people who take part in the work, never to things (ADR-0018).
+    has_power_interest: bool = False
     properties: list[PropertyProposal] = Field(
         default_factory=lambda: list[PropertyProposal](), max_length=60
     )

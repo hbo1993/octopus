@@ -38,6 +38,13 @@ const FALLBACK: CanvasTheme = {
   font: "Inter Variable, ui-sans-serif, system-ui, sans-serif",
 }
 
+type BadgeEle = { data: (key: string) => string | undefined }
+
+/** Function-valued multi-image style: one array entry per background image, with or without a type icon. */
+function perImage(withIcon: (ele: BadgeEle) => unknown[], badgeOnly: (ele: BadgeEle) => unknown[]): never {
+  return ((ele: BadgeEle) => (ele.data("iconUrl") ? withIcon(ele) : badgeOnly(ele))) as never
+}
+
 export function readCanvasTheme(root: HTMLElement = document.documentElement): CanvasTheme {
   const css = getComputedStyle(root)
   const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
@@ -113,6 +120,26 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
         "background-image-containment": "over",
       },
     },
+    // Corner badge (for example power / interest): a second, smaller image on the node's top-right edge, mostly
+    // clear of the icon. Background images never resize the node, so the layout stays put when a badge appears or
+    // disappears; `bounds-expansion` keeps the overhang inside the redraw area.
+    {
+      selector: "node[badgeUrl]",
+      style: {
+        // Multi-image properties are per image: [icon, badge] with an icon, [badge] without one.
+        "background-image": perImage((ele) => [ele.data("iconUrl"), ele.data("badgeUrl")], (ele) => [ele.data("badgeUrl")]),
+        "background-width": perImage(() => ["16px", "17px"], () => ["17px"]),
+        "background-height": perImage(() => ["16px", "17px"], () => ["17px"]),
+        "background-position-x": perImage(() => ["50%", "100%"], () => ["100%"]),
+        "background-position-y": perImage(() => ["50%", "0%"], () => ["0%"]),
+        "background-offset-x": perImage(() => ["0px", "8px"], () => ["8px"]),
+        "background-offset-y": perImage(() => ["0px", "-8px"], () => ["-8px"]),
+        "background-fit": perImage(() => ["none", "none"], () => ["none"]),
+        "background-clip": perImage(() => ["node", "none"], () => ["none"]),
+        "background-image-containment": perImage(() => ["inside", "over"], () => ["over"]),
+        "bounds-expansion": 10,
+      },
+    },
     { selector: 'node[claim = "pending"]', style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: 'node[claim = "disputed"]', style: { "border-color": theme.warn, "border-width": 3 } },
     {
@@ -142,6 +169,8 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     },
     { selector: "edge[color]", style: { "line-color": "data(color)", "target-arrow-color": "data(color)" } },
     { selector: 'edge[?association][claim = "pending"]', style: { "line-style": "dashed" } },
+    // Links to a planned event: dotted until the event is confirmed (it has not happened yet).
+    { selector: "edge[?planned]", style: { "line-style": "dotted", "line-dash-pattern": [2, 4] } },
     { selector: "edge.hover, edge.is-selected, edge.is-active", style: { label: "data(label)" } },
     // Overlays (visual only). Highlight and path use the focus colour plus extra width, not colour alone.
     { selector: "node.ov-highlight, node.ov-path", style: { "border-width": 3, "border-color": theme.focus, "border-style": "solid" } },

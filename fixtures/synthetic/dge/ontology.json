@@ -6,6 +6,7 @@
       "key": "person",
       "label": "Person",
       "icon": "user",
+      "has_power_interest": true,
       "properties": [{ "key": "role", "label": "Role", "datatype": "short_text" }]
     },
     {
@@ -43,6 +44,13 @@
       "label": "AI Use Case",
       "icon": "lightbulb",
       "properties": []
+    },
+    {
+      "key": "event",
+      "label": "Event",
+      "icon": "calendar",
+      "is_event": true,
+      "properties": [{ "key": "notes", "label": "Notes", "datatype": "long_text" }]
     },
     {
       "key": "assignment",
@@ -132,6 +140,13 @@
       "inverse_label": "has assignment",
       "source_types": ["assignment"],
       "target_types": ["project"]
+    },
+    {
+      "key": "involves",
+      "label": "Involves",
+      "forward_label": "involves",
+      "inverse_label": "involved in",
+      "source_types": ["event"]
     },
     {
       "key": "collaborates_with",

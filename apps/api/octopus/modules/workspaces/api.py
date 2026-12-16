@@ -14,10 +14,12 @@ from octopus.modules.workspaces.commands import (
     AddMember,
     ChangeMemberRole,
     CreateWorkspace,
+    LinkSelfNode,
     RemoveMember,
     handle_add_member,
     handle_change_member_role,
     handle_create_workspace,
+    handle_link_self_node,
     handle_remove_member,
 )
 from octopus.modules.workspaces.schemas import (
@@ -25,6 +27,7 @@ from octopus.modules.workspaces.schemas import (
     AuditPage,
     ChangeRoleIn,
     CreateWorkspaceIn,
+    LinkSelfNodeIn,
     MemberOut,
     WorkspaceOut,
     WorkspaceSummary,
@@ -69,6 +72,12 @@ async def create_workspace(
 
 @router.get("/{workspace_id}")
 async def get_workspace(ctx: Member) -> WorkspaceOut:
+    return await queries.get_workspace(ctx)
+
+
+@router.put("/{workspace_id}/me/node", dependencies=[CsrfProtected])
+async def link_self_node(body: LinkSelfNodeIn, ctx: Member) -> WorkspaceOut:
+    await dispatch(ctx, LinkSelfNode(node_id=body.node_id), handle_link_self_node)
     return await queries.get_workspace(ctx)
 
 

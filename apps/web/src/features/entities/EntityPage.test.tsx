@@ -45,6 +45,7 @@ const nodeType: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
+  has_power_interest: false, is_event: false,
   color: null,
   archived_at: null,
   version: 1,
@@ -96,7 +97,7 @@ const MEMBERS = [
 ]
 
 function workspace(role: Workspace["role"]): Workspace {
-  return { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1 }
+  return { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1, team_group: "Unit8" }
 }
 
 function setup(role: Workspace["role"], handler?: (request: Request) => Response | undefined, current: Node = node()) {

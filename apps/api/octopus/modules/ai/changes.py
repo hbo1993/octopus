@@ -29,7 +29,13 @@ from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.groups import list_groups
 from octopus.modules.graph.opportunity_details import get_opportunity
 from octopus.modules.graph.queries import get_node, list_nodes
-from octopus.modules.graph.schemas import NodeOut, NodeSummary
+from octopus.modules.graph.schemas import (
+    EventStatus,
+    NodeOut,
+    NodeSummary,
+    PowerInterest,
+    PowerInterestPatch,
+)
 from octopus.modules.ontology.compiler import PropertyInput, ValueInput
 from octopus.modules.ontology.queries import list_node_types, list_relationship_types
 from octopus.modules.ontology.schemas import PropertyDefOut, RelationshipTypeOut
@@ -90,6 +96,24 @@ class SetAttribute(_Action):
     ]
 
 
+class SetPowerInterest(_Action):
+    """Only when the user states it or the pasted notes clearly say it; never a guess."""
+
+    kind: Literal["set_power_interest"]
+    name: Text
+    value: Annotated[
+        PowerInterest | Literal["clear"],
+        Field(
+            description=(
+                "manage_closely = high power, high interest; keep_satisfied = high power, lower "
+                "interest; keep_informed = lower power, high interest; monitor = lower power, "
+                "lower interest; clear = remove the value. Only for entity types with power / "
+                "interest, and only as the user or their notes state it."
+            )
+        ),
+    ]
+
+
 class AddToGroup(_Action):
     kind: Literal["add_to_group"]
     name: Text
@@ -115,15 +139,55 @@ class CreateOpportunity(_Action):
     name: Text
 
 
+class CreateEvent(_Action):
+    """A meeting, visit, workshop or other dated event, linked to the people and things involved.
+
+    A planned event has not happened yet; applying it also creates a "Confirm: ..." task.
+    """
+
+    kind: Literal["create_event"]
+    title: Text
+    date: Annotated[str, Field(max_length=40, description="YYYY-MM-DD.")]
+    involves: Annotated[
+        list[Text],
+        Field(max_length=20, description="Exact names of existing or new entities involved."),
+    ] = Field(default_factory=lambda: list[str]())
+    status: Literal["planned", "confirmed"] = Field(
+        default="planned",
+        description="planned unless the user says it already happened (then confirmed).",
+    )
+    entity_type: Text | None = Field(
+        default=None, description="The event type's name; only when there are several."
+    )
+    relationship_type: Text | None = Field(
+        default=None, description="How the event links to them, for example involves."
+    )
+
+
+class UpdateEvent(_Action):
+    """Confirm that a planned event happened, put it back to planned, or move its date.
+
+    Confirming closes its "Confirm: ..." task; marking that task done never confirms the event.
+    """
+
+    kind: Literal["update_event"]
+    name: Text
+    status: Literal["planned", "confirmed"] | None = None
+    date: Annotated[str | None, Field(max_length=40, description="New date, YYYY-MM-DD.")] = None
+
+
 type Action = Annotated[
     CreateEntity
     | RenameEntity
     | Connect
     | SetAttribute
+    | SetPowerInterest
     | AddToGroup
     | CreateTask
     | SetTaskStatus
-    | CreateOpportunity,
+    | CreateOpportunity
+    | CreateEvent
+    | UpdateEvent,
     Field(discriminator="kind"),
 ]
 
@@ -302,6 +366,9 @@ async def _edit_fields(
     group: str | None = None,
     attribute: tuple[str, str] | None = None,
     display_name: str | None = None,
+    power_interest: PowerInterestPatch = None,
+    event_status: EventStatus | None = None,
+    starts_on: date | None = None,
 ) -> None:
     new = _new_entity(items, name)
     existing = None if new else await _resolve_node(ctx, name)
@@ -339,6 +406,22 @@ async def _edit_fields(
             groups if groups is not None else (existing.groups if existing is not None else [])
         )
         groups = list(dict.fromkeys([*current, matches[0]]))
+    if power_interest is not None:
+        node_type = next(
+            (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
+        )
+        if node_type is None or not node_type.has_power_interest:
+            raise ValidationFailed(
+                "This entity type does not have power / interest. An administrator can turn it "
+                "on in the node type settings.",
+                code="power_interest_not_enabled",
+            )
+    if event_status is not None or starts_on is not None:
+        node_type = next(
+            (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
+        )
+        if node_type is None or not node_type.is_event:
+            raise ValidationFailed(f"“{name}” is not an event.", code="event_not_enabled")
     if attribute is not None:
         property_name, value = attribute
         node_type = next(
@@ -363,6 +446,12 @@ async def _edit_fields(
         values.update(groups=groups or [], properties=properties)
         if display_name is not None:
             values["display_name"] = display_name
+        if power_interest is not None:
+            values["power_interest"] = None if power_interest == "clear" else power_interest
+        if event_status is not None:
+            values["event_status"] = event_status
+        if starts_on is not None:
+            values["starts_on"] = starts_on
         items[items.index(new)] = new.model_copy(update={"node": NodeDraft.model_validate(values)})
     else:
         assert existing is not None
@@ -375,6 +464,13 @@ async def _edit_fields(
             display_name=display_name
             if display_name is not None
             else (prior.display_name if prior else None),
+            power_interest=power_interest
+            if power_interest is not None
+            else (prior.power_interest if prior else None),
+            event_status=event_status
+            if event_status is not None
+            else (prior.event_status if prior else None),
+            starts_on=starts_on if starts_on is not None else (prior.starts_on if prior else None),
         )
         if prior:
             items[items.index(prior)] = update
@@ -458,6 +554,54 @@ async def _edit_opportunity(
     return True
 
 
+def _event_date(raw: str) -> date:
+    try:
+        return date.fromisoformat(_trim(raw))
+    except ValueError:
+        raise ValidationFailed("Give the event date as YYYY-MM-DD.") from None
+
+
+async def _create_event(
+    ctx: WorkspaceContext, items: list[ChangeItem], action: CreateEvent, item_id: UUID
+) -> None:
+    event_types = [t for t in await list_node_types(ctx, False) if t.is_event]
+    if action.entity_type is not None:
+        event_types = [
+            t for t in event_types if _key(action.entity_type) in (_key(t.label), _key(t.key))
+        ]
+    if len(event_types) != 1:
+        raise ValidationFailed(
+            "This workspace has no single event type. An administrator can mark a node type as "
+            "an event type in the node type settings.",
+            code="event_not_enabled",
+        )
+    items.append(
+        AddNode(
+            id=item_id,
+            action="create_node",
+            rationale="Requested for review.",
+            node=NodeDraft(
+                node_type_key=event_types[0].key,
+                display_name=action.title,
+                starts_on=_event_date(action.date),
+                event_status=action.status,
+                mode="active",
+            ),
+        )
+    )
+    for index, other in enumerate(dict.fromkeys(action.involves)):
+        items.append(
+            await _relationship(
+                ctx,
+                items,
+                uuid5(item_id, f"involves:{index}"),
+                action.title,
+                other,
+                action.relationship_type,
+            )
+        )
+
+
 async def _add_action(
     ctx: WorkspaceContext, items: list[ChangeItem], action: Action, item_id: UUID
 ) -> None:
@@ -502,6 +646,8 @@ async def _add_action(
                 await _edit_fields(
                     ctx, items, item_id, action.name, attribute=(action.attribute, action.value)
                 )
+        case SetPowerInterest():
+            await _edit_fields(ctx, items, item_id, action.name, power_interest=action.value)
         case AddToGroup():
             await _edit_fields(ctx, items, item_id, action.name, group=action.group)
         case CreateTask():
@@ -535,6 +681,19 @@ async def _add_action(
                     version=matches[0].version,
                     status=action.status,
                 )
+            )
+        case CreateEvent():
+            await _create_event(ctx, items, action, item_id)
+        case UpdateEvent():
+            if action.status is None and action.date is None:
+                raise ValidationFailed("Say whether to confirm the event or move its date.")
+            await _edit_fields(
+                ctx,
+                items,
+                item_id,
+                action.name,
+                event_status=action.status,
+                starts_on=_event_date(action.date) if action.date else None,
             )
         case CreateOpportunity():
             if any(

@@ -22,6 +22,8 @@ import { TypeChip } from "@/features/relationships/TypeChip"
 import { ValidityText } from "@/features/relationships/ValidityText"
 
 import { closeOnEscape } from "./panelKeys"
+import { EventDetails, LinkedEventsList } from "./EventsSection"
+import { PowerInterestField } from "./PowerInterestField"
 import { groupByLabel, incidentEdges, type GraphView } from "./view"
 
 /** Node summary panel opened with Enter / double-click / "Details". */
@@ -140,6 +142,10 @@ export function GraphInspector({
           {data.groups.map((group) => <Badge key={group} variant="outline">{group}</Badge>)}
         </div>
       ) : null}
+
+      {data && nodeType?.is_event ? <EventDetails key={`${data.id}:${data.version}`} workspaceId={workspaceId} node={data} /> : null}
+      {data && nodeType?.has_power_interest ? <PowerInterestField workspaceId={workspaceId} node={data} /> : null}
+      {data ? <LinkedEventsList workspaceId={workspaceId} nodeId={data.id} /> : null}
 
       <PropertiesBlock
         defs={defs}

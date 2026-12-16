@@ -901,6 +901,7 @@ describe("GraphPage inspector, legend and keyboard", () => {
       icon_unrecognised: false,
       is_association: true,
       is_context_capable: false,
+      has_power_interest: false, is_event: false,
       archived_at: null,
       version: 1,
       properties: [propDef("role", "Role", 1), propDef("rate", "Rate", 2), propDef("notes", "Notes", 3), propDef("scope", "Scope", 4)],
@@ -1144,5 +1145,233 @@ describe("GraphPage inspector fix round 1", () => {
     fireEvent.keyDown(widget, { key: "ArrowLeft" })
     expect(await screen.findByRole("complementary", { name: "Demo PM" })).toBeInTheDocument()
     expect(widget).toHaveFocus()
+  })
+})
+
+describe("GraphPage power / interest", () => {
+  const PI_PERSON_T = {
+    ...PERSON_T,
+    description: null,
+    icon: null,
+    icon_unrecognised: false,
+    is_association: false,
+    is_context_capable: false,
+    has_power_interest: true, is_event: false,
+    archived_at: null,
+    version: 1,
+    properties: [],
+    participants: [],
+  }
+  const piHood: Neighbourhood = {
+    ...focusHood,
+    nodes: [{ ...node(PM, "Demo PM", PERSON_T, 0), power_interest: "manage_closely" }, ...focusHood.nodes.slice(1)],
+  }
+  const pmRecord = (powerInterest: string | null, version = 2) => ({
+    id: PM,
+    type: { id: PERSON_T.id, key: "person", label: "Person" },
+    display_name: "Demo PM",
+    groups: [],
+    power_interest: powerInterest,
+    is_draft: false,
+    lifecycle: "active",
+    version,
+    claim: CLAIM,
+    properties: {},
+    missing_required: [],
+    saved_as_draft: false,
+    aliases: [],
+    participants: [],
+    missing_participants: [],
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-02T00:00:00Z",
+  })
+  const withTypes = (extra?: (request: Request) => Response | Promise<Response> | undefined) => (request: Request) => {
+    const path = new URL(request.url).pathname
+    if (path.endsWith("/node-types")) return jsonResponse([PI_PERSON_T, PROJECT_T])
+    return extra?.(request)
+  }
+  const badge = (id: string) => canvas.props?.elements.nodes.find((n) => n.id === id)?.cornerBadgeUrl
+
+  afterEach(() => window.localStorage.clear())
+
+  it("draws badges by default; the toggle hides and restores them without writing anything", async () => {
+    const fetchMock = setup({ hood: piHood, handler: withTypes() })
+    await mount(PM)
+    await canvasWidget()
+    await waitFor(() => expect(badge(PM)).toMatch(/graph-badges\/manage_closely\.svg$/))
+    expect(badge(FDE)).toBeUndefined() // not set stays empty, never "Monitor"
+    expect(screen.getByRole("group", { name: "Power / interest badges" })).toHaveTextContent("Manage closely")
+    const runToken = canvas.props!.layout.runToken
+
+    const toggle = await screen.findByRole("button", { name: "Power / interest" })
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(badge(PM)).toBeUndefined()
+    expect(screen.queryByRole("group", { name: "Power / interest badges" })).toBeNull()
+    expect(window.localStorage.getItem(`octopus.graph.powerInterest:${WS}`)).toBe("hidden")
+
+    toggle.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    expect(badge(PM)).toMatch(/manage_closely\.svg$/)
+    // A view preference: no layout run, no API write.
+    expect(canvas.props!.layout.runToken).toBe(runToken)
+    expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
+  })
+
+  it("groups the graph by power / interest, with unset values in their own lane", async () => {
+    const fetchMock = setup({ hood: piHood, handler: withTypes() })
+    await mount(PM)
+    await canvasWidget()
+    await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "By power / interest" }))
+    const grouped = await screen.findByRole("region", { name: "Graph grouped by power / interest" })
+    const manage = within(grouped).getByText("Manage closely")
+    const notSet = within(grouped).getByText("Not set")
+    expect(manage.compareDocumentPosition(notSet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(grouped).queryByText("Monitor")).toBeNull() // empty lanes are not drawn; unset is never Monitor
+    const pm = within(grouped).getByRole("button", { name: /demo pm/i })
+    const fde = within(grouped).getByRole("button", { name: /demo fde a/i })
+    expect(pm.compareDocumentPosition(fde) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
+  })
+
+  it("remembers a hidden preference and shows no toggle when no type has power / interest", async () => {
+    window.localStorage.setItem(`octopus.graph.powerInterest:${WS}`, "hidden")
+    setup({ hood: piHood, handler: withTypes() })
+    const first = await mount(PM)
+    await canvasWidget()
+    expect(await screen.findByRole("button", { name: "Power / interest" })).toHaveAttribute("aria-pressed", "false")
+    expect(badge(PM)).toBeUndefined()
+    first.unmount()
+
+    setup({ hood: piHood })
+    await mount(PM)
+    await canvasWidget()
+    await waitFor(() => expect(canvas.props?.elements.nodes.length).toBe(3))
+    expect(screen.queryByRole("button", { name: "Power / interest" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
+    expect(await screen.findByRole("menuitemradio", { name: "By node type" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitemradio", { name: "By power / interest" })).toBeNull()
+  })
+
+  it("an editor sets the value from the inspector through the node update", async () => {
+    const patches: unknown[] = []
+    setup({
+      hood: piHood,
+      handler: withTypes((request) => {
+        const path = new URL(request.url).pathname
+        if (!path.endsWith(`/nodes/${PM}`)) return undefined
+        if (request.method === "PATCH") {
+          return request.json().then((body: unknown) => {
+            patches.push({ body, ifMatch: request.headers.get("If-Match") })
+            return jsonResponse(pmRecord("keep_informed", 3))
+          })
+        }
+        return jsonResponse(pmRecord("manage_closely"))
+      }),
+    })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    const select = await within(panel).findByRole("combobox", { name: "Power / interest" })
+    expect(select).toHaveValue("manage_closely")
+    await userEvent.selectOptions(select, "keep_informed")
+    await waitFor(() => expect(patches).toEqual([{ body: { power_interest: "keep_informed", mode: "active" }, ifMatch: '"2"' }]))
+  })
+
+  it("a viewer reads the value without an editor", async () => {
+    setup({
+      role: "viewer",
+      hood: piHood,
+      handler: withTypes((request) => (new URL(request.url).pathname.endsWith(`/nodes/${PM}`) ? jsonResponse(pmRecord("monitor")) : undefined)),
+    })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    const section = await within(panel).findByRole("region", { name: "Power / interest" })
+    expect(section).toHaveTextContent("Monitor")
+    expect(within(panel).queryByRole("combobox", { name: "Power / interest" })).toBeNull()
+  })
+})
+
+describe("GraphPage events", () => {
+  const EVENT = "12121212-1212-4121-8121-121212121212"
+  const EVENT_T = {
+    id: "66666666-6666-4666-8666-666666666663", key: "event", label: "Event", color: null,
+    description: null, icon: null, icon_unrecognised: false, is_association: false, is_context_capable: false,
+    has_power_interest: false, is_event: true, archived_at: null, version: 1, properties: [], participants: [],
+  }
+  const eventHood: Neighbourhood = {
+    ...focusHood,
+    nodes: [...focusHood.nodes, { ...node(EVENT, "Visit DGE", EVENT_T), event_status: "planned", starts_on: "2027-01-04" }],
+    edges: [...focusHood.edges, { id: "e9", type_key: "involves", source_id: EVENT, target_id: PM, label: "involves", inverse_label: "involved in", is_symmetric: false }],
+    total_nodes: 4,
+  }
+  const linked = {
+    items: [
+      { id: EVENT, display_name: "Visit DGE", starts_on: "2027-01-04", event_status: "planned", upcoming: true },
+      { id: "13131313-1313-4131-8131-131313131313", display_name: "Kick-off", starts_on: "2026-11-02", event_status: "confirmed", upcoming: false },
+    ],
+    total: 7,
+  }
+  const pmRecord = {
+    id: PM, type: { id: PERSON_T.id, key: "person", label: "Person" }, display_name: "Demo PM", groups: [],
+    is_draft: false, lifecycle: "active", version: 2, claim: CLAIM, properties: {}, missing_required: [],
+    saved_as_draft: false, aliases: [], participants: [], missing_participants: [],
+    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
+  }
+  const withEvents = (request: Request) => {
+    const path = new URL(request.url).pathname
+    if (path.endsWith("/node-types")) return jsonResponse([PERSON_T, PROJECT_T, EVENT_T])
+    if (path.endsWith(`/nodes/${PM}/events`)) return jsonResponse(linked)
+    if (path.endsWith(`/nodes/${PM}`)) return jsonResponse(pmRecord)
+    return undefined
+  }
+  const canvasNode = (id: string) => canvas.props?.elements.nodes.find((n) => n.id === id)
+  const canvasEdge = (id: string) => canvas.props?.elements.edges.find((e) => e.id === id)
+
+  it("hides events by default; showing the type draws a planned event's links dotted, without writing", async () => {
+    const fetchMock = setup({ hood: eventHood, handler: withEvents })
+    await mount(PM)
+    await canvasWidget()
+    await waitFor(() => expect(canvasNode(FDE)).toBeDefined())
+    await waitFor(() => expect(canvasNode(EVENT)).toBeUndefined())
+    expect(canvasEdge("e9")).toBeUndefined()
+
+    const legend = screen.getByRole("complementary", { name: "Legend" })
+    const eventToggle = within(legend).getByRole("button", { name: "Event" })
+    expect(eventToggle).toHaveAttribute("aria-pressed", "false")
+    await userEvent.click(eventToggle)
+    await waitFor(() => expect(canvasNode(EVENT)).toBeDefined())
+    expect(canvasEdge("e9")?.planned).toBe(true)
+    expect(canvasEdge("e1")?.planned).toBeUndefined()
+    expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
+  })
+
+  it("the inspector lists a node's latest events, upcoming plans first", async () => {
+    setup({ role: "viewer", hood: eventHood, handler: withEvents })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    const section = await within(panel).findByRole("region", { name: "Events" })
+    const items = within(section).getAllByRole("listitem")
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent(/Visit DGE.*4 Jan 2027.*Planned/)
+    expect(items[1]).toHaveTextContent(/Kick-off.*2 Nov 2026.*Confirmed/)
+    expect(section).toHaveTextContent("5 older events not shown.")
   })
 })

@@ -213,6 +213,11 @@ def _previous_node_fields(node: NodeOut, item: EditNodeFields) -> NodeFields:
     return NodeFields(
         display_name=node.display_name if item.display_name is not None else None,
         groups=node.groups if item.groups is not None else None,
+        power_interest=(node.power_interest or "clear")
+        if item.power_interest is not None
+        else None,
+        event_status=node.event_status if item.event_status is not None else None,
+        starts_on=node.starts_on if item.starts_on is not None else None,
         properties={key: _property_input(node.properties.get(key)) for key in item.properties},
     )
 
@@ -224,9 +229,15 @@ async def _validate_node_fields(
         raise ValidationFailed("Choose an active entity.", code="node_archived")
     if item.groups is not None:
         await resolve_groups(session, ws, item.groups)
+    node_type = await fetch_node_type(session, ws, node.type.id)
+    if item.power_interest is not None and not node_type.has_power_interest:
+        raise ValidationFailed(
+            "This node type does not have power / interest.", code="power_interest_not_enabled"
+        )
+    if item.event_status is not None and not node_type.is_event:
+        raise ValidationFailed("This node type is not an event type.", code="event_not_enabled")
     if not item.properties:
         return
-    node_type = await fetch_node_type(session, ws, node.type.id)
     by_key = {prop.key: prop for prop in node_type.properties}
     for key in item.properties:
         prop = by_key.get(key)
@@ -442,6 +453,9 @@ async def apply_item(
                 expected_version=item.node.version,
                 display_name=item.display_name,
                 groups=item.groups,
+                power_interest=item.power_interest,
+                event_status=item.event_status,
+                starts_on=item.starts_on,
                 properties=item.properties,
                 mode="draft" if before.saved_as_draft else "active",
             ),
@@ -509,6 +523,9 @@ async def undo_item(
                 expected_version=item.version,
                 display_name=item.display_name,
                 groups=item.groups,
+                power_interest=item.power_interest,
+                event_status=item.event_status,
+                starts_on=item.starts_on,
                 properties=item.properties,
                 mode="draft" if item.saved_as_draft else "active",
             ),

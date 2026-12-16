@@ -63,6 +63,7 @@ node = Table(
     Column("saved_as_draft", Boolean, nullable=False),
     Column("archived_at", DateTime(timezone=True)),
     Column("archive_batch_id", UUID(as_uuid=True)),
+    Column("power_interest", Text),
     *_claim(),
 )
 

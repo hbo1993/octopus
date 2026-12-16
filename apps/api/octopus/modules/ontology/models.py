@@ -64,6 +64,8 @@ node_type = Table(
     Column("archived_at", DateTime(timezone=True)),
     Column("is_association", Boolean, nullable=False),
     Column("is_context_capable", Boolean, nullable=False),
+    Column("has_power_interest", Boolean, nullable=False),
+    Column("is_event", Boolean, nullable=False),
     UniqueConstraint("workspace_id", "key"),
 )
 

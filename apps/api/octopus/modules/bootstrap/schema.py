@@ -24,7 +24,7 @@ from octopus.modules.bootstrap.models import (
     Span,
 )
 from octopus.modules.bootstrap.provider import Consolidation, SchemaScan
-from octopus.modules.bootstrap.values import key, ref, singular
+from octopus.modules.bootstrap.values import is_people_label, key, ref, singular
 from octopus.modules.commands.bus import (
     Command,
     CommandResult,
@@ -72,7 +72,9 @@ def _node(proposal: SchemaProposal, label: str) -> NodeTypeProposal:
     for node in proposal.node_types:
         if node.ref == type_ref or key(singular(node.label)) == key(singular(label)):
             return node
-    node = NodeTypeProposal(ref=type_ref, label=singular(label)[:120])
+    node = NodeTypeProposal(
+        ref=type_ref, label=singular(label)[:120], has_power_interest=is_people_label(label)
+    )
     proposal.node_types.append(node)
     return node
 
@@ -87,6 +89,7 @@ def add_scan(proposal: SchemaProposal, scan: SchemaScan, offset: int, section: s
             continue
         node = _node(proposal, scanned.label)
         node.mentions += 1
+        node.has_power_interest = node.has_power_interest or scanned.is_person
         if not node.description and scanned.description:
             node.description = scanned.description
         _add_evidence(node.evidence, span)
@@ -179,6 +182,7 @@ def _merge_node(proposal: SchemaProposal, source: NodeTypeProposal, into: NodeTy
             into.properties.append(prop)
     if not into.description:
         into.description = source.description
+    into.has_power_interest = into.has_power_interest or source.has_power_interest
     proposal.node_types.remove(source)
     for rel in proposal.relationship_types:
         rel.source_refs = list(
@@ -457,6 +461,7 @@ async def handle_apply_schema(
                     key=OPPORTUNITY_KEY if node.ref == OPPORTUNITY_KEY else None,
                     label=node.label,
                     description=node.description or None,
+                    has_power_interest=node.has_power_interest,
                 ),
                 handle_create_node_type,
             )

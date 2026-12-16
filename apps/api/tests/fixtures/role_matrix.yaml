@@ -138,6 +138,12 @@ commands:
     viewer: deny
     editor: deny
     admin: allow
+  membership.link_self_node:  # each member links only their own row (RLS)
+    requires: workspace_role
+    ai: manual_only
+    viewer: allow
+    editor: allow
+    admin: allow
   ontology.create_node_type:
     requires: workspace_role
     ai: confirmation

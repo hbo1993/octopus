@@ -86,6 +86,8 @@ function NodeTypeForm({
   const [iconTouched, setIconTouched] = useState(false)
   const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? (suggestedLabel?.trim().toLowerCase() === "project"))
   const [association, setAssociation] = useState(nodeType?.is_association ?? false)
+  const [powerInterest, setPowerInterest] = useState(nodeType?.has_power_interest ?? false)
+  const [isEvent, setIsEvent] = useState(nodeType?.is_event ?? false)
   const [secondaryProperty, setSecondaryProperty] = useState(nodeType?.secondary_display_property_id ?? "")
   const [errors, setErrors] = useState<{ label?: string }>({})
   const ids = {
@@ -101,6 +103,10 @@ function NodeTypeForm({
     contextError: useId(),
     associationHint: useId(),
     associationError: useId(),
+    powerInterestHint: useId(),
+    powerInterestError: useId(),
+    eventHint: useId(),
+    eventError: useId(),
   }
   const server = ontologyFieldErrors(mutation.error)
   // context_type_in_use: name the blocking relationship types (archived ones count too).
@@ -140,6 +146,8 @@ function NodeTypeForm({
       if (iconTouched && (icon !== nodeType.icon || nodeType.icon_unrecognised)) body.icon = icon as IconKey | null
       if (contextCapable !== nodeType.is_context_capable) body.is_context_capable = contextCapable
       if (association !== nodeType.is_association) body.is_association = association
+      if (powerInterest !== nodeType.has_power_interest) body.has_power_interest = powerInterest
+      if (isEvent !== nodeType.is_event) body.is_event = isEvent
       if (secondaryProperty !== (nodeType.secondary_display_property_id ?? ""))
         body.secondary_display_property_id = secondaryProperty || null
       update.mutate({ nodeType, body }, { onSuccess: done })
@@ -149,6 +157,8 @@ function NodeTypeForm({
           label: trimmed,
           is_context_capable: contextCapable,
           is_association: association,
+          has_power_interest: powerInterest,
+          is_event: isEvent,
           ...(icon ? { icon: icon as IconKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),
@@ -308,6 +318,22 @@ function NodeTypeForm({
           hintId={ids.associationHint}
           errorId={ids.associationError}
           error={server.rules.is_association}
+        />
+        <FlagCheckbox
+          label="Power / interest"
+          hint="For people who take part in the work: employees, contractors, client contacts, stakeholders. Not for projects, organizations or other things. Each one can be marked Manage closely, Keep satisfied, Keep informed or Monitor. Turning it off hides existing values without deleting them"
+          checked={powerInterest}
+          onChange={setPowerInterest}
+          hintId={ids.powerInterestHint}
+          errorId={ids.powerInterestError}
+        />
+        <FlagCheckbox
+          label="Event"
+          hint="Each item is a meeting, visit or other dated event, planned or confirmed. A planned event gets a Confirm task, and its links are dotted until it is confirmed. Hidden on the graph until you show the type in the legend"
+          checked={isEvent}
+          onChange={setIsEvent}
+          hintId={ids.eventHint}
+          errorId={ids.eventError}
         />
       </fieldset>
 

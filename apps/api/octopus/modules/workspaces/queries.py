@@ -20,6 +20,7 @@ from octopus.modules.workspaces.schemas import (
     WorkspaceOut,
     WorkspaceSummary,
 )
+from octopus.platform.config import get_settings
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import NotFound, ValidationFailed
 
@@ -65,8 +66,13 @@ async def get_workspace(ctx: WorkspaceContext) -> WorkspaceOut:
             (
                 await s.execute(
                     text(
-                        "SELECT w.id, w.name, w.data_flag, w.version, m.role FROM workspace w "
+                        "SELECT w.id, w.name, w.data_flag, w.version, m.role, "
+                        "n.id AS self_id, n.display_name AS self_name FROM workspace w "
                         "JOIN membership m ON m.workspace_id = w.id AND m.user_id = :uid "
+                        "LEFT JOIN member_node mn ON mn.workspace_id = w.id "
+                        "AND mn.user_id = m.user_id "
+                        "LEFT JOIN node n ON n.workspace_id = mn.workspace_id "
+                        "AND n.id = mn.node_id AND n.lifecycle = 'active' "
                         "WHERE w.id = :ws"
                     ),
                     {"ws": ctx.workspace_id, "uid": ctx.user_id},
@@ -77,7 +83,29 @@ async def get_workspace(ctx: WorkspaceContext) -> WorkspaceOut:
         )
     if row is None:
         raise NotFound()
-    return WorkspaceOut.model_validate(dict(row))
+    data = dict(row)
+    self_id, self_name = data.pop("self_id"), data.pop("self_name")
+    return WorkspaceOut.model_validate(
+        {
+            **data,
+            "self_node": {"id": self_id, "display_name": self_name} if self_id else None,
+            "team_group": get_settings().team_group_name,
+        }
+    )
+
+
+async def member_node_id(session: AsyncSession, ws: UUID, user_id: UUID) -> UUID | None:
+    """The active node that represents this member, if they picked one."""
+    return (
+        await session.execute(
+            text(
+                "SELECT mn.node_id FROM member_node mn JOIN node n "
+                "ON n.workspace_id = mn.workspace_id AND n.id = mn.node_id "
+                "WHERE mn.workspace_id = :ws AND mn.user_id = :uid AND n.lifecycle = 'active'"
+            ),
+            {"ws": ws, "uid": user_id},
+        )
+    ).scalar_one_or_none()
 
 
 async def fetch_member(session: AsyncSession, workspace_id: UUID, user_id: UUID) -> MemberOut:

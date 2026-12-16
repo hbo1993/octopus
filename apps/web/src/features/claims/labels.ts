@@ -24,4 +24,4 @@ export const SOURCE_TYPES = Object.keys(SOURCE_TYPE_LABEL) as SourceType[]
 
 /** Spec §9: shown on every evidence form. */
 export const EVIDENCE_GUIDANCE =
-  "Write as if the person will read it. Don't record gossip, health, family, political, religious or union details, private life or personality judgments."
+  "Write as if the person will read it. Working style, motives and personal details they shared are fine; mark hearsay as unverified. Don't record health, sexuality, ethnicity, political, religious or union details, criminal records, or weak spots to use as leverage."

@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     llm: Literal["fake", "anthropic", "disabled"] = "fake"
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str | None = None
+    # Default group for the team's own people; every workspace gets it, members' own nodes join it.
+    team_group_name: str = "Unit8"
 
     database_url_app: str = _DEV_DB.format(role="octopus_app", db="octopus")
     database_url_migrator: str = _DEV_DB.format(role="octopus_migrator", db="octopus")

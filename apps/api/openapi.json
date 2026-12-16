@@ -2351,6 +2351,22 @@
             "description": "Required, except for association types: omitted there, it is derived once as \"<end 1 participant> \u2013 <end 2 participant>\" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.",
             "title": "Display Name"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their \"Confirm: ...\" task. Null for other types.",
+            "title": "Event Status"
+          },
           "groups": {
             "items": {
               "maxLength": 80,
@@ -2384,6 +2400,24 @@
             "maxItems": 20,
             "title": "Participants",
             "type": "array"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "additionalProperties": {
@@ -2467,6 +2501,11 @@
             ],
             "title": "Description"
           },
+          "has_power_interest": {
+            "default": false,
+            "title": "Has Power Interest",
+            "type": "boolean"
+          },
           "icon": {
             "anyOf": [
               {
@@ -2507,6 +2546,11 @@
           "is_context_capable": {
             "default": false,
             "title": "Is Context Capable",
+            "type": "boolean"
+          },
+          "is_event": {
+            "default": false,
+            "title": "Is Event",
             "type": "boolean"
           },
           "key": {
@@ -3003,6 +3047,21 @@
             ],
             "title": "Display Name"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Status"
+          },
           "groups": {
             "anyOf": [
               {
@@ -3027,6 +3086,28 @@
           },
           "node": {
             "$ref": "#/components/schemas/ExistingNode"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "additionalProperties": {
@@ -3079,6 +3160,18 @@
                 "type": "null"
               }
             ]
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           },
           "supporting_spans": {
             "items": {
@@ -3997,6 +4090,99 @@
         "minItems": 1,
         "type": "array"
       },
+      "LinkSelfNodeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node that represents you; null unlinks it.",
+            "title": "Node Id"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "LinkSelfNodeIn",
+        "type": "object"
+      },
+      "LinkedEvent": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "event_status": {
+            "enum": [
+              "planned",
+              "confirmed"
+            ],
+            "title": "Event Status",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          },
+          "upcoming": {
+            "description": "Planned and dated today or later.",
+            "title": "Upcoming",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "starts_on",
+          "event_status",
+          "upcoming"
+        ],
+        "title": "LinkedEvent",
+        "type": "object"
+      },
+      "LinkedEvents": {
+        "properties": {
+          "items": {
+            "description": "At most 5: upcoming planned events first (soonest first), then the rest, latest business date first.",
+            "items": {
+              "$ref": "#/components/schemas/LinkedEvent"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "All active events linked to the node.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "LinkedEvents",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "can_create_workspaces": {
@@ -4266,6 +4452,22 @@
             "title": "Display Name",
             "type": "string"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their \"Confirm: ...\" task. Null for other types.",
+            "title": "Event Status"
+          },
           "expandable": {
             "title": "Expandable",
             "type": "boolean"
@@ -4292,6 +4494,24 @@
             "title": "Neighbour Count",
             "type": "integer"
           },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
+          },
           "secondary_display": {
             "anyOf": [
               {
@@ -4301,6 +4521,18 @@
                 "type": "null"
               }
             ]
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           },
           "type": {
             "$ref": "#/components/schemas/StyledTypeRef"
@@ -4362,6 +4594,22 @@
             "description": "Required, except for association types: omitted there, it is derived once as \"<end 1 participant> \u2013 <end 2 participant>\" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.",
             "title": "Display Name"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their \"Confirm: ...\" task. Null for other types.",
+            "title": "Event Status"
+          },
           "groups": {
             "items": {
               "maxLength": 80,
@@ -4395,6 +4643,24 @@
             "maxItems": 20,
             "title": "Participants",
             "type": "array"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "additionalProperties": {
@@ -4467,6 +4733,21 @@
             ],
             "title": "Display Name"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Status"
+          },
           "groups": {
             "anyOf": [
               {
@@ -4483,6 +4764,28 @@
               }
             ],
             "title": "Groups"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "additionalProperties": {
@@ -4515,6 +4818,18 @@
             },
             "title": "Properties",
             "type": "object"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           }
         },
         "title": "NodeFields",
@@ -4610,6 +4925,22 @@
             "title": "Display Name",
             "type": "string"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their \"Confirm: ...\" task. Null for other types.",
+            "title": "Event Status"
+          },
           "groups": {
             "items": {
               "type": "string"
@@ -4653,6 +4984,24 @@
             },
             "title": "Participants",
             "type": "array"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "additionalProperties": {
@@ -4864,6 +5213,22 @@
             "title": "Display Name",
             "type": "string"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their \"Confirm: ...\" task. Null for other types.",
+            "title": "Event Status"
+          },
           "groups": {
             "items": {
               "type": "string"
@@ -4883,6 +5248,24 @@
           "lifecycle": {
             "title": "Lifecycle",
             "type": "string"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "anyOf": [
@@ -4979,6 +5362,12 @@
             ],
             "title": "Description"
           },
+          "has_power_interest": {
+            "default": false,
+            "description": "Nodes of this type can hold one power / interest value. Turning it off keeps stored values hidden, never deleted.",
+            "title": "Has Power Interest",
+            "type": "boolean"
+          },
           "icon": {
             "anyOf": [
               {
@@ -5026,6 +5415,12 @@
           },
           "is_context_capable": {
             "title": "Is Context Capable",
+            "type": "boolean"
+          },
+          "is_event": {
+            "default": false,
+            "description": "Records of this type are events: a business date (`starts_on`) and a status, `planned` or `confirmed`. Hidden on the graph canvas by default.",
+            "title": "Is Event",
             "type": "boolean"
           },
           "key": {
@@ -5114,6 +5509,11 @@
               }
             ],
             "title": "Existing Key"
+          },
+          "has_power_interest": {
+            "default": false,
+            "title": "Has Power Interest",
+            "type": "boolean"
           },
           "include": {
             "default": true,
@@ -5508,10 +5908,39 @@
             "title": "Display Name",
             "type": "string"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present when the other node is an event.",
+            "title": "Event Status"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The event's date, when it is an event.",
+            "title": "Starts On"
           },
           "type": {
             "$ref": "#/components/schemas/StyledTypeRef"
@@ -6758,6 +7187,21 @@
             ],
             "title": "Display Name"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Status"
+          },
           "groups": {
             "anyOf": [
               {
@@ -6788,6 +7232,28 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "additionalProperties": {
@@ -6824,6 +7290,18 @@
           "saved_as_draft": {
             "title": "Saved As Draft",
             "type": "boolean"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           },
           "version": {
             "$ref": "#/components/schemas/Version"
@@ -7082,6 +7560,25 @@
           }
         },
         "title": "SchemaProposal",
+        "type": "object"
+      },
+      "SelfNodeRef": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "SelfNodeRef",
         "type": "object"
       },
       "SetRole": {
@@ -7484,6 +7981,19 @@
             ],
             "title": "Due On"
           },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on the task created for a planned event: confirming the event marks it done and moving the event moves its due date. Marking it done does not confirm the event.",
+            "title": "Event Id"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -7840,6 +8350,22 @@
             ],
             "title": "Display Name"
           },
+          "event_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "confirmed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their \"Confirm: ...\" task. Null for other types. Omitted keeps it.",
+            "title": "Event Status"
+          },
           "groups": {
             "anyOf": [
               {
@@ -7866,6 +8392,28 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "power_interest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.",
+            "title": "Power Interest"
           },
           "properties": {
             "additionalProperties": {
@@ -7908,6 +8456,19 @@
             "maxProperties": 100,
             "title": "Property Validity",
             "type": "object"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Business date (an event's date). Omitted keeps it.",
+            "title": "Starts On"
           }
         },
         "title": "UpdateNodeIn",
@@ -7939,6 +8500,17 @@
               }
             ],
             "title": "Description"
+          },
+          "has_power_interest": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Power Interest"
           },
           "icon": {
             "anyOf": [
@@ -7993,6 +8565,17 @@
               }
             ],
             "title": "Is Context Capable"
+          },
+          "is_event": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Event"
           },
           "label": {
             "anyOf": [
@@ -8541,6 +9124,22 @@
             "title": "Role",
             "type": "string"
           },
+          "self_node": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfNodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The graph node that represents you in this workspace; null until you pick or create one. Every member can see who represents whom."
+          },
+          "team_group": {
+            "description": "Default group for the team's own people.",
+            "title": "Team Group",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -8551,7 +9150,8 @@
           "name",
           "data_flag",
           "role",
-          "version"
+          "version",
+          "team_group"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -10724,6 +11324,59 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/me/node": {
+      "put": {
+        "operationId": "link_self_node_api_v1_workspaces__workspace_id__me_node_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkSelfNodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Self Node",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/members": {
       "get": {
         "operationId": "list_members_api_v1_workspaces__workspace_id__members_get",
@@ -12059,6 +12712,59 @@
           }
         },
         "summary": "Delete Node",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/events": {
+      "get": {
+        "operationId": "get_linked_events_api_v1_workspaces__workspace_id__nodes__node_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Linked Events",
         "tags": [
           "graph"
         ]

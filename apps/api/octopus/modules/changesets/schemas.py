@@ -16,9 +16,11 @@ from octopus.modules.graph.schemas import (
     ClaimType,
     CreateNodeIn,
     DisplayName,
+    EventStatus,
     GroupLabels,
     ParticipantIn,
     Participants,
+    PowerInterestPatch,
     RelationshipTypeKeyStr,
     Validity,
 )
@@ -119,6 +121,9 @@ class SetRole(Item):
 class NodeFields(Input):
     display_name: DisplayName | None = None
     groups: GroupLabels | None = None
+    power_interest: PowerInterestPatch = None
+    event_status: EventStatus | None = None  # event types only; None keeps
+    starts_on: date | None = None  # None keeps
     properties: PropertyPatches = Field(default_factory=dict)
 
 
@@ -128,7 +133,14 @@ class EditNodeFields(Item, NodeFields):
 
     @model_validator(mode="after")
     def has_changes(self) -> "EditNodeFields":
-        if self.display_name is None and self.groups is None and not self.properties:
+        if (
+            self.display_name is None
+            and self.groups is None
+            and self.power_interest is None
+            and self.event_status is None
+            and self.starts_on is None
+            and not self.properties
+        ):
             raise ValueError("Select at least one field to change.")
         return self
 

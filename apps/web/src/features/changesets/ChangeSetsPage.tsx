@@ -16,6 +16,7 @@ import { ValidityText } from "@/features/relationships/ValidityText"
 import { draftOf, formatValidity, toValidity, validityProblem } from "@/features/relationships/validity"
 import { useWorkspace } from "@/features/workspaces/api"
 import { taskStatuses } from "@/features/tasks/api"
+import { powerInterestLabel, type PowerInterest } from "@/features/graph/powerInterest"
 import { formatDate } from "@/lib/format"
 
 import { useChangeSet, useChangeSetActions, useChangeSets, type ChangeItem, type ChangeSet } from "./api"
@@ -149,6 +150,7 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
     data.push(field("Name", item.node.display_name || "Unnamed"), field("Type", item.node.node_type_key))
     if (!compact) data.push(field("Save as", item.node.mode), field("Duplicates", item.node.acknowledge_duplicates ? "Acknowledged" : "Check"))
     if (item.node.groups?.length) data.push(field("Groups", item.node.groups.join(", ")))
+    if (item.node.power_interest) data.push(field("Power / interest", powerInterestLabel(item.node.power_interest)))
     if (item.node.aliases?.length) data.push(field("Aliases", item.node.aliases.join(", ")))
     for (const [key, value] of Object.entries(item.node.properties ?? {})) {
       data.push(field(key, "value" in value ? JSON.stringify(value.value) : value.state))
@@ -192,6 +194,7 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
     data.push(field("Entity", refLabel(proposal, item.node)))
     if (item.display_name != null) data.push(valueChange("Name", previous?.display_name ?? undefined, item.display_name))
     if (item.groups != null) data.push(valueChange("Groups", previous?.groups?.join(", ") || "No groups", item.groups.join(", ") || "No groups"))
+    if (item.power_interest != null) data.push(valueChange("Power / interest", powerInterestText(previous?.power_interest), powerInterestText(item.power_interest)))
     for (const [key, value] of Object.entries(item.properties ?? {})) {
       data.push(valueChange(key, propertyValue(previous?.properties?.[key]), propertyValue(value) ?? "Unknown"))
     }
@@ -514,4 +517,8 @@ export function ChangeSetsPage({ workspaceId, proposalId, select }: {
       </div>
     </div>
   )
+}
+
+function powerInterestText(value: PowerInterest | "clear" | null | undefined): string {
+  return value && value !== "clear" ? powerInterestLabel(value) : "Not set"
 }

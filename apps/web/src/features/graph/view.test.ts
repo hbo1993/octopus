@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
-import { collapsible, mergeView, toCanvasElements } from "./view"
+import { collapsible, describeNode, mergeView, toCanvasElements } from "./view"
 
 const INITIATIVE = "61616161-6161-4161-8161-616161616161"
 const PERSON = "62626262-6262-4262-8262-626262626262"
@@ -127,5 +127,30 @@ describe("mergeView order", () => {
     expect([...view.nodes.keys()]).toEqual(["p1", "p2", "a"])
     expect(view.capped).toBe(true)
     expect(view.total).toBe(7)
+  })
+})
+
+describe("power / interest", () => {
+  const set: NeighbourhoodNode = { ...n(PERSON, "t-person", "person"), display_name: "Ada", power_interest: "keep_satisfied" }
+  const unset: NeighbourhoodNode = { ...n(INITIATIVE, "t-person", "person"), display_name: "Bo" }
+  const view = mergeView([{ mode: "all", data: { focus_id: PERSON, nodes: [set, unset], edges: [], truncated: false, total: 2 } as never }])
+
+  it("draws a corner badge only when shown and only for nodes with a value", () => {
+    const shown = toCanvasElements(view, new Map(), { powerInterest: true }).nodes
+    expect(shown.find((node) => node.id === PERSON)?.cornerBadgeUrl).toMatch(/graph-badges\/keep_satisfied\.svg$/)
+    expect(shown.find((node) => node.id === INITIATIVE)?.cornerBadgeUrl).toBeUndefined()
+    const hidden = toCanvasElements(view, new Map(), { powerInterest: false }).nodes
+    expect(hidden.every((node) => node.cornerBadgeUrl === undefined)).toBe(true)
+    // Hiding changes nothing else about the nodes.
+    expect(hidden).toEqual(shown.map((node) => {
+      const copy = { ...node }
+      delete copy.cornerBadgeUrl
+      return copy
+    }))
+  })
+
+  it("announces the value as text", () => {
+    expect(describeNode(view, PERSON, false)).toContain("power / interest: Keep satisfied")
+    expect(describeNode(view, INITIATIVE, false)).not.toContain("power / interest")
   })
 })

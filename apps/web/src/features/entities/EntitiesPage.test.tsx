@@ -21,6 +21,7 @@ function type(key: string, label: string, properties: NodeType["properties"] = [
     icon_unrecognised: false,
     is_association: false,
     is_context_capable: false,
+    has_power_interest: false, is_event: false,
     color: null,
     archived_at: null,
     version: 1,
@@ -69,7 +70,7 @@ function setup(role: Workspace["role"], pages: (url: URL) => { items: NodeSummar
     if (url.pathname.endsWith("/node-types")) return jsonResponse([organisation, person])
     if (url.pathname.endsWith("/nodes")) return jsonResponse(pages(url))
     if (url.pathname === `/api/v1/workspaces/${WS}`)
-      return jsonResponse({ id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1 })
+      return jsonResponse({ id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1, team_group: "Unit8" })
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
   })
   vi.stubGlobal("fetch", fetchMock)
@@ -621,7 +622,7 @@ describe("EntitiesPage", () => {
         return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "Demo FDE A – Education Ontology" }, 201)
       if (url.pathname.endsWith("/node-types")) return jsonResponse([person, project, assignment])
       if (url.pathname.endsWith("/relationship-types")) return jsonResponse([relType(assignedPerson, person), relType(assignedTo, project)])
-      if (url.pathname === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "editor", version: 1 })
+      if (url.pathname === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "editor", version: 1, team_group: "Unit8" })
       if (url.pathname.endsWith("/nodes")) {
         const t = url.searchParams.get("type")
         const q = url.searchParams.get("q")
