@@ -63,12 +63,14 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
         <h2 className="font-semibold">Import a file</h2>
         <p className="text-sm text-muted-foreground">
           Octopus proposes node types, properties, relationship types and groups from the file. An administrator reviews and
-          applies the schema, then the records are staged in batches for review.
+          applies the schema, then the records and the client&apos;s general information (such as rules of engagement) are
+          staged in batches for review.
         </p>
       </div>
       <label className="grid gap-1 text-sm font-medium">
         File (.xlsx, .csv, .docx, .pptx, .pdf, .md or .txt, up to 10 MB)
-        <input type="file" accept={IMPORT_FORMATS} disabled={start.isPending} className="text-sm font-normal"
+        <input type="file" accept={IMPORT_FORMATS} disabled={start.isPending}
+          className="text-sm font-normal text-muted-foreground file:mr-3 file:cursor-pointer file:rounded-full file:border file:border-border file:bg-surface-2 file:px-3 file:py-1 file:text-[13px] file:font-semibold file:text-foreground hover:file:bg-accent"
           onChange={(event) => setFile(event.currentTarget.files?.[0])} />
       </label>
       {tooLarge ? <p role="alert" className="text-sm text-destructive">Choose a file of 10 MB or less.</p> : null}

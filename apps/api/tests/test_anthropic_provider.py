@@ -175,3 +175,86 @@ async def test_provider_budget_counts_outbound_calls_and_fake_provider_declines(
     assert hits == 30
     with pytest.raises(ProviderUnavailable):
         await FakeProvider().converse(system="s", tools=TOOLS, messages=MESSAGES)
+
+
+THINKING = {"type": "thinking", "thinking": "", "signature": "sig-synthetic"}
+
+
+async def test_bootstrap_reads_the_text_after_a_thinking_block() -> None:
+    # Current models answer with a thinking block before the text (regression: every import failed).
+    def respond(_: httpx.Request) -> httpx.Response:
+        text = json.dumps({"node_types": [], "relationship_types": [], "groups": []})
+        return httpx.Response(
+            200,
+            json={"stop_reason": "end_turn", "content": [THINKING, {"type": "text", "text": text}]},
+        )
+
+    provider, client = _provider(respond)
+    async with client:
+        scan = await provider.scan_schema("Synthetic section", {})
+    assert scan.node_types == []
+
+
+async def test_bootstrap_still_rejects_two_text_blocks() -> None:
+    def respond(_: httpx.Request) -> httpx.Response:
+        text = json.dumps({"node_types": [], "relationship_types": [], "groups": []})
+        blocks = [{"type": "text", "text": text}, {"type": "text", "text": text}]
+        return httpx.Response(200, json={"stop_reason": "end_turn", "content": blocks})
+
+    provider, client = _provider(respond)
+    async with client:
+        with pytest.raises(ProviderUnavailable):
+            await provider.scan_schema("Synthetic section", {})
+
+
+async def test_converse_echoes_thinking_blocks_unchanged_and_in_order() -> None:
+    redacted = {"type": "redacted_thinking", "data": "opaque-synthetic"}
+
+    def respond(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "tool_use",
+                "content": [
+                    THINKING,
+                    redacted,
+                    {"type": "tool_use", "id": "toolu_1", "name": "search_nodes", "input": {}},
+                ],
+            },
+        )
+
+    provider, client = _provider(respond)
+    async with client:
+        turn = await _converse(provider)
+    assert turn.content == [
+        THINKING,
+        redacted,
+        {"type": "tool_use", "id": "toolu_1", "name": "search_nodes", "input": {}},
+    ]
+
+
+def test_strict_schemas_keep_fields_named_like_schema_keywords() -> None:
+    # Regression: a field called `description` was stripped as if it were an annotation,
+    # so Claude could leave it out and the reply failed validation.
+    from octopus.modules.bootstrap.provider import CONSOLIDATE_SCHEMA, EXTRACT_SCHEMA, SCAN_SCHEMA
+
+    def objects(node: Any) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                found.append(node)
+            for value in node.values():
+                found.extend(objects(value))
+        elif isinstance(node, list):
+            for item in node:
+                found.extend(objects(item))
+        return found
+
+    node_type = next(
+        o for o in objects(SCAN_SCHEMA["properties"]["node_types"]) if "label" in o["properties"]
+    )
+    assert "description" in node_type["properties"]
+    for schema in (SCAN_SCHEMA, CONSOLIDATE_SCHEMA, EXTRACT_SCHEMA):
+        for obj in objects(schema):
+            assert sorted(obj["required"]) == sorted(obj["properties"])
+            assert all(isinstance(v, dict) for v in obj["properties"].values())

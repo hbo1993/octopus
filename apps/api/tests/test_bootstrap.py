@@ -815,3 +815,121 @@ def test_people_labels_get_power_interest_and_things_do_not() -> None:
         assert is_people_label(label), label
     for label in ("Project", "Organization", "Team", "Opportunity", "System", "Contact center"):
         assert not is_people_label(label), label
+
+
+async def test_claude_import_stages_grounded_client_entries_for_review(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    root, admin = await _workspace(client)
+    RULES = "All client meetings go through Alice Martin."
+    prose = "\n".join(["# Engagement", "Alice Martin is the sponsor at Acme.", RULES])
+    existing = await client.post(
+        f"{root}/client-entries",
+        headers=admin.headers,
+        json={"title": "Sponsor priorities", "body": "Written by hand."},
+    )
+    assert existing.status_code == 201, existing.text
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        system: str = json.loads(request.content)["system"]
+        if "design the knowledge-graph schema" in system:
+            result: dict[str, Any] = {
+                "node_types": [
+                    {
+                        "label": "Person",
+                        "is_person": True,
+                        "description": "",
+                        "properties": [],
+                        "quote": "Alice Martin is the sponsor at Acme.",
+                    }
+                ],
+                "relationship_types": [],
+                "groups": [],
+            }
+        else:
+            result = {
+                "records": [],
+                "links": [],
+                "client_entries": [
+                    {
+                        "title": "Rules of engagement",
+                        "text": "Client meetings go through Alice Martin.",
+                        "claim_type": "fact",
+                        "quote": RULES,
+                    },
+                    # Same title as an entry the team already wrote: not proposed again.
+                    {
+                        "title": "Sponsor priorities",
+                        "text": "Alice Martin sponsors the work.",
+                        "claim_type": "observation",
+                        "quote": "Alice Martin is the sponsor at Acme.",
+                    },
+                    # No such line in the document: left out.
+                    {
+                        "title": "Budget",
+                        "text": "The budget is approved.",
+                        "claim_type": "fact",
+                        "quote": "The budget is approved.",
+                    },
+                ],
+            }
+        # Current models answer with a thinking block before the structured text.
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [
+                    {"type": "thinking", "thinking": "", "signature": "sig"},
+                    {"type": "text", "text": json.dumps(result)},
+                ],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        provider = AnthropicProvider(
+            SecretStr("synthetic-test-key"), "claude-test", client=transport
+        )
+        app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
+        app.state.llm_mode = "anthropic"
+        run = (
+            await _start(client, root, admin, prose.encode(), "brief.md", use_claude=True)
+        ).json()
+        for step in ("advance", "schema", "advance"):
+            body: dict[str, Any] = {"version": run["version"]}
+            if step == "schema":
+                body["fingerprint"] = run["proposal_fingerprint"]
+            response = await client.post(
+                f"{root}/bootstrap/{run['id']}/{step}", headers=admin.headers, json=body
+            )
+            assert response.status_code == 200, response.text
+            run = response.json()
+        assert run["phase"] == "staging"
+        before = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
+        assert [e["title"] for e in before] == ["Sponsor priorities"]  # staged, not written
+        staged = (
+            await client.post(
+                f"{root}/bootstrap/{run['id']}/stage",
+                headers=admin.headers,
+                json={"version": run["version"]},
+            )
+        ).json()
+        draft = (
+            await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
+        ).json()
+    entries = [i for i in draft["items"] if i["action"] == "create_client_entry"]
+    assert [(e["title"], e["claim_type"]) for e in entries] == [("Rules of engagement", "fact")]
+    assert entries[0]["source_span"]["quote"] == RULES
+    assert entries[0]["body"] == (
+        f"Client meetings go through Alice Martin.\n\nSource: \u201c{RULES}\u201d (brief.md)"
+    )
+    applied = await client.post(
+        f"{root}/change-sets/{draft['id']}/apply",
+        json={"fingerprint": draft["fingerprint"], "approve": [i["id"] for i in draft["items"]]},
+        headers=admin.headers,
+    )
+    assert applied.status_code == 200, applied.text
+    after = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
+    assert [(e["title"], e["claim_type"]) for e in after] == [
+        ("Sponsor priorities", "observation"),
+        ("Rules of engagement", "fact"),
+    ]

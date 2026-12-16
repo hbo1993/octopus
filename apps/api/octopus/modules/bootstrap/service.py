@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from octopus.modules.bootstrap import ingest
 from octopus.modules.bootstrap.infer import local_analysis, tag_opportunities
 from octopus.modules.bootstrap.models import (
+    ClientEntryCandidate,
     Extraction,
     LinkCandidate,
     RecordCandidate,
@@ -48,6 +49,7 @@ from octopus.modules.bootstrap.schema import (
 from octopus.modules.bootstrap.values import key, singular
 from octopus.modules.changesets.schemas import StageIn
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
+from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.groups import list_groups
 from octopus.modules.ontology.queries import list_node_types, list_relationship_types
@@ -463,12 +465,15 @@ async def _plan(ctx: WorkspaceContext, row: dict[str, Any], skipped: set[str]) -
     extracted = _EXTRACTION.validate_python(row["records"])
     node_types, rel_types, groups = await _ontology(ctx)
     existing, edges = await _snapshot(ctx)
+    entry_titles = {key(e.title) for e in await list_entries(ctx)}
     return build_plan(
         run_id=row["id"],
         filename=row["filename"],
         proposal=proposal,
         records=[*local.records, *extracted.records],
         links=[*local.links, *extracted.links],
+        client_entries=extracted.client_entries,
+        entry_titles=entry_titles,
         decisions=row["decisions"],
         node_types=node_types,
         rel_types=rel_types,
@@ -758,6 +763,16 @@ def verify_extraction(
                 context=context,
             )
         )
+    for entry in result.client_entries:
+        span = _locate(section, offset, entry.quote)
+        if span is None:
+            out.excluded += 1
+            continue
+        out.client_entries.append(
+            ClientEntryCandidate(
+                title=entry.title, text=entry.text, claim_type=entry.claim_type, span=span
+            )
+        )
     return out
 
 
@@ -823,6 +838,7 @@ async def advance(
         found = verify_extraction(proposal, result, offset, section)
         records.records.extend(found.records)
         records.links.extend(found.links)
+        records.client_entries = [*records.client_entries, *found.client_entries][:50]
         records.excluded += found.excluded
         cursor += 1
     await _save(

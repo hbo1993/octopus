@@ -112,9 +112,21 @@ class ExtractedLink(_Strict):
     context_quote: Quote | None = None
 
 
+class ExtractedClientEntry(_Strict):
+    """Workspace-level information about the client that belongs to no single record."""
+
+    title: Label
+    text: Annotated[str, StringConstraints(min_length=1, max_length=2000), NoControlMultiline]
+    claim_type: Literal["fact", "observation", "assumption", "proposal"]
+    quote: Quote
+
+
 class RecordExtraction(_Strict):
     records: list[ExtractedRecord] = Field(max_length=40)
     links: list[ExtractedLink] = Field(max_length=40)
+    client_entries: list[ExtractedClientEntry] = Field(
+        default_factory=lambda: list[ExtractedClientEntry](), max_length=10
+    )
 
 
 class BootstrapExtractor(Protocol):
@@ -197,6 +209,14 @@ Quotes: copy one exact single-line passage of at most 500 characters. A record q
 contain the record name. A link quote names both endpoints, or names one endpoint and uses
 context_quote for the nearby heading that names the other. Use null for context_quote
 otherwise. Never concatenate passages. Return at most 40 records and 40 links.
+
+Client entries: information about the client engagement as a whole that belongs to no single
+record, such as an engagement overview, rules of engagement, the sponsor's stated priorities,
+working agreements or constraints. Give each a short title (for example "Rules of
+engagement") and a text that restates only what the passage says. claim_type is fact for a
+stated, checkable fact, observation for something the author saw, assumption for something
+the document assumes and proposal for a suggested course of action. Quote the single line
+that states it. Return an empty list when the section has none, and at most 10.
 """.strip()
 
 
@@ -213,7 +233,15 @@ def _strict_schema(model: type[BaseModel]) -> dict[str, Any]:
             if node.get("type") == "object":
                 node["additionalProperties"] = False
                 node["required"] = list(node.get("properties", {}))
-            return {k: walk(v, defs) for k, v in node.items()}  # pyright: ignore[reportUnknownVariableType]
+            # Keys inside `properties` are field names, not annotations: keep every one of them.
+            return {  # pyright: ignore[reportUnknownVariableType]
+                k: (
+                    {name: walk(field, defs) for name, field in v.items()}  # pyright: ignore[reportUnknownVariableType]
+                    if k == "properties" and isinstance(v, dict)
+                    else walk(v, defs)
+                )
+                for k, v in node.items()  # pyright: ignore[reportUnknownVariableType]
+            }
         if isinstance(node, list):
             return [walk(item, defs) for item in node]  # pyright: ignore[reportUnknownVariableType]
         return node
