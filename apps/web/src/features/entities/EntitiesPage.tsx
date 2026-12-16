@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Page, PageHeader } from "@/components/layout/Page"
 import type { Claim } from "@/api/types"
 import { ORIGIN_LABEL } from "@/features/claims/labels"
 import { useNodeTypes } from "@/features/ontology/api"
@@ -86,18 +87,13 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
     )
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-8">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Entities</h1>
-          <p className="text-sm text-muted-foreground">The people, organisations and things tracked in this workspace.</p>
-        </div>
-        {canEdit ? (
+    <Page>
+      <PageHeader title="Entities" description="The people, organisations and things tracked in this workspace."
+        actions={canEdit ? (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden /> New entity
           </Button>
-        ) : null}
-      </header>
+        ) : null} />
 
       <div className="flex flex-wrap items-end gap-4" role="search" aria-label="Filter entities">
         <div className="flex flex-col gap-1.5">
@@ -155,6 +151,6 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
       {body}
 
       {canEdit ? <CreateEntityDialog workspaceId={workspaceId} open={creating} onOpenChange={setCreating} defaultTypeKey={typeKey} /> : null}
-    </div>
+    </Page>
   )
 }

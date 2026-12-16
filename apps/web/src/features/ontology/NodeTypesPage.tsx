@@ -26,6 +26,7 @@ import { TypeIcon } from "@/components/TypeIcon"
 import { isKnownIcon } from "@/lib/iconLabels"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useWorkspace } from "@/features/workspaces/api"
 import { iconInk } from "@/graph/reactflow/icons"
 
@@ -216,28 +217,16 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
     )
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-8">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-fg-faint">Admin</p>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Node types
-            {nodeTypes.data ? (
-              <span className="tabular ml-2 text-sm font-normal text-muted-foreground">{nodeTypes.data.length}</span>
-            ) : null}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {canEdit
+    <Page width="narrow">
+      <PageHeader title="Node types" count={nodeTypes.data?.length}
+        description={canEdit
               ? "Define the kinds of things in this workspace and the fields each one carries."
               : "The kinds of things in this workspace. Only administrators can change them."}
-          </p>
-        </div>
-        {canEdit ? (
+        actions={<>{canEdit ? (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden /> New node type
           </Button>
-        ) : null}
-      </header>
+        ) : null}</>} />
 
       <label className="flex w-fit items-center gap-2 text-sm text-muted-foreground">
         <input
@@ -303,6 +292,6 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Page>
   )
 }

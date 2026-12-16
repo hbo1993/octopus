@@ -1050,9 +1050,10 @@ describe("GraphPage inspector, legend and keyboard", () => {
     // Nothing collapsed and no path: neither entry.
     expect(within(legend).queryByText("⬡ association drawn as an edge")).not.toBeInTheDocument()
     expect(within(legend).queryByText("Highlighted: path; others dimmed")).not.toBeInTheDocument()
-    const keys = within(legend).getByText(/^Keys:/)
-    expect(keys).toHaveTextContent("P path")
-    expect(keys).toHaveTextContent("⇧E collapse")
+    await userEvent.click(within(legend).getByRole("button", { name: "Keyboard shortcuts" }))
+    const shortcuts = await screen.findByRole("dialog", { name: "Keyboard shortcuts" })
+    expect(shortcuts).toHaveTextContent("Find a path to another record")
+    expect(shortcuts).toHaveTextContent("Collapse: hide the neighbours again")
   })
 
   it("filters nodes and edges independently from the legend and restores them", async () => {
@@ -1279,9 +1280,11 @@ describe("GraphPage power / interest", () => {
       canvas.props!.on.activate(PM)
     })
     const panel = await screen.findByRole("complementary", { name: "Demo PM" })
-    const select = await within(panel).findByRole("combobox", { name: "Power / interest" })
-    expect(select).toHaveValue("manage_closely")
-    await userEvent.selectOptions(select, "keep_informed")
+    const field = await within(panel).findByRole("group", { name: "Power / interest" })
+    expect(field).toHaveTextContent("Manage closely")
+    await userEvent.click(within(field).getByRole("button", { name: "Change power / interest" }))
+    expect(await screen.findByRole("menuitemradio", { name: /Manage closely/ })).toHaveAttribute("aria-checked", "true")
+    await userEvent.click(screen.getByRole("menuitemradio", { name: /Keep informed/ }))
     await waitFor(() => expect(patches).toEqual([{ body: { power_interest: "keep_informed", mode: "active" }, ifMatch: '"2"' }]))
   })
 
@@ -1298,9 +1301,9 @@ describe("GraphPage power / interest", () => {
       canvas.props!.on.activate(PM)
     })
     const panel = await screen.findByRole("complementary", { name: "Demo PM" })
-    const section = await within(panel).findByRole("region", { name: "Power / interest" })
-    expect(section).toHaveTextContent("Monitor")
-    expect(within(panel).queryByRole("combobox", { name: "Power / interest" })).toBeNull()
+    const field = await within(panel).findByRole("group", { name: "Power / interest" })
+    expect(field).toHaveTextContent("Monitor")
+    expect(within(panel).queryByRole("button", { name: "Change power / interest" })).toBeNull()
   })
 })
 

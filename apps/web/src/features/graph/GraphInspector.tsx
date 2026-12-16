@@ -74,8 +74,7 @@ export function GraphInspector({
     <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-full flex-col gap-4 overflow-y-auto border-b bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <span className="eyebrow text-fg-faint">Inspector</span>
-          <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="flex items-center gap-2 break-words text-lg font-bold outline-none">
+          <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="flex items-center gap-2 break-words text-lg font-semibold tracking-tight outline-none">
             <TypeChip label={node.type.label} color={node.type.key === OPPORTUNITY_KEY ? OPPORTUNITY_COLOR : node.type.color} />
             {node.display_name}
           </h2>
@@ -118,8 +117,8 @@ export function GraphInspector({
         </ClaimDetail>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <Button asChild size="sm" variant="outline">
+      <div className="-mx-2 -my-1 flex flex-wrap gap-0.5">
+        <Button asChild size="sm" variant="ghost" className="px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground">
           {node.type.key === OPPORTUNITY_KEY ? (
             <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: nodeId }}>
               <ExternalLink aria-hidden /> Open opportunity
@@ -130,11 +129,11 @@ export function GraphInspector({
             </Link>
           )}
         </Button>
-        <Button size="sm" variant="outline" onClick={() => onExpand(nodeId)}>
+        <Button size="sm" variant="ghost" className="px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground" onClick={() => onExpand(nodeId)}>
           <Expand aria-hidden /> Expand
         </Button>
         {!isFocus ? (
-          <Button size="sm" variant="outline" onClick={() => onFocus(nodeId)}>
+          <Button size="sm" variant="ghost" className="px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground" onClick={() => onFocus(nodeId)}>
             <Crosshair aria-hidden /> Focus
           </Button>
         ) : null}

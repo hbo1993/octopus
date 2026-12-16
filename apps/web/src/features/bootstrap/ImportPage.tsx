@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, PageSkeleton, PermissionDeniedState } from "@/c
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 
 import {
@@ -527,8 +528,8 @@ export function ImportPage({ workspaceId }: { workspaceId: string }) {
   if (runs.isError) return <ErrorState error={runs.error} onRetry={() => void runs.refetch()} />
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-4 sm:p-6">
-      <h1 className="text-xl font-semibold">Import</h1>
+    <Page>
+      <PageHeader title="Import" description="Build or extend this workspace from a file." />
       {open ? (
         <RunView workspaceId={workspaceId} runId={open} admin={role === "admin"} close={() => setOpen(undefined)} />
       ) : (
@@ -558,6 +559,6 @@ export function ImportPage({ workspaceId }: { workspaceId: string }) {
           ) : null}
         </>
       )}
-    </div>
+    </Page>
   )
 }

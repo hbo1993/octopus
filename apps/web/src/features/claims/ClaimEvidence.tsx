@@ -37,7 +37,7 @@ export function ClaimEvidence({
 
   return (
     <div role="group" aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h3 id={headingId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 id={headingId} className="text-xs font-semibold text-muted-foreground">
         {`Evidence (${claim.evidence_count})`}
       </h3>
       {evidence.isPending ? (

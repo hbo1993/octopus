@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useWorkspace } from "@/features/workspaces/api"
 import { formatDate } from "@/lib/format"
 
@@ -163,22 +164,12 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
     )
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-8">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-fg-faint">Admin</p>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Members
-            {members.data ? (
-              <span className="tabular ml-2 text-sm font-normal text-muted-foreground">{members.data.length}</span>
-            ) : null}
-          </h1>
-          <p className="text-sm text-muted-foreground">Everyone listed here sees everything in this workspace.</p>
-        </div>
-        <Button size="sm" onClick={() => setAddOpen(true)}>
+    <Page width="narrow">
+      <PageHeader title="Members" count={members.data?.length}
+        description={"Everyone listed here sees everything in this workspace."}
+        actions={<><Button size="sm" onClick={() => setAddOpen(true)}>
           <Plus aria-hidden /> Add member
-        </Button>
-      </header>
+        </Button></>} />
 
       {body}
 
@@ -208,6 +199,6 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Page>
   )
 }

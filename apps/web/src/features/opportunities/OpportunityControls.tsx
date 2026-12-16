@@ -22,13 +22,15 @@ import { useNodeTypes } from "@/features/ontology/api"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 
 import { opportunityKey } from "./api"
-import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "./style"
+import { OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "./style"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "./medpicc"
 
 const tagPath = "/api/v1/workspaces/{workspace_id}/opportunities/{opportunity_id}/medpicc/{node_id}"
 
-export function OpportunityPicker({ workspaceId, opportunityId, overview, onOverview, onChange }: {
+export function OpportunityPicker({ workspaceId, opportunityId, overview, onOverview, onChange, quiet = false }: {
   workspaceId: string
+  /** Borderless, as in the graph toolbar. */
+  quiet?: boolean
   opportunityId?: string
   overview: boolean
   onOverview: (focus: string) => void
@@ -48,11 +50,10 @@ export function OpportunityPicker({ workspaceId, opportunityId, overview, onOver
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="h-8"
+        <Button type="button" size="sm" variant={quiet ? "ghost" : "outline"}
+          className={quiet ? "h-8 px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground aria-expanded:text-foreground" : "h-8"}
           aria-label={value === "none" ? label : `Opportunity view: ${label}`}>
-          <span className="shrink-0" style={{ color: OPPORTUNITY_COLOR }}>
-            <TypeIcon iconKey={OPPORTUNITY_ICON} className="size-3.5" />
-          </span>
+          <TypeIcon iconKey={OPPORTUNITY_ICON} className="size-3.5 shrink-0" />
           <span className="max-w-32 truncate sm:max-w-44">{label}</span>
           <ChevronDown aria-hidden className="size-3" />
         </Button>

@@ -240,10 +240,10 @@ function EntityView({
 
       <header className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="break-words text-3xl font-bold tracking-tight">{node.display_name}</h1>
+          <h1 className="break-words text-2xl font-semibold tracking-tight">{node.display_name}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <Badge variant="secondary">
-              <TypeIcon iconKey={isOpportunity ? OPPORTUNITY_ICON : iconKey} className={isOpportunity ? "size-3.5 text-amber-600" : "size-3.5"} />
+              <TypeIcon iconKey={isOpportunity ? OPPORTUNITY_ICON : iconKey} className="size-3.5" />
               {node.type.label}
             </Badge>
             {status ? <Badge variant="outline">{status.label}</Badge> : null}

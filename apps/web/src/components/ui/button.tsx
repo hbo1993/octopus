@@ -3,8 +3,8 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { Slot } from "radix-ui"
 
-/** Unit8 text buttons: uppercase, 12px, bold heading face, slight tracking. */
-const TEXT_BTN = "font-heading text-xs font-bold uppercase tracking-[0.06em]"
+/** Text buttons: sentence case, 13px, weight 600 (UI_DESIGN §1.2 scale). Was uppercase 12px bold until Dec 2026. */
+const TEXT_BTN = "text-[13px] font-semibold"
 
 const buttonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",

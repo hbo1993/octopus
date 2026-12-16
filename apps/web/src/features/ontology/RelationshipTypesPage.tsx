@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { useRelationshipTypes, useSetRelationshipTypeArchived } from "./api"
@@ -138,28 +139,16 @@ export function RelationshipTypesPage({ workspaceId }: { workspaceId: string }) 
     )
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-8">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-fg-faint">Admin</p>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Relationship types
-            {types.data ? (
-              <span className="tabular ml-2 text-sm font-normal text-muted-foreground">{types.data.length}</span>
-            ) : null}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {canEdit
+    <Page width="narrow">
+      <PageHeader title="Relationship types" count={types.data?.length}
+        description={canEdit
               ? "Define how things in this workspace can be linked, and which types each end allows."
               : "How things in this workspace can be linked. Only administrators can change them."}
-          </p>
-        </div>
-        {canEdit ? (
+        actions={<>{canEdit ? (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden /> New relationship type
           </Button>
-        ) : null}
-      </header>
+        ) : null}</>} />
 
       <label className="flex w-fit items-center gap-2 text-sm text-muted-foreground">
         <input
@@ -213,6 +202,6 @@ export function RelationshipTypesPage({ workspaceId }: { workspaceId: string }) 
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Page>
   )
 }

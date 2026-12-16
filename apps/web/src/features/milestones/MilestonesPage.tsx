@@ -5,6 +5,7 @@ import { useId, useState } from "react"
 import type { components } from "@/api/schema"
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states/States"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { formatDateValue } from "@/features/entities/dates"
 import { formatDate } from "@/lib/format"
 
@@ -53,10 +54,9 @@ export function MilestonesPage({ workspaceId }: { workspaceId: string }) {
   const rows = sorted(milestones.data.items, sort)
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-4 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Milestones</h1>
-        {rows.length ? (
+    <Page>
+      <PageHeader title="Milestones" description="Goals with a target date, an owner and progress from linked events."
+        actions={rows.length ? (
           <label htmlFor={sortId} className="flex items-center gap-2 text-sm">
             Sort by
             <select id={sortId} className="h-8 rounded-md border bg-background px-2 text-sm" value={sort}
@@ -66,8 +66,7 @@ export function MilestonesPage({ workspaceId }: { workspaceId: string }) {
               <option value="name">Name</option>
             </select>
           </label>
-        ) : null}
-      </div>
+        ) : null} />
       {rows.length ? (
         <Table>
           <TableHeader>
@@ -122,6 +121,6 @@ export function MilestonesPage({ workspaceId }: { workspaceId: string }) {
           Create a record of a milestone type from the graph or the Entities page. An administrator can mark a node type as a milestone type.
         </EmptyState>
       )}
-    </div>
+    </Page>
   )
 }

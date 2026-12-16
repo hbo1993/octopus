@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
@@ -32,6 +32,7 @@ import {
 import { FocusPicker } from "./FocusPicker"
 import { GraphLegend } from "./GraphLegend"
 import { GraphInspector } from "./GraphInspector"
+import { KeyboardShortcuts } from "./KeyboardShortcuts"
 import { GroupedGraph, type ColumnLayout } from "./GroupedGraph"
 import { GraphReplay } from "./GraphReplay"
 import { GraphStart } from "./GraphStart"
@@ -151,9 +152,10 @@ export function GraphPage({
     recentFocus.clearOthers(workspaceId)
   }, [workspaceId])
 
-  const opportunityPicker = (
+  const opportunityPicker = (quiet = false) => (
     <OpportunityPicker
       key={workspaceId}
+      quiet={quiet}
       workspaceId={workspaceId}
       opportunityId={opportunityId}
       overview={columnLayout === "medpicc" && !opportunityId}
@@ -174,7 +176,7 @@ export function GraphPage({
       <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
         <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
         {!replay ? <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} /> : null}
-        {!replay && !graphFocus ? opportunityPicker : null}
+        {!replay && !graphFocus ? opportunityPicker() : null}
         {!replay ? <Button type="button" size="sm" variant="outline" className="shrink-0"
           onClick={() => setReplayWorkspace(workspaceId)}><History aria-hidden /> Time travel</Button> : null}
         {canUseAi ? (
@@ -228,7 +230,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   active: boolean
   answerEvidence?: AnswerEvidence
   opportunityId?: string
-  opportunityPicker: ReactNode
+  opportunityPicker: (quiet?: boolean) => ReactNode
   columnLayout?: ColumnLayout
   setColumnLayout: (layout?: ColumnLayout) => void
   filters: GraphFilters
@@ -698,7 +700,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   if (base.isPending) return <PageSkeleton />
   if (base.isError) return (
     <>
-      <div className="border-b bg-card px-4 py-2">{opportunityPicker}</div>
+      <div className="border-b bg-card px-4 py-2">{opportunityPicker()}</div>
       <GraphLoadError workspaceId={workspaceId} focus={focus} depth={depth} error={base.error} retry={() => void base.refetch()} />
     </>
   )
@@ -760,17 +762,20 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         ? { shown: truncatedExpansions[0].shown, total: formatTotal(truncatedExpansions[0].total), around: nodeName(truncatedExpansions[0].id) }
         : null
 
-  const toolbarButton = "h-8"
+  // Quiet toolbar: borderless buttons, a soft fill when pressed; colour stays on the graph itself.
+  const toolbarButton = "h-8 px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-expanded:text-foreground"
+  const toolbarDivider = <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
   const viewRevision = visibilityRevision ? `${expandedView}:${visibilityRevision}` : expandedView
   const fitRevision = answerHighlights.size ? `${viewRevision}:${answerEvidence?.id}` : viewRevision
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
-        <Button size="sm" variant="outline" className={toolbarButton} disabled={!undoHistory.length}
+      <div className="flex flex-wrap items-center gap-0.5 border-b bg-card px-3 py-1.5">
+        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!undoHistory.length}
           onClick={undoGraphChange} aria-keyshortcuts="Meta+Z Control+Z" title="Undo (⌘Z / Ctrl+Z)">
           <Undo2 aria-hidden /> Undo
         </Button>
-        <div role="group" aria-label="Depth" className="flex rounded-full border p-0.5">
+        {toolbarDivider}
+        <div role="group" aria-label="Depth" className="mx-1 flex rounded-full bg-muted/60 p-0.5">
           {([1, 2] as const).map((d) => (
             <button
               key={d}
@@ -779,32 +784,33 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
               onClick={() => d !== depth && go({ focus, depth: d, path: path && pathParam(...path), asOf })}
               className={cn(
                 "h-7 rounded-full px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                depth === d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                depth === d ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
               )}
             >
               Depth {d}
             </button>
           ))}
         </div>
-        <Button size="sm" variant="outline" className={toolbarButton} disabled={!actionTargets.length} onClick={() => expandNodes(actionTargets)} aria-keyshortcuts="E">
+        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!actionTargets.length} onClick={() => expandNodes(actionTargets)} aria-keyshortcuts="E">
           <Expand aria-hidden /> Expand
         </Button>
-        <Button size="sm" variant="outline" className={toolbarButton} disabled={!actionTargets.length} onClick={() => restrictNodes(actionTargets, "isolate")}>
+        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!actionTargets.length} onClick={() => restrictNodes(actionTargets, "isolate")}>
           <Scan aria-hidden /> Isolate
         </Button>
         {isolated || hidden.size ? (
-          <Button size="sm" variant="outline" className={toolbarButton} onClick={showAllNodes}>Show all nodes</Button>
+          <Button size="sm" variant="ghost" className={toolbarButton} onClick={showAllNodes}>Show all nodes</Button>
         ) : null}
-        <Button size="sm" variant="outline" className={toolbarButton} disabled={!target} onClick={() => target && refocus(target)} aria-keyshortcuts="F">
+        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!target} onClick={() => target && refocus(target)} aria-keyshortcuts="F">
           <Crosshair aria-hidden /> Focus
         </Button>
-        <Button size="sm" variant={path ? "default" : "outline"} className={toolbarButton} disabled={!target} onClick={openPath} aria-keyshortcuts="P">
+        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!target} onClick={openPath} aria-keyshortcuts="P">
           <Route aria-hidden /> Path
         </Button>
-        <div role="group" aria-label="Graph layout and opportunity view" className="flex min-w-0 items-center gap-2">
+        {toolbarDivider}
+        <div role="group" aria-label="Graph layout and opportunity view" className="flex min-w-0 items-center gap-0.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" variant="outline" className={toolbarButton}
+              <Button type="button" size="sm" variant="ghost" className={toolbarButton}
                 aria-label={`Graph layout: ${layoutLabels[columnLayout ?? "free"]}`}>
                 <LayoutGrid aria-hidden />
                 {layoutLabels[columnLayout ?? "free"]}
@@ -828,19 +834,20 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          {opportunityPicker}
+          {opportunityPicker(true)}
         </div>
+        {toolbarDivider}
         {columnLayout ? (
-          <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setFitGrouped(!fitGrouped)}>
+          <Button size="sm" variant="ghost" className={toolbarButton} onClick={() => setFitGrouped(!fitGrouped)}>
             <Maximize2 aria-hidden /> {fitGrouped ? "Actual size" : "Fit"}
           </Button>
         ) : <>
-        <Button size="sm" variant="outline" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
+        <Button size="sm" variant="ghost" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
           <Maximize2 aria-hidden /> Fit
         </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
           className={toolbarButton}
           onClick={() => {
             if (view.nodes.size && Object.keys(positions).length) remember({ kind: "positions", label: "re-layout", positions })
@@ -853,7 +860,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         {!columnLayout && hasAssociations ? (
           <Button
             size="sm"
-            variant={collapseAssociations ? "default" : "outline"}
+            variant="ghost"
             className={toolbarButton}
             aria-pressed={collapseAssociations}
             onClick={() => {
@@ -867,7 +874,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         {powerInterestEnabled ? (
           <Button
             size="sm"
-            variant={powerInterestShown ? "default" : "outline"}
+            variant="ghost"
             className={toolbarButton}
             aria-pressed={powerInterestShown}
             title={powerInterestShown ? "Hide power / interest badges" : "Show power / interest badges"}
@@ -921,7 +928,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           path ? <span>Highlighted: path; others dimmed</span> : null}
         {!columnLayout ? (
           <span className="hidden sm:inline">
-            Keys: arrows move · ] [ relationships · ⇧Enter relationship details · Enter details · E expand · ⇧E collapse · F focus · P path · 0 fit
+            <KeyboardShortcuts />
           </span>
         ) : null}
       </GraphLegend>
