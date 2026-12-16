@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from octopus.modules.bootstrap.models import (
     OPPORTUNITY_KEY,
+    ClientEntryCandidate,
     LinkCandidate,
     RecordCandidate,
     SchemaProposal,
@@ -25,6 +26,7 @@ from octopus.modules.bootstrap.models import (
 from octopus.modules.bootstrap.resolve import Cluster, Decision, ExistingNode, Resolution, resolve
 from octopus.modules.bootstrap.values import key, loose_key, to_input
 from octopus.modules.changesets.schemas import (
+    AddClientEntryItem,
     AddNode,
     AddOpportunity,
     AddRelationship,
@@ -145,6 +147,8 @@ def build_plan(
     existing: list[ExistingNode],
     edges: set[ExistingEdge],
     skipped: set[str],
+    client_entries: list[ClientEntryCandidate] | None = None,
+    entry_titles: set[str] | None = None,
 ) -> Plan:
     types_by_key = {t.key: t for t in node_types}
     type_keys = {
@@ -478,6 +482,32 @@ def build_plan(
             )
 
         add(link_key, link_item)
+
+    # 5. Client entries: workspace-level information, once per title.
+    seen_titles = set(entry_titles or ())
+    for entry in client_entries or []:
+        title_key = key(entry.title)
+        if title_key in seen_titles:
+            continue
+        seen_titles.add(title_key)
+
+        def entry_item(identifier: UUID, entry: ClientEntryCandidate = entry) -> ChangeItem | None:
+            span = _span(entry.span)
+            if span is None:  # every imported item carries its source quote
+                return None
+            return AddClientEntryItem(
+                id=identifier,
+                action="create_client_entry",
+                title=entry.title,
+                # The passage stays with the entry after it is applied, so readers and
+                # Octopus AI can check what the document actually says.
+                body=f"{entry.text}\n\nSource: \u201c{span.quote}\u201d ({filename})"[:8000],
+                claim_type=entry.claim_type,
+                source_span=span,
+                rationale=rationale,
+            )
+
+        add(f"client:{title_key}", entry_item)
     return Plan(items=items, keys=keys, progress=progress, resolution=resolution, notes=notes)
 
 

@@ -30,6 +30,7 @@ _TIMEOUT_SECONDS = 12
 _BOOTSTRAP_SECONDS = 55
 _BOOTSTRAP_BYTES = 512 * 1024
 _MAX_TOKENS = 2048
+_THINKING = frozenset({"thinking", "redacted_thinking"})
 
 
 class _Block(BaseModel):
@@ -40,6 +41,10 @@ class _Block(BaseModel):
     id: str | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, max_length=100)
     input: dict[str, Any] | None = None
+    # Thinking blocks: current models put them before the answer. They are echoed back unchanged.
+    thinking: str | None = None
+    signature: str | None = None
+    data: str | None = None
 
 
 class _Reply(BaseModel):
@@ -83,7 +88,17 @@ class AnthropicProvider:
         calls: list[ToolCall] = []
         texts: list[str] = []
         for block in reply.content:
-            if block.type == "text" and block.text is not None:
+            if block.type == "thinking":
+                if block.thinking is None or block.signature is None:
+                    raise ProviderUnavailable()
+                content.append(
+                    {"type": "thinking", "thinking": block.thinking, "signature": block.signature}
+                )
+            elif block.type == "redacted_thinking":
+                if block.data is None:
+                    raise ProviderUnavailable()
+                content.append({"type": "redacted_thinking", "data": block.data})
+            elif block.type == "text" and block.text is not None:
                 content.append({"type": "text", "text": block.text})
                 texts.append(block.text)
             elif block.type == "tool_use":
@@ -114,9 +129,11 @@ class AnthropicProvider:
             seconds=_BOOTSTRAP_SECONDS,
             limit=_BOOTSTRAP_BYTES,
         )
-        if reply.stop_reason != "end_turn" or len(reply.content) != 1:
+        # The structured answer is the one text block; thinking blocks before it are skipped.
+        answer = [block for block in reply.content if block.type not in _THINKING]
+        if reply.stop_reason != "end_turn" or len(answer) != 1:
             raise ProviderUnavailable()
-        block = reply.content[0]
+        block = answer[0]
         if block.type != "text" or block.text is None:
             raise ProviderUnavailable()
         try:

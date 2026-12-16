@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Network } from "lucide-react"
+import { FileUp, Network } from "lucide-react"
 import { useEffect } from "react"
 
 import { api, unwrap } from "@/api/client"
@@ -45,26 +45,48 @@ export function GraphStart({ workspaceId, onStart }: {
   if (nodes.isError) return <ErrorState error={nodes.error} onRetry={() => void nodes.refetch()} />
 
   const role = workspace.data?.role
+  const canImport = role === "admin" || role === "editor"
+  const fresh = canSeed  // an administrator in a workspace with no schema yet
+  const fromDocument = canImport ? (
+    <Button variant="default" asChild>
+      <Link to="/w/$workspaceId/import" params={{ workspaceId }}>
+        <FileUp aria-hidden /> Start from a document
+      </Link>
+    </Button>
+  ) : null
   return (
     <div className="m-auto w-full max-w-md px-4 py-8">
-      <EmptyState icon={Network} title="No entities to explore" actions={
-        <div className="flex flex-wrap justify-center gap-2">
-          {canSeed ? (
-            <Button type="button" disabled={seed.isPending} onClick={() => seed.mutate()}>
+      {fresh ? (
+        <EmptyState icon={Network} title="How do you want to start?" actions={
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto">
+            {fromDocument}
+            <Button type="button" variant="outline" disabled={seed.isPending} onClick={() => seed.mutate()}>
               {seed.isPending ? "Loading demo…" : "Load DGE demo"}
             </Button>
-          ) : null}
-          {role === "admin" || role === "editor" ? (
-            <Button variant={canSeed ? "outline" : "default"} asChild>
+            <Button variant="ghost" asChild>
+              <Link to="/w/$workspaceId/admin/node-types" params={{ workspaceId }}>Set up node types yourself</Link>
+            </Button>
+          </div>
+        }>
+          Octopus AI can read a brief, an account plan or meeting notes and propose the graph and the
+          client&apos;s general rules. You review everything before it&apos;s added.
+        </EmptyState>
+      ) : (
+        <EmptyState icon={Network} title="No entities to explore" actions={canImport ? (
+          <div className="flex flex-wrap justify-center gap-2">
+            {fromDocument}
+            <Button variant="outline" asChild>
               <Link to={canSetUp && types.data?.length === 0 ? "/w/$workspaceId/admin/node-types" : "/w/$workspaceId/entities"} params={{ workspaceId }}>
                 {canSetUp && types.data?.length === 0 ? "Set up node types" : "Manage entities"}
               </Link>
             </Button>
-          ) : null}
-        </div>
-      }>
-        {canSeed ? "Load a synthetic engagement to explore a sample graph." : "Entities will appear here once they’re added to the workspace."}
-      </EmptyState>
+          </div>
+        ) : null}>
+          {canImport
+            ? "Add entities by hand, or let Octopus AI propose them from a document for you to review."
+            : "Entities will appear here once they’re added to the workspace."}
+        </EmptyState>
+      )}
       {seed.error ? (
         <p role="alert" className="mt-3 text-center text-sm text-destructive">
           {isApiError(seed.error) ? seed.error.detail || errorMessage(seed.error) : errorMessage(seed.error)}

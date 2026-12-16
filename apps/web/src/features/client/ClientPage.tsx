@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Building2, Pencil, Plus, Trash2 } from "lucide-react"
+import { Link } from "@tanstack/react-router"
+import { ArrowDown, ArrowUp, Building2, FileUp, Pencil, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 
 import { errorMessage } from "@/api/problem"
@@ -129,8 +130,17 @@ export function ClientPage({ workspaceId }: { workspaceId: string }) {
           ))}
         </ol>
       ) : !adding ? (
-        <EmptyState icon={Building2} title="No client entries yet" actions={addButton}>
-          {canEdit ? "Add what everyone on the engagement should know." : "An editor can add what everyone on the engagement should know."}
+        <EmptyState icon={Building2} title="No client entries yet" actions={canEdit ? (
+          <div className="flex flex-wrap justify-center gap-2">
+            {addButton}
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/w/$workspaceId/import" params={{ workspaceId }}><FileUp aria-hidden /> Add from a document</Link>
+            </Button>
+          </div>
+        ) : null}>
+          {canEdit
+            ? "Add what everyone on the engagement should know, or let Octopus AI find it in a document for you to review."
+            : "An editor can add what everyone on the engagement should know."}
         </EmptyState>
       ) : null}
     </Page>

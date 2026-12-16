@@ -152,7 +152,17 @@ class LinkCandidate(_Model):
     context: Span | None = None
 
 
+class ClientEntryCandidate(_Model):
+    title: Label
+    text: Annotated[str, StringConstraints(min_length=1, max_length=2000), NoControlMultiline]
+    claim_type: Literal["fact", "observation", "assumption", "proposal"]
+    span: Span
+
+
 class Extraction(_Model):
     records: list[RecordCandidate] = Field(default_factory=lambda: list[RecordCandidate]())
     links: list[LinkCandidate] = Field(default_factory=lambda: list[LinkCandidate]())
+    client_entries: list[ClientEntryCandidate] = Field(
+        default_factory=lambda: list[ClientEntryCandidate](), max_length=50
+    )
     excluded: int = 0

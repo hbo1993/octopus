@@ -37,6 +37,12 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | More negative tests from the security review | Security review | Covered paths: foreign entry in staging, foreign title lookup, roles; still to add: a viewer applying a client-entry Change Set, revision table append-only at the database level, an edit item staged then archived, concurrent adds at the limit | After pilot feedback |
 | Entry text in AI evidence is untrusted | Security review L5 | Same exposure as notes; the prompt marks it as data and AI changes are reviewed | Ongoing |
 | Lost unsaved draft at creation | UX | Text typed in the creation step but not added with "Add entry" is dropped on create | After pilot feedback |
+| Client entries from the local (non-Claude) import | Start from a document | Only Claude reads prose; tables have no general client information | After pilot feedback |
+| Check that an imported entry's text matches its passage | Grounding, security review M1 | The passage is shown in review and kept at the end of the entry's text, and nothing is written until a person applies it; the text itself is not compared with the passage | With Claude pilot evaluation |
+| Propose a change to an existing entry from an import | Start from a document | An entry whose title already exists is skipped, not updated | After pilot feedback |
+| Mark imported and AI-proposed entries with their AI origin | Security review M1 (2026-12-16) | The entry text ends with the source passage and file name, and every entry was approved by a person; the author shown is the person who applied it | After pilot feedback |
+| A large import can reach the 50-entry limit at apply | Security review L2 | An import proposes at most 10 entries per section, and titles that exist are skipped | After pilot feedback |
+| Negative tests for imported entries: viewer staging or applying, another member's run, another workspace's run, a redacted-thinking echo, the entry limit at apply | Security review | Covered by the existing import access tests and the provider tests for the same paths | After pilot feedback |
 
 ## Notes follow-ups (ADR-0021)
 
@@ -118,6 +124,9 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | A record preview beyond the first 200 records and search within it | Progress counts cover the whole file. | post-feedback |
 | Retention for stored import runs (the full document text is kept until the importer deletes the run) | Runs are private and deletable. | Before production use |
 | Hand an editor's import to an administrator when it needs new types (runs are private, so an administrator re-imports today) | Administrators can run the import themselves. | post-feedback |
+| The import note "No tables or Entity lines were found. Use Claude to analyze prose." shows even when Claude read the file | Misleading but harmless; the proposals below it come from Claude. | post-feedback |
+| Octopus AI's suggested questions name DGE demo records in every workspace, including a new empty one | The questions are examples; a question about a missing record gets a "not found" answer. | post-feedback |
+| The record extraction prompt still tells Claude to leave out opinions and family details, which ADR-0021 now allows in notes | Import creates records, not notes; notes are added by people or proposed in chat. | With notes follow-ups |
 | Guard concurrent `advance` calls so one section is not sent to the provider twice | Versions keep only one result; the cost is a duplicate provider call. | post-feedback |
 | Reject a reused request ID with a different file instead of returning the earlier run | The browser generates a new ID per upload. | post-feedback |
 | Cache the staging plan instead of recomputing it with a graph snapshot on every view | Resolution of 3,000 records takes about 0.2 s. | post-feedback |
