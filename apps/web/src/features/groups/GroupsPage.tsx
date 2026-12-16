@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { useCreateGroup, useGroups, useUpdateGroup, type GroupDefinition } from "./api"
@@ -46,8 +47,8 @@ export function GroupsPage({ workspaceId }: { workspaceId: string }) {
   if (groups.isError) return <ErrorState error={groups.error} onRetry={() => void groups.refetch()} />
 
   return (
-    <div className="mx-auto grid w-full max-w-3xl gap-6 px-6 py-8">
-      <h1 className="text-3xl font-bold tracking-tight">Groups</h1>
+    <Page width="narrow">
+      <PageHeader title="Groups" description="Labels for grouping records on the graph, such as teams or organisations." />
       <form className="grid items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_auto_auto]"
         onSubmit={(event) => {
           event.preventDefault()
@@ -104,6 +105,6 @@ export function GroupsPage({ workspaceId }: { workspaceId: string }) {
           ))}
         </ul>
       ) : <p className="text-sm text-muted-foreground">No groups have been created yet.</p>}
-    </div>
+    </Page>
   )
 }

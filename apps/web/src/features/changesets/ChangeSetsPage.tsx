@@ -9,6 +9,7 @@ import { ErrorState, NotFoundState, PageSkeleton } from "@/components/states/Sta
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useNodeTypes } from "@/features/ontology/api"
 import { noteFields } from "@/features/opportunities/medpicc"
 import { ValidityField } from "@/features/relationships/ValidityField"
@@ -492,13 +493,11 @@ export function ChangeSetsPage({ workspaceId, proposalId, select }: {
   const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Change sets</h1>
-        {canEdit ? <Button variant="outline" onClick={() => setStaging((current) => !current)}>
+    <Page>
+      <PageHeader title="Change sets" description="Proposed graph changes waiting for review, and the ones already applied."
+        actions={canEdit ? <Button size="sm" variant="outline" onClick={() => setStaging((current) => !current)}>
           {staging ? "Close proposal form" : "Propose an entity"}
-        </Button> : null}
-      </header>
+        </Button> : null} />
       {staging && canEdit ? <StageEntity workspaceId={workspaceId} onStaged={(id) => {
         setStaging(false)
         select(id)
@@ -521,7 +520,7 @@ export function ChangeSetsPage({ workspaceId, proposalId, select }: {
         )}
         {proposalId ? <SelectedProposal workspaceId={workspaceId} proposalId={proposalId} canEdit={canEdit} /> : null}
       </div>
-    </div>
+    </Page>
   )
 }
 

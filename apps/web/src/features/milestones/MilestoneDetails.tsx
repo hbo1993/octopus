@@ -1,8 +1,10 @@
-import { TriangleAlert } from "lucide-react"
+import { Pencil, TriangleAlert } from "lucide-react"
 import { useId, useState } from "react"
 
 import type { Node } from "@/api/types"
 import { errorMessage } from "@/api/problem"
+import { InlineChoice } from "@/components/layout/InlineChoice"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useUpdateNode } from "@/features/entities/api"
 import { formatDateValue } from "@/features/entities/dates"
@@ -22,6 +24,7 @@ export function MilestoneDetails({ workspaceId, node }: { workspaceId: string; n
   const workspace = useWorkspace(workspaceId)
   const update = useUpdateNode(workspaceId)
   const [target, setTarget] = useState(node.starts_on ?? "")
+  const [editingDate, setEditingDate] = useState(false)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const status = node.milestone_status ?? "not_started"
   const mode = node.saved_as_draft ? "draft" : "active"
@@ -30,29 +33,40 @@ export function MilestoneDetails({ workspaceId, node }: { workspaceId: string; n
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-1.5">
       <h3 id={`${id}-title`} className="text-sm font-semibold">Milestone</h3>
-      {canEdit ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="grid gap-1">
-            <label htmlFor={`${id}-status`} className="text-xs text-muted-foreground">Status</label>
-            <select id={`${id}-status`} className="h-8 rounded-md border bg-background px-2 text-sm" value={status}
-              disabled={update.isPending}
-              onChange={(e) => update.mutate({ node, body: { milestone_status: e.target.value as MilestoneStatus, mode } })}>
-              {MILESTONE_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-          </div>
-          <div className="grid gap-1">
-            <label htmlFor={`${id}-target`} className="text-xs text-muted-foreground">Target date</label>
-            <Input id={`${id}-target`} type="date" className="h-8 w-40" value={target} disabled={update.isPending}
-              onChange={(e) => setTarget(e.target.value)}
-              onBlur={() => { if (target && target !== node.starts_on) update.mutate({ node, body: { starts_on: target, mode } }) }} />
-          </div>
+      <InlineChoice<MilestoneStatus>
+        label="Status"
+        value={status}
+        display={<StatusBadge status={status} />}
+        choices={MILESTONE_STATUSES.map((s) => ({ value: s.key, label: s.label }))}
+        canEdit={canEdit}
+        pending={update.isPending}
+        onSelect={(next) => update.mutate({ node, body: { milestone_status: next, mode } })}
+      />
+      <div role="group" aria-label="Target date" className="flex flex-col gap-0.5 text-sm">
+        <span className="text-xs font-medium text-muted-foreground">Target date</span>
+        <div className="-my-0.5 flex min-h-7 items-center gap-1">
+        {editingDate ? (
+          <Input id={`${id}-target`} aria-label="Target date" type="date" className="h-7 w-40" value={target} autoFocus
+            disabled={update.isPending}
+            onChange={(e) => setTarget(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") { setTarget(node.starts_on ?? ""); setEditingDate(false) } }}
+            onBlur={() => {
+              setEditingDate(false)
+              if (target && target !== node.starts_on) update.mutate({ node, body: { starts_on: target, mode } })
+            }} />
+        ) : (
+          <>
+            <span className="text-sm tabular-nums">{node.starts_on ? formatDateValue(node.starts_on, "day") : <span className="text-muted-foreground">Not set</span>}</span>
+            {canEdit ? (
+              <Button type="button" size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-foreground"
+                aria-label="Change target date" onClick={() => setEditingDate(true)}>
+                <Pencil aria-hidden className="size-3.5" />
+              </Button>
+            ) : null}
+          </>
+        )}
         </div>
-      ) : (
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          <StatusBadge status={status} />
-          <span>Target {node.starts_on ? formatDateValue(node.starts_on, "day") : "not set"}</span>
-        </p>
-      )}
+      </div>
       {node.milestone_status_changed_at ? (
         <p className="text-xs text-muted-foreground">
           Status set {formatDate(node.milestone_status_changed_at)}

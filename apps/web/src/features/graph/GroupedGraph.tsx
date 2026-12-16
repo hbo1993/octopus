@@ -161,7 +161,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
         {panels.map((panel) => (
           <div key={panel.lane.key} className="absolute rounded-xl border bg-muted/60 px-3 pt-2"
             style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}>
-            <span className="flex items-center gap-1.5 truncate text-xs font-semibold tracking-wide uppercase"
+            <span className="flex items-center gap-1.5 truncate text-xs font-semibold"
               title={panel.lane.label}>
               {panel.lane.badgeUrl ? <img src={panel.lane.badgeUrl} alt="" className="size-4 shrink-0" /> : null}
               {panel.lane.label}

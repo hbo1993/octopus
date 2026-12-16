@@ -6,18 +6,19 @@ import { isApiError } from "@/api/problem"
 import { EmptyState, ErrorState, NotFoundState, PageSkeleton } from "@/components/states/States"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useNodes } from "@/features/entities/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { useOpportunity } from "./api"
 import { noteFields } from "./medpicc"
 import { OpportunityForm } from "./OpportunityForm"
-import { OPPORTUNITY_COLOR, OPPORTUNITY_KEY } from "./style"
+import { OPPORTUNITY_KEY } from "./style"
 
 function OpportunityIcon() {
   return (
-    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-amber-500/10" style={{ color: OPPORTUNITY_COLOR }}>
-      <Target aria-hidden className="size-5" />
+    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+      <Target aria-hidden className="size-4" />
     </span>
   )
 }
@@ -32,11 +33,9 @@ export function OpportunitiesPage({ workspaceId }: { workspaceId: string }) {
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const opportunities = list.data?.pages.flatMap((page) => page.items) ?? []
   return (
-    <div className="mx-auto grid max-w-5xl gap-5 p-6 sm:p-8">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center gap-3 text-2xl font-semibold"><OpportunityIcon />Opportunities</h1>
-        {canEdit ? <Button onClick={() => setCreating(true)}><Plus aria-hidden />New opportunity</Button> : null}
-      </header>
+    <Page>
+      <PageHeader title="Opportunities" description="Deals in progress, with their MEDPICC stakeholders."
+        actions={canEdit ? <Button size="sm" onClick={() => setCreating(true)}><Plus aria-hidden />New opportunity</Button> : null} />
       <div className="flex flex-wrap items-center gap-3">
         <Input className="max-w-sm" type="search" value={search} maxLength={200} aria-label="Search opportunities"
           placeholder="Search opportunities" onChange={(event) => setSearch(event.target.value)} />
@@ -71,7 +70,7 @@ export function OpportunitiesPage({ workspaceId }: { workspaceId: string }) {
         setCreating(false)
         void navigate({ to: "/w/$workspaceId/opportunities/$opportunityId", params: { workspaceId, opportunityId: saved.id } })
       }} /> : null}
-    </div>
+    </Page>
   )
 }
 
@@ -86,24 +85,22 @@ export function OpportunityPage({ workspaceId, opportunityId }: { workspaceId: s
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-5 p-6 sm:p-8">
+    <Page>
       <Link to="/w/$workspaceId/opportunities" params={{ workspaceId }}
         className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft aria-hidden className="size-4" />Opportunities
       </Link>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex min-w-0 items-center gap-3 text-2xl font-semibold">
-          <OpportunityIcon /><span className="break-words">{opportunity.display_name}</span>
-        </h1>
+        <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight">{opportunity.display_name}</h1>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline"><Link to="/w/$workspaceId/graph" params={{ workspaceId }}
+          <Button asChild size="sm" variant="outline"><Link to="/w/$workspaceId/graph" params={{ workspaceId }}
             search={{ focus: opportunityId, opportunity: opportunityId }}>
             <Network aria-hidden />View on graph
           </Link></Button>
-          <Button asChild variant="ghost">
+          <Button asChild size="sm" variant="ghost">
             <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId: opportunityId }}>Entity record</Link>
           </Button>
-          {canEdit ? <Button onClick={() => setEditing(true)}>Edit opportunity</Button> : null}
+          {canEdit ? <Button size="sm" onClick={() => setEditing(true)}>Edit opportunity</Button> : null}
         </div>
       </header>
       <dl className="grid gap-3 sm:grid-cols-2">
@@ -127,6 +124,6 @@ export function OpportunityPage({ workspaceId, opportunityId }: { workspaceId: s
       </dl>
       {editing ? <OpportunityForm workspaceId={workspaceId} opportunity={opportunity}
         onClose={() => { setEditing(false); void record.refetch() }} onSaved={() => setEditing(false)} /> : null}
-    </div>
+    </Page>
   )
 }

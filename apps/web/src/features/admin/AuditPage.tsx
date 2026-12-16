@@ -5,6 +5,7 @@ import type { Member } from "@/api/types"
 import { EmptyState, ErrorState, NotFoundState, RedirectingState, TableSkeleton } from "@/components/states/States"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useWorkspace } from "@/features/workspaces/api"
 import { formatDateTime, shortId } from "@/lib/format"
 
@@ -114,15 +115,10 @@ export function AuditPage({ workspaceId }: { workspaceId: string }) {
     )
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-8">
-      <header>
-        <p className="text-xs font-semibold uppercase tracking-wide text-fg-faint">Admin</p>
-        <h1 className="text-3xl font-bold tracking-tight">Audit log</h1>
-        <p className="text-sm text-muted-foreground">
-          Immutable record of changes. Entries store IDs and field keys only, never values or reasons.
-        </p>
-      </header>
+    <Page>
+      <PageHeader title="Audit log"
+        description="Immutable record of changes. Entries store IDs and field keys only, never values or reasons." />
       {body}
-    </div>
+    </Page>
   )
 }

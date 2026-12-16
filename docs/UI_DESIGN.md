@@ -37,6 +37,8 @@ The pilot opens on the full graph. Search focuses a named entity or alias withou
 - **Light and dark** themes come from the same tokens. The default follows the OS setting and can be toggled with `⌘⇧L`. The canvas restyles from the tokens without re-running layout.
 - **Motion:** 120–180 ms ease-out for panels and highlights. No bouncing or spring physics on the canvas. Live-update arrivals get a single 600 ms halo. `prefers-reduced-motion` turns animation into instant changes. Layout never animates on its own; it animates only when the user explicitly runs a layout.
 
+- **Page frame (as built, Dec 2026):** every workspace tab uses `Page` and `PageHeader` (`src/components/layout/Page.tsx`): one 24 px / 600 title, an optional count and one-line description, actions on the right, one width (`max-w-6xl`, or `max-w-4xl` for settings pages). Colour is reserved for data (node types, badges, statuses); chrome such as toolbar and page icons stays monochrome. Single-choice values in the inspector use `InlineChoice`: the value as text with a small edit button that opens the choices. Buttons and labels are sentence case (13 px, 600); the graph toolbar uses borderless buttons in groups, with a muted fill for the pressed state; colour fills are kept for primary actions.
+
 ### 1.3 Showing claim dimensions without noise
 Claim dimensions use one shared component, **ClaimMarks**, in two densities.
 

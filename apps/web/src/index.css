@@ -200,11 +200,8 @@
     line-height: 1.1;
   }
   .eyebrow {
-    font-family: var(--font-heading);
     font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-weight: 600;
   }
   /* Octopus logo as a mask so it takes currentColor (white on header, blue elsewhere). */
   .brand-logo {

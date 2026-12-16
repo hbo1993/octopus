@@ -381,7 +381,7 @@ function RelationshipTypeForm({
       )}
 
       <div className="rounded-md border bg-surface-1 p-3">
-        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-faint">Preview</p>
+        <p className="mb-1 text-xs font-semibold text-fg-faint">Preview</p>
         <RelationshipSentence
           sourceNames={names(source)}
           targetNames={names(effectiveTarget)}

@@ -143,7 +143,7 @@ export function TableSkeleton({ rows = 4, label = "Loading" }: { rows?: number; 
 
 export function PageSkeleton() {
   return (
-    <div role="status" aria-label="Loading" className="flex flex-col gap-4 p-6">
+    <div role="status" aria-label="Loading" className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8">
       <Skeleton className="h-6 w-56" />
       <Skeleton className="h-4 w-96 max-w-full" />
       <Skeleton className="h-32 w-full" />

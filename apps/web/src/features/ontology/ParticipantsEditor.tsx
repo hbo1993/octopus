@@ -30,7 +30,7 @@ export function ParticipantsEditor({ workspaceId, nodeType }: { workspaceId: str
   const roles = nodeType.participants
   return (
     <section className="border-t" aria-labelledby={`roles-${nodeType.id}`}>
-      <h3 id={`roles-${nodeType.id}`} className="px-3 pt-2 text-xs font-semibold uppercase tracking-wide text-fg-faint">
+      <h3 id={`roles-${nodeType.id}`} className="px-3 pt-2 text-xs font-semibold text-fg-faint">
         Participant roles
       </h3>
       {roles.length === 0 ? (

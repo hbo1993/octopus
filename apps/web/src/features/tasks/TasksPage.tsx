@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Page, PageHeader } from "@/components/layout/Page"
 import { useNodes } from "@/features/entities/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
@@ -123,11 +124,9 @@ export function TasksPage({ workspaceId }: { workspaceId: string }) {
   if (tasks.isError) return <ErrorState error={tasks.error} onRetry={() => void tasks.refetch()} />
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-4 sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Tasks</h1>
-        {tasks.data.length ? createButton : null}
-      </div>
+    <Page>
+      <PageHeader title="Tasks" description="Follow-ups for the team, linked to records in the graph."
+        actions={tasks.data.length ? createButton : null} />
       {tasks.data.length ? (
         <ul className="grid gap-2">
           {tasks.data.map((task) => (
@@ -152,6 +151,6 @@ export function TasksPage({ workspaceId }: { workspaceId: string }) {
         </ul>
       ) : <EmptyState icon={ListChecks} title="No tasks yet" actions={createButton} />}
       {editing && canEdit ? <TaskForm workspaceId={workspaceId} task={editing === "new" ? undefined : editing} close={() => setEditing(undefined)} /> : null}
-    </div>
+    </Page>
   )
 }
