@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from octopus.modules.ai.schemas import ProposalReceipt
 from octopus.modules.changesets.schemas import (
     AddNode,
+    AddNodeNote,
     AddOpportunity,
     AddRelationship,
     AddTask,
@@ -31,6 +32,7 @@ from octopus.modules.graph.opportunity_details import get_opportunity
 from octopus.modules.graph.queries import get_node, list_nodes
 from octopus.modules.graph.schemas import (
     EventStatus,
+    MilestoneStatus,
     NodeOut,
     NodeSummary,
     PowerInterest,
@@ -176,6 +178,57 @@ class UpdateEvent(_Action):
     date: Annotated[str | None, Field(max_length=40, description="New date, YYYY-MM-DD.")] = None
 
 
+class CreateMilestone(_Action):
+    """A goal with a target date, an optional owner (a person) and the milestones it depends on.
+
+    Its status starts not started unless the user states one. Progress comes from linked events;
+    link an event with connect (for example "contributes to").
+    """
+
+    kind: Literal["create_milestone"]
+    title: Text
+    target_date: Annotated[str, Field(max_length=40, description="YYYY-MM-DD.")]
+    owner: Text | None = Field(default=None, description="Exact name of the owning person.")
+    depends_on: Annotated[
+        list[Text],
+        Field(max_length=20, description="Exact names of milestones this one depends on."),
+    ] = Field(default_factory=lambda: list[str]())
+    status: MilestoneStatus | None = Field(
+        default=None, description="Only when the user states it; otherwise not_started."
+    )
+    entity_type: Text | None = Field(
+        default=None, description="The milestone type's name; only when there are several."
+    )
+
+
+class UpdateMilestone(_Action):
+    """Change a milestone's status or target date, only as the user asked.
+
+    Never infer the status from its events. Achieving it while a milestone it depends on is not
+    achieved is allowed; say so in your answer.
+    """
+
+    kind: Literal["update_milestone"]
+    name: Text
+    status: MilestoneStatus | None = None
+    target_date: Annotated[
+        str | None, Field(max_length=40, description="New target date, YYYY-MM-DD.")
+    ] = None
+
+
+class AddNoteAction(_Action):
+    """A note on an entity whose type has notes on: useful information that fits no opportunity,
+    milestone or event. Nothing harmful or disrespectful."""
+
+    kind: Literal["add_note"]
+    name: Text = Field(description="Exact name of the entity the note is about.")
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    claim_type: Literal["fact", "observation", "assumption"] = Field(
+        default="observation", description="observation unless the user says fact or assumption."
+    )
+    personal: bool = Field(default=False, description="True when it is personal information.")
+
+
 type Action = Annotated[
     CreateEntity
     | RenameEntity
@@ -187,7 +240,10 @@ type Action = Annotated[
     | SetTaskStatus
     | CreateOpportunity
     | CreateEvent
-    | UpdateEvent,
+    | UpdateEvent
+    | CreateMilestone
+    | UpdateMilestone
+    | AddNoteAction,
     Field(discriminator="kind"),
 ]
 
@@ -368,6 +424,7 @@ async def _edit_fields(
     display_name: str | None = None,
     power_interest: PowerInterestPatch = None,
     event_status: EventStatus | None = None,
+    milestone_status: MilestoneStatus | None = None,
     starts_on: date | None = None,
 ) -> None:
     new = _new_entity(items, name)
@@ -416,12 +473,16 @@ async def _edit_fields(
                 "on in the node type settings.",
                 code="power_interest_not_enabled",
             )
-    if event_status is not None or starts_on is not None:
+    if event_status is not None or milestone_status is not None or starts_on is not None:
         node_type = next(
             (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
         )
-        if node_type is None or not node_type.is_event:
+        if milestone_status is not None and (node_type is None or not node_type.is_milestone):
+            raise ValidationFailed(f"“{name}” is not a milestone.", code="milestone_not_enabled")
+        if event_status is not None and (node_type is None or not node_type.is_event):
             raise ValidationFailed(f"“{name}” is not an event.", code="event_not_enabled")
+        if node_type is None or not (node_type.is_event or node_type.is_milestone):
+            raise ValidationFailed(f"“{name}” is not an event or a milestone.")
     if attribute is not None:
         property_name, value = attribute
         node_type = next(
@@ -450,6 +511,8 @@ async def _edit_fields(
             values["power_interest"] = None if power_interest == "clear" else power_interest
         if event_status is not None:
             values["event_status"] = event_status
+        if milestone_status is not None:
+            values["milestone_status"] = milestone_status
         if starts_on is not None:
             values["starts_on"] = starts_on
         items[items.index(new)] = new.model_copy(update={"node": NodeDraft.model_validate(values)})
@@ -470,6 +533,9 @@ async def _edit_fields(
             event_status=event_status
             if event_status is not None
             else (prior.event_status if prior else None),
+            milestone_status=milestone_status
+            if milestone_status is not None
+            else (prior.milestone_status if prior else None),
             starts_on=starts_on if starts_on is not None else (prior.starts_on if prior else None),
         )
         if prior:
@@ -554,11 +620,63 @@ async def _edit_opportunity(
     return True
 
 
-def _event_date(raw: str) -> date:
+def _event_date(raw: str, what: str = "event date") -> date:
     try:
         return date.fromisoformat(_trim(raw))
     except ValueError:
-        raise ValidationFailed("Give the event date as YYYY-MM-DD.") from None
+        raise ValidationFailed(f"Give the {what} as YYYY-MM-DD.") from None
+
+
+async def _flagged_relationship(ctx: WorkspaceContext, flag: str) -> str | None:
+    """The key of the only relationship type with ``flag`` (ownership, acyclic), if just one."""
+    keys = [t.key for t in await list_relationship_types(ctx, False) if getattr(t, flag)]
+    return keys[0] if len(keys) == 1 else None
+
+
+async def _create_milestone(
+    ctx: WorkspaceContext, items: list[ChangeItem], action: CreateMilestone, item_id: UUID
+) -> None:
+    types = [t for t in await list_node_types(ctx, False) if t.is_milestone]
+    if action.entity_type is not None:
+        types = [t for t in types if _key(action.entity_type) in (_key(t.label), _key(t.key))]
+    if len(types) != 1:
+        raise ValidationFailed(
+            "This workspace has no single milestone type. An administrator can mark a node type "
+            "as a milestone type in the node type settings.",
+            code="milestone_not_enabled",
+        )
+    items.append(
+        AddNode(
+            id=item_id,
+            action="create_node",
+            rationale="Requested for review.",
+            node=NodeDraft(
+                node_type_key=types[0].key,
+                display_name=action.title,
+                starts_on=_event_date(action.target_date, "target date"),
+                milestone_status=action.status,
+                mode="active",
+            ),
+        )
+    )
+    if action.owner is not None:
+        items.append(
+            await _relationship(
+                ctx,
+                items,
+                uuid5(item_id, "owner"),
+                action.title,
+                action.owner,
+                await _flagged_relationship(ctx, "is_ownership"),
+            )
+        )
+    depends = await _flagged_relationship(ctx, "is_acyclic")
+    for index, other in enumerate(dict.fromkeys(action.depends_on)):
+        items.append(
+            await _relationship(
+                ctx, items, uuid5(item_id, f"depends_on:{index}"), action.title, other, depends
+            )
+        )
 
 
 async def _create_event(
@@ -694,6 +812,43 @@ async def _add_action(
                 action.name,
                 event_status=action.status,
                 starts_on=_event_date(action.date) if action.date else None,
+            )
+        case AddNoteAction():
+            ref, type_key = await _target(ctx, items, action.name)
+            node_type = next(
+                (t for t in await list_node_types(ctx, False) if t.key == type_key), None
+            )
+            if node_type is None or not node_type.has_notes:
+                raise ValidationFailed(
+                    f"Notes are not turned on for “{action.name}”'s type. An administrator can "
+                    "turn them on in the node type settings.",
+                    code="notes_not_enabled",
+                )
+            items.append(
+                AddNodeNote(
+                    id=item_id,
+                    action="create_note",
+                    rationale="Requested for review.",
+                    node=ref,
+                    body=action.text,
+                    claim_type=action.claim_type,
+                    personal=action.personal,
+                )
+            )
+        case CreateMilestone():
+            await _create_milestone(ctx, items, action, item_id)
+        case UpdateMilestone():
+            if action.status is None and action.target_date is None:
+                raise ValidationFailed("Say which status or target date to set.")
+            await _edit_fields(
+                ctx,
+                items,
+                item_id,
+                action.name,
+                milestone_status=action.status,
+                starts_on=_event_date(action.target_date, "target date")
+                if action.target_date
+                else None,
             )
         case CreateOpportunity():
             if any(

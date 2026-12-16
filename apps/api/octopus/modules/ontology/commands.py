@@ -100,6 +100,8 @@ class CreateNodeType(Command):
     is_context_capable: bool = False
     has_power_interest: bool = False
     is_event: bool = False
+    is_milestone: bool = False
+    has_notes: bool = False
 
 
 class UpdateNodeType(Command):
@@ -117,6 +119,8 @@ class UpdateNodeType(Command):
     is_context_capable: bool | None = None
     has_power_interest: bool | None = None
     is_event: bool | None = None
+    is_milestone: bool | None = None
+    has_notes: bool | None = None
 
 
 class ArchiveNodeType(Command):
@@ -402,6 +406,17 @@ def _event_association() -> ValidationFailed:
     )
 
 
+def _check_kind(*, is_event: bool, is_milestone: bool, is_association: bool) -> None:
+    """A type is at most one of association, event and milestone."""
+    if is_event and is_association:
+        raise _event_association()
+    if is_milestone and (is_event or is_association):
+        raise ValidationFailed(
+            "A milestone type cannot also be an event or association type.",
+            code="milestone_kind",
+        )
+
+
 async def handle_create_node_type(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateNodeType
 ) -> CommandResult:
@@ -416,8 +431,9 @@ async def handle_create_node_type(
     )
     if len(keys) >= MAX_NODE_TYPES:
         raise ValidationFailed(f"A workspace can have at most {MAX_NODE_TYPES} node types")
-    if cmd.is_event and cmd.is_association:
-        raise _event_association()
+    _check_kind(
+        is_event=cmd.is_event, is_milestone=cmd.is_milestone, is_association=cmd.is_association
+    )
     key = (
         _explicit_key(cmd.key, keys, "node type")
         if cmd.key is not None
@@ -427,10 +443,10 @@ async def handle_create_node_type(
     await session.execute(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
-            "is_association, is_context_capable, has_power_interest, is_event, "
-            "created_by, updated_by) "
+            "is_association, is_context_capable, has_power_interest, is_event, is_milestone, "
+            "has_notes, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
-            ":assoc, :ctx, :pi, :event, :uid, :uid)"
+            ":assoc, :ctx, :pi, :event, :milestone, :notes, :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -444,6 +460,8 @@ async def handle_create_node_type(
             "ctx": cmd.is_context_capable,
             "pi": cmd.has_power_interest,
             "event": cmd.is_event,
+            "milestone": cmd.is_milestone,
+            "notes": cmd.has_notes,
             "uid": ctx.user_id,
         },
     )
@@ -452,7 +470,14 @@ async def handle_create_node_type(
     ]
     fields += [
         f
-        for f in ("is_association", "is_context_capable", "has_power_interest", "is_event")
+        for f in (
+            "is_association",
+            "is_context_capable",
+            "has_power_interest",
+            "is_event",
+            "is_milestone",
+            "has_notes",
+        )
         if getattr(cmd, f)
     ]
     return CommandResult(
@@ -478,18 +503,34 @@ async def handle_update_node_type(
             "is_context_capable",
             "has_power_interest",
             "is_event",
+            "is_milestone",
+            "has_notes",
         )
         if f in cmd.model_fields_set
     ]
     if not changed:
         raise ValidationFailed("At least one field is required")
-    for f in ("label", "is_association", "is_context_capable", "has_power_interest", "is_event"):
+    for f in (
+        "label",
+        "is_association",
+        "is_context_capable",
+        "has_power_interest",
+        "is_event",
+        "is_milestone",
+        "has_notes",
+    ):
         if f in changed and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
-    is_event = cmd.is_event if "is_event" in changed else row["is_event"]
-    is_association = cmd.is_association if "is_association" in changed else row["is_association"]
-    if is_event and is_association:
-        raise _event_association()
+
+    def flag(name: str) -> bool:
+        # Clearing a flag was refused above, so a changed one is a bool.
+        return bool(getattr(cmd, name) if name in changed else row[name])
+
+    _check_kind(
+        is_event=flag("is_event"),
+        is_milestone=flag("is_milestone"),
+        is_association=flag("is_association"),
+    )
     if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
         await _check_context_type_unused(session, ws, cmd.node_type_id)
     if "is_association" in changed and row["is_association"] and not cmd.is_association:
@@ -872,6 +913,8 @@ class CreateRelationshipType(Command):
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
     allow_self_loop: bool = False
+    is_acyclic: bool = False
+    is_ownership: bool = False
     context_type_ids: list[UUID] | None = Field(
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
@@ -1047,6 +1090,11 @@ async def handle_create_relationship_type(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateRelationshipType
 ) -> CommandResult:
     ws = _ws(ctx)
+    if cmd.is_acyclic and cmd.is_symmetric:
+        # Also checked by the API schema; repeated here for every other caller (templates, import).
+        raise ValidationFailed(
+            "A symmetric relationship type cannot forbid cycles.", code="acyclic_symmetric"
+        )
     await _bump_revision(session, ws)
     keys = set(
         (
@@ -1088,10 +1136,10 @@ async def handle_create_relationship_type(
         text(
             "INSERT INTO relationship_type (workspace_id, id, key, label, description, color, "
             "forward_label, inverse_label, is_symmetric, source_types, target_types, "
-            "allow_self_loop, context_types, max_per_source, "
+            "allow_self_loop, is_acyclic, is_ownership, context_types, max_per_source, "
             "max_per_target, cardinality_scope, duplicate_policy, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :color, :fwd, :inv, :sym, "
-            "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, "
+            "CAST(:src AS uuid[]), CAST(:tgt AS uuid[]), :loop, :acyclic, :ownership, "
             "CAST(:ctx_types AS uuid[]), :max_src, :max_tgt, :scope, :dup, :uid, :uid)"
         ),
         {
@@ -1107,6 +1155,8 @@ async def handle_create_relationship_type(
             "src": source,
             "tgt": target,
             "loop": cmd.allow_self_loop,
+            "acyclic": cmd.is_acyclic,
+            "ownership": cmd.is_ownership,
             "ctx_types": context,
             "max_src": cmd.max_per_source,
             "max_tgt": cmd.max_per_target,
@@ -1126,6 +1176,10 @@ async def handle_create_relationship_type(
         fields.append("target_types")
     if cmd.allow_self_loop:
         fields.append("allow_self_loop")
+    if cmd.is_acyclic:
+        fields.append("is_acyclic")
+    if cmd.is_ownership:
+        fields.append("is_ownership")
     if context is not None:
         fields.append("context_types")
     fields += [f for f in ("max_per_source", "max_per_target") if getattr(cmd, f) is not None]

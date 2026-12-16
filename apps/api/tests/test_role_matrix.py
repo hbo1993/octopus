@@ -298,7 +298,9 @@ async def test_graph_role_matrix_api_cells(
     ws, actor = await _setup(client, role)
     root = f"/api/v1/workspaces/{ws}"
     r = await client.post(
-        f"{root}/node-types", json={"label": "Fixture Type"}, headers=admin.headers
+        f"{root}/node-types",
+        json={"label": "Fixture Type", "has_notes": True},
+        headers=admin.headers,
     )
     nt = r.json()
     r = await client.post(
@@ -327,6 +329,28 @@ async def test_graph_role_matrix_api_cells(
             json={"title": task["title"], "status": "done", "expected_version": task["version"]},
             headers=actor.headers,
         )
+    elif command == "graph.add_note":
+        r = await client.post(
+            f"{root}/nodes/{node['id']}/notes", json={"body": "Fixture"}, headers=actor.headers
+        )
+    elif command in ("graph.update_note", "graph.archive_note"):
+        created = await client.post(
+            f"{root}/nodes/{node['id']}/notes", json={"body": "Fixture"}, headers=admin.headers
+        )
+        assert created.status_code == 201, created.text
+        note = created.json()
+        if command == "graph.update_note":
+            r = await client.patch(
+                f"{root}/notes/{note['id']}",
+                json={"body": "Changed", "expected_version": note["version"]},
+                headers=actor.headers,
+            )
+        else:
+            r = await client.post(
+                f"{root}/notes/{note['id']}/archive",
+                json={"expected_version": note["version"]},
+                headers=actor.headers,
+            )
     elif command == "graph.update_claim":
         r = await client.patch(
             f"{root}/claims/node/{node['id']}",

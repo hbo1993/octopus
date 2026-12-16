@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octopus.modules.changesets.deals import apply_deal_item, check_opportunity, undo_deal_item
 from octopus.modules.changesets.schemas import (
     AddNode,
+    AddNodeNote,
     AddOpportunity,
     AddRelationship,
     AddTask,
@@ -66,6 +67,14 @@ from octopus.modules.graph.schemas import (
     RelationshipOut,
 )
 from octopus.modules.graph.validity import to_columns
+from octopus.modules.notes.service import (
+    AddNote,
+    ArchiveNote,
+    NoteIn,
+    NoteOut,
+    handle_add_note,
+    handle_archive_note,
+)
 from octopus.modules.ontology.compiler import (
     EmptyInput,
     NoneInput,
@@ -97,7 +106,7 @@ def node_refs(item: ChangeItem) -> list[NodeRef]:
         return [item.node, *item.champion, *item.economic_buyer]
     if isinstance(item, AddRelationship):
         return [ref for ref in (item.source, item.target, item.context) if ref is not None]
-    if isinstance(item, (RenameNode, SetRole, EditNodeFields)):
+    if isinstance(item, (RenameNode, SetRole, EditNodeFields, AddNodeNote)):
         return [item.node]
     return []
 
@@ -217,6 +226,7 @@ def _previous_node_fields(node: NodeOut, item: EditNodeFields) -> NodeFields:
         if item.power_interest is not None
         else None,
         event_status=node.event_status if item.event_status is not None else None,
+        milestone_status=node.milestone_status if item.milestone_status is not None else None,
         starts_on=node.starts_on if item.starts_on is not None else None,
         properties={key: _property_input(node.properties.get(key)) for key in item.properties},
     )
@@ -236,6 +246,10 @@ async def _validate_node_fields(
         )
     if item.event_status is not None and not node_type.is_event:
         raise ValidationFailed("This node type is not an event type.", code="event_not_enabled")
+    if item.milestone_status is not None and not node_type.is_milestone:
+        raise ValidationFailed(
+            "This node type is not a milestone type.", code="milestone_not_enabled"
+        )
     if not item.properties:
         return
     by_key = {prop.key: prop for prop in node_type.properties}
@@ -363,6 +377,23 @@ async def apply_item(
             ArchiveEffect(kind="node", id=node.id, version=node.version),
         )
 
+    if isinstance(item, AddNodeNote):
+        result = await dispatch_reviewed(
+            session,
+            ctx,
+            AddNote(
+                node_id=_resolve(item.node, temporary),
+                body=NoteIn(body=item.body, claim_type=item.claim_type, personal=item.personal),
+            ),
+            handle_add_note,
+            source=source,
+        )
+        note: NoteOut = result.value
+        return (
+            Effect(kind="note", id=note.id, version=note.version),
+            ArchiveEffect(kind="note", id=note.id, version=note.version),
+        )
+
     if isinstance(item, AddRelationship):
         cmd = CreateRelationship(
             relationship_type_key=item.relationship_type_key,
@@ -455,6 +486,7 @@ async def apply_item(
                 groups=item.groups,
                 power_interest=item.power_interest,
                 event_status=item.event_status,
+                milestone_status=item.milestone_status,
                 starts_on=item.starts_on,
                 properties=item.properties,
                 mode="draft" if before.saved_as_draft else "active",
@@ -525,6 +557,7 @@ async def undo_item(
                 groups=item.groups,
                 power_interest=item.power_interest,
                 event_status=item.event_status,
+                milestone_status=item.milestone_status,
                 starts_on=item.starts_on,
                 properties=item.properties,
                 mode="draft" if item.saved_as_draft else "active",
@@ -562,6 +595,15 @@ async def undo_item(
             handle_update_relationship,
             source=source,
         )
+    elif item.kind == "note":
+        archived = await dispatch_reviewed(
+            session,
+            ctx,
+            ArchiveNote(note_id=item.id, expected_version=item.version),
+            handle_archive_note,
+            source=source,
+        )
+        return Effect(kind="note", id=item.id, version=archived.value.version)
     elif item.kind == "relationship":
         result = await dispatch_reviewed(
             session,

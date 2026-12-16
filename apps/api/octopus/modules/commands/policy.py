@@ -84,6 +84,9 @@ POLICY: Final[dict[str, Policy]] = {
     ),
     "graph.create_task": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.update_task": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    "graph.add_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    "graph.update_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    "graph.archive_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     # Entity commands: editors act directly; archive/restore need confirmation when AI-driven.
     "graph.create_node": Policy(
         required_role="editor", ai_exposure="direct_eligible", lock="share"

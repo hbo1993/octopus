@@ -214,13 +214,20 @@ Assessments are a core capability and are tightly governed. See ADR-0003.
 - An assessment has a **context**: a project, topic, decision or relationship, or the engagement as a whole for relationship-building assessments (how to approach the person, what builds their trust, their interests). It is never a clinical diagnosis.
 - **Required fields:** dimension, target, context, value, author, timestamp, supporting evidence or explicit basis, confidence, review or expiry date. 
 - **Allowed:** subjective, evidence-backed judgments that help the team work well with a person, for example stance on a project, documented or observed decision influence on a named decision, power and interest, how best to approach and engage them, what builds or erodes their trust in the team, their priorities and concerns, communication and meeting preferences, personality and working style, motives and what drives them, interests, hobbies and family or personal details they have shared themselves or made public, and hearsay recorded as `unverified` with its source (ADR-0017).
-- **Prohibited:** special-category data (health, political or religious beliefs, union membership, ethnicity, sexual orientation, sex life, genetic or biometric data, criminal records); vulnerabilities, pressure points or "leverage" framing.
+- **Content policy (ADR-0021):** any useful information is allowed, including personal information. Not allowed: harmful information (that could endanger, discriminate against, or expose a person) or disrespectful information (written to demean or humiliate someone). The same policy applies to notes (§5.6a).
 - Authorized users can **challenge** (sets verification to `disputed`, with a reason), **correct** (supersede) or **invalidate** an assessment.
 - **Expiry:** expired assessments are excluded from active AI reasoning and flagged for review until revalidated.
 - Assessment dimensions are configurable per workspace, under organizational governance.
-- **Enablement:** the capability is built in the MVP but **disabled by default**. In a workspace flagged `real`, enabling requires an administrator to record the privacy, security and client approval reference. Workspaces flagged `synthetic` may enable it freely.
+- **Enablement:** an administrator enables the capability per workspace (ADR-0021 removed the "disabled by default for real data" rule). Real client data still requires the approvals in §9 and the DPIA before it enters any workspace.
 - **Disabling** hides existing assessments from UI, search and AI; they remain under retention and can be deleted by an administrator.
-- The prohibited-content rules are enforced by guidance, required fields and review; the MVP has no automatic content detection.
+- The content policy is upheld by the reminder on each form, required fields and review by colleagues; the MVP has no automatic content detection.
+
+### 5.6a Notes
+- An administrator can turn **notes** on per node type (off by default). A note holds useful information about the record that fits no opportunity, milestone or event.
+- Each note has text, its author and creation date, a claim type (`observation` by default; `fact` or `assumption` by choice) and an optional personal-data marker shown in the interface only.
+- Editors add and edit notes; viewers read them. An edit keeps the previous text as a revision; the audit records IDs and field keys only.
+- Octopus AI and search include notes; the AI cites a note's author and date, and proposes notes only as Change Sets.
+- The note form shows the content policy above in one line.
 - Octopus AI **never creates, infers or scores an assessment.** It may only record an assessment a user explicitly stated, attributed to that user.
 
 ### 5.7 Schema evolution
@@ -461,7 +468,7 @@ Each milestone delivers a usable application. Security, authorization, evidence,
 | M0 — Technical architecture | Stack, persistence, auth, AI provider boundaries, ADRs, test strategy | Product owner approves architecture |
 | **M1 — Octopus Graph** | Workspaces, roles and membership governance, isolation, ontology configuration, templates (DGE synthetic), graph editor, perspectives, time, claim dimensions, evidence, **Change Set engine and review UI**, CSV import, concurrency, audit, initial home | A team can configure, populate and explore an engagement graph manually; M1 acceptance criteria pass |
 | **M2 — Octopus AI** | Typed AI tools, grounded Q&A, server-side execution model, AI-specific Change Set features, advisor contract, AI safety evaluations | AI/manual parity and AI security evaluations pass against recorded thresholds |
-| **M3 — Octopus Capture** | Pasted-text capture, entity resolution, contradictions, merge, staleness and expiry, assessments (disabled by default), retention, personal data operations | Capture evaluations pass against recorded thresholds; J2 achievable on synthetic notes |
+| **M3 — Octopus Capture** | Pasted-text capture, entity resolution, contradictions, merge, staleness and expiry, assessments (enabled per workspace), retention, personal data operations | Capture evaluations pass against recorded thresholds; J2 achievable on synthetic notes |
 | **M4 — Octopus Intelligence** | Full home, briefs, deterministic insights, onboarding overview, handover, disclosure and export, lifecycle | J1–J5 demonstrable on the synthetic DGE engagement; pilot readiness review |
 | Later | Comments and notifications; configurable home; AI-generated perspectives; stakeholder grid and timeline layouts; split entities; bitemporal queries; document, email and meeting integrations; guest/client access; continuous AI monitoring; predictive analytics; scenario simulation; template library; mobile | Prioritize after pilot feedback |
 

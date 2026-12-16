@@ -78,7 +78,7 @@ const peers: RelationshipType = {
   forward_label: "works with",
   inverse_label: "works with",
   is_symmetric: true,
-  allow_self_loop: false,
+  allow_self_loop: false, is_acyclic: false, is_ownership: false,
   context_types: null,
   max_per_source: null,
   max_per_target: null,
@@ -901,7 +901,7 @@ describe("GraphPage inspector, legend and keyboard", () => {
       icon_unrecognised: false,
       is_association: true,
       is_context_capable: false,
-      has_power_interest: false, is_event: false,
+      has_power_interest: false, is_event: false, is_milestone: false, has_notes: false,
       archived_at: null,
       version: 1,
       properties: [propDef("role", "Role", 1), propDef("rate", "Rate", 2), propDef("notes", "Notes", 3), propDef("scope", "Scope", 4)],
@@ -1156,7 +1156,7 @@ describe("GraphPage power / interest", () => {
     icon_unrecognised: false,
     is_association: false,
     is_context_capable: false,
-    has_power_interest: true, is_event: false,
+    has_power_interest: true, is_event: false, is_milestone: false, has_notes: false,
     archived_at: null,
     version: 1,
     properties: [],
@@ -1309,7 +1309,7 @@ describe("GraphPage events", () => {
   const EVENT_T = {
     id: "66666666-6666-4666-8666-666666666663", key: "event", label: "Event", color: null,
     description: null, icon: null, icon_unrecognised: false, is_association: false, is_context_capable: false,
-    has_power_interest: false, is_event: true, archived_at: null, version: 1, properties: [], participants: [],
+    has_power_interest: false, is_event: true, is_milestone: false, has_notes: false, archived_at: null, version: 1, properties: [], participants: [],
   }
   const eventHood: Neighbourhood = {
     ...focusHood,

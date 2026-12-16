@@ -52,6 +52,7 @@ from octopus.modules.graph.groups import (
     update_group,
 )
 from octopus.modules.graph.history import claim_history
+from octopus.modules.graph.milestones import MilestoneList, list_milestones
 from octopus.modules.graph.opportunities import (
     MedpiccUpdate,
     SetMedpiccTags,
@@ -182,6 +183,13 @@ async def get_node(node_id: UUID, ctx: Member) -> NodeOut:
     return await queries.get_node(ctx, node_id)
 
 
+@router.get("/milestones")
+async def get_milestones(ctx: Member) -> MilestoneList:
+    """Every active milestone with its status, owner, progress from linked events, next linked
+    date and open dependencies, sorted by target date. Viewers can read it."""
+    return await list_milestones(ctx)
+
+
 @router.get("/nodes/{node_id}/events")
 async def get_linked_events(node_id: UUID, ctx: Member) -> LinkedEvents:
     return await queries.linked_events(ctx, node_id)
@@ -222,6 +230,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         groups=body.groups,
         power_interest=body.power_interest,
         event_status=body.event_status,
+        milestone_status=body.milestone_status,
         claim=body.claim,
         property_validity=body.property_validity,
         acknowledge_duplicates=body.acknowledge_duplicates,
@@ -242,6 +251,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         groups=body.groups,
         power_interest=body.power_interest,
         event_status=body.event_status,
+        milestone_status=body.milestone_status,
         starts_on=body.starts_on,
         property_validity=body.property_validity,
     )

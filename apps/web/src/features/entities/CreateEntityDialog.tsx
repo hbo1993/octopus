@@ -16,6 +16,7 @@ import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { POWER_INTEREST, type PowerInterest } from "@/features/graph/powerInterest"
+import { MILESTONE_STATUSES, type MilestoneStatus } from "@/features/milestones/status"
 
 import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
@@ -58,6 +59,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const startId = useId()
   const [powerInterest, setPowerInterest] = useState<PowerInterest | "">("")
   const [eventStatus, setEventStatus] = useState<"planned" | "confirmed">("planned")
+  const [milestoneStatus, setMilestoneStatus] = useState<MilestoneStatus>("not_started")
   const eventStatusId = useId()
   const startErrorId = useId()
   const powerInterestId = useId()
@@ -128,7 +130,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const buildBody = (mode: SaveMode): NodeCreateBody | null => {
     setSubmitted(true)
     if (!nodeType || (!trimmed && !nodeType.is_association) || trimmed.length > DISPLAY_NAME_MAX) return null
-    if (nodeType.is_event && !startsOn) return null
+    if ((nodeType.is_event || nodeType.is_milestone) && !startsOn) return null
     if (defs.some((d) => validateDraft(d, draftFor(d), undefined, memberIds))) return null
     // Only what the form shows is sent: a kept default is the user's choice; Unknown is never sent.
     const properties: Record<string, PropertyInput> = {}
@@ -148,6 +150,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       ...(startsOn ? { starts_on: startsOn } : {}),
       ...(powerInterest && nodeType.has_power_interest ? { power_interest: powerInterest } : {}),
       ...(nodeType.is_event ? { event_status: eventStatus } : {}),
+      ...(nodeType.is_milestone ? { milestone_status: milestoneStatus } : {}),
       // Blank on an association: the server derives the name from the end 1 and end 2 participants.
       ...(trimmed ? { display_name: trimmed } : {}),
       properties,
@@ -284,6 +287,25 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                   <option value="planned">Planned (creates a Confirm task)</option>
                   <option value="confirmed">Confirmed (it already happened)</option>
                 </select>
+              </div>
+            </>
+          ) : nodeType?.is_milestone ? (
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor={startId}>Target date</Label>
+                <Input id={startId} type="date" value={startsOn} required
+                  aria-invalid={submitted && !startsOn ? true : undefined}
+                  aria-describedby={submitted && !startsOn ? startErrorId : undefined}
+                  onChange={(event) => setStartsOn(event.target.value)} />
+                {submitted && !startsOn ? <p id={startErrorId} className="text-xs text-destructive">Give the milestone a target date.</p> : null}
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor={eventStatusId}>Status</Label>
+                <select id={eventStatusId} className="h-9 rounded-md border bg-background px-2 text-sm" value={milestoneStatus}
+                  onChange={(event) => setMilestoneStatus(event.target.value as MilestoneStatus)}>
+                  {MILESTONE_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                </select>
+                <p className="text-xs text-muted-foreground">Add the owner and dependencies as relationships after creating it.</p>
               </div>
             </>
           ) : (

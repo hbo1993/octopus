@@ -63,6 +63,7 @@ class RelTypeRules:
     target_types: frozenset[UUID] | None
     context_types: frozenset[UUID] | None  # None = context not allowed
     allow_self_loop: bool
+    is_acyclic: bool
     max_per_source: int | None  # None = unbounded
     max_per_target: int | None
     cardinality_scope: CardinalityScope
@@ -95,7 +96,7 @@ async def load_rules(
             await session.execute(
                 text(
                     "SELECT id, key, forward_label, is_symmetric, source_types, target_types, "
-                    "context_types, allow_self_loop, max_per_source, max_per_target, "
+                    "context_types, allow_self_loop, is_acyclic, max_per_source, max_per_target, "
                     "cardinality_scope, duplicate_policy, archived_at IS NOT NULL AS archived "
                     "FROM relationship_type WHERE workspace_id = :ws "
                     "AND (key = CAST(:k AS text) OR id = CAST(:id AS uuid)) FOR SHARE"
@@ -117,6 +118,7 @@ async def load_rules(
         target_types=_ids(row["target_types"]),
         context_types=_ids(row["context_types"]),
         allow_self_loop=row["allow_self_loop"],
+        is_acyclic=row["is_acyclic"],
         max_per_source=row["max_per_source"],
         max_per_target=row["max_per_target"],
         cardinality_scope=row["cardinality_scope"],
@@ -171,6 +173,9 @@ def _anchor_keys(ws: UUID, rt: RelTypeRules, c: Candidate) -> set[str]:
         keys.add(anchor_key(ws, rt.id, "src", c.source_id))
     if rt.max_per_target is not None:
         keys.add(anchor_key(ws, rt.id, "tgt", c.target_id))
+    if rt.is_acyclic:
+        # One lock per acyclic type: a cycle can span any nodes, so links of the type serialise.
+        keys.add(anchor_key(ws, rt.id, "acyclic", "all"))
     return keys
 
 
@@ -276,6 +281,10 @@ async def check_relationship_rules(
         raise ValidationFailed(
             "This relationship type does not allow self-loops", code="self_loop_not_allowed"
         )
+    if rt.is_acyclic and await _closes_cycle(session, ws, rt, c, exclude):
+        raise ValidationFailed(
+            f'This "{rt.forward_label}" link would create a cycle', code="cycle_not_allowed"
+        )
     if c.context_node_id is not None:
         context = nodes[c.context_node_id]
         if rt.context_types is None or context["node_type_id"] not in rt.context_types:
@@ -318,6 +327,28 @@ async def check_relationship_rules(
         duplicates = await overlapping_relationship_ids(session, ws, rt, c, exclude=exclude)
         if duplicates:
             raise duplicate_error(duplicates)
+
+
+# Is the candidate's source already reachable from its target through active links of the type?
+_REACHES_SQL = text("""
+    WITH RECURSIVE reach(id) AS (
+        SELECT CAST(:start AS uuid)
+        UNION
+        SELECT r.target_id FROM relationship r JOIN reach ON r.source_id = reach.id
+        WHERE r.workspace_id = :ws AND r.relationship_type_id = :rt AND r.lifecycle = 'active'
+          AND (CAST(:ex AS uuid) IS NULL OR r.id <> CAST(:ex AS uuid))
+    )
+    SELECT EXISTS (SELECT 1 FROM reach WHERE id = :goal)
+""")
+
+
+async def _closes_cycle(
+    session: AsyncSession, ws: UUID, rt: RelTypeRules, c: Candidate, exclude: UUID | None
+) -> bool:
+    if c.source_id == c.target_id:
+        return True
+    params = {"ws": ws, "rt": rt.id, "ex": exclude, "start": c.target_id, "goal": c.source_id}
+    return bool((await session.execute(_REACHES_SQL, params)).scalar())
 
 
 def duplicate_error(ids: Sequence[UUID]) -> ValidationFailed:

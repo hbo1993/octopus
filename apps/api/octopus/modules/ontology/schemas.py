@@ -107,6 +107,8 @@ class CreateNodeTypeIn(_In):
     is_context_capable: bool = False
     has_power_interest: bool = False
     is_event: bool = False
+    is_milestone: bool = False
+    has_notes: bool = False
 
 
 class UpdateNodeTypeIn(_In):
@@ -119,12 +121,22 @@ class UpdateNodeTypeIn(_In):
     is_context_capable: bool | None = None
     has_power_interest: bool | None = None
     is_event: bool | None = None
+    is_milestone: bool | None = None
+    has_notes: bool | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
         _require_set(
             self,
-            ("label", "is_association", "is_context_capable", "has_power_interest", "is_event"),
+            (
+                "label",
+                "is_association",
+                "is_context_capable",
+                "has_power_interest",
+                "is_event",
+                "is_milestone",
+                "has_notes",
+            ),
         )
         return self
 
@@ -200,6 +212,21 @@ class NodeTypeOut(BaseModel):
     archived_at: datetime | None
     is_association: bool
     is_context_capable: bool
+    has_notes: bool = Field(
+        default=False,
+        description=(
+            "Records of this type can hold notes: text with an author, a date, a claim type and "
+            "an optional personal-data marker. Turning it off hides notes without deleting them."
+        ),
+    )
+    is_milestone: bool = Field(
+        default=False,
+        description=(
+            "Records of this type are milestones: a target date (`starts_on`) and a status set "
+            "by people (`not_started`, `in_progress`, `at_risk`, `achieved`). Listed on the "
+            "Milestones tab; progress comes from linked events."
+        ),
+    )
     is_event: bool = Field(
         default=False,
         description=(
@@ -240,6 +267,14 @@ class CreateRelationshipTypeIn(_In):
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
     )
     allow_self_loop: bool = False
+    is_acyclic: bool = Field(
+        default=False,
+        description='Links of this type may not form a cycle (for example "depends on").',
+    )
+    is_ownership: bool = Field(
+        default=False,
+        description='A link of this type names its source\'s owner (for example "has owner").',
+    )
     # NULL = no context allowed; each listed type must be active and context-capable.
     context_type_ids: list[UUID] | None = Field(
         default=None, min_length=1, max_length=MAX_ENDPOINT_TYPES
@@ -256,6 +291,15 @@ class CreateRelationshipTypeIn(_In):
         if value is None and info.data.get("is_symmetric") is False:
             raise PydanticCustomError("missing", "Field required.")
         return value
+
+    @model_validator(mode="after")
+    def _acyclic_directed(self) -> CreateRelationshipTypeIn:
+        # A symmetric link runs both ways, so any one of them is already a cycle.
+        if self.is_acyclic and self.is_symmetric:
+            raise PydanticCustomError(
+                "acyclic_symmetric", "A symmetric relationship type cannot forbid cycles."
+            )
+        return self
 
 
 class UpdateRelationshipTypeIn(_In):
@@ -319,6 +363,8 @@ class RelationshipTypeOut(BaseModel):
     source_types: list[EndpointTypeOut] | None
     target_types: list[EndpointTypeOut] | None
     allow_self_loop: bool
+    is_acyclic: bool = False
+    is_ownership: bool = False
     version: int
     archived_at: datetime | None
     context_types: list[EndpointTypeOut] | None

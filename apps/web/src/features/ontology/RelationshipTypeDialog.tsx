@@ -115,6 +115,8 @@ function RelationshipTypeForm({
   const [inverse, setInverse] = useState(relationshipType?.inverse_label ?? "")
   const [symmetric, setSymmetric] = useState(relationshipType?.is_symmetric ?? false)
   const [selfLoop, setSelfLoop] = useState(relationshipType?.allow_self_loop ?? false)
+  const [acyclic, setAcyclic] = useState(relationshipType?.is_acyclic ?? false)
+  const [ownership, setOwnership] = useState(relationshipType?.is_ownership ?? false)
   const [source, setSource] = useState<EndpointSelection>(
     suggestion ? { any: false, ids: suggestion.sourceIds } : initialSelection(relationshipType?.source_types),
   )
@@ -253,6 +255,8 @@ function RelationshipTypeForm({
           source_type_ids: source.any ? null : source.ids,
           target_type_ids: effectiveTarget.any ? null : effectiveTarget.ids,
           allow_self_loop: selfLoop,
+          is_acyclic: !symmetric && acyclic,
+          is_ownership: ownership,
           context_type_ids: context.ids.length ? context.ids : null,
           max_per_source: symmetric ? null : parseMax(maxSource),
           max_per_target: symmetric ? null : parseMax(maxTarget),
@@ -396,6 +400,30 @@ function RelationshipTypeForm({
           onChange={(e) => setSelfLoop(e.target.checked)}
         />
         Allow an item to link to itself
+        {editing ? <span className="text-xs text-fg-faint">(fixed after creation)</span> : null}
+      </label>
+      {symmetric ? null : (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={acyclic}
+            disabled={editing}
+            onChange={(e) => setAcyclic(e.target.checked)}
+          />
+          No cycles (for example "depends on": a link that would loop back is refused)
+          {editing ? <span className="text-xs text-fg-faint">(fixed after creation)</span> : null}
+        </label>
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="size-4 accent-primary"
+          checked={ownership}
+          disabled={editing}
+          onChange={(e) => setOwnership(e.target.checked)}
+        />
+        Names the owner (the target owns the source, for example "has owner")
         {editing ? <span className="text-xs text-fg-faint">(fixed after creation)</span> : null}
       </label>
 

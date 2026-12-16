@@ -34,6 +34,7 @@ const actions = {
   create_opportunity: "Create opportunity",
   update_opportunity: "Update opportunity",
   create_task: "Create task",
+  create_note: "Add note",
   update_task_status: "Change task status",
 }
 
@@ -215,6 +216,11 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
     if (item.assignee) data.push(field("Assignee", refLabel(proposal, item.assignee)))
     if (item.related) data.push(field("Related entity", refLabel(proposal, item.related)))
     if (item.due_on) data.push(field("Due", item.due_on))
+  } else if (item.action === "create_note") {
+    data.push(field("Entity", refLabel(proposal, item.node)))
+    data.push(field("Note", item.body))
+    data.push(field("Claim type", item.claim_type[0].toUpperCase() + item.claim_type.slice(1)))
+    if (item.personal) data.push(field("Personal information", "Yes"))
   } else if (item.action === "update_task_status") {
     const previous = proposal.labels.tasks?.[item.task_id]
     data.push(field("Task", previous?.title ?? item.task_id))

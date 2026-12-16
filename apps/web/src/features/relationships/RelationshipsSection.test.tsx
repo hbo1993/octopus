@@ -31,7 +31,7 @@ const leads: RelationshipType = {
   forward_label: "leads",
   inverse_label: "is led by",
   is_symmetric: false,
-  allow_self_loop: false,
+  allow_self_loop: false, is_acyclic: false, is_ownership: false,
   context_types: null,
   max_per_source: null,
   max_per_target: null,

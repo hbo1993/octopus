@@ -88,6 +88,8 @@ function NodeTypeForm({
   const [association, setAssociation] = useState(nodeType?.is_association ?? false)
   const [powerInterest, setPowerInterest] = useState(nodeType?.has_power_interest ?? false)
   const [isEvent, setIsEvent] = useState(nodeType?.is_event ?? false)
+  const [isMilestone, setIsMilestone] = useState(nodeType?.is_milestone ?? false)
+  const [hasNotes, setHasNotes] = useState(nodeType?.has_notes ?? false)
   const [secondaryProperty, setSecondaryProperty] = useState(nodeType?.secondary_display_property_id ?? "")
   const [errors, setErrors] = useState<{ label?: string }>({})
   const ids = {
@@ -107,6 +109,10 @@ function NodeTypeForm({
     powerInterestError: useId(),
     eventHint: useId(),
     eventError: useId(),
+    milestoneHint: useId(),
+    milestoneError: useId(),
+    notesHint: useId(),
+    notesError: useId(),
   }
   const server = ontologyFieldErrors(mutation.error)
   // context_type_in_use: name the blocking relationship types (archived ones count too).
@@ -148,6 +154,8 @@ function NodeTypeForm({
       if (association !== nodeType.is_association) body.is_association = association
       if (powerInterest !== nodeType.has_power_interest) body.has_power_interest = powerInterest
       if (isEvent !== nodeType.is_event) body.is_event = isEvent
+      if (isMilestone !== nodeType.is_milestone) body.is_milestone = isMilestone
+      if (hasNotes !== nodeType.has_notes) body.has_notes = hasNotes
       if (secondaryProperty !== (nodeType.secondary_display_property_id ?? ""))
         body.secondary_display_property_id = secondaryProperty || null
       update.mutate({ nodeType, body }, { onSuccess: done })
@@ -159,6 +167,8 @@ function NodeTypeForm({
           is_association: association,
           has_power_interest: powerInterest,
           is_event: isEvent,
+          is_milestone: isMilestone,
+          has_notes: hasNotes,
           ...(icon ? { icon: icon as IconKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),
@@ -334,6 +344,22 @@ function NodeTypeForm({
           onChange={setIsEvent}
           hintId={ids.eventHint}
           errorId={ids.eventError}
+        />
+        <FlagCheckbox
+          label="Milestone"
+          hint="Each item is a goal with a target date, an owner and a status that people set. Listed on the Milestones tab, with progress from linked events. A type can't be both an event and a milestone"
+          checked={isMilestone}
+          onChange={setIsMilestone}
+          hintId={ids.milestoneHint}
+          errorId={ids.milestoneError}
+        />
+        <FlagCheckbox
+          label="Notes"
+          hint="Each item can hold notes: useful information with an author, a date and a claim type. Turning it off hides notes without deleting them"
+          checked={hasNotes}
+          onChange={setHasNotes}
+          hintId={ids.notesHint}
+          errorId={ids.notesError}
         />
       </fieldset>
 

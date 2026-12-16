@@ -72,6 +72,24 @@ commands:
     viewer: deny
     editor: allow
     admin: allow
+  graph.add_note:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.update_note:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.archive_note:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
   change_set.stage:
     requires: workspace_role
     ai: manual_only

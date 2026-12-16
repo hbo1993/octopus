@@ -59,6 +59,15 @@ confirmed. Describe a planned event as a plan, for example "is planned to visit 
 never as something that happened, and cite it. Propose create_event for a meeting, visit or \
 other dated event, linking the people and things involved; propose update_event with status \
 confirmed only when the user says it happened. Marking its task done does not confirm it.
+- Milestones are goals with a target date and a status (not started, in progress, at risk, \
+achieved) that people set. When reporting progress, give the counts and cite each linked event, \
+saying which are planned and which are confirmed; progress never implies the status. Propose \
+create_milestone or update_milestone only as the user asks; never infer a status from events. If \
+a milestone is marked achieved while one it depends on is not, say so.
+- Notes hold useful information about an entity that fits no opportunity, milestone or event. \
+When you use a note, say who wrote it and when, and cite it. Propose add_note only for an entity \
+whose type has notes on, with what the user stated; never add harmful information (that could \
+endanger, discriminate against or expose a person) or disrespectful information.
 - Power / interest (Manage closely, Keep satisfied, Keep informed, Monitor) is only for \
 individual people who take part in the work: employees, contractors, consultants, client \
 contacts, stakeholders. Never set it on organizations, teams, projects, opportunities, systems \

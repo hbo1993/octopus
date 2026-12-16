@@ -161,6 +161,9 @@ export function DeleteEntityDialog({
                 ) : null}
               </>
             )}
+            {data.note_count ? (
+              <h3 className="font-medium">{`Notes: ${data.note_count} ${data.note_count === 1 ? "note" : "notes"}, deleted with it`}</h3>
+            ) : null}
             {usedAsContext > 0 ? (
               <Alert role="status">
                 <AlertDescription>
