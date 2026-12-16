@@ -176,11 +176,8 @@ async def handle_seed_demo(
     ws = ctx.workspace_id
     if ws is None:
         raise NotFound()
-    flag = (
-        await session.execute(text("SELECT data_flag FROM workspace WHERE id = :ws"), {"ws": ws})
-    ).scalar_one()
-    if flag != "synthetic" or ctx.origin != "manual":
-        raise ForbiddenAction("The DGE demo is available only in synthetic workspaces.")
+    if ctx.origin != "manual":
+        raise ForbiddenAction("The DGE demo is loaded by a person.")
 
     prior = (
         await session.execute(
@@ -207,7 +204,7 @@ async def handle_seed_demo(
         )
     ).scalar_one()
     if populated:
-        raise VersionConflict("Create an empty synthetic workspace to load this demo.")
+        raise VersionConflict("Create an empty workspace to load this demo.")
 
     try:
         ontology = cast(
@@ -227,5 +224,5 @@ async def handle_seed_demo(
 
 @router.post("/demo-seed", dependencies=[CsrfProtected])
 async def seed_demo(ctx: Member) -> DemoSeedOut:
-    """Load the bundled DGE engagement into an empty synthetic workspace."""
+    """Load the bundled synthetic DGE engagement into an empty workspace."""
     return (await dispatch(ctx, SeedDemo(), handle_seed_demo)).value

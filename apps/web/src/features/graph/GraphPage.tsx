@@ -13,7 +13,6 @@ import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvid
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useNodesById } from "@/features/entities/api"
-import { useWorkspace } from "@/features/workspaces/api"
 import { OpportunityPicker } from "@/features/opportunities/OpportunityControls"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
 import { clearOtherWorkspacePositions, loadPositions, savePositions, type Positions } from "@/graph/positions"
@@ -119,8 +118,6 @@ export function GraphPage({
   const go = useGraphNavigate(workspaceId, opportunityId)
   const [replayWorkspace, setReplayWorkspace] = useState<string>()
   const replay = !!replayAt || replayWorkspace === workspaceId
-  const workspace = useWorkspace(workspaceId)
-  const canUseAi = workspace.data?.data_flag === "synthetic"
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
   const [filters, setFilters] = useState<GraphFilters>(() => ({ nodeTypes: new Set(), relationshipTypes: new Set() }))
   const [layoutChoice, setLayoutChoice] = useState<{ opportunityId?: string; layout?: ColumnLayout }>()
@@ -134,7 +131,7 @@ export function GraphPage({
   const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
   const evidenceContext = JSON.stringify([workspaceId, viewKey, path, asOf])
   const [evidenceView, setEvidenceView] = useState<{ context: string; answer: AnswerEvidence }>()
-  const evidence = canUseAi && evidenceView?.context === evidenceContext ? evidenceView : undefined
+  const evidence = evidenceView?.context === evidenceContext ? evidenceView : undefined
   const [selection, setSelection] = useState<{ view: string; id?: string }>()
   const aiFocus = selection?.view === viewKey ? selection.id : graphFocus
   const start = useCallback((id: string, demo?: true) => {
@@ -179,20 +176,18 @@ export function GraphPage({
         {!replay && !graphFocus ? opportunityPicker() : null}
         {!replay ? <Button type="button" size="sm" variant="outline" className="shrink-0"
           onClick={() => setReplayWorkspace(workspaceId)}><History aria-hidden /> Time travel</Button> : null}
-        {canUseAi ? (
-          <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
-            aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
-            onClick={() => {
-              if (showAi) closeAi()
-              else {
-                setPanelPreference(true)
-                window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
-              }
-            }}>
-            <OctopusAiIcon className="size-[1.375rem]" />
-            <span><span className="hidden sm:inline">Octopus </span>AI</span>
-          </Button>
-        ) : null}
+        <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
+          aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
+          onClick={() => {
+            if (showAi) closeAi()
+            else {
+              setPanelPreference(true)
+              window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
+            }
+          }}>
+          <OctopusAiIcon className="size-[1.375rem]" />
+          <span><span className="hidden sm:inline">Octopus </span>AI</span>
+        </Button>
       </header>
       <div className="relative flex min-h-0 flex-1">
         {replay ? <div className="min-w-0 flex-1">
@@ -212,8 +207,8 @@ export function GraphPage({
             <GraphStart workspaceId={workspaceId} onStart={start} />
           )}
         </div>
-        {canUseAi ? <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi}
-          historical={replay} onAnswerEvidence={(answer) => { if (!replay) setEvidenceView({ context: evidenceContext, answer }) }} /> : null}
+        <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi}
+          historical={replay} onAnswerEvidence={(answer) => { if (!replay) setEvidenceView({ context: evidenceContext, answer }) }} />
       </div>
     </div>
   )

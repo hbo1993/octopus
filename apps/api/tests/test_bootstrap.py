@@ -505,14 +505,6 @@ async def test_bootstrap_access_and_data_rules(
     claude = await _start(client, root, admin, sales_workbook(), use_claude=True)
     assert claude.status_code == 422  # no Claude provider configured
 
-    real_id = await create_ws(client, admin, "Real WS")
-    async with owner_db.connect(UUID(real_id), admin.user_id) as conn:
-        await conn.execute(
-            text("UPDATE workspace SET data_flag = 'real' WHERE id = :id"), {"id": real_id}
-        )
-    real_root = f"/api/v1/workspaces/{real_id}"
-    assert (await _start(client, real_root, admin, sales_workbook())).status_code == 403
-
 
 async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_files_local(
     client: httpx.AsyncClient, app: FastAPI

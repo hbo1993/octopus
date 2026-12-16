@@ -115,7 +115,7 @@ function setup({
     const path = url.pathname
     const custom = handler?.(request)
     if (custom) return custom
-    if (path === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", data_flag: "synthetic", role })
+    if (path === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", role })
     if (path.endsWith("/graph/neighbourhood")) {
       const focus = url.searchParams.get("focus")
       const raw = focus === PROJECT ? projectHood : hood

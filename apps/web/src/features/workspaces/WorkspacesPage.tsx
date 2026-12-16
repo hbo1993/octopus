@@ -3,7 +3,6 @@ import { ArrowRight, Building2, Plus } from "lucide-react"
 
 import { isApiError } from "@/api/problem"
 import { ROLE_LABEL } from "@/api/types"
-import { DataFlagChip } from "@/components/shell/DataFlagChip"
 import { EmptyState, ErrorState, RedirectingState, TableSkeleton } from "@/components/states/States"
 import { Button } from "@/components/ui/button"
 import { useMe } from "@/features/session/api"
@@ -49,7 +48,6 @@ export function WorkspacesPage({ createOpen }: { createOpen: boolean }) {
               className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2 focus-visible:bg-surface-2"
             >
               <span className="min-w-0 flex-1 truncate font-medium">{workspace.name}</span>
-              <DataFlagChip flag={workspace.data_flag} />
               <span className="w-14 text-right text-xs text-muted-foreground">{ROLE_LABEL[workspace.role]}</span>
               <ArrowRight aria-hidden className="size-4 text-fg-faint transition-transform group-hover:translate-x-0.5" />
             </Link>

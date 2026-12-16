@@ -65,7 +65,6 @@ export type DuplicateCandidate = Schemas["DuplicateCandidate"]
 export type PropertyInput = Schemas["ValueInput"] | Schemas["EmptyInput"] | Schemas["NoneInput"]
 export type Datatype = PropertyDefCreate["datatype"]
 export type Role = Member["role"]
-export type DataFlag = Workspace["data_flag"]
 
 /** RFC 9457 Problem Details as returned by the API (not part of the OpenAPI schema yet). */
 export type ProblemType =

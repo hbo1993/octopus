@@ -523,17 +523,6 @@ async def test_foreign_focus_is_404_and_real_workspace_refuses(
     assert focused.status_code == 200
     assert own["display_name"] in agent.calls[0]["messages"][-1]["content"]
 
-    ws_id = UUID(root.rsplit("/", 1)[1])
-    async with owner_db.connect(ws_id, admin.user_id) as conn:
-        await conn.execute(
-            text("UPDATE workspace SET data_flag = 'real' WHERE id = :id"), {"id": ws_id}
-        )
-    refused = await chat(client, root, admin, "Anything")
-    assert refused.status_code == 403
-    assert len(agent.calls) == 1
-    status = await client.get(f"{root}/ai/status", headers=admin.cookies)
-    assert status.json() == {"provider": "disabled"}
-
 
 @pytest.mark.parametrize(
     ("status_code", "fragment"),

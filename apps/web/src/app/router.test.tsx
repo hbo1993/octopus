@@ -9,7 +9,7 @@ import { createTestQueryClient, jsonResponse } from "@/test/utils"
 import { routeTree } from "./router"
 
 const WS = "33333333-3333-4333-8333-333333333333"
-const workspace = { id: WS, name: "Synthetic", data_flag: "synthetic", role: "editor", version: 1, team_group: "Unit8" }
+const workspace = { id: WS, name: "Synthetic", role: "editor", version: 1, team_group: "Unit8" }
 
 describe("workspace routes", () => {
   it("an unknown page inside a workspace keeps the workspace menu", async () => {

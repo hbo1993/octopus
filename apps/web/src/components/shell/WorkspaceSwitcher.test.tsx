@@ -12,8 +12,8 @@ const ALPHA = "11111111-1111-4111-8111-111111111111"
 const BETA = "22222222-2222-4222-8222-222222222222"
 
 const workspaces: WorkspaceSummary[] = [
-  { id: ALPHA, name: "Synthetic Alpha", data_flag: "synthetic", role: "admin" },
-  { id: BETA, name: "Synthetic Beta", data_flag: "synthetic", role: "viewer" },
+  { id: ALPHA, name: "Synthetic Alpha", role: "admin" },
+  { id: BETA, name: "Synthetic Beta", role: "viewer" },
 ]
 
 describe("WorkspaceSwitcher", () => {

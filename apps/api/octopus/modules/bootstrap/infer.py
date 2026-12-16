@@ -482,8 +482,5 @@ def local_analysis(doc: Document) -> tuple[SchemaProposal, Extraction]:
     _lines(doc, schema, out)
     tag_opportunities(schema, out)
     if not schema.node_types:
-        schema.notes.append(
-            "No tables or Entity lines were found. Use Claude with a synthetic file to analyze "
-            "prose."
-        )
+        schema.notes.append("No tables or Entity lines were found. Use Claude to analyze prose.")
     return schema, out

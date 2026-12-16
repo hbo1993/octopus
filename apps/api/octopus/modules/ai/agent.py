@@ -219,8 +219,6 @@ async def run_agent(
     history: Sequence[dict[str, object]],
 ) -> ChatAnswer | ChatDraft | ChatMessage:
     workspace = await get_workspace(ctx)
-    if workspace.data_flag != "synthetic":
-        raise ForbiddenAction("Claude chat is available in synthetic workspaces only.")
     focus = None
     if body.focus_node_id is not None:
         focus = await queries.get_node(ctx, body.focus_node_id, stable_snapshot=True)
@@ -265,8 +263,6 @@ async def run_agent(
             break
         messages.append({"role": "user", "content": results})
 
-    if (await get_workspace(ctx)).data_flag != "synthetic":
-        raise ForbiddenAction("Claude chat is available in synthetic workspaces only.")
     if state.receipt is not None:
         plain = embed_sources(text, [])[0]
         return ChatDraft(draft=state.receipt, message=plain[:2000] or None)

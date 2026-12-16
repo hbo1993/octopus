@@ -29,8 +29,7 @@ from octopus.modules.ai.service import AiUnavailable
 from octopus.modules.ai.timeline import summarize_timeline_day
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
-from octopus.modules.workspaces.queries import get_workspace
-from octopus.platform.errors import ForbiddenAction, ValidationFailed
+from octopus.platform.errors import ValidationFailed
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/ai", tags=["ai"])
 _TURN_SECONDS = 50
@@ -47,7 +46,7 @@ def _chat_provider_error(error: ProviderUnavailable) -> str:
     if status_code in {401, 403}:
         return (
             f"Claude rejected the configured credentials or account access (HTTP {status_code}). "
-            "Check the synthetic Anthropic account configuration."
+            "Check the Anthropic account configuration."
         )
     if status_code == 404:
         return "Claude could not find the configured model (HTTP 404)."
@@ -60,9 +59,8 @@ def _chat_provider_error(error: ProviderUnavailable) -> str:
 
 @router.get("/status")
 async def ai_status(ctx: Member, request: Request) -> AiStatus:
-    workspace = await get_workspace(ctx)
     provider = cast(ProviderMode, request.app.state.llm_mode)
-    return AiStatus(provider=provider if workspace.data_flag == "synthetic" else "disabled")
+    return AiStatus(provider=provider)
 
 
 @router.get("/timeline/recap")
@@ -93,8 +91,6 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
     provider = cast(LLMProvider | None, request.app.state.llm_provider)
     if mode == "disabled" or provider is None:
         raise AiUnavailable()
-    if (await get_workspace(ctx)).data_flag != "synthetic":
-        raise ForbiddenAction("Claude chat is available in synthetic workspaces only.")
     remember = body.history_generation is not None
     if remember and (prior := await remembered_turn(ctx, body)) is not None:
         return prior

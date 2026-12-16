@@ -17,7 +17,7 @@ const PERSON_T = {
   archived_at: null, version: 1, properties: [], participants: [],
 }
 const workspace = (role: Workspace["role"]): Workspace =>
-  ({ id: WS, name: "Synthetic", data_flag: "synthetic", role, version: 1, team_group: "Unit8", self_node: null })
+  ({ id: WS, name: "Synthetic", role, version: 1, team_group: "Unit8", self_node: null })
 
 function setup(role: Workspace["role"]) {
   setCsrfToken("csrf-synthetic-token")

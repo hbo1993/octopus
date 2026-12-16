@@ -1,4 +1,4 @@
-"""A small per-process call ceiling for the synthetic provider pilot."""
+"""A small per-process call ceiling for the AI provider pilot."""
 
 from collections import deque
 from collections.abc import Iterator, Sequence
@@ -19,7 +19,7 @@ from octopus.platform.errors import DomainError
 class PilotLimitReached(DomainError):
     type_ = "ai_rate_limited"
     status = 429
-    title = "The synthetic AI budget is temporarily exhausted"
+    title = "The AI budget is temporarily exhausted"
 
 
 class PilotBudget:

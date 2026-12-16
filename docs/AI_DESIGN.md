@@ -436,7 +436,7 @@ Runs as a worker job (`capture.extract`), progress via SSE: `segmenting → extr
 ### 11.3 Logging and telemetry
 - Prompt and completion logging **off by default** (A08). Telemetry records route, model, token counts, latency, tool names, policy outcomes, verifier failure codes; never content, names, tool arguments or record values.
 - **Span naming:** spans are named by route template and operation (`POST /api/v1/workspaces/{workspace_id}/ai/conversations/{conversation_id}/messages`, `ai.tool.search_entities`, `ai.policy.decide`), never with concrete IDs. Span attributes contain no workspace, user, node, relationship, conversation or Change Set IDs and no values; correlation uses the request ID only. Per-workspace cost reporting comes from the `ai_usage` table inside the database, not from telemetry.
-- A per-environment debug switch for prompt capture exists only for `synthetic` workspaces in non-production environments, and is audited.
+- A per-environment debug switch for prompt capture exists only in non-production environments, and is audited.
 - Conversation content lives only in the conversation store (product data, retention, subject-rights).
 
 ## 12. Evaluation framework

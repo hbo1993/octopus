@@ -21,7 +21,6 @@ test("user signs in, creates a workspace and sees it in the switcher", async ({ 
 
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}\//)
   await expect(page.getByText(name).first()).toBeVisible()
-  await expect(page.getByText(/synthetic/i).first()).toBeVisible()
 })
 
 test("a second user cannot open the first user's workspace", async ({ browser }) => {

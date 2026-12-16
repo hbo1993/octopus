@@ -55,7 +55,3 @@ async def test_seed_demo_is_scoped_and_replay_safe(client: AsyncClient, owner_db
     assert (await client.post(f"{other_base}/demo-seed", headers=admin.headers)).status_code == 409
     types = await client.get(f"{other_base}/node-types", headers=admin.cookies)
     assert [node_type["label"] for node_type in types.json()] == ["Existing type"]
-
-    real = await owner_db.insert_workspace("Real flag fixture", admin.user_id, data_flag="real")
-    refused = await client.post(f"/api/v1/workspaces/{real}/demo-seed", headers=admin.headers)
-    assert refused.status_code == 403, refused.text

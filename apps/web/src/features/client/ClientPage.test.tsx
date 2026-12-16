@@ -11,7 +11,7 @@ import { ClientPage } from "./ClientPage"
 const WS = "33333333-3333-4333-8333-333333333333"
 
 const workspace = (role: Workspace["role"]): Workspace =>
-  ({ id: WS, name: "Synthetic", data_flag: "synthetic", role, version: 1, team_group: "Unit8" })
+  ({ id: WS, name: "Synthetic", role, version: 1, team_group: "Unit8" })
 
 const entry = (id: string, position: number, title: string, extra: object = {}) => ({
   id, position, title, body: `${title} text.`, claim_type: "observation", archived: false, version: 1,

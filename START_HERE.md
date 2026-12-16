@@ -1,6 +1,6 @@
 # Start here
 
-Octopus is a graph-first workspace for consulting teams. The current build is a synthetic-data pilot. Use DGE and Project Atlas to try it locally.
+Octopus is a graph-first workspace for consulting teams. The current build is a pilot. Use the DGE and Project Atlas sample data to try it locally.
 
 ## Run and explore
 
@@ -13,7 +13,7 @@ Octopus is a graph-first workspace for consulting teams. The current build is a 
 
 To set up a new engagement from a spreadsheet or document, use **Import a file** (editors and administrators).
 
-The default `OCTOPUS_LLM=fake` runs the app without an AI provider: the Octopus AI panel then says Claude is not configured. Set `OCTOPUS_LLM=anthropic` with a synthetic-only key and model (see the README) to chat with Claude.
+The default `OCTOPUS_LLM=fake` runs the app without an AI provider: the Octopus AI panel then says Claude is not configured. Set `OCTOPUS_LLM=anthropic` with a key and model (see the README) to chat with Claude.
 
 ## Find the implementation
 

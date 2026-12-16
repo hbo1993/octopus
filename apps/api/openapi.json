@@ -3203,11 +3203,6 @@
             "title": "Client Entries",
             "type": "array"
           },
-          "data_flag": {
-            "const": "synthetic",
-            "title": "Data Flag",
-            "type": "string"
-          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -3216,8 +3211,7 @@
           }
         },
         "required": [
-          "name",
-          "data_flag"
+          "name"
         ],
         "title": "CreateWorkspaceIn",
         "type": "object"
@@ -10252,14 +10246,6 @@
       },
       "WorkspaceOut": {
         "properties": {
-          "data_flag": {
-            "enum": [
-              "synthetic",
-              "real"
-            ],
-            "title": "Data Flag",
-            "type": "string"
-          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10302,7 +10288,6 @@
         "required": [
           "id",
           "name",
-          "data_flag",
           "role",
           "version",
           "team_group"
@@ -10312,14 +10297,6 @@
       },
       "WorkspaceSummary": {
         "properties": {
-          "data_flag": {
-            "enum": [
-              "synthetic",
-              "real"
-            ],
-            "title": "Data Flag",
-            "type": "string"
-          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10342,7 +10319,6 @@
         "required": [
           "id",
           "name",
-          "data_flag",
           "role"
         ],
         "title": "WorkspaceSummary",
@@ -12038,7 +12014,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/demo-seed": {
       "post": {
-        "description": "Load the bundled DGE engagement into an empty synthetic workspace.",
+        "description": "Load the bundled synthetic DGE engagement into an empty workspace.",
         "operationId": "seed_demo_api_v1_workspaces__workspace_id__demo_seed_post",
         "parameters": [
           {

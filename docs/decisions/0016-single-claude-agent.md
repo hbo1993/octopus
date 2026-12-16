@@ -3,6 +3,7 @@
 - **Status:** Accepted (product owner, 2026-12-15)
 - **Supersedes in part:** ADR-0006 (execution categories for AI), ADR-0011 (provider contract and opt-ins)
 - **Related:** ADR-0004
+- **Amended by:** ADR-0023 (no synthetic-data-only guard: Claude chat works in every workspace)
 
 ## Context
 The pilot AI routed each message through regular expressions and fixed read plans, a separate note-capture pipeline, project kickoff, timeline and follow-up shortcuts, opt-in toggles. Pilot feedback: it does not understand natural language, answers with canned text, fails on ordinary questions, and is too complicated to extend.

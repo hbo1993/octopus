@@ -19,9 +19,7 @@ MATRIX: dict[str, dict[str, Any]] = yaml.safe_load(
 
 
 async def create_ws(client: AsyncClient, user: SignedInUser, name: str = "Synthetic WS") -> str:
-    r = await client.post(
-        "/api/v1/workspaces", json={"name": name, "data_flag": "synthetic"}, headers=user.headers
-    )
+    r = await client.post("/api/v1/workspaces", json={"name": name}, headers=user.headers)
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
@@ -32,7 +30,7 @@ async def test_create_workspace_makes_creator_admin_and_audits(
     alice = await create_test_session("alice@synthetic.test")
     r = await client.post(
         "/api/v1/workspaces",
-        json={"name": "  Synthetic DGE  ", "data_flag": "synthetic"},
+        json={"name": "  Synthetic DGE  "},
         headers=alice.headers,
     )
     assert r.status_code == 201
@@ -42,7 +40,6 @@ async def test_create_workspace_makes_creator_admin_and_audits(
     assert body == {
         "id": str(ws),
         "name": "Synthetic DGE",
-        "data_flag": "synthetic",
         "role": "admin",
         "version": 1,
         "self_node": None,
@@ -56,7 +53,7 @@ async def test_create_workspace_makes_creator_admin_and_audits(
     assert audits[0]["command"] == "workspace.create"
     assert audits[0]["actor_id"] == alice.user_id
     assert audits[0]["target_ids"] == [ws]
-    assert audits[0]["field_keys"] == ["name", "data_flag"]
+    assert audits[0]["field_keys"] == ["name"]
     assert "Synthetic DGE" not in str(audits[0])
 
     r = await client.get(f"/api/v1/workspaces/{ws}", headers=alice.cookies)
@@ -67,12 +64,12 @@ async def test_create_workspace_makes_creator_admin_and_audits(
 @pytest.mark.parametrize(
     "payload",
     [
-        {"name": "Synthetic", "data_flag": "real"},
-        {"name": "", "data_flag": "synthetic"},
-        {"name": "   ", "data_flag": "synthetic"},
-        {"name": "x" * 121, "data_flag": "synthetic"},
-        {"name": "Synthetic"},
-        {"name": "Synthetic", "data_flag": "synthetic", "extra": 1},
+        {"name": ""},
+        {"name": "   "},
+        {"name": "x" * 121},
+        {},
+        {"name": "Synthetic", "data_flag": "real"},  # the flag no longer exists
+        {"name": "Synthetic", "extra": 1},
     ],
 )
 async def test_create_workspace_validation(client: AsyncClient, payload: dict[str, Any]) -> None:
@@ -86,7 +83,7 @@ async def test_create_workspace_requires_csrf(client: AsyncClient) -> None:
     alice = await create_test_session("alice@synthetic.test")
     r = await client.post(
         "/api/v1/workspaces",
-        json={"name": "Synthetic", "data_flag": "synthetic"},
+        json={"name": "Synthetic"},
         headers=alice.cookies,
     )
     assert r.status_code == 403
@@ -103,7 +100,7 @@ async def test_non_creator_cannot_create_workspace(settings: Settings, owner_db:
         assert me.json()["can_create_workspaces"] is False
         r = await c.post(
             "/api/v1/workspaces",
-            json={"name": "Synthetic", "data_flag": "synthetic"},
+            json={"name": "Synthetic"},
             headers=worker.headers,
         )
         assert r.status_code == 403
@@ -112,7 +109,7 @@ async def test_non_creator_cannot_create_workspace(settings: Settings, owner_db:
 
         r = await c.post(
             "/api/v1/workspaces",
-            json={"name": "Synthetic", "data_flag": "synthetic"},
+            json={"name": "Synthetic"},
             headers=boss.headers,
         )
         assert r.status_code == 201
@@ -132,7 +129,6 @@ async def test_list_workspaces_only_memberships(client: AsyncClient) -> None:
     assert listed[ws_a1] == {
         "id": ws_a1,
         "name": "Synthetic A1",
-        "data_flag": "synthetic",
         "role": "admin",
     }
 
@@ -210,7 +206,7 @@ async def test_role_matrix_api_cells(
     if command == "workspace.create":
         r = await client.post(
             "/api/v1/workspaces",
-            json={"name": "Synthetic 2", "data_flag": "synthetic"},
+            json={"name": "Synthetic 2"},
             headers=actor.headers,
         )
     elif command == "workspace.seed_demo":

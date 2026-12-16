@@ -33,7 +33,7 @@ test("M1.6: evidence and supersede history", async ({ browser, baseURL }) => {
   const workspaces = "/api/v1/workspaces"
   const workspace = await read<Workspace>(await admin.page.request.post(workspaces, {
     headers: admin.headers,
-    data: { name: `M1.6 claims ${stamp}`, data_flag: "synthetic" },
+    data: { name: `M1.6 claims ${stamp}` },
   }))
   const api = `${workspaces}/${workspace.id}`
   for (const [member, role] of [[editor, "editor"], [viewer, "viewer"]] as const) {
@@ -111,7 +111,7 @@ test("M1.6: evidence and supersede history", async ({ browser, baseURL }) => {
     expect(refused.status()).toBe(403)
     const other = await read<Workspace>(await page.request.post(workspaces, {
       headers: viewer.headers,
-      data: { name: `M1.6 isolation ${stamp}`, data_flag: "synthetic" },
+      data: { name: `M1.6 isolation ${stamp}` },
     }))
     for (const path of ["evidence", "history"]) {
       const foreign = await page.request.get(`${workspaces}/${other.id}/nodes/${entity.id}/${path}`)

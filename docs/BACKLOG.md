@@ -2,7 +2,7 @@
 
 This is the engineering backlog for deferred functionality, known bugs, UX improvements, and technical debt. See the [product roadmap](../apps/web/src/features/roadmap/ROADMAP.md) for the user-facing priorities and current pilot scope. The **Target** column says when to pick up each item:
 - **post-feedback:** after the pilot shows it matters.
-- **pre-real-data:** before any real client data.
+- **before production use:** before any real client data.
 - **with Mx.y:** together with that slice.
 
 ## Deferred M1 scope (re-sequenced for AI first)
@@ -18,11 +18,11 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | SSE live updates, remote layout stability (M1.11) | G10 | A small pilot can refresh. If-Match version checks already prevent lost updates. | post-feedback |
 | Workspace-scoped undo tokens for manual edits (M1.11) | G08 (part) | The graph supports undo for view changes, and applied Change Sets can be reverted. General undo for manual data edits and direct AI execution remain pending. | with M2.2 |
 | Full home page (M1.12) | H01 | Home is owned by M4. A minimal "recent changes" view is optional. | M4 |
-| Full admin audit controls and member per-record views (M1.12) | SEC08 (part) | The admin audit list already shows append-only events. | pre-real-data |
+| Full admin audit controls and member per-record views (M1.12) | SEC08 (part) | The admin audit list already shows append-only events. | before production use |
 | Accessibility pass (canvas key for relationship details, canvas contrast, screen-reader check) | U01 | The basics already pass axe. | post-feedback |
 | Performance validation beyond the M1.5 bench | — | The pilot is small. | post-feedback |
-| Production CSP header served by the app | — | Dev and local pilot only. | pre-real-data |
-| DPIA, legal basis and transparency notice cover relationship-building assessments and shared interests (ADR-0017); set short retention defaults for them | §9 | Assessments are not built yet and the pilot uses synthetic data only. | pre-real-data |
+| Production CSP header served by the app | — | Dev and local pilot only. | before production use |
+| DPIA, legal basis and transparency notice cover relationship-building assessments and shared interests (ADR-0017); set short retention defaults for them | §9 | Assessments are not built yet. | before production use |
 
 ## Client entries follow-ups (ADR-0022)
 
@@ -46,7 +46,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Restore a removed note | Notes lifecycle | Removing archives the note and keeps its revisions; there is no restore button yet | After pilot feedback |
 | Notes in Time travel | Replay | Replay doesn't read notes yet | With replay follow-ups |
 | Notes on the entity page and table | Placement beyond the inspector | The inspector is the main place to read a record | After pilot feedback |
-| Personal-data marker in retention and subject-access tooling | GDPR before real data | The marker is display-only in the synthetic pilot | Before real data |
+| Personal-data marker in retention and subject-access tooling | GDPR before production use | The marker is display-only in the pilot | Before production use |
 | Check notes when a Change Set is staged | Security review L4 | Apply already refuses a note for a type with notes off or an archived record; staging could warn earlier | After pilot feedback |
 | Index for note-text search | Security review L6 | A sequential scan is fine at pilot volumes | When search slows |
 | Notes in as-of (Time travel) search | Security review L6 | Search matches current notes only | With replay follow-ups |
@@ -99,7 +99,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Show and edit power / interest on the entity page and table | — | Graph inspector, create dialog and Change Set review cover the pilot journey. | post-feedback |
 | Draw the badge in the grouped (column) layout and the React Flow benchmark adapter | — | The free graph layout is the main view. | post-feedback |
 | Browser test for the Power / interest checkbox in the import review | — | The API test covers proposing, editing and applying the flag; the import page has no component tests yet. | post-feedback |
-| Decide whether power / interest needs the assessments setting before real data (ADR-0017) | §5.6 | It is a plain node field and the pilot is synthetic only. | pre-real-data |
+| Decide whether power / interest needs the assessments setting before production use (ADR-0017) | §5.6 | It is a plain node field. | Before production use |
 | Undoing a power / interest change after the flag was turned off is refused (`power_interest_not_enabled`); decide whether undo may restore it anyway | — | Safe failure with a clear error; no data is lost. | post-feedback |
 
 ## Workspace bootstrap follow-ups (ADR-0015)
@@ -116,12 +116,12 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Live Anthropic evaluation of the bootstrap prompts (scan, consolidation, extraction) | The flow is tested with a mocked provider and local tables. | with Claude pilot evaluation |
 | Tune inference on pilot files (name column, grouping columns, select detection, relationship labels from headers) | Heuristics are conservative and every proposal is reviewed. | post-feedback |
 | A record preview beyond the first 200 records and search within it | Progress counts cover the whole file. | post-feedback |
-| Retention for stored import runs (the full document text is kept until the importer deletes the run) | Synthetic data only; runs are private and deletable. | pre-real-data |
+| Retention for stored import runs (the full document text is kept until the importer deletes the run) | Runs are private and deletable. | Before production use |
 | Hand an editor's import to an administrator when it needs new types (runs are private, so an administrator re-imports today) | Administrators can run the import themselves. | post-feedback |
 | Guard concurrent `advance` calls so one section is not sent to the provider twice | Versions keep only one result; the cost is a duplicate provider call. | post-feedback |
 | Reject a reused request ID with a different file instead of returning the earlier run | The browser generates a new ID per upload. | post-feedback |
 | Cache the staging plan instead of recomputing it with a graph snapshot on every view | Resolution of 3,000 records takes about 0.2 s. | post-feedback |
-| A parse that exceeds its time limit keeps running in its worker thread until it finishes | The request returns, the event loop stays free, and archives are bounded. | pre-real-data |
+| A parse that exceeds its time limit keeps running in its worker thread until it finishes | The request returns, the event loop stays free, and archives are bounded. | before production use |
 
 ## Change Set follow-ups
 
@@ -131,11 +131,11 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | AI source spans, matching and contradiction proposals, and verified source evidence | Manual staging supplies the review and application path. Capture and AI will attach provenance when they generate proposals. | with M2.3 / M3.0 |
 | Apply independent dependency groups separately and support larger batches | Small proposals are capped at 20 items and apply in one transaction. A failed item rolls back all approved items. | with CSV import / post-feedback |
 | Broader proposal editing and refresh after a graph version conflict | The review UI edits names, dates and duplicate acknowledgments. A producer can restage a proposal after newer graph edits. | with M2.3 |
-| Retention for rejected and abandoned proposals | The local environment uses synthetic records. Retention and redaction must cover staged text and compensation snapshots before real data. | pre-real-data |
+| Retention for rejected and abandoned proposals | Retention and redaction must cover staged text and compensation snapshots before production use. | before production use |
 
 ## AI-readiness carries (must land with M2)
 
-- **Live evaluation:** provision the synthetic-only Anthropic account and model ID, then evaluate the single agent (ADR-0016) on synthetic cases for grounding, name resolution, change accuracy, latency, and cost. The earlier fixed-route smokes (`evaluate_ai.py`, `evaluate_kickoff.py`) were removed with the routes they exercised; the release targets remain in `evals/thresholds.yaml`.
+- **Live evaluation:** provision the Anthropic account and model ID, then evaluate the single agent (ADR-0016) on synthetic cases for grounding, name resolution, change accuracy, latency, and cost. The earlier fixed-route smokes (`evaluate_ai.py`, `evaluate_kickoff.py`) were removed with the routes they exercised; the release targets remain in `evals/thresholds.yaml`.
 - **Single agent follow-ups (ADR-0016):** add tools for full evidence notes, a recap of changes since the last sign-in (the chat route was removed; only the replay recap endpoint remains), opportunity MEDPICC edits, and archive/delete changes behind explicit confirmation; enforce inline source links after reads (an answer without them falls back to a Sources list); add streaming progress and durable usage metering; add an end-to-end test of applying an agent draft; remove the now-unused `change_set.revise_task_draft` command, the `capture_text` Change Set source, and the replay `since_login` helpers; old saved chat turns of removed kinds are skipped rather than migrated.
 - **AI writes:** the agent stages every change for review (ADR-0016). Implement the direct-execution policy and cumulative bulk limits before ever enabling direct execution.
 - **AI tool schema:** omit fields for manual-only actions. `ctx.origin` is required and fails closed.
@@ -163,7 +163,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 
 ## Exports and handovers
 
-- **Exports, handovers and notifications:** before building any of them (and before real client data), decide what they must exclude. At minimum, stakeholder assessments (by claim type) must stay out of client-facing handovers. | pre-real-data
+- **Exports, handovers and notifications:** before building any of them (and before real client data), decide what they must exclude. At minimum, stakeholder assessments (by claim type) must stay out of client-facing handovers. | before production use
 
 ## Technical debt
 
@@ -171,7 +171,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - **Graph page:** the `window.__octopusCanvas` dev hook breaks if two canvases are mounted.
 - **Large web chunk:** the build warns about chunk size.
 - **Fixture packaging:** fixtures are not packaged for deployment.
-- **Currency validation:** currency codes are not checked against ISO 4217 (pre-real-data).
+- **Currency validation:** currency codes are not checked against ISO 4217 (before production use).
 
 ## Small fixes and tests not yet done (low risk)
 
