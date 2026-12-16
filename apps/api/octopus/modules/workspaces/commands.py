@@ -32,7 +32,6 @@ from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed
 class CreateWorkspace(Command):
     name: ClassVar[str] = "workspace.create"
     workspace_name: WorkspaceName
-    data_flag: str = "synthetic"
     client_entries: list[ClientEntryIn] = Field(
         default_factory=list, max_length=MAX_CREATION_ENTRIES
     )
@@ -72,16 +71,11 @@ def _ws(ctx: WorkspaceContext) -> UUID:
 async def handle_create_workspace(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateWorkspace
 ) -> CommandResult:
-    if cmd.data_flag != "synthetic":
-        raise ValidationFailed("Only synthetic workspaces can be created in this release")
     workspace_id = uuid4()
     await set_workspace_context(session, workspace_id)
     await session.execute(
-        text(
-            "INSERT INTO workspace (id, name, data_flag, created_by) "
-            "VALUES (:id, :name, :flag, :by)"
-        ),
-        {"id": workspace_id, "name": cmd.workspace_name, "flag": cmd.data_flag, "by": ctx.user_id},
+        text("INSERT INTO workspace (id, name, created_by) VALUES (:id, :name, :by)"),
+        {"id": workspace_id, "name": cmd.workspace_name, "by": ctx.user_id},
     )
     await session.execute(text("SELECT octopus_create_audit_partition(:ws)"), {"ws": workspace_id})
     await session.execute(
@@ -102,12 +96,11 @@ async def handle_create_workspace(
     out = WorkspaceOut(
         id=workspace_id,
         name=cmd.workspace_name,
-        data_flag="synthetic",
         role="admin",
         version=1,
         team_group=team_group,
     )
-    return CommandResult(value=out, target_ids=[workspace_id], field_keys=["name", "data_flag"])
+    return CommandResult(value=out, target_ids=[workspace_id], field_keys=["name"])
 
 
 async def _lock_workspace(session: AsyncSession, workspace_id: UUID) -> None:

@@ -952,7 +952,7 @@ async def stage_changes(
 ) -> ProposalReceipt:
     """Validate, resolve names and stage one Change Set. Retries with the same request reuse it."""
     workspace = await get_workspace(ctx)
-    if workspace.data_flag != "synthetic" or workspace.role not in ("admin", "editor"):
+    if workspace.role not in ("admin", "editor"):
         raise ForbiddenAction("Your role cannot prepare changes. Ask an editor or administrator.")
     try:
         body = ProposeChanges.model_validate(arguments)

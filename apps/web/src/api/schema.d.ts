@@ -470,7 +470,7 @@ export interface paths {
         put?: never;
         /**
          * Seed Demo
-         * @description Load the bundled DGE engagement into an empty synthetic workspace.
+         * @description Load the bundled synthetic DGE engagement into an empty workspace.
          */
         post: operations["seed_demo_api_v1_workspaces__workspace_id__demo_seed_post"];
         delete?: never;
@@ -2666,11 +2666,6 @@ export interface components {
              * @description Optional client entries to add when the workspace is created.
              */
             client_entries?: components["schemas"]["ClientEntryIn"][];
-            /**
-             * Data Flag
-             * @constant
-             */
-            data_flag: "synthetic";
             /** Name */
             name: string;
         };
@@ -5288,11 +5283,6 @@ export interface components {
         /** WorkspaceOut */
         WorkspaceOut: {
             /**
-             * Data Flag
-             * @enum {string}
-             */
-            data_flag: "synthetic" | "real";
-            /**
              * Id
              * Format: uuid
              */
@@ -5316,11 +5306,6 @@ export interface components {
         };
         /** WorkspaceSummary */
         WorkspaceSummary: {
-            /**
-             * Data Flag
-             * @enum {string}
-             */
-            data_flag: "synthetic" | "real";
             /**
              * Id
              * Format: uuid

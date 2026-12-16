@@ -13,7 +13,7 @@ const NODE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const POLICY = "Write anything useful, including personal information, but nothing harmful or disrespectful."
 
 const workspace = (role: Workspace["role"]): Workspace =>
-  ({ id: WS, name: "Synthetic", data_flag: "synthetic", role, version: 1, team_group: "Unit8" })
+  ({ id: WS, name: "Synthetic", role, version: 1, team_group: "Unit8" })
 
 const note = {
   id: "n1", node_id: NODE, body: "Prefers a short written brief.", claim_type: "observation", personal: true,

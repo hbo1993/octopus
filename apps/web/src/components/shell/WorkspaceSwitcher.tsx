@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useModShiftHotkey } from "@/lib/useHotkey"
 
-import { DataFlagChip } from "./DataFlagChip"
 
 export interface WorkspaceSwitcherProps {
   /** Only the caller's memberships (server-filtered). */
@@ -51,7 +50,6 @@ export function WorkspaceSwitcher({ workspaces, currentWorkspaceId, canCreateWor
           {/* The accessible name contains the visible text (WCAG 2.5.3 label in name; axe label-content-name-mismatch). */}
           <span className="sr-only">Switch workspace, current:</span>
           <span className="min-w-0 truncate">{current?.name ?? "Workspace"}</span>
-          {current ? <DataFlagChip flag={current.data_flag} className={current.data_flag === "real" ? "shrink-0 border-[#f0b24a] bg-[#f0b24a]/15 text-[#f0b24a]" : "shrink-0 border-white/30 bg-white/10 text-white"} /> : null}
           <ChevronsUpDown aria-hidden className="size-3.5 text-white/70" />
         </Button>
       </DropdownMenuTrigger>
@@ -63,7 +61,6 @@ export function WorkspaceSwitcher({ workspaces, currentWorkspaceId, canCreateWor
           {workspaces.map((workspace) => (
             <DropdownMenuRadioItem key={workspace.id} value={workspace.id} className="gap-2">
               <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-              <DataFlagChip flag={workspace.data_flag} />
               <span className="w-12 text-right text-xs text-muted-foreground">{ROLE_LABEL[workspace.role]}</span>
             </DropdownMenuRadioItem>
           ))}

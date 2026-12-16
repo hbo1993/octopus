@@ -97,7 +97,7 @@ const MEMBERS = [
 ]
 
 function workspace(role: Workspace["role"]): Workspace {
-  return { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role, version: 1, team_group: "Unit8" }
+  return { id: WS, name: "Synthetic Gamma", role, version: 1, team_group: "Unit8" }
 }
 
 function setup(role: Workspace["role"], handler?: (request: Request) => Response | undefined, current: Node = node()) {

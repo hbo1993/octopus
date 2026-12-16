@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage } from "@/api/problem"
-import { EmptyState, ErrorState, PageSkeleton, PermissionDeniedState } from "@/components/states/States"
+import { ErrorState, PageSkeleton, PermissionDeniedState } from "@/components/states/States"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -63,7 +63,7 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
         <h2 className="font-semibold">Import a file</h2>
         <p className="text-sm text-muted-foreground">
           Octopus proposes node types, properties, relationship types and groups from the file. An administrator reviews and
-          applies the schema, then the records are staged in batches for review. Synthetic data only.
+          applies the schema, then the records are staged in batches for review.
         </p>
       </div>
       <label className="grid gap-1 text-sm font-medium">
@@ -77,7 +77,7 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={useClaude} disabled={start.isPending}
               onChange={(event) => setUseClaude(event.target.checked)} />
-            Send this synthetic file to Claude to read prose. Tables are always read locally.
+            Send this file to Claude to read prose. Tables are always read locally.
           </label>
         ) : (
           <p className="text-xs text-muted-foreground">
@@ -512,7 +512,6 @@ export function ImportPage({ workspaceId }: { workspaceId: string }) {
   const status = useQuery({
     queryKey: [...workspaceKeys.all(workspaceId), "ai", "status"],
     queryFn: () => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/ai/status", { params: { path: { workspace_id: workspaceId } } })),
-    enabled: workspace.data?.data_flag === "synthetic",
   })
   const claude = status.data?.provider === "anthropic"
   const runs = useImports(workspaceId)
@@ -521,9 +520,6 @@ export function ImportPage({ workspaceId }: { workspaceId: string }) {
   if (workspace.isPending || runs.isPending) return <PageSkeleton />
   if (workspace.isError) return <ErrorState error={workspace.error} onRetry={() => void workspace.refetch()} />
   const role = workspace.data.role
-  if (workspace.data.data_flag !== "synthetic") {
-    return <EmptyState icon={FileUp} title="Import is available in synthetic workspaces" />
-  }
   if (role !== "admin" && role !== "editor") return <PermissionDeniedState />
   if (runs.isError) return <ErrorState error={runs.error} onRetry={() => void runs.refetch()} />
 

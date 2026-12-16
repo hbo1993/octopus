@@ -3,7 +3,6 @@
 A run is private to the member who started it (RLS on ``bootstrap_run``). Everything it
 creates goes through the same reviewed commands as the manual forms: the schema through an
 administrator's confirmation, records through Change Sets that any editor can review.
-Synthetic workspaces only.
 """
 
 from __future__ import annotations
@@ -185,12 +184,10 @@ _COLUMNS = (
 
 
 async def _member(ctx: WorkspaceContext, *, write: bool = True) -> str:
-    """Synthetic workspace member; editors and administrators for anything that writes."""
+    """Workspace member; editors and administrators for anything that writes."""
     if ctx.workspace_id is None:
         raise NotFound()
     workspace = await get_workspace(ctx)
-    if workspace.data_flag != "synthetic":
-        raise ForbiddenAction("Workspace import is available in synthetic workspaces only.")
     if write and workspace.role not in ("admin", "editor"):
         raise ForbiddenAction()
     return workspace.role
@@ -290,9 +287,7 @@ async def create_run(
 ) -> BootstrapRunOut:
     await _member(ctx)
     if body.use_claude and extractor is None:
-        raise ValidationFailed(
-            "Claude requires an eligible synthetic file and a configured provider."
-        )
+        raise ValidationFailed("Claude requires a configured provider.")
     async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
         existing = (
             await session.execute(

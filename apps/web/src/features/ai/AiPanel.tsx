@@ -237,11 +237,9 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   }
 
   const scope = { path: { workspace_id: workspaceId } }
-  const synthetic = workspace.data?.data_flag === "synthetic"
   const status = useQuery({
     queryKey: [...workspaceKeys.all(workspaceId), "ai", "status"],
     queryFn: () => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/ai/status", { params: scope })),
-    enabled: synthetic,
   })
   const userId = useMe().data?.id
   const historyKey = [...workspaceKeys.all(workspaceId), "ai", "history", userId] as const
@@ -250,7 +248,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/ai/chat/history", {
       params: scope, signal,
     })),
-    enabled: synthetic && open && !!userId && !!status.data && status.data.provider !== "disabled",
+    enabled: open && !!userId && !!status.data && status.data.provider !== "disabled",
   })
   const turns = history.data?.turns ?? noTurns
   const clearHistory = useMutation({
@@ -309,7 +307,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const canDraft = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const pending = chat.isPending || clearHistory.isPending
   const provider = status.data?.provider
-  const available = synthetic && !status.isError && provider !== undefined && provider !== "disabled"
+  const available = !status.isError && provider !== undefined && provider !== "disabled"
   const value = input.trim()
   const generation = history.data?.generation
   const ready = available && generation !== undefined && !history.isError && !pending
@@ -449,10 +447,10 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       </header>
 
       <div ref={messages} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        {synthetic && status.isPending ? (
+        {status.isPending ? (
           <p role="status" className="text-sm text-muted-foreground">Loading Octopus AI…</p>
         ) : null}
-        {synthetic && status.isError ? (
+        {status.isError ? (
           <div className="flex flex-wrap items-center gap-3">
             <p role="alert" className="text-sm text-destructive">{requestError(status.error)}</p>
             <Button type="button" size="sm" variant="outline" onClick={() => void status.refetch()}>Retry</Button>
@@ -471,7 +469,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
           </div>
         ) : null}
         {clearHistory.error ? <p role="alert" className="text-sm text-destructive">{requestError(clearHistory.error)}</p> : null}
-        {synthetic && provider === "disabled" ? (
+        {provider === "disabled" ? (
           <p role="status" className="text-sm text-muted-foreground">Octopus AI is disabled for this deployment.</p>
         ) : null}
         {available && turns.length > 0 ? (

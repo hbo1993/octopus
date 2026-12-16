@@ -89,17 +89,13 @@ class OwnerDB:
         self,
         name: str,
         created_by: uuid.UUID,
-        data_flag: str = "synthetic",
         members: dict[uuid.UUID, str] | None = None,
     ) -> uuid.UUID:
         ws = uuid.uuid4()
         async with self.connect(ws) as conn:
             await conn.execute(
-                text(
-                    "INSERT INTO workspace (id, name, data_flag, created_by) "
-                    "VALUES (:id, :name, :flag, :by)"
-                ),
-                {"id": ws, "name": name, "flag": data_flag, "by": created_by},
+                text("INSERT INTO workspace (id, name, created_by) VALUES (:id, :name, :by)"),
+                {"id": ws, "name": name, "by": created_by},
             )
             await conn.execute(text("SELECT octopus_create_audit_partition(:ws)"), {"ws": ws})
             for user_id, role in (members or {created_by: "admin"}).items():

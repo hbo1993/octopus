@@ -16,7 +16,7 @@ function serve() {
     const path = new URL(request.url).pathname
     if (request.method === "POST") {
       writes.push({ path, body: await request.json() })
-      return jsonResponse({ id: WS, name: "Synthetic", data_flag: "synthetic", role: "admin", version: 1, team_group: "Unit8" }, 201)
+      return jsonResponse({ id: WS, name: "Synthetic", role: "admin", version: 1, team_group: "Unit8" }, 201)
     }
     return jsonResponse([])
   }))
@@ -37,7 +37,7 @@ describe("CreateWorkspaceDialog", () => {
     expect(screen.getByRole("button", { name: "Create workspace" })).toBeDisabled()
     await userEvent.click(screen.getByRole("button", { name: "Skip" }))
     await waitFor(() => expect(writes).toEqual([
-      { path: "/api/v1/workspaces", body: { name: "Synthetic", data_flag: "synthetic", client_entries: [] } },
+      { path: "/api/v1/workspaces", body: { name: "Synthetic", client_entries: [] } },
     ]))
   })
 
@@ -57,7 +57,7 @@ describe("CreateWorkspaceDialog", () => {
     await waitFor(() => expect(writes).toEqual([{
       path: "/api/v1/workspaces",
       body: {
-        name: "Synthetic", data_flag: "synthetic",
+        name: "Synthetic",
         client_entries: [{ title: "Rules of engagement", body: "Weekly status on Mondays.", claim_type: "observation" }],
       },
     }]))

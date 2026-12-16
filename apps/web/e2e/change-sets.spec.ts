@@ -22,7 +22,7 @@ test("stages, edits, applies and undoes a proposal from the workspace", async ({
   const headers = { "X-Octopus-CSRF": me.csrf_token }
   const workspace = await read<Workspace>(await page.request.post("/api/v1/workspaces", {
     headers,
-    data: { name: `Change Set demo ${stamp}`, data_flag: "synthetic" },
+    data: { name: `Change Set demo ${stamp}` },
   }))
   const root = `/api/v1/workspaces/${workspace.id}`
   await read(await page.request.post(`${root}/node-types`, { headers, data: { label: "Person" } }))

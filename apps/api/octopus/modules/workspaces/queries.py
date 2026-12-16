@@ -50,7 +50,7 @@ async def list_workspaces(user_id: UUID) -> list[WorkspaceSummary]:
         rows = (
             await s.execute(
                 text(
-                    "SELECT w.id, w.name, w.data_flag, m.role FROM membership m "
+                    "SELECT w.id, w.name, m.role FROM membership m "
                     "JOIN workspace w ON w.id = m.workspace_id "
                     "WHERE m.user_id = :uid ORDER BY lower(w.name), w.id"
                 ),
@@ -66,7 +66,7 @@ async def get_workspace(ctx: WorkspaceContext) -> WorkspaceOut:
             (
                 await s.execute(
                     text(
-                        "SELECT w.id, w.name, w.data_flag, w.version, m.role, "
+                        "SELECT w.id, w.name, w.version, m.role, "
                         "n.id AS self_id, n.display_name AS self_name FROM workspace w "
                         "JOIN membership m ON m.workspace_id = w.id AND m.user_id = :uid "
                         "LEFT JOIN member_node mn ON mn.workspace_id = w.id "

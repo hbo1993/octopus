@@ -52,7 +52,7 @@ export function useCreateWorkspace() {
     onSuccess: (created) => {
       queryClient.setQueryData<WorkspaceSummary[]>(["workspaces"], (old) => [
         ...(old ?? []),
-        { id: created.id, name: created.name, data_flag: created.data_flag, role: created.role },
+        { id: created.id, name: created.name, role: created.role },
       ])
       void queryClient.invalidateQueries({ queryKey: ["workspaces"] })
     },

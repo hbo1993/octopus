@@ -38,7 +38,7 @@ function setup({ provider = "anthropic", chat = () => jsonResponse(answer) }: {
   const bodies: Record<string, unknown>[] = []
   vi.stubGlobal("fetch", vi.fn(async (request: Request) => {
     const { pathname } = new URL(request.url)
-    if (pathname === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", data_flag: "synthetic", role: "editor" })
+    if (pathname === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", role: "editor" })
     if (pathname === "/api/v1/me") return jsonResponse({ id: ME })
     if (pathname.endsWith("/ai/status")) return jsonResponse({ provider })
     if (pathname.endsWith("/ai/chat/history")) return jsonResponse({ generation: 1, turns: [] })

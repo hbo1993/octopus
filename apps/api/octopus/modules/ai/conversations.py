@@ -1,4 +1,4 @@
-"""Private synthetic chat history, scoped to one member and workspace."""
+"""Private chat history, scoped to one member and workspace."""
 
 from hashlib import sha256
 from uuid import UUID
@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.ai.schemas import ChatHistory, ChatIn, ChatOut, ChatTurn
 from octopus.modules.commands.bus import WorkspaceContext
-from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import NotFound, VersionConflict
 
@@ -32,7 +31,7 @@ _RESET = text("""
 
 
 async def _scope(ctx: WorkspaceContext) -> dict[str, UUID]:
-    if ctx.workspace_id is None or (await get_workspace(ctx)).data_flag != "synthetic":
+    if ctx.workspace_id is None:
         raise NotFound()
     return {"ws": ctx.workspace_id, "uid": ctx.user_id}
 

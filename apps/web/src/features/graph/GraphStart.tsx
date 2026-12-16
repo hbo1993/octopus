@@ -21,10 +21,9 @@ export function GraphStart({ workspaceId, onStart }: {
   const workspace = useWorkspace(workspaceId)
   const nodes = useNodes(workspaceId, { type: null, q: "", includeArchived: false })
   const canSetUp = workspace.data?.role === "admin"
-  const syntheticAdmin = canSetUp && workspace.data?.data_flag === "synthetic"
   const types = useNodeTypes(workspaceId, { includeArchived: true, enabled: canSetUp })
-  const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true, enabled: syntheticAdmin })
-  const canSeed = syntheticAdmin && types.data?.length === 0 && relationshipTypes.data?.length === 0
+  const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true, enabled: canSetUp })
+  const canSeed = canSetUp && types.data?.length === 0 && relationshipTypes.data?.length === 0
   const firstPage = nodes.data?.pages[0]?.items
   const initial = recentFocus.get(workspaceId).find((id) => firstPage?.some((node) => node.id === id)) ?? firstPage?.[0]?.id
 

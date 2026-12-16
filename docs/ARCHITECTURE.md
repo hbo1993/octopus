@@ -22,7 +22,7 @@
 | AI that is safe by construction | ADR-0006 | Server-side policy decides execution; taint tracking; grounding verification |
 | Small team, incremental delivery | Spec §12 | **Modular monolith**, one database, one deployable, few moving parts |
 | Scale | Spec §11, U8 | Planning targets: 10–30 pilot consultants, 20 concurrent users/workspace, 5,000 entities, 15,000 relationships, focused views of 50–300 nodes; targets, not hard limits |
-| Synthetic data until approvals | CLAUDE.md, PO decision 2026-12-08 | Provider abstraction, fake LLM for tests, provider/model/region as external config; no infrastructure decisions yet; no external telemetry with content |
+| One data mode (ADR-0023; was synthetic data until approvals, PO decision 2026-12-08) | ADR-0023 | Provider abstraction, fake LLM for tests, provider/model/region as external config; no infrastructure decisions yet; no external telemetry with content |
 
 **Design stance:** boring, well-typed technology; one database; no agent framework, no graph database, no vector database, no message broker until a measured need appears.
 
@@ -132,7 +132,7 @@ flowchart TB
 
 | Module | Responsibility | Owns tables (indicative; `DATA_MODEL.md` is authoritative) |
 |---|---|---|
-| `workspaces` | Workspaces, data flag, membership, roles, governance settings | `workspace`, `membership`, `user_account` |
+| `workspaces` | Workspaces, membership, roles, governance settings | `workspace`, `membership`, `user_account` |
 | `identity` | OIDC login, sessions, API tokens (later) | `session` |
 | `ontology` | Node/relationship/badge/assessment-dimension definitions, property schemas, validation compiler, schema migrations, templates | `node_type`, `relationship_type`, `property_def`, `badge_def`, `assessment_dimension`, `template_source` |
 | `graph` | Nodes, relationships, claims, evidence, groups, perspectives, history, merge | `node`, `property_value`, `relationship`, `badge_assignment`, `assessment`, `claim_history`, `evidence`, `evidence_link`, `group`, `group_member`, `perspective`, `node_alias`, `node_redirect`, `merge_record` |
@@ -187,7 +187,7 @@ sequenceDiagram
 ```
 
 ### 4.3 Request context
-Each request resolves a `WorkspaceContext(workspace_id, actor_id, role, data_flag, request_id, ai_conversation_id?)` after authentication and a membership check. Database sessions call `set_config('app.workspace_id', $1, true)` and `set_config('app.user_id', $2, true)` inside every transaction so RLS applies even if application code forgets a filter.
+Each request resolves a `WorkspaceContext(workspace_id, actor_id, role, request_id, ai_conversation_id?)` after authentication and a membership check. Database sessions call `set_config('app.workspace_id', $1, true)` and `set_config('app.user_id', $2, true)` inside every transaction so RLS applies even if application code forgets a filter.
 
 ## 5. Key technology decisions (detail)
 
@@ -244,7 +244,7 @@ See `AI_DESIGN.md` and ADR-0011. Summary: our loop is short, but the *policy* ar
 
 ## 8. LLM provider and data residency
 - **Synthetic pilot (product-owner decision 2026-12-10)** uses the Anthropic API as its target channel and starts with a local fake. Production cloud, hosting region, AI channel and model versions remain open. Agree data residency with Unit8 and the client before real data.
-- **Now:** local Docker Compose; synthetic data only; a **deterministic fake LLM provider** for all automated tests; real model IDs, provider and region are **external configuration**, never code constants. Synthetic AI evaluations may use an approved provider when needed.
+- **Now:** local Docker Compose; one data mode for every workspace (ADR-0023); a **deterministic fake LLM provider** for all automated tests; real model IDs, provider and region are **external configuration**, never code constants. Synthetic AI evaluations may use an approved provider when needed.
 - The `LLMProvider` port keeps channel adapters replaceable (first-party API or cloud channels). Known constraint for later: first-party inference geography options are limited (`global`/`us`), so residency requirements may dictate a cloud channel.
 - **Initial model-routing intent (configurable):** a Sonnet-class model as default, a Haiku-class model for narrow classification, an Opus-class model only where evaluations justify it.
 
@@ -324,7 +324,7 @@ octopus/
 ## 14. CI/CD
 - **CI (every PR):** lint (ruff, eslint), types (pyright strict, tsc strict), unit, integration (Postgres container), security suites, OpenAPI diff, import-linter boundaries, frontend build, Playwright smoke, gitleaks, dependency audit (pip-audit, pnpm audit), container image scan.
 - **Nightly / on AI changes:** AI eval suites against the real provider with synthetic data and a cost budget; performance benchmark.
-- **CD:** build one image → deploy to `dev` (synthetic data) automatically on main → `staging` on tag → `production` only after real-data approvals, with manual gate and migration step (`alembic upgrade` as a release job, expand/contract migrations).
+- **CD:** build one image → deploy to `dev` (synthetic data) automatically on main → `staging` on tag → `production` only after production approvals, with manual gate and migration step (`alembic upgrade` as a release job, expand/contract migrations).
 - Git host and CI runner are an open decision (U5); the pipeline is defined as portable scripts invoked by the CI system.
 
 ## 15. Migration strategy
@@ -337,7 +337,7 @@ octopus/
 |---|---|---|---|
 | U1 | Backend language | **Accepted:** Python/FastAPI | — |
 | U2 | Graph library | Decided by objective spike M1.1 (ADR-0010) | M1.1 |
-| U3 | AI channel, region, model versions and DPA | **Deferred** — agree with Unit8/client before real data; fake provider + approved provider for synthetic evals meanwhile | Before real data |
+| U3 | AI channel, region, model versions and DPA | **Deferred** — agree with Unit8/client before production use; fake provider + approved provider for synthetic evals meanwhile | Before real data |
 | U4 | Hosting cloud, region, platform | **Deferred** — no external infrastructure or paid resources without approval | Before any shared deployment |
 | U5 | Production IdP and git/CI host | **Deferred** — mock OIDC locally, local git, portable CI scripts | When org standards confirmed |
 | U6 | Observability backend | **Deferred** — OpenTelemetry interfaces, console/no-op exporter locally | When org standards confirmed |

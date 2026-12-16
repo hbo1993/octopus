@@ -131,7 +131,7 @@ _UNTRUSTED = (
 )
 
 SCAN_SYSTEM = f"""
-You design the knowledge-graph schema for a consulting engagement from a synthetic sales
+You design the knowledge-graph schema for a consulting engagement from a sales
 intelligence document. Read one section and propose reusable types for review.
 {_UNTRUSTED}
 
@@ -178,7 +178,7 @@ merge different concepts, and never merge into a label that is not in the input.
 """.strip()
 
 EXTRACT_SYSTEM = f"""
-Extract records for a consulting knowledge graph from one section of a synthetic sales
+Extract records for a consulting knowledge graph from one section of a sales
 intelligence document, using only the schema provided. {_UNTRUSTED}
 
 Records: real-world things with their own identity of a schema node type. Copy names exactly

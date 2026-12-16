@@ -276,14 +276,8 @@ async def handle_stage(session: AsyncSession, ctx: WorkspaceContext, cmd: Stage)
         )
     ):
         raise ValidationFailed("Source quotes can be added by note capture.")
-    if cmd.source in _AI_SOURCES:
-        flag = (
-            await session.execute(
-                text("SELECT data_flag FROM workspace WHERE id = :ws"), {"ws": ws}
-            )
-        ).scalar_one()
-        if flag != "synthetic" or ctx.origin != "ai" or cmd.proposal_id is None:
-            raise ForbiddenAction()
+    if cmd.source in _AI_SOURCES and (ctx.origin != "ai" or cmd.proposal_id is None):
+        raise ForbiddenAction()
     if cmd.proposal_id is not None:
         try:
             existing = await _fetch(session, ws, cmd.proposal_id)
@@ -471,14 +465,6 @@ async def handle_apply(session: AsyncSession, ctx: WorkspaceContext, cmd: Apply)
     blocked = [item.id for item in out.items if item.id in approved_ids - eligible]
     items = [item for item in out.items if item.id in eligible]
     if items:
-        if out.source in _AI_SOURCES:
-            flag = (
-                await session.execute(
-                    text("SELECT data_flag FROM workspace WHERE id = :ws"), {"ws": ws}
-                )
-            ).scalar_one()
-            if flag != "synthetic":
-                raise ForbiddenAction()
         if row["ontology_revision"] != await _ontology_revision(session, ws):
             raise VersionConflict(
                 "The ontology changed. Review the proposal against the current schema."

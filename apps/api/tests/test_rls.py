@@ -118,27 +118,6 @@ async def test_audit_partition_function_requires_matching_context(owner_db: Owne
             await s.execute(text("SELECT octopus_create_audit_partition(:ws)"), {"ws": ws_b})
 
 
-async def test_data_flag_cannot_downgrade(owner_db: OwnerDB) -> None:
-    alice = await owner_db.insert_user("alice@synthetic.test")
-    ws_real = await owner_db.insert_workspace("Synthetic flagged real", alice, data_flag="real")
-    ws_syn = await owner_db.insert_workspace("Synthetic", alice)
-
-    with pytest.raises(DBAPIError, match="real"):
-        async with workspace_session(ws_real, alice) as s:
-            await s.execute(
-                text("UPDATE workspace SET data_flag = 'synthetic' WHERE id = :id"), {"id": ws_real}
-            )
-
-    async with workspace_session(ws_syn, alice) as s:
-        await s.execute(
-            text("UPDATE workspace SET data_flag = 'real' WHERE id = :id"), {"id": ws_syn}
-        )
-    rows = await owner_db.fetch(
-        "SELECT data_flag FROM workspace WHERE id = :id", {"id": ws_syn}, ws_syn
-    )
-    assert rows[0]["data_flag"] == "real"
-
-
 async def test_every_workspace_table_forces_rls() -> None:
     async with app_engine().connect() as conn:
         rows = (
@@ -318,8 +297,7 @@ async def test_rls_requires_membership_not_just_workspace_context(owner_db: Owne
     forged = uuid.uuid4()
     with pytest.raises(DBAPIError, match="row-level security"):
         await _raw_app_tx_execute(
-            "INSERT INTO workspace (id, name, data_flag, created_by) "
-            "VALUES (:id, 'Synthetic forged', 'synthetic', :by)",
+            "INSERT INTO workspace (id, name, created_by) VALUES (:id, 'Synthetic forged', :by)",
             {"id": forged, "by": alice},
             forged,
             mallory,
@@ -345,10 +323,7 @@ async def test_membership_bootstrap_is_limited_to_creator_first_admin(owner_db: 
             {"ws": str(ws), "uid": str(mallory)},
         )
         await conn.execute(
-            text(
-                "INSERT INTO workspace (id, name, data_flag, created_by) "
-                "VALUES (:id, 'Synthetic M', 'synthetic', :by)"
-            ),
+            text("INSERT INTO workspace (id, name, created_by) VALUES (:id, 'Synthetic M', :by)"),
             {"id": ws, "by": mallory},
         )
         # ... but cannot bootstrap someone else, or herself as a non-admin.

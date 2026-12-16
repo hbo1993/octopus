@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { DataFlagChip } from "@/components/shell/DataFlagChip"
 import { Badge } from "@/components/ui/badge"
 import { type ClientEntryIn, clientClaimLabel } from "@/features/client/api"
 import { ClientEntryForm } from "@/features/client/ClientEntryForm"
@@ -54,7 +53,7 @@ export function CreateWorkspaceDialog({ open, onOpenChange }: { open: boolean; o
 
   const submit = (clientEntries: ClientEntryIn[]) => {
     create.mutate(
-      { name: name.trim(), data_flag: "synthetic", client_entries: clientEntries },
+      { name: name.trim(), client_entries: clientEntries },
       {
         onSuccess: (workspace) => {
           onOpenChange(false)
@@ -143,16 +142,6 @@ export function CreateWorkspaceDialog({ open, onOpenChange }: { open: boolean; o
                 {nameError}
               </p>
             ) : null}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">Data</span>
-            <div className="flex items-start gap-2 rounded-md border bg-surface-2 p-2.5 text-xs text-muted-foreground">
-              <DataFlagChip flag="synthetic" className="mt-px" />
-              <span>
-                Synthetic data only. Real client data needs explicit client and Unit8 approval and is not available yet.
-              </span>
-            </div>
           </div>
 
           {create.error && !isApiError(create.error, "unauthenticated") ? (

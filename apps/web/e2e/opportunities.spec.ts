@@ -14,7 +14,7 @@ test("creates an opportunity with MEDPICC notes and stakeholders", async ({ page
   const headers = { "X-Octopus-CSRF": (await me.json()).csrf_token as string }
   const created = await page.request.post("/api/v1/workspaces", {
     headers,
-    data: { name: `Opportunity test ${stamp}`, data_flag: "synthetic" },
+    data: { name: `Opportunity test ${stamp}` },
   })
   expect(created.ok()).toBe(true)
   const { id: workspaceId } = await created.json() as { id: string }

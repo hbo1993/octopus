@@ -59,7 +59,7 @@ Claim dimensions use one shared component, **ClaimMarks**, in two densities.
 ### 2.1 Routes (TanStack Router, typed search params)
 ```text
 /workspaces                      workspace picker (members' workspaces only)
-/workspaces/new                  create workspace (org-level permission; data flag choice)
+/workspaces/new                  create workspace (org-level permission)
 /w/:workspaceId/home             jobs-first home
 /w/:workspaceId/graph            ?focus=<nodeId>&depth=1|2&p=<perspectiveId>&asOf=YYYY-MM-DD
                                  &sel=n:<id>,r:<id>&view=canvas|table&path=<idA>,<idB>
@@ -93,7 +93,7 @@ Claim dimensions use one shared component, **ClaimMarks**, in two densities.
 │ ⚙ Admin │                                                            │               │
 └──────┴─────────────────────────────────────────────────────────────┴───────────────┘
 ```
-- **Workspace switcher** (`⌘⇧W`) lists only the user's workspaces. Each shows a **data-flag tag** (`SYNTHETIC` in neutral, `REAL DATA` in amber with an icon) so users always know whether real personal data is present. "Create workspace" appears only for holders of the org-level permission.
+- **Workspace switcher** (`⌘⇧W`) lists only the user's workspaces. There is no data-flag tag: every workspace is treated the same way (ADR-0023). "Create workspace" appears only for holders of the org-level permission.
 - **Command palette** (`⌘K`, cmdk; M1 slice M1.10) has these sections: Jump to (nodes by name or alias, perspectives, routes), Search relationships (either label), Actions (context-aware: "Connect selected…", "Expand", "Archive…"), Quick add (§3g), and Ask AI ("Ask: …" with the typed text; hidden when AI is unavailable). Results show type icon, type label, ClaimMarks and the "led by Demo PM" context line.
 - **Pending Change Set indicator** (`⇅ 3 pending`) counts pending Change Sets in the workspace, with the user's own ones first. It updates over SSE. This is an in-app derived count, not a notification system (notifications are "Later" in the spec).
 - **Nav rail** collapses to icons. Ontology and Admin are visible to all roles. Non-admins can read the ontology; Admin shows a permission-denied page for non-admins (§3j).
@@ -432,7 +432,7 @@ Context: [Project: Education Ontology ×]   [Capture ⌘↵]
 ### 3j. Admin (`/admin`, administrators only)
 - **Members:** table (name, role, added by, added on, reason). **Add member** dialog: user picker (org directory), role, **reason (required)**, and the notice "This person will see everything in this workspace". In a `real` workspace with one admin and no org reviewer, a **blocking warning** appears (SEC07). On submit: "All administrators will be notified". **Remove:** offboarding dialog listing what happens (sessions revoked, pending Change Sets: reassign to… / discard, personal perspectives: transfer / delete). The last admin's remove or demote control is disabled with "A workspace needs at least one administrator".
 - **Roles:** read-only matrix of the §4.2 commands × roles, rendered from server policy data. There are no custom roles in MVP.
-- **Governance:** data flag shown read-only (`SYNTHETIC` or `REAL DATA`; "Real can never return to synthetic"). Assessments toggle: in `real`, enabling requires an **approval reference** field plus a confirmation; disabling explains "existing assessments are hidden and kept under retention". Also: bulk threshold, staleness defaults, retention (M3), close-out (M4). Security settings have **no AI entry points** anywhere.
+- **Governance:** Assessments toggle: enabling requires a confirmation; disabling explains "existing assessments are hidden and kept under retention". Also: bulk threshold, staleness defaults, retention (M3), close-out (M4). Security settings have **no AI entry points** anywhere.
 - **Audit log:** filter by actor, source (manual / AI / import / capture / migration), operation, target ID and date. Rows show IDs and field keys only (as stored), with target names resolved live where the record still exists. Rows are immutable and have no edit affordances. Paginated with a cursor.
 - **Non-admins** opening `/admin/*` see "Administration is limited to workspace administrators" with the admin list and a link to per-record history (SEC08).
 

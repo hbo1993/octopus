@@ -106,7 +106,7 @@ Workspace creation is an **organization-level permission** held outside any work
 
 Membership, role and security-setting changes are **manual only** and never executable by Octopus AI.
 
-**Membership is the largest disclosure path:** adding a member exposes the whole workspace. Adding a member requires a recorded reason, is audited and notifies all administrators. Workspaces holding real client data must have at least two administrators or an organization-level reviewer, and the last administrator cannot be removed.
+**Membership is the largest disclosure path:** adding a member exposes the whole workspace. Adding a member requires a recorded reason, is audited and notifies all administrators. The last administrator cannot be removed.
 
 ### 4.3 Assessments
 - Assessments about people are contextual, evidence-backed, attributed, dated and expiring. They are excluded from client-facing handovers, exports and templates. External disclosure of assessments is allowed only where an approved organizational process explicitly permits it.
@@ -151,7 +151,7 @@ Conceptual objects, not prescribed physical tables. See ADR-0003 and ADR-0005.
 ### 5.2 Objects
 | Object | Required behaviour |
 |---|---|
-| Workspace | Membership, roles, ontology, governance settings (assessments enabled + approval reference, retention, staleness defaults, bulk threshold), **data flag** `synthetic` / `real` set at creation (real can never be changed to synthetic) |
+| Workspace | Membership, roles, ontology, governance settings (assessments enabled + approval reference, retention, staleness defaults, bulk threshold) |
 | Node type | Stable key, label, icon, color, display-name rule, property definitions, default staleness period, optional "association" and "context-capable" flags, active/archived |
 | Association participants | An association node type declares participant roles, each bound to a relationship type (for example Assignment: `assignee` via ASSIGNED_PERSON, `project` via ASSIGNED_TO), with required/optional flags; two participants are designated for collapsed edge display |
 | Node | Stable ID, type, display name, aliases, validated properties, badges, groups, steward (optional), version |
@@ -218,7 +218,7 @@ Assessments are a core capability and are tightly governed. See ADR-0003.
 - Authorized users can **challenge** (sets verification to `disputed`, with a reason), **correct** (supersede) or **invalidate** an assessment.
 - **Expiry:** expired assessments are excluded from active AI reasoning and flagged for review until revalidated.
 - Assessment dimensions are configurable per workspace, under organizational governance.
-- **Enablement:** an administrator enables the capability per workspace (ADR-0021 removed the "disabled by default for real data" rule). Real client data still requires the approvals in §9 and the DPIA before it enters any workspace.
+- **Enablement:** an administrator enables the capability per workspace (ADR-0021 removed the "disabled by default for real data" rule).
 - **Disabling** hides existing assessments from UI, search and AI; they remain under retention and can be deleted by an administrator.
 - The content policy is upheld by the reminder on each form, required fields and review by colleagues; the MVP has no automatic content detection.
 
@@ -355,7 +355,7 @@ Evaluation suites: request → expected command; execution-category correctness 
 - **Steward:** optional per node, to route verification.
 
 ## 9. Governance, privacy and lifecycle
-- **Personal data:** person-related records and evidence about client staff are personal data. Before real data: legal basis recorded, DPIA completed, approved hosting and AI provider (no training on data, defined retention, approved region).
+- **Personal data:** person-related records and evidence about client staff are personal data. Before production use: legal basis recorded, DPIA completed, approved hosting and AI provider (no training on data, defined retention, approved region).
 - **Subject rights support:** an administrator can find all content about a person (nodes, relationships, evidence, assessments, supersede history, Change Sets including rejected ones, AI conversation records within retention) and correct or delete it. Deletion removes or redacts values everywhere they live — history, Change Sets, evidence, search indexes, AI caches — and leaves a tombstone without the content. Audit events contain IDs and field keys only, so they need no redaction. **Backups** expire within a documented window, and any restore re-applies recorded deletions. AI-provider retention is governed by the approved provider terms. Corrections and deletions remain possible in a frozen (closed-out) workspace.
 - **Retention:** configurable per workspace, with shorter defaults for assessments and AI conversation history.
 - **Guidance in the UI:** next to free-text fields about people, a short reminder of the "write as if they will read it" rule and prohibited content. Relationship-building notes, working style and shared personal details are allowed (§5.6).
@@ -372,7 +372,7 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 ### Workspace and access
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
-| W01 [M1] | Workspace creation and switching | A user with the organization-level workspace-creation permission creates a workspace (choosing data flag `synthetic` or `real`) and becomes its first administrator; a user without it is rejected. Members switch between workspaces they belong to. A non-member gets the same "not found" response for an existing and a non-existent workspace or record ID. |
+| W01 [M1] | Workspace creation and switching | A user with the organization-level workspace-creation permission creates a workspace and becomes its first administrator; a user without it is rejected. Members switch between workspaces they belong to. A non-member gets the same "not found" response for an existing and a non-existent workspace or record ID. |
 | W02 [M1] | Shared visibility | Two members with different roles (viewer, editor) issue the same read, search and traversal requests and receive identical results. |
 | W03 [M1] | Projects as entities | A project is a configurable node type; a person or asset relates to multiple projects without duplication; no permission setting refers to a project. |
 | SEC01 [M1+] | Role-based actions | A test suite covers every cell of the §4.2 command × role matrix via UI and API, server-side; from M2 the same matrix is tested via AI requests (for example a viewer's AI write request is rejected). |
@@ -453,7 +453,7 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 
 ## 11. Non-functional requirements
 - Workspace isolation, least privilege, authentication, server-side authorization, secure secret handling and audit from the first deployable release.
-- Client-approved hosting, AI provider, data processing and retention before real data. No unapproved external services, MCP servers, model calls or telemetry with client content.
+- Client-approved hosting, AI provider, data processing and retention before production use. No unapproved external services, MCP servers, model calls or telemetry with client content.
 - Optimistic concurrency on all edits; idempotent mutations; atomic Change Set dependency groups.
 - Performance targets set in architecture after testing representative synthetic graphs (for example 100, 1,000 and 5,000 nodes with sparse relationships); results documented.
 - Reliable migrations, backups and recovery; documented deletion and export policy before production.
@@ -483,7 +483,7 @@ Each milestone delivers a usable application. Security, authorization, evidence,
 - Bulk threshold default (proposed 10) and its time window; the server-side direct-execution allowlist (M2).
 - AI and capture evaluation pass thresholds (before M2 and M3 start).
 - Staleness and expiry defaults per template type (M3).
-- Retention defaults for assessments, AI conversations and rejected Change Sets; backup expiry window; legal/DPO review of the assessment policy and subject-rights process (before real data).
+- Retention defaults for assessments, AI conversations and rejected Change Sets; backup expiry window; legal/DPO review of the assessment policy and subject-rights process (before production use).
 - The approved organizational process referenced by authorized external disclosure (before M4 pilot).
 - Who holds the organization-level workspace-creation permission and organization-level reviewer role (M1).
 - Pilot workspace sizes and concurrency to set performance targets (M0).
@@ -516,7 +516,7 @@ All identities are invented and labelled synthetic (badge `synthetic`).
 | COLLABORATES_WITH | collaborates with | Person ↔ Person | ordinal | symmetric |
 
 **Badges:** `synthetic`, `needs-verification`, `key-stakeholder`.  
-**Assessment dimensions (synthetic workspace only):** "Stance on project" (supportive / neutral / skeptical, context = Project, expiry 6 weeks); "Influence on decision" (low / medium / high, context = Decision, expiry 3 months).
+**Assessment dimensions:** "Stance on project" (supportive / neutral / skeptical, context = Project, expiry 6 weeks); "Influence on decision" (low / medium / high, context = Decision, expiry 3 months).
 
 **Scenario checks:**
 - *Demo FDE A is an FDE on the Education Ontology at 50% from March to June, reporting to Demo PM within that project, employed by Demo Consulting Company.* → Assignment(Demo FDE A, Education Ontology, role FDE, 50%, Mar–Jun); REPORTS_TO(Demo FDE A → Demo PM, context Education Ontology); EMPLOYED_BY(Demo FDE A → Demo Consulting Company). One Person node, no duplication. ✔

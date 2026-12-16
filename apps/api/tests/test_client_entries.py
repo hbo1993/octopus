@@ -53,7 +53,6 @@ async def test_a_workspace_is_created_with_or_without_client_entries(
         "/api/v1/workspaces",
         json={
             "name": "With client context",
-            "data_flag": "synthetic",
             "client_entries": [
                 {
                     "title": "Engagement overview",
@@ -83,7 +82,6 @@ async def test_a_workspace_is_created_with_or_without_client_entries(
         "/api/v1/workspaces",
         json={
             "name": "Bad entry",
-            "data_flag": "synthetic",
             "client_entries": [{"title": "", "body": "x"}],
         },
         headers=alice.headers,
@@ -411,7 +409,6 @@ async def test_creation_takes_at_most_twenty_entries(client: AsyncClient) -> Non
         "/api/v1/workspaces",
         json={
             "name": "Too many",
-            "data_flag": "synthetic",
             "client_entries": [{"title": f"Entry {i}", "body": "x"} for i in range(21)],
         },
         headers=alice.headers,

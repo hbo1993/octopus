@@ -15,7 +15,7 @@ const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 const PM = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 const workspace = (role: Workspace["role"]): Workspace =>
-  ({ id: WS, name: "Synthetic", data_flag: "synthetic", role, version: 1, team_group: "Unit8" })
+  ({ id: WS, name: "Synthetic", role, version: 1, team_group: "Unit8" })
 
 const row = (over: Record<string, unknown>) => ({
   id: A, display_name: "Data access", milestone_status: "not_started", target_date: "2027-01-31",
