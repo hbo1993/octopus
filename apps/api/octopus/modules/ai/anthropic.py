@@ -151,10 +151,15 @@ class AnthropicProvider:
             CONSOLIDATE_SYSTEM, {"proposals": candidates}, CONSOLIDATE_SCHEMA, Consolidation
         )
 
-    async def extract_records(self, section: str, schema: dict[str, Any]) -> RecordExtraction:
+    async def extract_records(
+        self, section: str, schema: dict[str, Any], found: dict[str, Any] | None = None
+    ) -> RecordExtraction:
+        payload: dict[str, Any] = {"schema": schema, "document": section}
+        if found is not None:
+            payload["already_found"] = found
         return await self._bootstrap(
             EXTRACT_SYSTEM,
-            {"schema": schema, "document": section},
+            payload,
             EXTRACT_SCHEMA,
             RecordExtraction,
         )

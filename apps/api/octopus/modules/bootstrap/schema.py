@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from hashlib import sha256
 from typing import Any, ClassVar, Literal
 from uuid import UUID
@@ -52,14 +52,25 @@ from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 SOURCE = "bootstrap"
 
 
-def _locate(section: str, offset: int, quote: str) -> Span | None:
+def locate(
+    section: str, offset: int, quote: str, prefer: Callable[[str], bool] | None = None
+) -> Span | None:
+    """Find the quote in the section. Evidence is one line: when the model quotes a passage
+    that spans lines (common in PDFs), the passage must still appear exactly, and the line
+    kept is the first one `prefer` accepts, otherwise the longest."""
     quote = quote.strip()
-    if not quote or "\n" in quote:
+    if not quote:
         return None
     position = section.find(quote)
     if position == -1:
         return None
-    return Span(start=offset + position, end=offset + position + len(quote), quote=quote)
+    if "\n" not in quote:
+        return Span(start=offset + position, end=offset + position + len(quote), quote=quote)
+    lines = [line.strip() for line in quote.split("\n") if line.strip()]
+    preferred = [line for line in lines if prefer is not None and prefer(line)]
+    line = preferred[0] if preferred else max(lines, key=len)
+    start = section.find(line, position)
+    return Span(start=offset + start, end=offset + start + len(line), quote=line)
 
 
 def _add_evidence(spans: list[Span], span: Span | None) -> None:
@@ -83,7 +94,7 @@ def add_scan(proposal: SchemaProposal, scan: SchemaScan, offset: int, section: s
     """Merge one section's scan; returns the number of proposals whose quote did not verify."""
     excluded = 0
     for scanned in scan.node_types:
-        span = _locate(section, offset, scanned.quote)
+        span = locate(section, offset, scanned.quote)
         if span is None:
             excluded += 1
             continue
@@ -112,7 +123,7 @@ def add_scan(proposal: SchemaProposal, scan: SchemaScan, offset: int, section: s
                     if key(option) not in {key(o) for o in current.options}:
                         current.options.append(option)
     for scanned in scan.relationship_types:
-        span = _locate(section, offset, scanned.quote)
+        span = locate(section, offset, scanned.quote)
         if span is None:
             excluded += 1
             continue
@@ -135,7 +146,7 @@ def add_scan(proposal: SchemaProposal, scan: SchemaScan, offset: int, section: s
         if target.ref not in rel.target_refs:
             rel.target_refs.append(target.ref)
     for scanned in scan.groups:
-        span = _locate(section, offset, scanned.quote)
+        span = locate(section, offset, scanned.quote)
         if span is None:
             excluded += 1
             continue

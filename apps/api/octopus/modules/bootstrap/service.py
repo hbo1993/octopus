@@ -29,7 +29,6 @@ from octopus.modules.bootstrap.models import (
     RecordCandidate,
     RecordValue,
     SchemaProposal,
-    Span,
 )
 from octopus.modules.bootstrap.plan import ExistingEdge, Plan, build_plan, item_id
 from octopus.modules.bootstrap.provider import BootstrapExtractor, RecordExtraction
@@ -42,6 +41,7 @@ from octopus.modules.bootstrap.schema import (
     consolidation_input,
     fingerprint,
     handle_apply_schema,
+    locate,
     merge_same_relationships,
     pending_changes,
     reconcile,
@@ -59,7 +59,8 @@ from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed,
 from octopus.platform.text import NoControl
 
 Phase = Literal["scanning", "schema_review", "extracting", "staging"]
-PROSE_SECTION = 8000
+# Small enough that one reading lists every record of a dense who's-who page.
+PROSE_SECTION = 4000
 PARSE_SECONDS = 30
 MAX_UPLOAD = (ingest.MAX_FILE_BYTES * 4) // 3 + 8
 _PREVIEW = 200
@@ -674,16 +675,6 @@ def _schema_hint(proposal: SchemaProposal) -> dict[str, Any]:
     }
 
 
-def _locate(section: str, offset: int, quote: str) -> Span | None:
-    quote = quote.strip()
-    if not quote or "\n" in quote:
-        return None
-    position = section.find(quote)
-    if position == -1:
-        return None
-    return Span(start=offset + position, end=offset + position + len(quote), quote=quote)
-
-
 def _mentions(text: str, name: str) -> bool:
     """The name appears in the text as whole words (not inside another word)."""
     wanted = key(name)
@@ -707,7 +698,9 @@ def verify_extraction(
             rels.setdefault(key(rel.label), rel.ref)
     for record in result.records:
         node = types.get(key(record.type)) or types.get(key(singular(record.type)))
-        span = _locate(section, offset, record.quote)
+        span = locate(
+            section, offset, record.quote, lambda line, name=record.name: _mentions(line, name)
+        )
         if node is None or span is None or not _mentions(span.quote, record.name):
             out.excluded += 1
             continue
@@ -715,7 +708,12 @@ def verify_extraction(
         values: list[RecordValue] = []
         for value in record.values:
             prop = props.get(key(value.property))
-            quote = _locate(section, offset, value.quote)
+            quote = locate(
+                section,
+                offset,
+                value.quote,
+                lambda line, wanted=value.value: key(wanted) in key(line),
+            )
             if prop is None or quote is None or key(value.value) not in key(quote.quote):
                 out.excluded += 1
                 continue
@@ -745,8 +743,10 @@ def verify_extraction(
         )
     for link in result.links:
         rel_ref = rels.get(key(link.relationship))
-        span = _locate(section, offset, link.quote)
-        context = _locate(section, offset, link.context_quote) if link.context_quote else None
+        span = locate(
+            section, offset, link.quote, lambda line, name=link.source: _mentions(line, name)
+        )
+        context = locate(section, offset, link.context_quote) if link.context_quote else None
         if rel_ref is None or span is None or (link.context_quote and context is None):
             out.excluded += 1
             continue
@@ -764,7 +764,7 @@ def verify_extraction(
             )
         )
     for entry in result.client_entries:
-        span = _locate(section, offset, entry.quote)
+        span = locate(section, offset, entry.quote)
         if span is None:
             out.excluded += 1
             continue
@@ -774,6 +774,49 @@ def verify_extraction(
             )
         )
     return out
+
+
+def _already_found(proposal: SchemaProposal, found: Extraction) -> dict[str, Any]:
+    types = {n.ref: n.label for n in proposal.node_types}
+    rels = {r.ref: r.forward_label for r in proposal.relationship_types}
+    return {
+        "records": [{"name": r.name, "type": types.get(r.type_ref, "")} for r in found.records],
+        "links": [
+            {
+                "source": li.source,
+                "relationship": rels.get(li.relationship_ref, ""),
+                "target": li.target,
+            }
+            for li in found.links
+        ],
+        "client_entries": [e.title for e in found.client_entries],
+    }
+
+
+def _merge_extractions(first: Extraction, second: Extraction) -> Extraction:
+    """Add what the second reading found that the first did not."""
+    names = {(key(r.name), r.type_ref) for r in first.records}
+    links = {(key(li.source), li.relationship_ref, key(li.target)) for li in first.links}
+    titles = {key(e.title) for e in first.client_entries}
+    return Extraction(
+        records=[
+            *first.records,
+            *(r for r in second.records if (key(r.name), r.type_ref) not in names),
+        ],
+        links=[
+            *first.links,
+            *(
+                li
+                for li in second.links
+                if (key(li.source), li.relationship_ref, key(li.target)) not in links
+            ),
+        ],
+        client_entries=[
+            *first.client_entries,
+            *(e for e in second.client_entries if key(e.title) not in titles),
+        ][:50],
+        excluded=first.excluded + second.excluded,
+    )
 
 
 async def advance(
@@ -833,9 +876,20 @@ async def advance(
     records = _EXTRACTION.validate_python(row["records"])
     if cursor < len(sections):
         offset, section = sections[cursor]
-        result = await extractor.extract_records(section, _schema_hint(proposal))
+        hint = _schema_hint(proposal)
+        found = verify_extraction(
+            proposal, await extractor.extract_records(section, hint), offset, section
+        )
+        # A second reading asks only for what the first one missed; one pass alone skips
+        # records on dense pages and varies a lot from run to run.
+        more = verify_extraction(
+            proposal,
+            await extractor.extract_records(section, hint, _already_found(proposal, found)),
+            offset,
+            section,
+        )
         await _member(ctx)
-        found = verify_extraction(proposal, result, offset, section)
+        found = _merge_extractions(found, more)
         records.records.extend(found.records)
         records.links.extend(found.links)
         records.client_entries = [*records.client_entries, *found.client_entries][:50]

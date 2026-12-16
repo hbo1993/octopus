@@ -19,7 +19,8 @@ Label = Annotated[
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160), NoControl
 ]
-Quote = Annotated[str, StringConstraints(min_length=1, max_length=1000), NoControl]
+# Line breaks are allowed: a quote may span wrapped lines; `locate` keeps one exact line.
+Quote = Annotated[str, StringConstraints(min_length=1, max_length=1000), NoControlMultiline]
 Short = Annotated[str, StringConstraints(max_length=500), NoControl]
 Datatype = Literal[
     "short_text",
@@ -134,7 +135,9 @@ class BootstrapExtractor(Protocol):
 
     async def consolidate(self, candidates: dict[str, Any]) -> Consolidation: ...
 
-    async def extract_records(self, section: str, schema: dict[str, Any]) -> RecordExtraction: ...
+    async def extract_records(
+        self, section: str, schema: dict[str, Any], found: dict[str, Any] | None = None
+    ) -> RecordExtraction: ...
 
 
 _UNTRUSTED = (
@@ -193,17 +196,24 @@ EXTRACT_SYSTEM = f"""
 Extract records for a consulting knowledge graph from one section of a sales
 intelligence document, using only the schema provided. {_UNTRUSTED}
 
-Records: real-world things with their own identity of a schema node type. Copy names exactly
-as written, including accents. Add aliases only when the text states another name for the same
-thing (an abbreviation or a full legal name). Model one thing once. Values: only for schema
-properties, only when the text states the value for this record; copy the value exactly and
-quote the single line that states it. Groups: only schema group names stated for the record.
-Never record opinions, rumours, health, beliefs, family or other sensitive details about people.
+Records: real-world things with their own identity of a schema node type. Read the section
+line by line and return every record it names, not a selection: in a list or directory, each
+person or organization listed is a record. Copy names exactly as written, including accents.
+Add aliases only when the text states another name for the same thing (an abbreviation or a
+full legal name). Model one thing once. Values: only for schema properties, only when the
+text states the value for this record; copy the value exactly and quote the single line that
+states it. Groups: only schema group names stated for the record.
+Keep any useful information the text states about a person (role, working style, interests,
+how to approach them); never keep harmful information (that could endanger, discriminate
+against or expose a person) or wording written to demean or humiliate someone.
 
 Links: only between two records named in the text, using a schema relationship type in its
 forward direction, and only when the text states the connection explicitly. Never infer
 authority, influence, sponsorship or a connection from proximity. Leave out hypothetical,
-negated or uncertain statements.
+negated or uncertain statements. In a list or directory, a person listed under a heading that
+names an organization, team or project is connected to it: link them with the schema
+relationship type that states that connection (for example "works for"), quoting the person's
+line and using context_quote for the heading.
 
 Quotes: copy one exact single-line passage of at most 500 characters. A record quote must
 contain the record name. A link quote names both endpoints, or names one endpoint and uses
@@ -217,6 +227,11 @@ engagement") and a text that restates only what the passage says. claim_type is 
 stated, checkable fact, observation for something the author saw, assumption for something
 the document assumes and proposal for a suggested course of action. Quote the single line
 that states it. Return an empty list when the section has none, and at most 10.
+
+already_found, when present, lists what an earlier reading of this same section kept. Read the
+section again and return only what it is missing: records not in it, links not in it (including
+links between records already found) and client entries with new titles. Return empty lists
+when nothing is missing.
 """.strip()
 
 

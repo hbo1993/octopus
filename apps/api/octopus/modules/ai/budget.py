@@ -76,7 +76,9 @@ class PilotBudget:
         with self._slot():
             return await extractor.consolidate(candidates)
 
-    async def extract_records(self, section: str, schema: dict[str, Any]) -> RecordExtraction:
+    async def extract_records(
+        self, section: str, schema: dict[str, Any], found: dict[str, Any] | None = None
+    ) -> RecordExtraction:
         extractor = self._bootstrap()
         with self._slot():
-            return await extractor.extract_records(section, schema)
+            return await extractor.extract_records(section, schema, found)

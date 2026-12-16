@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { FileUp, Layers, Pause, Play, Trash2 } from "lucide-react"
-import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage } from "@/api/problem"
@@ -48,6 +48,14 @@ function Quote({ text }: { text?: string }) {
 function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; claude: boolean; onStarted: (id: string) => void }) {
   const start = useStartImport(workspaceId)
   const [file, setFile] = useState<File>()
+  const [dragging, setDragging] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+  const drop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDragging(false)
+    const dropped = event.dataTransfer.files[0]
+    if (dropped && !start.isPending) setFile(dropped)
+  }
   const [useClaude, setUseClaude] = useState(claude)
   const tooLarge = file !== undefined && file.size > MAX_IMPORT_BYTES
 
@@ -67,12 +75,28 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
           staged in batches for review.
         </p>
       </div>
-      <label className="grid gap-1 text-sm font-medium">
-        File (.xlsx, .csv, .docx, .pptx, .pdf, .md or .txt, up to 10 MB)
-        <input type="file" accept={IMPORT_FORMATS} disabled={start.isPending}
-          className="text-sm font-normal text-muted-foreground file:mr-3 file:cursor-pointer file:rounded-full file:border file:border-border file:bg-surface-2 file:px-3 file:py-1 file:text-[13px] file:font-semibold file:text-foreground hover:file:bg-accent"
-          onChange={(event) => setFile(event.currentTarget.files?.[0])} />
-      </label>
+      <div className="grid gap-1.5">
+        <span id="import-file-label" className="text-sm font-medium">
+          File (.xlsx, .csv, .docx, .pptx, .pdf, .md or .txt, up to 10 MB)
+        </span>
+        <div
+          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={drop}
+          className={`flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-4 text-sm transition-colors ${dragging ? "border-primary bg-surface-2" : "border-border"}`}
+        >
+          <Button type="button" size="sm" variant="outline" disabled={start.isPending}
+            aria-describedby="import-file-label" onClick={() => picker.current?.click()}>
+            <FileUp aria-hidden /> Choose a file
+          </Button>
+          <span className="min-w-0 truncate text-muted-foreground">
+            {file ? file.name : "or drop it here"}
+          </span>
+          <input ref={picker} type="file" accept={IMPORT_FORMATS} disabled={start.isPending}
+            aria-labelledby="import-file-label" className="sr-only" tabIndex={-1}
+            onChange={(event) => setFile(event.currentTarget.files?.[0])} />
+        </div>
+      </div>
       {tooLarge ? <p role="alert" className="text-sm text-destructive">Choose a file of 10 MB or less.</p> : null}
       <div className="grid gap-2 text-sm">
         {claude ? (

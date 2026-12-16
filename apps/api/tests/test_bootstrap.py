@@ -580,6 +580,15 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
             calls.append("consolidate")
             assert "document" not in json.dumps(content)
             result = {"merges": [{"kind": "node_type", "label": "Client", "into": "Account"}]}
+        elif "already_found" in content:
+            # The second reading gets what the first one kept and adds only what it missed.
+            calls.append("extract again")
+            found = content["already_found"]
+            assert {r["name"] for r in found["records"]} == {"Northwind Energy", "Riley Chen"}
+            assert found["links"] == [
+                {"source": "Riley Chen", "relationship": "works for", "target": "Northwind Energy"}
+            ]
+            result = {"records": [], "links": [], "client_entries": []}
         else:
             calls.append("extract")
             assert {t["label"] for t in content["schema"]["node_types"]} == {"Account", "Person"}
@@ -701,7 +710,7 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
                 json={"version": run["version"]},
             )
         ).json()
-        assert calls[-1] == "extract" and run["phase"] == "staging"
+        assert calls[-2:] == ["extract", "extract again"] and run["phase"] == "staging"
         assert "Left out 3 candidates" in run["review"][0]  # ghost, ungrounded value, unknown type
         assert run["progress"]["to_create"] == 2 and run["progress"]["links"] == 1
         staged = (
@@ -831,9 +840,12 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
     assert existing.status_code == 201, existing.text
 
     def respond(request: httpx.Request) -> httpx.Response:
-        system: str = json.loads(request.content)["system"]
-        if "design the knowledge-graph schema" in system:
-            result: dict[str, Any] = {
+        payload = json.loads(request.content)
+        system: str = payload["system"]
+        if "already_found" in json.loads(payload["messages"][0]["content"]):
+            result: dict[str, Any] = {"records": [], "links": [], "client_entries": []}
+        elif "design the knowledge-graph schema" in system:
+            result = {
                 "node_types": [
                     {
                         "label": "Person",
@@ -933,3 +945,96 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
         ("Sponsor priorities", "observation"),
         ("Rules of engagement", "fact"),
     ]
+
+
+def test_pdf_text_keeps_sentences_on_one_line_and_names_on_their_own() -> None:
+    from octopus.modules.bootstrap.ingest import unwrap_lines
+
+    raw = (
+        "Alice Martin leads the data\nplatform team at Acme.\nBob Lee\nHead of Sales,\nEMEA\n\nNext"
+    )
+    assert unwrap_lines(raw).split("\n") == [
+        "Alice Martin leads the data platform team at Acme.",
+        "Bob Lee",
+        "Head of Sales, EMEA",
+        "",
+        "Next",
+    ]
+
+
+def test_a_quote_spanning_lines_keeps_the_line_that_supports_it() -> None:
+    from octopus.modules.bootstrap.schema import locate
+
+    section = "Who is who\nBob Lee\nHead of Sales\nAlice Martin\nSponsor"
+    span = locate(section, 100, "Alice Martin\nSponsor", lambda line: "Alice" in line)
+    assert span is not None and span.quote == "Alice Martin"
+    assert span.start == 100 + section.index("Alice Martin")
+    longest = locate(section, 0, "Bob Lee\nHead of Sales")
+    assert longest is not None and longest.quote == "Head of Sales"
+    # The whole passage must appear in the document exactly.
+    assert locate(section, 0, "Bob Lee\nSponsor") is None
+
+
+async def test_scan_with_a_quote_spanning_lines_no_longer_fails_the_section() -> None:
+    # Regression: PDF quotes with line breaks failed validation and rejected the whole answer.
+    from octopus.modules.bootstrap.provider import SchemaScan
+
+    scan = SchemaScan.model_validate(
+        {
+            "node_types": [
+                {
+                    "label": "Person",
+                    "is_person": True,
+                    "description": "",
+                    "properties": [],
+                    "quote": "Alice Martin\nSponsor",
+                }
+            ],
+            "relationship_types": [],
+            "groups": [],
+        }
+    )
+    assert scan.node_types[0].quote == "Alice Martin\nSponsor"
+
+
+def test_a_second_reading_adds_only_what_the_first_missed() -> None:
+    from octopus.modules.bootstrap.models import (
+        ClientEntryCandidate,
+        Extraction,
+        LinkCandidate,
+        RecordCandidate,
+        Span,
+    )
+    from octopus.modules.bootstrap.service import _merge_extractions
+
+    span = Span(start=0, end=5, quote="Alice")
+
+    def record(name: str) -> RecordCandidate:
+        return RecordCandidate(name=name, type_ref="person", span=span)
+
+    def link(source: str, target: str) -> LinkCandidate:
+        return LinkCandidate(source=source, relationship_ref="works_for", target=target, span=span)
+
+    def entry(title: str) -> ClientEntryCandidate:
+        return ClientEntryCandidate(title=title, text="x", claim_type="fact", span=span)
+
+    first = Extraction(
+        records=[record("Alice Martin")],
+        links=[link("Alice Martin", "Acme")],
+        client_entries=[entry("Rules of engagement")],
+        excluded=1,
+    )
+    second = Extraction(
+        records=[record("alice martin"), record("Bob Lee")],
+        links=[link("Alice Martin", "Acme"), link("Bob Lee", "Acme")],
+        client_entries=[entry("Rules of Engagement"), entry("Sponsor priorities")],
+        excluded=2,
+    )
+    merged = _merge_extractions(first, second)
+    assert [r.name for r in merged.records] == ["Alice Martin", "Bob Lee"]
+    assert [(li.source, li.target) for li in merged.links] == [
+        ("Alice Martin", "Acme"),
+        ("Bob Lee", "Acme"),
+    ]
+    assert [e.title for e in merged.client_entries] == ["Rules of engagement", "Sponsor priorities"]
+    assert merged.excluded == 3
