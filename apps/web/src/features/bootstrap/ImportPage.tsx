@@ -182,6 +182,13 @@ function SchemaReview({ workspaceId, run, admin }: { workspaceId: string; run: I
                 onChange={(event) => change((p) => { p.node_types[nodeIndex].label = event.target.value })} />
               <Badge variant={node.existing_key ? "secondary" : "outline"}>{node.existing_key ? "Existing type" : "New type"}</Badge>
               {node.ref === "opportunity" ? <Badge variant="outline">Opportunity with MEDPICC</Badge> : null}
+              {!node.existing_key ? (
+                <label className="flex items-center gap-1 text-xs" title="For people who take part in the work, not for projects, organizations or other things">
+                  <input type="checkbox" checked={node.has_power_interest ?? false} disabled={busy}
+                    onChange={(event) => change((p) => { p.node_types[nodeIndex].has_power_interest = event.target.checked })} />
+                  Power / interest
+                </label>
+              ) : null}
               <span className="text-xs text-muted-foreground">{node.mentions} in the file</span>
             </div>
             <Quote text={node.evidence[0]?.quote} />

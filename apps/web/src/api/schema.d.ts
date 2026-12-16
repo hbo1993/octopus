@@ -563,6 +563,23 @@ export interface paths {
         patch: operations["patch_group_api_v1_workspaces__workspace_id__groups__group_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/me/node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Link Self Node */
+        put: operations["link_self_node_api_v1_workspaces__workspace_id__me_node_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/members": {
         parameters: {
             query?: never;
@@ -825,6 +842,23 @@ export interface paths {
          *     `preview_required`; with a fingerprint that no longer matches: code `preview_stale`.
          */
         post: operations["delete_node_api_v1_workspaces__workspace_id__nodes__node_id__delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Linked Events */
+        get: operations["get_linked_events_api_v1_workspaces__workspace_id__nodes__node_id__events_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2186,6 +2220,11 @@ export interface components {
              * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.
              */
             display_name?: string | null;
+            /**
+             * Event Status
+             * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
+             */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[];
             /**
@@ -2202,6 +2241,11 @@ export interface components {
              * @description Association types only (otherwise `not_an_association`): the participants created with the node, in the same transaction, as one relationship per participant (the association is the source) through the relationship rules (endpoints, cardinality, duplicates). An unknown role is `unknown_participant_role` at `["participants", i, "role_key"]`; a rule violation is reported at `["participants", i, "node_id"]`. At most 20.
              */
             participants?: components["schemas"]["ParticipantIn"][];
+            /**
+             * Power Interest
+             * @description Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | null;
             /**
              * Properties
              * @description Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.
@@ -2228,6 +2272,11 @@ export interface components {
             color?: string | null;
             /** Description */
             description?: string | null;
+            /**
+             * Has Power Interest
+             * @default false
+             */
+            has_power_interest: boolean;
             /** Icon */
             icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /**
@@ -2240,6 +2289,11 @@ export interface components {
              * @default false
              */
             is_context_capable: boolean;
+            /**
+             * Is Event
+             * @default false
+             */
+            is_event: boolean;
             /** Key */
             key?: string | null;
             /** Label */
@@ -2431,6 +2485,8 @@ export interface components {
             action: "edit_node_fields";
             /** Display Name */
             display_name?: string | null;
+            /** Event Status */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[] | null;
             /**
@@ -2439,12 +2495,19 @@ export interface components {
              */
             id: string;
             node: components["schemas"]["ExistingNode"];
+            /**
+             * Power Interest
+             * @description Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | "clear" | null;
             /** Properties */
             properties?: {
                 [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };
             rationale?: components["schemas"]["Rationale"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Starts On */
+            starts_on?: string | null;
             /** Supporting Spans */
             supporting_spans?: components["schemas"]["SourceSpan"][];
         };
@@ -2845,6 +2908,49 @@ export interface components {
             property_key: string | null;
         };
         Items: components["schemas"]["ChangeItem"][];
+        /** LinkSelfNodeIn */
+        LinkSelfNodeIn: {
+            /**
+             * Node Id
+             * @description The node that represents you; null unlinks it.
+             */
+            node_id: string | null;
+        };
+        /** LinkedEvent */
+        LinkedEvent: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Event Status
+             * @enum {string}
+             */
+            event_status: "planned" | "confirmed";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Starts On */
+            starts_on: string | null;
+            /**
+             * Upcoming
+             * @description Planned and dated today or later.
+             */
+            upcoming: boolean;
+        };
+        /** LinkedEvents */
+        LinkedEvents: {
+            /**
+             * Items
+             * @description At most 5: upcoming planned events first (soonest first), then the rest, latest business date first.
+             */
+            items: components["schemas"]["LinkedEvent"][];
+            /**
+             * Total
+             * @description All active events linked to the node.
+             */
+            total: number;
+        };
         /** MeOut */
         MeOut: {
             /** Can Create Workspaces */
@@ -2961,6 +3067,11 @@ export interface components {
             depth: number;
             /** Display Name */
             display_name: string;
+            /**
+             * Event Status
+             * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
+             */
+            event_status?: ("planned" | "confirmed") | null;
             /** Expandable */
             expandable: boolean;
             /** Groups */
@@ -2978,7 +3089,14 @@ export interface components {
              * @default 0
              */
             neighbour_count: number;
+            /**
+             * Power Interest
+             * @description Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | null;
             secondary_display?: components["schemas"]["GraphSecondaryValue"] | null;
+            /** Starts On */
+            starts_on?: string | null;
             type: components["schemas"]["StyledTypeRef"];
         };
         /** NodeDraft */
@@ -3001,6 +3119,11 @@ export interface components {
              * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.
              */
             display_name?: string | null;
+            /**
+             * Event Status
+             * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
+             */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[];
             /**
@@ -3017,6 +3140,11 @@ export interface components {
              * @description Association types only (otherwise `not_an_association`): the participants created with the node, in the same transaction, as one relationship per participant (the association is the source) through the relationship rules (endpoints, cardinality, duplicates). An unknown role is `unknown_participant_role` at `["participants", i, "role_key"]`; a rule violation is reported at `["participants", i, "node_id"]`. At most 20.
              */
             participants?: components["schemas"]["ParticipantIn"][];
+            /**
+             * Power Interest
+             * @description Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | null;
             /**
              * Properties
              * @description Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.
@@ -3041,12 +3169,21 @@ export interface components {
         NodeFields: {
             /** Display Name */
             display_name?: string | null;
+            /** Event Status */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[] | null;
+            /**
+             * Power Interest
+             * @description Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | "clear" | null;
             /** Properties */
             properties?: {
                 [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };
+            /** Starts On */
+            starts_on?: string | null;
         };
         /**
          * NodeImpact
@@ -3111,6 +3248,11 @@ export interface components {
             created_at: string;
             /** Display Name */
             display_name: string;
+            /**
+             * Event Status
+             * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
+             */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[];
             /**
@@ -3137,6 +3279,11 @@ export interface components {
              * @description Association types only: the active participant relationships (ended ones included), in role order; empty for other types.
              */
             participants: components["schemas"]["ParticipantOut"][];
+            /**
+             * Power Interest
+             * @description Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | null;
             /** Properties */
             properties: {
                 [key: string]: components["schemas"]["PropertyValueOut"];
@@ -3210,6 +3357,11 @@ export interface components {
             claim: components["schemas"]["ClaimOut"];
             /** Display Name */
             display_name: string;
+            /**
+             * Event Status
+             * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
+             */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[];
             /**
@@ -3221,6 +3373,11 @@ export interface components {
             is_draft: boolean;
             /** Lifecycle */
             lifecycle: string;
+            /**
+             * Power Interest
+             * @description Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | null;
             /**
              * Properties
              * @description Active property values keyed by property key (unknown = absent). Present on list items only with `with_properties=true`.
@@ -3252,6 +3409,12 @@ export interface components {
             color: string | null;
             /** Description */
             description: string | null;
+            /**
+             * Has Power Interest
+             * @description Nodes of this type can hold one power / interest value. Turning it off keeps stored values hidden, never deleted.
+             * @default false
+             */
+            has_power_interest: boolean;
             /** Icon */
             icon: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /** Icon Unrecognised */
@@ -3265,6 +3428,12 @@ export interface components {
             is_association: boolean;
             /** Is Context Capable */
             is_context_capable: boolean;
+            /**
+             * Is Event
+             * @description Records of this type are events: a business date (`starts_on`) and a status, `planned` or `confirmed`. Hidden on the graph canvas by default.
+             * @default false
+             */
+            is_event: boolean;
             /** Key */
             key: string;
             /** Label */
@@ -3292,6 +3461,11 @@ export interface components {
             evidence?: components["schemas"]["Span"][];
             /** Existing Key */
             existing_key?: string | null;
+            /**
+             * Has Power Interest
+             * @default false
+             */
+            has_power_interest: boolean;
             /**
              * Include
              * @default true
@@ -3452,10 +3626,20 @@ export interface components {
             /** Display Name */
             display_name: string;
             /**
+             * Event Status
+             * @description Present when the other node is an event.
+             */
+            event_status?: ("planned" | "confirmed") | null;
+            /**
              * Id
              * Format: uuid
              */
             id: string;
+            /**
+             * Starts On
+             * @description The event's date, when it is an event.
+             */
+            starts_on?: string | null;
             type: components["schemas"]["StyledTypeRef"];
         };
         /** ParticipantDefOut */
@@ -3899,6 +4083,8 @@ export interface components {
             action: "restore_node_fields";
             /** Display Name */
             display_name?: string | null;
+            /** Event Status */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[] | null;
             /**
@@ -3911,12 +4097,19 @@ export interface components {
              * @enum {string}
              */
             kind: "node" | "relationship" | "task";
+            /**
+             * Power Interest
+             * @description Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | "clear" | null;
             /** Properties */
             properties?: {
                 [key: string]: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             };
             /** Saved As Draft */
             saved_as_draft: boolean;
+            /** Starts On */
+            starts_on?: string | null;
             version: components["schemas"]["Version"];
         };
         /** RestoreOpportunity */
@@ -4014,6 +4207,16 @@ export interface components {
             notes?: string[];
             /** Relationship Types */
             relationship_types?: components["schemas"]["RelationshipTypeProposal"][];
+        };
+        /** SelfNodeRef */
+        SelfNodeRef: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** SetRole */
         SetRole: {
@@ -4152,6 +4355,11 @@ export interface components {
             /** Due On */
             due_on?: string | null;
             /**
+             * Event Id
+             * @description Set on the task created for a planned event: confirming the event marks it done and moving the event moves its due date. Marking it done does not confirm the event.
+             */
+            event_id?: string | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -4287,6 +4495,11 @@ export interface components {
             aliases?: string[] | null;
             /** Display Name */
             display_name?: string | null;
+            /**
+             * Event Status
+             * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types. Omitted keeps it.
+             */
+            event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[] | null;
             /**
@@ -4296,6 +4509,11 @@ export interface components {
              * @enum {string}
              */
             mode: "active" | "draft";
+            /**
+             * Power Interest
+             * @description Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
+             */
+            power_interest?: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | "clear" | null;
             /**
              * Properties
              * @description Property inputs keyed by property key. A `user_ref` value is the user's ID as a lowercase hyphenated UUID; an uppercase UUID is rejected with `invalid_format`.
@@ -4310,6 +4528,11 @@ export interface components {
             property_validity?: {
                 [key: string]: components["schemas"]["Validity"];
             };
+            /**
+             * Starts On
+             * @description Business date (an event's date). Omitted keeps it.
+             */
+            starts_on?: string | null;
         };
         /** UpdateNodeTypeIn */
         UpdateNodeTypeIn: {
@@ -4317,12 +4540,16 @@ export interface components {
             color?: string | null;
             /** Description */
             description?: string | null;
+            /** Has Power Interest */
+            has_power_interest?: boolean | null;
             /** Icon */
             icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
             /** Is Association */
             is_association?: boolean | null;
             /** Is Context Capable */
             is_context_capable?: boolean | null;
+            /** Is Event */
+            is_event?: boolean | null;
             /** Label */
             label?: string | null;
             /** Secondary Display Property Id */
@@ -4487,6 +4714,13 @@ export interface components {
              * @enum {string}
              */
             role: "viewer" | "editor" | "admin";
+            /** @description The graph node that represents you in this workspace; null until you pick or create one. Every member can see who represents whom. */
+            self_node?: components["schemas"]["SelfNodeRef"] | null;
+            /**
+             * Team Group
+             * @description Default group for the team's own people.
+             */
+            team_group: string;
             /** Version */
             version: number;
         };
@@ -5767,6 +6001,41 @@ export interface operations {
             };
         };
     };
+    link_self_node_api_v1_workspaces__workspace_id__me_node_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkSelfNodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_members_api_v1_workspaces__workspace_id__members_get: {
         parameters: {
             query?: never;
@@ -6454,6 +6723,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeletedNodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_linked_events_api_v1_workspaces__workspace_id__nodes__node_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkedEvents"];
                 };
             };
             /** @description Validation Error */

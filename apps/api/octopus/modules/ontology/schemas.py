@@ -105,6 +105,8 @@ class CreateNodeTypeIn(_In):
     color: Color | None = None
     is_association: bool = False
     is_context_capable: bool = False
+    has_power_interest: bool = False
+    is_event: bool = False
 
 
 class UpdateNodeTypeIn(_In):
@@ -115,10 +117,15 @@ class UpdateNodeTypeIn(_In):
     secondary_display_property_id: UUID | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
+    has_power_interest: bool | None = None
+    is_event: bool | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
-        _require_set(self, ("label", "is_association", "is_context_capable"))
+        _require_set(
+            self,
+            ("label", "is_association", "is_context_capable", "has_power_interest", "is_event"),
+        )
         return self
 
 
@@ -193,6 +200,20 @@ class NodeTypeOut(BaseModel):
     archived_at: datetime | None
     is_association: bool
     is_context_capable: bool
+    is_event: bool = Field(
+        default=False,
+        description=(
+            "Records of this type are events: a business date (`starts_on`) and a status, "
+            "`planned` or `confirmed`. Hidden on the graph canvas by default."
+        ),
+    )
+    has_power_interest: bool = Field(
+        default=False,
+        description=(
+            "Nodes of this type can hold one power / interest value. Turning it off keeps stored "
+            "values hidden, never deleted."
+        ),
+    )
     properties: list[PropertyDefOut]
     participants: list[ParticipantDefOut] = Field(
         description=(

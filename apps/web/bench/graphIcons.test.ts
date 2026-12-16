@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { GRAPH_ICON_KEYS, graphIconFile, iconInkFor } from "../src/graph/iconSet.ts"
-import { graphIconSvgs, iconsDir } from "./graphIcons.ts"
+import { badgesDir, graphIconSvgs, iconsDir, powerInterestBadgeSvgs } from "./graphIcons.ts"
 
 describe("graph icon files (Cytoscape node images)", () => {
   it("committed SVGs match the generator (run `pnpm bench:icons` after changing the icon set)", () => {
@@ -26,5 +26,16 @@ describe("graph icon files (Cytoscape node images)", () => {
     expect(iconInkFor("#1343f0")).toBe("light")
     expect(iconInkFor("#ca8a04")).toBe("dark")
     expect(iconInkFor(null)).toBe("light")
+  })
+
+  it("power / interest badges match the generator, one distinct glyph per value, static markup only", () => {
+    const expected = powerInterestBadgeSvgs()
+    expect(Object.keys(expected).sort()).toEqual(["keep_informed.svg", "keep_satisfied.svg", "manage_closely.svg", "monitor.svg"])
+    expect(readdirSync(badgesDir).filter((f) => f.endsWith(".svg")).sort()).toEqual(Object.keys(expected).sort())
+    for (const [file, svg] of Object.entries(expected)) {
+      expect(readFileSync(path.join(badgesDir, file), "utf8"), file).toBe(svg)
+      expect(svg).not.toMatch(/<script|\son\w+=|href=|data:|url\(/i)
+    }
+    expect(new Set(Object.values(expected)).size).toBe(4)
   })
 })

@@ -12,7 +12,7 @@ import { MembersPage } from "./MembersPage"
 const WS = "33333333-3333-4333-8333-333333333333"
 const ADMIN_ID = "44444444-4444-4444-8444-444444444444"
 
-const workspace: Workspace = { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "admin", version: 1 }
+const workspace: Workspace = { id: WS, name: "Synthetic Gamma", data_flag: "synthetic", role: "admin", version: 1, team_group: "Unit8" }
 const members: Member[] = [
   {
     user_id: ADMIN_ID,

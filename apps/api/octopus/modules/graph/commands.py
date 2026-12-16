@@ -90,9 +90,12 @@ from octopus.modules.graph.schemas import (
     DeletedNodeOut,
     DeletedRelationshipOut,
     DisplayName,
+    EventStatus,
     Fingerprint,
     GroupLabels,
     ParticipantIn,
+    PowerInterest,
+    PowerInterestPatch,
     PropertyValidities,
     RelationshipTypeKeyStr,
 )
@@ -114,6 +117,8 @@ from octopus.modules.ontology.compiler import (
     get_compiled,
     period_end,
 )
+from octopus.modules.tasks.service import create_event_task, has_event_task, sync_event_task
+from octopus.modules.workspaces.queries import member_node_id
 from octopus.platform.errors import (
     ConfirmationRequired,
     NotFound,
@@ -133,6 +138,8 @@ class CreateNode(Command):
     starts_on: date | None = None
     node_type_key: str
     groups: GroupLabels = Field(default_factory=list)
+    power_interest: PowerInterest | None = None
+    event_status: EventStatus | None = None  # event types only; defaults to planned
     display_name: DisplayName | None = None
     participants: list[ParticipantIn] = Field(
         default_factory=lambda: list[ParticipantIn](), max_length=MAX_PARTICIPANTS
@@ -150,6 +157,9 @@ class UpdateNode(Command):
 
     name: ClassVar[str] = "graph.update_node"
     groups: GroupLabels | None = None
+    power_interest: PowerInterestPatch = None  # None keeps; "clear" empties
+    event_status: EventStatus | None = None  # None keeps; event types only
+    starts_on: date | None = None  # None keeps
     node_id: UUID
     expected_version: int
     display_name: DisplayName | None = None
@@ -387,7 +397,8 @@ async def handle_create_node(
         (
             await session.execute(
                 text(
-                    "SELECT id, archived_at, is_association FROM node_type "
+                    "SELECT id, archived_at, is_association, has_power_interest, is_event "
+                    "FROM node_type "
                     "WHERE workspace_id = :ws AND key = :k FOR SHARE"
                 ),
                 {"ws": ws, "k": cmd.node_type_key},
@@ -402,6 +413,9 @@ async def handle_create_node(
         raise ValidationFailed("Node type is archived", code="node_type_archived")
     if not nt["is_association"]:
         _check_plain_create(cmd)
+    if cmd.power_interest is not None and not nt["has_power_interest"]:
+        _power_interest_not_enabled()
+    event_status = _event_status_on_create(cmd, is_event=nt["is_event"])
     compiled = await get_compiled(session, ws, nt["id"])
     parsed = compiled.validate_inputs(
         _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
@@ -428,14 +442,16 @@ async def handle_create_node(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, created_by, updated_by, asserted_by, claim_type, "
-            "verification, origin, groups, starts_on) "
+            "verification, origin, groups, starts_on, power_interest, event_status) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
             "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin), "
-            "CAST(:groups AS text[]), :starts_on)"
+            "CAST(:groups AS text[]), :starts_on, :power_interest, :event_status)"
         ),
         {
             "starts_on": cmd.starts_on,
+            "power_interest": cmd.power_interest,
+            "event_status": event_status,
             "groups": await resolve_groups(session, ws, cmd.groups),
             "ws": ws,
             "id": node_id,
@@ -462,9 +478,22 @@ async def handle_create_node(
         )
     await _insert_aliases(session, ctx, node_id, cmd.aliases)
     rel_ids = await _create_participants(session, ctx, node_id, cmd.participants, roles)
+    task_ids: list[UUID] = []
+    if event_status == "planned":
+        # One "Confirm: ..." task per planned event, in this transaction (manual and AI alike).
+        task_ids.append(
+            await create_event_task(
+                session,
+                ws,
+                event_id=node_id,
+                event_title=display_name,
+                event_date=cmd.starts_on,
+                assignee_id=await member_node_id(session, ws, ctx.user_id),
+            )
+        )
     return CommandResult(
         value=await fetch_node(session, ws, node_id),
-        target_ids=[node_id, *rel_ids],
+        target_ids=[node_id, *rel_ids, *task_ids],
         field_keys=[
             "display_name",
             *_claim_keys(claim),
@@ -472,7 +501,11 @@ async def handle_create_node(
             *(["participants"] if cmd.participants else []),
             *sorted(parsed),
         ]
-        + (["groups"] if cmd.groups else []),
+        + (["groups"] if cmd.groups else [])
+        + (["power_interest"] if cmd.power_interest else [])
+        + (["starts_on"] if cmd.starts_on else [])
+        + (["event_status"] if event_status else [])
+        + (["confirmation_task"] if task_ids else []),
     )
 
 
@@ -483,6 +516,56 @@ async def handle_create_node(
 class _Role:
     relationship_type_id: UUID
     display_slot: int | None
+
+
+def _power_interest_not_enabled() -> None:
+    msg = "This node type does not have power / interest."
+    raise ValidationFailed(
+        msg,
+        code="power_interest_not_enabled",
+        errors=[{"loc": ["power_interest"], "code": "power_interest_not_enabled", "msg": msg}],
+    )
+
+
+async def _check_power_interest_enabled(
+    session: AsyncSession, ws: UUID, node_type_id: UUID
+) -> None:
+    enabled = (
+        await session.execute(
+            text("SELECT has_power_interest FROM node_type WHERE workspace_id = :ws AND id = :id"),
+            {"ws": ws, "id": node_type_id},
+        )
+    ).scalar_one()
+    if not enabled:
+        _power_interest_not_enabled()
+
+
+async def _is_event_type(session: AsyncSession, ws: UUID, node_type_id: UUID) -> bool:
+    return bool(
+        (
+            await session.execute(
+                text("SELECT is_event FROM node_type WHERE workspace_id = :ws AND id = :id"),
+                {"ws": ws, "id": node_type_id},
+            )
+        ).scalar_one()
+    )
+
+
+def _event_error(loc: str, code: str, msg: str) -> ValidationFailed:
+    return ValidationFailed(msg, code=code, errors=[{"loc": [loc], "code": code, "msg": msg}])
+
+
+def _event_status_on_create(cmd: CreateNode, *, is_event: bool) -> EventStatus | None:
+    """Events need a business date and start planned unless stated; other types take no status."""
+    if not is_event:
+        if cmd.event_status is not None:
+            raise _event_error(
+                "event_status", "event_not_enabled", "This node type is not an event type."
+            )
+        return None
+    if cmd.starts_on is None:
+        raise _event_error("starts_on", "event_date_required", "Give the event a date.")
+    return cmd.event_status or "planned"
 
 
 def _check_plain_create(cmd: CreateNode) -> None:
@@ -624,7 +707,8 @@ async def _locked_node(
             await session.execute(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
-                    "saved_as_draft, archive_batch_id, groups "
+                    "saved_as_draft, archive_batch_id, groups, power_interest, event_status, "
+                    "starts_on "
                     "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
@@ -864,20 +948,54 @@ async def handle_update_node(
     intent = saved != node["saved_as_draft"]
     groups = node["groups"] if cmd.groups is None else await resolve_groups(session, ws, cmd.groups)
     groups_changed = groups != node["groups"]
-    if not (changed or renamed or redrafted or intent or aliases_changed or groups_changed):
+    power_interest = node["power_interest"]
+    if cmd.power_interest is not None:
+        # Clearing needs the flag too: with it off the value is hidden, and must not be lost unseen.
+        await _check_power_interest_enabled(session, ws, node["node_type_id"])
+        power_interest = None if cmd.power_interest == "clear" else cmd.power_interest
+    power_interest_changed = power_interest != node["power_interest"]
+    is_event = await _is_event_type(session, ws, node["node_type_id"])
+    starts_on = node["starts_on"] if cmd.starts_on is None else cmd.starts_on
+    starts_on_changed = starts_on != node["starts_on"]
+    event_status = node["event_status"]
+    if cmd.event_status is not None:
+        if not is_event:
+            raise _event_error(
+                "event_status", "event_not_enabled", "This node type is not an event type."
+            )
+        event_status = cmd.event_status
+    if is_event and event_status is None:
+        event_status = "planned"  # the type became an event type after this node was created
+    event_status_changed = event_status != (
+        node["event_status"] or ("planned" if is_event else None)
+    )
+    if not (
+        changed
+        or renamed
+        or redrafted
+        or intent
+        or aliases_changed
+        or groups_changed
+        or power_interest_changed
+        or starts_on_changed
+        or event_status_changed
+    ):
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
         )
     await session.execute(
         text(
             "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
-            "groups = CAST(:groups AS text[]), "
-            "version = version + 1, "
+            "groups = CAST(:groups AS text[]), power_interest = :power_interest, "
+            "starts_on = :starts_on, event_status = :event_status, version = version + 1, "
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
             "name": new_name,
             "groups": groups,
+            "power_interest": power_interest,
+            "starts_on": starts_on,
+            "event_status": event_status if is_event else node["event_status"],
             "draft": draft,
             "saved": saved,
             "uid": ctx.user_id,
@@ -894,12 +1012,39 @@ async def handle_update_node(
             field_keys=["display_name"],
             target_version=node["version"],
         )
+    task_ids: list[UUID] = []
+    if is_event and (starts_on_changed or event_status_changed):
+        task_id = await sync_event_task(
+            session,
+            ws,
+            cmd.node_id,
+            event_date=starts_on,
+            status=event_status,
+            status_changed=event_status_changed,
+        )
+        if task_id is not None:
+            task_ids.append(task_id)
+        elif event_status == "planned" and not await has_event_task(session, ws, cmd.node_id):
+            task_ids.append(  # planned again (or newly an event) without a task yet
+                await create_event_task(
+                    session,
+                    ws,
+                    event_id=cmd.node_id,
+                    event_title=new_name,
+                    event_date=starts_on,
+                    assignee_id=await member_node_id(session, ws, ctx.user_id),
+                )
+            )
     return CommandResult(
         value=await fetch_node(session, ws, cmd.node_id),
-        target_ids=[cmd.node_id],
+        target_ids=[cmd.node_id, *task_ids],
         field_keys=(["display_name"] if renamed else [])
         + (["aliases"] if aliases_changed else [])
         + (["groups"] if groups_changed else [])
+        + (["power_interest"] if power_interest_changed else [])
+        + (["starts_on"] if starts_on_changed else [])
+        + (["event_status"] if event_status_changed else [])
+        + (["confirmation_task"] if task_ids else [])
         + changed
         + (["is_draft"] if redrafted else [])
         + (["saved_as_draft"] if intent else []),

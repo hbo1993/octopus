@@ -305,7 +305,12 @@ async def test_bootstrap_from_spreadsheet_end_to_end(
     assert refused.status_code == 404  # runs are private to the member who started them
 
     proposal = run["proposal"]
+    proposed = {n["ref"]: n["has_power_interest"] for n in proposal["node_types"]}
+    assert proposed["contact"] is True  # people
+    assert proposed["account"] is False and proposed["opportunity"] is False  # things
     for node in proposal["node_types"]:
+        if node["ref"] == "contact":
+            node["has_power_interest"] = False  # the administrator decides
         if node["ref"] == "account":
             for prop in node["properties"]:
                 if prop["label"] == "Website":
@@ -338,6 +343,7 @@ async def test_bootstrap_from_spreadsheet_end_to_end(
     types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
     by_key = {t["key"]: t for t in types}
     assert {"account", "contact", "opportunity"} <= set(by_key)
+    assert not any(t["has_power_interest"] for t in types)  # review edit kept
     account_props = {p["label"]: p["datatype"] for p in by_key["account"]["properties"]}
     assert account_props["Annual revenue (CHF)"] == "money" and "Website" not in account_props
     rel_types = (await client.get(f"{root}/relationship-types", headers=admin.cookies)).json()
@@ -534,6 +540,7 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
                 "node_types": [
                     {
                         "label": "Client",
+                        "is_person": False,
                         "description": "A customer organization",
                         "properties": [
                             {"label": "Sector", "datatype": "short_text", "options": []}
@@ -542,12 +549,14 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
                     },
                     {
                         "label": "Account",
+                        "is_person": False,
                         "description": "",
                         "properties": [],
                         "quote": "Northwind Energy is a client account in the energy sector.",
                     },
                     {
                         "label": "Person",
+                        "is_person": True,
                         "description": "",
                         "properties": [
                             {"label": "Job title", "datatype": "short_text", "options": []}
@@ -556,6 +565,7 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
                     },
                     {
                         "label": "Invented",
+                        "is_person": False,
                         "description": "",
                         "properties": [],
                         "quote": "Not in the text.",
@@ -674,6 +684,10 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
         assert run["phase"] == "schema_review"
         labels = {n["label"] for n in run["proposal"]["node_types"]}
         assert labels == {"Account", "Person"}  # Client merged, Invented had no quote
+        power_interest = {
+            n["label"]: n["has_power_interest"] for n in run["proposal"]["node_types"]
+        }
+        assert power_interest == {"Account": False, "Person": True}  # people only
         works = run["proposal"]["relationship_types"][0]
         assert works["source_refs"] == ["person"] and works["target_refs"] == ["account"]
         assert any("no verifiable quote" in note for note in run["proposal"]["notes"])
@@ -685,6 +699,9 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
             )
         ).json()
         assert run["phase"] == "extracting"
+        applied_types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
+        flags = {t["label"]: t["has_power_interest"] for t in applied_types}
+        assert flags["Person"] is True and flags["Account"] is False
         run = (
             await client.post(
                 f"{root}/bootstrap/{run['id']}/advance",
@@ -796,3 +813,13 @@ async def test_schema_apply_is_single_use_and_writes_need_the_current_role(
     assert (
         await client.delete(f"{root}/bootstrap/{mine['id']}", headers=editor.headers)
     ).status_code == 403
+
+
+def test_people_labels_get_power_interest_and_things_do_not() -> None:
+    from octopus.modules.bootstrap.values import is_people_label
+
+    people = ("Person", "People", "Client contact", "Contractors", "Team member", "Stakeholder")
+    for label in people:
+        assert is_people_label(label), label
+    for label in ("Project", "Organization", "Team", "Opportunity", "System", "Contact center"):
+        assert not is_people_label(label), label

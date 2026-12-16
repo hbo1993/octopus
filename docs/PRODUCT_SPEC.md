@@ -32,7 +32,7 @@ Octopus does not replace Foundry, a CRM, an HR system, a document repository, or
 ### Anti-goals (failure even if it technically works)
 - A generic project-management dashboard disconnected from the graph.
 - An administrative tool that people feed but do not get value from.
-- A gossip or profiling database about client staff.
+- A tool for pressuring, exposing or manipulating client staff.
 - An AI that sounds confident but invents facts, scores or motives.
 
 ## 2. Personas and canonical jobs
@@ -211,10 +211,10 @@ Plus provenance fields: `asserted_by`, `recorded_at`, `last_confirmed_at`, evide
 
 ### 5.6 Assessments
 Assessments are a core capability and are tightly governed. See ADR-0003.
-- An assessment is always **contextual**: tied to a project, topic, decision or relationship. It is never a permanent personality attribute.
+- An assessment has a **context**: a project, topic, decision or relationship, or the engagement as a whole for relationship-building assessments (how to approach the person, what builds their trust, their interests). It is never a clinical diagnosis.
 - **Required fields:** dimension, target, context, value, author, timestamp, supporting evidence or explicit basis, confidence, review or expiry date. 
-- **Allowed:** professional, topic-specific, evidence-backed judgments, for example stance on a project, documented or observed decision influence on a named decision, professional communication preferences.
-- **Prohibited:** personal gossip; health, family, political, religious, union or other sensitive characteristics; private life; psychological profiling; motives, vulnerabilities or "leverage" framing.
+- **Allowed:** subjective, evidence-backed judgments that help the team work well with a person, for example stance on a project, documented or observed decision influence on a named decision, power and interest, how best to approach and engage them, what builds or erodes their trust in the team, their priorities and concerns, communication and meeting preferences, personality and working style, motives and what drives them, interests, hobbies and family or personal details they have shared themselves or made public, and hearsay recorded as `unverified` with its source (ADR-0017).
+- **Prohibited:** special-category data (health, political or religious beliefs, union membership, ethnicity, sexual orientation, sex life, genetic or biometric data, criminal records); vulnerabilities, pressure points or "leverage" framing.
 - Authorized users can **challenge** (sets verification to `disputed`, with a reason), **correct** (supersede) or **invalidate** an assessment.
 - **Expiry:** expired assessments are excluded from active AI reasoning and flagged for review until revalidated.
 - Assessment dimensions are configurable per workspace, under organizational governance.
@@ -351,7 +351,7 @@ Evaluation suites: request → expected command; execution-category correctness 
 - **Personal data:** person-related records and evidence about client staff are personal data. Before real data: legal basis recorded, DPIA completed, approved hosting and AI provider (no training on data, defined retention, approved region).
 - **Subject rights support:** an administrator can find all content about a person (nodes, relationships, evidence, assessments, supersede history, Change Sets including rejected ones, AI conversation records within retention) and correct or delete it. Deletion removes or redacts values everywhere they live — history, Change Sets, evidence, search indexes, AI caches — and leaves a tombstone without the content. Audit events contain IDs and field keys only, so they need no redaction. **Backups** expire within a documented window, and any restore re-applies recorded deletions. AI-provider retention is governed by the approved provider terms. Corrections and deletions remain possible in a frozen (closed-out) workspace.
 - **Retention:** configurable per workspace, with shorter defaults for assessments and AI conversation history.
-- **Guidance in the UI:** next to free-text fields about people, a short reminder of the "write as if they will read it" rule and prohibited content.
+- **Guidance in the UI:** next to free-text fields about people, a short reminder of the "write as if they will read it" rule and prohibited content. Relationship-building notes, working style and shared personal details are allowed (§5.6).
 - **Onboarding:** grant membership; new members see a guided overview (J5) and the shared-visibility notice.
 - **Offboarding:** remove membership, which immediately revokes access, sessions and API tokens and stops their running AI requests; their authored content stays attributed; their pending Change Sets are reassigned or discarded; their personal perspectives are transferred or deleted.
 - **Engagement close-out:** freeze the workspace read-only; optional client-facing handover (4.4); retention timer; then verifiable deletion, including search indexes and AI caches, with a deletion record.

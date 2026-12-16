@@ -45,6 +45,8 @@ async def test_create_workspace_makes_creator_admin_and_audits(
         "data_flag": "synthetic",
         "role": "admin",
         "version": 1,
+        "self_node": None,
+        "team_group": "Unit8",
     }
 
     members = await owner_db.fetch("SELECT user_id, role FROM membership", workspace_id=ws)
@@ -222,6 +224,10 @@ async def test_role_matrix_api_cells(
     elif command == "membership.change_role":
         r = await client.patch(
             f"{base}/{target.user_id}", json={"role": "viewer"}, headers=actor.headers
+        )
+    elif command == "membership.link_self_node":  # linking is covered in test_events.py
+        r = await client.put(
+            f"/api/v1/workspaces/{ws}/me/node", json={"node_id": None}, headers=actor.headers
         )
     else:
         assert command == "membership.remove"

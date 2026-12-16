@@ -6,6 +6,7 @@ import { seedFromString } from "@/graph/seed"
 import { isKnownIcon } from "@/lib/iconLabels"
 
 import { NODE_LIMIT, type Neighbourhood, type NeighbourhoodEdge, type NeighbourhoodNode } from "./api"
+import { powerInterestBadgeUrl, powerInterestLabel } from "./powerInterest"
 
 const relationshipPalette = [
   "#2563eb", "#bb4141", "#168068", "#a35715", "#8351ba",
@@ -127,6 +128,8 @@ export interface CanvasOptions {
   focusId?: string
   /** Keep cited nodes and relationship endpoints visible in their original form. */
   keepVisible?: ReadonlySet<string>
+  /** Draw power / interest badges over node icons (a view preference; default false). */
+  powerInterest?: boolean
 }
 
 /**
@@ -184,6 +187,7 @@ export function toCanvasElements(
         isDraft: n.is_draft,
         ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
         ...(c ? { association: { sourceId: c.source_id, targetId: c.target_id } } : {}),
+        ...(options.powerInterest && n.power_interest ? { cornerBadgeUrl: powerInterestBadgeUrl(n.power_interest) } : {}),
       }
     }),
     edges: [...view.edges.values()]
@@ -195,8 +199,13 @@ export function toCanvasElements(
         label: e.label,
         symmetric: e.is_symmetric,
         ...(options.relationshipColor ? { color: options.relationshipColor(e.type_key) } : {}),
+        ...(isPlanned(view, e.source_id) || isPlanned(view, e.target_id) ? { planned: true } : {}),
       })),
   }
+}
+
+function isPlanned(view: GraphView, nodeId: string): boolean {
+  return view.nodes.get(nodeId)?.event_status === "planned"
 }
 
 export interface Incident {
@@ -235,6 +244,8 @@ export function describeNode(view: GraphView, nodeId: string, selected: boolean)
   if (!node) return ""
   const count = incidentEdges(view, nodeId).length
   const parts = [node.display_name, node.type.label, `${count} ${count === 1 ? "relationship" : "relationships"} in view`]
+  if (node.power_interest) parts.push(`power / interest: ${powerInterestLabel(node.power_interest)}`)
+  if (node.event_status) parts.push(`${node.event_status} event${node.starts_on ? ` on ${node.starts_on}` : ""}`)
   if (node.is_draft) parts.push("incomplete")
   if (selected) parts.push("selected")
   return parts.join(", ")

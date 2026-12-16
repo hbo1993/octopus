@@ -22,6 +22,41 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Accessibility pass (canvas key for relationship details, canvas contrast, screen-reader check) | U01 | The basics already pass axe. | post-feedback |
 | Performance validation beyond the M1.5 bench | — | The pilot is small. | post-feedback |
 | Production CSP header served by the app | — | Dev and local pilot only. | pre-real-data |
+| DPIA, legal basis and transparency notice cover relationship-building assessments and shared interests (ADR-0017); set short retention defaults for them | §9 | Assessments are not built yet and the pilot uses synthetic data only. | pre-real-data |
+
+## Events and member nodes follow-ups (ADR-0019)
+
+| Item | Requirement | Why it can wait | Target |
+|---|---|---|---|
+| Reminders and notifications for planned events beyond the automatic Confirm task (email, in-app alerts, digest) | — | The Confirm task on the Tasks page is the reminder for the pilot. | post-feedback |
+| Show events and their planned or confirmed status in Time travel | — | The replay history trigger records a fixed set of node fields; `event_status` needs a trigger change and backfill. | post-feedback |
+| Recurring events (weekly steering, monthly review) | — | One-off events cover the pilot journeys. | post-feedback |
+| Archiving or deleting an event leaves its Confirm task open (the task loses its link on delete) | — | The user can close the task by hand; no data is lost. | post-feedback |
+| Renaming an event does not rename its "Confirm: …" task | — | The task keeps its link to the event, which shows the current name. | post-feedback |
+| Undo of an event date change cannot restore an empty date | — | Events always need a date, so the empty case only affects types turned into events later. | post-feedback |
+| Store "events hidden" in saved views instead of resetting on each visit | — | Saved views (perspectives) do not exist yet; the legend toggle shows them in one click. | with perspectives |
+| A type turned into an event type later gets no Confirm tasks for existing records until each is edited | — | Turning the flag on is rare; editing the record creates the task. | post-feedback |
+| Show events on the entity page and table, and a filter for planned versus confirmed | — | The graph inspector and the create dialog cover the pilot journey. | post-feedback |
+| Let a member change or clear the node that represents them from the account menu | — | The first-visit dialog and the API (`PUT /me/node`) support it; "Later" hides the dialog for the session. | post-feedback |
+| Assign tasks to members who have not picked their node (the Confirm task is unassigned for them) | — | The first-visit dialog asks every member to pick one. | post-feedback |
+| Draw dotted planned-event links in the grouped (column) layout and the React Flow benchmark adapter | — | The free graph layout is the main view. | post-feedback |
+| Admin command to unlink a member from a node they claimed by mistake | — | Security review L1: claims are limited to people types and the member can change their own; an admin override needs a manual-only command. | post-feedback |
+| Picking your node takes the workspace write lock (all `membership.*` commands do); consider a lighter lock with the unique index guarding races | — | Security review L2: the command is short and writes one row; contention needs repeated calls by a signed-in member. | post-feedback |
+| Audit the link removed when a node is deleted permanently (the member's link cascades away) | — | Permanent deletion is administrator-only and already audited for the node. | post-feedback |
+
+## Power / interest follow-ups (ADR-0018)
+
+| Item | Requirement | Why it can wait | Target |
+|---|---|---|---|
+| Rename the four power / interest labels and the "Power / interest" name per workspace | — | Fixed labels cover the pilot; keys are stable, so renaming later loses nothing. | post-feedback |
+| Filter the graph and entity table by power / interest | G05 | The legend explains the badge; nodes can be found by search. | post-feedback |
+| Store the badge toggle in saved views instead of this browser only | — | Saved views (perspectives) do not exist yet. | with perspectives |
+| Show power / interest in Time travel | — | The replay history trigger records a fixed set of node fields; adding one needs a trigger change and backfill. | post-feedback |
+| Show and edit power / interest on the entity page and table | — | Graph inspector, create dialog and Change Set review cover the pilot journey. | post-feedback |
+| Draw the badge in the grouped (column) layout and the React Flow benchmark adapter | — | The free graph layout is the main view. | post-feedback |
+| Browser test for the Power / interest checkbox in the import review | — | The API test covers proposing, editing and applying the flag; the import page has no component tests yet. | post-feedback |
+| Decide whether power / interest needs the assessments setting before real data (ADR-0017) | §5.6 | It is a plain node field and the pilot is synthetic only. | pre-real-data |
+| Undoing a power / interest change after the flag was turned off is refused (`power_interest_not_enabled`); decide whether undo may restore it anyway | — | Safe failure with a clear error; no data is lost. | post-feedback |
 
 ## Workspace bootstrap follow-ups (ADR-0015)
 

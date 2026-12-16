@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { CanvasNode } from "../types"
-import { associationEdgeData, edgeData, MAX_LABEL_GRAPHEMES, nodeLabel, sameData } from "./elements"
+import { associationEdgeData, edgeData, MAX_LABEL_GRAPHEMES, nodeData, nodeLabel, sameData } from "./elements"
 
 describe("sameData", () => {
   it("ignores endpoints only on collapsed association edges", () => {
@@ -73,5 +73,15 @@ describe("nodeLabel", () => {
 
   it("returns a short name without marks unchanged", () => {
     expect(nodeLabel({ ...base, label: "Demo PM" })).toBe("Demo PM")
+  })
+})
+
+describe("corner badge", () => {
+  const base: CanvasNode = { id: "n1", label: "Ada", typeKey: "person", color: null, isDraft: false, iconKey: "user" }
+  it("adds badgeUrl next to the icon and leaves the label alone", () => {
+    const data = nodeData({ ...base, cornerBadgeUrl: "/graph-badges/monitor.svg" })
+    expect(data.badgeUrl).toBe("/graph-badges/monitor.svg")
+    expect(data.label).toBe(nodeData(base).label)
+    expect(nodeData(base)).not.toHaveProperty("badgeUrl")
   })
 })

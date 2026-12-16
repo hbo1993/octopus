@@ -565,6 +565,8 @@ def _merge_edits(stored: SchemaProposal, submitted: SchemaProposal) -> SchemaPro
         if edit is None:
             continue
         node.label, node.description, node.include = edit.label, edit.description, edit.include
+        if node.existing_key is None:
+            node.has_power_interest = edit.has_power_interest
         props = {p.ref: p for p in edit.properties}
         for prop in node.properties:
             change = props.get(prop.ref)

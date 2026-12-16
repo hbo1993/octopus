@@ -32,6 +32,7 @@ from octopus.modules.bootstrap.models import (
 )
 from octopus.modules.bootstrap.values import (
     infer_datatype,
+    is_people_label,
     is_personal,
     key,
     loose_key,
@@ -226,6 +227,7 @@ def _tables(doc: Document, schema: SchemaProposal, out: Extraction) -> None:
             label=plan.type_label,
             description=f"Rows of the {plan.table.name} table.",
             mentions=len(plan.table.rows),
+            has_power_interest=is_people_label(plan.type_label),
         )
         schema.node_types.append(node)
         for column in plan.columns:
@@ -355,7 +357,11 @@ def _lines(doc: Document, schema: SchemaProposal, out: Extraction) -> None:
             type_ref = ref(type_label)
             node = types.get(type_ref)
             if node is None:
-                node = NodeTypeProposal(ref=type_ref, label=_label(singular(type_label)))
+                node = NodeTypeProposal(
+                    ref=type_ref,
+                    label=_label(singular(type_label)),
+                    has_power_interest=is_people_label(type_label),
+                )
                 types[type_ref] = node
                 schema.node_types.append(node)
             node.mentions += 1

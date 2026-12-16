@@ -43,6 +43,10 @@ POLICY: Final[dict[str, Policy]] = {
         required_role="admin", ai_exposure="manual_only", lock="update"
     ),
     "membership.remove": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
+    # A member's own representing node: their own row only (RLS), never another member's.
+    "membership.link_self_node": Policy(
+        required_role="viewer", ai_exposure="manual_only", lock="update"
+    ),
     # Schema changes: admin only; AI may only propose them behind explicit preview/confirmation.
     **{
         f"ontology.{name}": Policy(required_role="admin", ai_exposure="confirmation")

@@ -161,6 +161,16 @@ def _relationship_citation(id: UUID, focus: UUID, sentence: str, claim: ClaimOut
     )
 
 
+def event_phrase(status: str | None, starts_on: date | None) -> str:
+    """How an event reads in evidence: a planned event is a plan, never something that happened."""
+    when = f" on {starts_on.isoformat()}" if starts_on else ""
+    if status == "planned":
+        return f"a planned event{when} (it has not happened yet)"
+    if status == "confirmed":
+        return f"a confirmed event{when} (it took place)"
+    return ""
+
+
 async def _resolve(
     ctx: WorkspaceContext,
     name: str | None,
@@ -199,9 +209,11 @@ async def _entity_overview(
     if entity.type.key == "opportunity":
         await _opportunity_overview(ctx, entity, evidence)
         return
+    event = event_phrase(entity.event_status, entity.starts_on)
     evidence.findings.append(
         Finding(
-            statement=f"The graph records {entity.display_name} as {entity.type.label}.",
+            statement=f"The graph records {entity.display_name} as {entity.type.label}"
+            + (f", {event}." if event else "."),
             citations=[_node_citation(entity)],
         )
     )
@@ -223,6 +235,8 @@ async def _entity_overview(
         )
     for rel in relationships[:available]:
         sentence = f"{entity.display_name} {rel.label} {rel.other.display_name}"
+        if other_event := event_phrase(rel.other.event_status, rel.other.starts_on):
+            sentence += f" ({rel.other.display_name} is {other_event})"
         if rel.context:
             sentence += f" (context: {rel.context.display_name})"
         if rel.as_of_certainty == "possible":
@@ -404,7 +418,12 @@ async def _search_nodes(
     for node in page.items:
         evidence.findings.append(
             Finding(
-                statement=f"{node.display_name} is a {node.type.label}.",
+                statement=f"{node.display_name} is "
+                + (
+                    f"{event_phrase(node.event_status, node.starts_on)}."
+                    if node.event_status
+                    else f"a {node.type.label}."
+                ),
                 citations=[_node_citation(node)],
             )
         )

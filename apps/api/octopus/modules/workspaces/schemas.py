@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from octopus.modules.workspaces.models import DataFlag, Role
 
@@ -42,8 +42,25 @@ class WorkspaceSummary(BaseModel):
     role: Role
 
 
+class SelfNodeRef(BaseModel):
+    id: UUID
+    display_name: str
+
+
 class WorkspaceOut(WorkspaceSummary):
     version: int
+    self_node: SelfNodeRef | None = Field(
+        default=None,
+        description=(
+            "The graph node that represents you in this workspace; null until you pick or create "
+            "one. Every member can see who represents whom."
+        ),
+    )
+    team_group: str = Field(description="Default group for the team's own people.")
+
+
+class LinkSelfNodeIn(_In):
+    node_id: UUID | None = Field(description="The node that represents you; null unlinks it.")
 
 
 class AddMemberIn(_In):

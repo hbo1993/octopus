@@ -23,7 +23,7 @@ from octopus.platform.icons import ICON_KEYS
 
 _TYPE_COLS = (
     "id, key, label, description, icon, color, version, archived_at, "
-    "is_association, is_context_capable, "
+    "is_association, is_context_capable, has_power_interest, is_event, "
     "secondary_display_property_id"
 )
 _PROP_COLS = (

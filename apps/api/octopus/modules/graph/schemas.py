@@ -105,6 +105,22 @@ CLAIM_TYPE_DOC = (
     "Claim type. `assessment` is rejected with 422 `assessment_not_allowed`: assessments are "
     "recorded through the governed assessment feature, never as a claim type."
 )
+PowerInterest = Literal["manage_closely", "keep_satisfied", "keep_informed", "monitor"]
+POWER_INTEREST_DOC = (
+    "Power / interest value, for node types with `has_power_interest`: `manage_closely` (high "
+    "power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower "
+    "power, high interest) or `monitor` (lower power, lower interest). Null = not set."
+)
+EventStatus = Literal["planned", "confirmed"]
+EVENT_STATUS_DOC = (
+    "Event status, for node types with `is_event`: `planned` (has not happened yet) or "
+    "`confirmed` (it happened). New events default to `planned`, which also creates their "
+    '"Confirm: ..." task. Null for other types.'
+)
+PowerInterestPatch = Annotated[
+    PowerInterest | Literal["clear"] | None,
+    Field(description="Omitted or null keeps the value; `clear` empties it. " + POWER_INTEREST_DOC),
+]
 SaveMode = Annotated[
     Literal["active", "draft"],
     Field(
@@ -197,6 +213,8 @@ class CreateNodeIn(_In):
         description="Optional graph timeline start. Defaults to the creation timestamp.",
     )
     groups: GroupLabels = Field(default_factory=list)
+    power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
+    event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
     participants: Participants = Field(default_factory=lambda: list[ParticipantIn]())
@@ -221,6 +239,13 @@ class UpdateNodeIn(_In):
     """Omitted property = untouched; ``null`` = clear to unknown; omitted display_name = keep."""
 
     groups: GroupLabels | None = None
+    power_interest: PowerInterestPatch = None
+    event_status: EventStatus | None = Field(
+        default=None, description=f"{EVENT_STATUS_DOC} Omitted keeps it."
+    )
+    starts_on: date | None = Field(
+        default=None, description="Business date (an event's date). Omitted keeps it."
+    )
     display_name: DisplayName | None = None
     properties: PropertyPatches = Field(
         default_factory=lambda: dict[str, PropertyInput | None](), description=PROPERTIES_DOC
@@ -443,6 +468,8 @@ class _NodeFields(BaseModel):
     starts_on: date | None = None
     id: UUID
     groups: list[str] = Field(default_factory=list)
+    power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
+    event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
     type: TypeRef
     display_name: str
     is_draft: bool
@@ -649,6 +676,12 @@ class OtherNodeRef(BaseModel):
     id: UUID
     display_name: str
     type: StyledTypeRef
+    event_status: EventStatus | None = Field(
+        default=None, exclude_if=_is_none, description="Present when the other node is an event."
+    )
+    starts_on: date | None = Field(
+        default=None, exclude_if=_is_none, description="The event's date, when it is an event."
+    )
     archived: bool | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -703,6 +736,9 @@ class GraphSecondaryValue(BaseModel):
 class NeighbourhoodNode(BaseModel):
     id: UUID
     groups: list[str] = Field(default_factory=list)
+    power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
+    event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
+    starts_on: date | None = None
     display_name: str
     secondary_display: GraphSecondaryValue | None = None
     type: StyledTypeRef
@@ -863,3 +899,21 @@ class DeletedNodeOut(BaseModel):
 
 
 NodeOut.model_rebuild()
+
+
+class LinkedEvent(BaseModel):
+    id: UUID
+    display_name: str
+    starts_on: date | None
+    event_status: EventStatus
+    upcoming: bool = Field(description="Planned and dated today or later.")
+
+
+class LinkedEvents(BaseModel):
+    items: list[LinkedEvent] = Field(
+        description=(
+            "At most 5: upcoming planned events first (soonest first), then the rest, latest "
+            "business date first."
+        )
+    )
+    total: int = Field(description="All active events linked to the node.")

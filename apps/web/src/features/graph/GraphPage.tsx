@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Hexagon, History, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -42,10 +42,12 @@ import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
 import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
+import { POWER_INTEREST, usePowerInterestShown } from "./powerInterest"
+import { PowerInterestBadge } from "./PowerInterestBadge"
 
 export type GraphDepth = 1 | 2
 
-const layoutLabels = { free: "Free layout", group: "By group", type: "By node type", medpicc: "By MEDPICC" } as const
+const layoutLabels = { free: "Free layout", group: "By group", type: "By node type", medpicc: "By MEDPICC", power_interest: "By power / interest" } as const
 
 type Isolation = { ids: string[]; expanded: string[] }
 type GraphUndoEntry = { label: string } & (
@@ -192,7 +194,7 @@ export function GraphPage({
       </header>
       <div className="relative flex min-h-0 flex-1">
         {replay ? <div className="min-w-0 flex-1">
-          <GraphReplay initialFilters={filters} initialLayout={columnLayout === "medpicc" ? undefined : columnLayout} key={`${replayAt ?? ""}:${replayItem ?? ""}`} workspaceId={workspaceId}
+          <GraphReplay initialFilters={filters} initialLayout={columnLayout === "medpicc" || columnLayout === "power_interest" ? undefined : columnLayout} key={`${replayAt ?? ""}:${replayItem ?? ""}`} workspaceId={workspaceId}
             initialAt={replayAt} initialItem={replayItem} onExit={() => {
               setReplayWorkspace(undefined)
               if (replayAt) go({ focus, depth, path: path && pathParam(...path), asOf, citation, assistant }, true)
@@ -235,6 +237,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
 }) {
   const go = useGraphNavigate(workspaceId, opportunityId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
+  // Events start hidden: a view default through the legend's type filter, never a graph fact.
+  const eventsDefaulted = useRef(false)
+  useEffect(() => {
+    if (eventsDefaulted.current || !nodeTypes.data) return
+    eventsDefaulted.current = true
+    const eventTypeIds = nodeTypes.data.filter((t) => t.is_event).map((t) => t.id)
+    if (eventTypeIds.length) setFilters({ ...filters, nodeTypes: new Set([...filters.nodeTypes, ...eventTypeIds]) })
+  }, [nodeTypes.data, filters, setFilters])
   const answerRecords = useAnswerEvidence(workspaceId, answerEvidence, nodeTypes.data)
   const groups = useGroups(workspaceId, columnLayout === "group")
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
@@ -315,13 +325,16 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   })), [nodeTypes.data])
   // Associations draw as one edge by default (UI_DESIGN §3b); the toolbar toggle expands them.
   const [collapseAssociations, setCollapseAssociations] = useState(!citation)
+  // View preference only (this browser, per workspace): never written to the graph or the audit log.
+  const [powerInterestShown, setPowerInterestShown] = usePowerInterestShown(workspaceId)
+  const powerInterestEnabled = (nodeTypes.data ?? []).some((t) => t.has_power_interest && !t.archived_at)
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights }),
-    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
-  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties }) : elements,
-    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties])
+  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown }) : elements,
+    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties, powerInterestShown])
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
@@ -800,7 +813,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
-                const next = value === "group" || value === "type" || value === "medpicc" ? value : undefined
+                const next = value === "group" || value === "type" || value === "medpicc" || value === "power_interest" ? value : undefined
                 if (next === columnLayout) return
                 rememberView("changing the layout")
                 if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
@@ -811,6 +824,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
+                {powerInterestEnabled ? <DropdownMenuRadioItem value="power_interest">By power / interest</DropdownMenuRadioItem> : null}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -850,6 +864,18 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             <Hexagon aria-hidden /> Collapse associations
           </Button>
         ) : null}
+        {powerInterestEnabled ? (
+          <Button
+            size="sm"
+            variant={powerInterestShown ? "default" : "outline"}
+            className={toolbarButton}
+            aria-pressed={powerInterestShown}
+            title={powerInterestShown ? "Hide power / interest badges" : "Show power / interest badges"}
+            onClick={() => setPowerInterestShown(!powerInterestShown)}
+          >
+            <Grid2x2 aria-hidden /> Power / interest
+          </Button>
+        ) : null}
       </div>
 
       {truncation ? (
@@ -884,6 +910,13 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
 
       <GraphLegend nodes={legend} relationships={relLegend} icons={iconByTypeId} filters={filters} onChange={applyFilters}>
         {!columnLayout && anyCollapsed ? <span>⬡ association drawn as an edge</span> : null}
+        {powerInterestShown && [...view.nodes.values()].some((n) => n.power_interest) ? (
+          <span role="group" aria-label="Power / interest badges" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            {POWER_INTEREST.map((entry) => (
+              <PowerInterestBadge key={entry.key} value={entry.key} className="inline-flex items-center gap-1" />
+            ))}
+          </span>
+        ) : null}
         {pathFiltered ? <span>Filters hide part of the highlighted path.</span> :
           path ? <span>Highlighted: path; others dimmed</span> : null}
         {!columnLayout ? (

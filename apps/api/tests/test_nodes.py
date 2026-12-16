@@ -477,6 +477,8 @@ async def test_list_filters_search_and_paginates(env: Env, stake: dict[str, Any]
         "id",
         "starts_on",
         "groups",
+        "power_interest",
+        "event_status",
         "type",
         "display_name",
         "is_draft",

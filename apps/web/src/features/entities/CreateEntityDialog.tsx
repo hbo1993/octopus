@@ -15,6 +15,7 @@ import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
 import { ValidityField } from "@/features/relationships/ValidityField"
+import { POWER_INTEREST, type PowerInterest } from "@/features/graph/powerInterest"
 
 import { AliasesField } from "./AliasesField"
 import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
@@ -55,6 +56,11 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const [displayName, setDisplayName] = useState("")
   const [startsOn, setStartsOn] = useState("")
   const startId = useId()
+  const [powerInterest, setPowerInterest] = useState<PowerInterest | "">("")
+  const [eventStatus, setEventStatus] = useState<"planned" | "confirmed">("planned")
+  const eventStatusId = useId()
+  const startErrorId = useId()
+  const powerInterestId = useId()
   const [aliases, setAliases] = useState<string[]>([])
   /** null = the type's default (re-applied when the type changes). */
   /** The save mode of the last submit; "Create anyway" rebuilds the body from the current form with it. */
@@ -122,6 +128,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const buildBody = (mode: SaveMode): NodeCreateBody | null => {
     setSubmitted(true)
     if (!nodeType || (!trimmed && !nodeType.is_association) || trimmed.length > DISPLAY_NAME_MAX) return null
+    if (nodeType.is_event && !startsOn) return null
     if (defs.some((d) => validateDraft(d, draftFor(d), undefined, memberIds))) return null
     // Only what the form shows is sent: a kept default is the user's choice; Unknown is never sent.
     const properties: Record<string, PropertyInput> = {}
@@ -139,6 +146,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     const body: NodeCreateBody = {
       node_type_key: nodeType.key,
       ...(startsOn ? { starts_on: startsOn } : {}),
+      ...(powerInterest && nodeType.has_power_interest ? { power_interest: powerInterest } : {}),
+      ...(nodeType.is_event ? { event_status: eventStatus } : {}),
       // Blank on an association: the server derives the name from the end 1 and end 2 participants.
       ...(trimmed ? { display_name: trimmed } : {}),
       properties,
@@ -258,11 +267,45 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
             ) : null}
           </div>
 
-          <div className="grid gap-1.5">
-            <Label htmlFor={startId}>Start date (optional)</Label>
-            <Input id={startId} type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
-            <p className="text-xs text-muted-foreground">Time travel uses the creation time when this is blank.</p>
-          </div>
+          {nodeType?.is_event ? (
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor={startId}>Event date</Label>
+                <Input id={startId} type="date" value={startsOn} required
+                  aria-invalid={submitted && !startsOn ? true : undefined}
+                  aria-describedby={submitted && !startsOn ? startErrorId : undefined}
+                  onChange={(event) => setStartsOn(event.target.value)} />
+                {submitted && !startsOn ? <p id={startErrorId} className="text-xs text-destructive">Give the event a date.</p> : null}
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor={eventStatusId}>Status</Label>
+                <select id={eventStatusId} className="h-9 rounded-md border bg-background px-2 text-sm" value={eventStatus}
+                  onChange={(event) => setEventStatus(event.target.value as "planned" | "confirmed")}>
+                  <option value="planned">Planned (creates a Confirm task)</option>
+                  <option value="confirmed">Confirmed (it already happened)</option>
+                </select>
+              </div>
+            </>
+          ) : (
+            <div className="grid gap-1.5">
+              <Label htmlFor={startId}>Start date (optional)</Label>
+              <Input id={startId} type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
+              <p className="text-xs text-muted-foreground">Time travel uses the creation time when this is blank.</p>
+            </div>
+          )}
+
+          {nodeType?.has_power_interest ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor={powerInterestId}>Power / interest (optional)</Label>
+              <select id={powerInterestId} className="h-9 rounded-md border bg-background px-2 text-sm" value={powerInterest}
+                onChange={(event) => setPowerInterest(event.target.value as PowerInterest | "")}>
+                <option value="">Not set</option>
+                {POWER_INTEREST.map((entry) => (
+                  <option key={entry.key} value={entry.key}>{entry.label} ({entry.meaning.toLowerCase()})</option>
+                ))}
+              </select>
+            </div>
+          ) : null}
 
           {nodeType?.is_association ? (
             <ParticipantsField
