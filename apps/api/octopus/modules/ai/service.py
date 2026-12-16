@@ -11,9 +11,11 @@ from sqlalchemy import text
 from octopus.modules.ai.schemas import Citation, ConnectionView, Finding
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph import queries
+from octopus.modules.graph.milestones import milestone_events
 from octopus.modules.graph.opportunity_details import STAKEHOLDER_ROLES, get_opportunity
 from octopus.modules.graph.schemas import ClaimOut, NodeOut, NodeSummary, RelationshipOut
 from octopus.modules.graph.validity import as_of_certainty, to_columns
+from octopus.modules.notes.service import NoteOut, node_notes
 from octopus.modules.ontology.queries import list_node_types
 from octopus.modules.ontology.schemas import NodeTypeOut
 from octopus.modules.tasks.service import list_tasks
@@ -195,6 +197,75 @@ async def _resolve(
     return page.items[0] if len(page.items) == 1 and page.items[0].lifecycle == "active" else None
 
 
+MILESTONE_STATUS_TEXT = {
+    "not_started": "not started",
+    "in_progress": "in progress",
+    "at_risk": "at risk",
+    "achieved": "achieved",
+}
+
+
+async def _milestone_progress(
+    ctx: WorkspaceContext, ws: UUID, entity: ResolvedNode, evidence: Retrieved
+) -> None:
+    """Status as people set it, then progress from linked events, each cited as planned or
+    confirmed. Progress never implies the status."""
+    async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
+        linked = (await milestone_events(session, ws, [entity.id]))[entity.id]
+    status = MILESTONE_STATUS_TEXT.get(entity.milestone_status or "", "not started")
+    target = f", target date {entity.starts_on.isoformat()}" if entity.starts_on else ""
+    confirmed = [e for e in linked if e.event_status == "confirmed"]
+    planned = [e for e in linked if e.event_status == "planned"]
+    evidence.findings.append(
+        Finding(
+            statement=f"{entity.display_name} is a milestone with status {status} (set by a "
+            f"person){target}. Linked events: {len(confirmed)} confirmed and {len(planned)} "
+            "planned; this progress does not change the status.",
+            citations=[_node_citation(entity)],
+        )
+    )
+    for e in [*confirmed, *planned][:MAX_FINDINGS]:
+        evidence.findings.append(
+            Finding(
+                statement=f"{e.display_name} contributes to {entity.display_name}: it is "
+                f"{event_phrase(e.event_status, e.starts_on)}.",
+                citations=[
+                    Citation(
+                        id=e.id,
+                        kind="node",
+                        label=e.display_name,
+                        focus_node_id=e.id,
+                        claim_type=e.claim_type,
+                        verification=e.verification,
+                    )
+                ],
+            )
+        )
+
+
+MAX_NOTES = 5
+
+
+def _note_finding(entity: ResolvedNode, note: NoteOut) -> Finding:
+    """A note as evidence: its author, date and claim type travel with the text."""
+    author = note.author.display_name if note.author else "a former member"
+    day = note.created_at.date().isoformat()
+    kind = note.claim_type + (", personal information" if note.personal else "")
+    return Finding(
+        statement=f"Note on {entity.display_name} by {author} on {day} ({kind}): {note.body}",
+        citations=[
+            Citation(
+                id=entity.id,
+                kind="node",
+                label=f"Note by {author}, {day}",
+                focus_node_id=entity.id,
+                claim_type=note.claim_type,
+                verification="unverified",
+            )
+        ],
+    )
+
+
 async def _entity_overview(
     ctx: WorkspaceContext,
     name: str | None,
@@ -220,7 +291,12 @@ async def _entity_overview(
     ws = ctx.workspace_id
     if ws is None:
         raise NotFound()
-    available = MAX_FINDINGS - len(evidence.findings)
+    if entity.milestone_status is not None:
+        await _milestone_progress(ctx, ws, entity, evidence)
+    async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
+        notes = await node_notes(session, ws, entity.id, limit=MAX_NOTES)
+    evidence.findings.extend(_note_finding(entity, note) for note in notes)
+    available = max(0, MAX_FINDINGS - len(evidence.findings))
     async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
         await session.execute(text(queries.TIMEOUT_SQL))
         relationships = await queries.incident_relationships(
@@ -427,6 +503,16 @@ async def _search_nodes(
                 citations=[_node_citation(node)],
             )
         )
+    needle = tool.query.strip().casefold()
+    ws = ctx.workspace_id
+    if ws is not None and needle:
+        async with workspace_session(ws, ctx.user_id, stable_snapshot=True) as session:
+            for node in page.items:
+                for note in await node_notes(session, ws, node.id, limit=MAX_NOTES):
+                    if len(evidence.findings) >= MAX_FINDINGS:
+                        break
+                    if needle in note.body.casefold():
+                        evidence.findings.append(_note_finding(node, note))
     evidence.truncated = page.next_cursor is not None
     if not page.items:
         evidence.summary = f"No active entities matched {tool.query.strip()}."

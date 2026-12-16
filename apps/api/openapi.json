@@ -88,6 +88,73 @@
         "title": "AddNode",
         "type": "object"
       },
+      "AddNodeNote": {
+        "additionalProperties": false,
+        "description": "A note on an existing or new node whose type has notes on.",
+        "properties": {
+          "action": {
+            "const": "create_note",
+            "title": "Action",
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/NoteBody"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/NoteClaimType",
+            "default": "observation"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeRef"
+          },
+          "personal": {
+            "default": false,
+            "title": "Personal",
+            "type": "boolean"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rationale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supporting_spans": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSpan"
+            },
+            "maxItems": 10,
+            "title": "Supporting Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "node",
+          "body"
+        ],
+        "title": "AddNodeNote",
+        "type": "object"
+      },
       "AddOpportunity": {
         "additionalProperties": false,
         "properties": {
@@ -691,7 +758,8 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -1518,6 +1586,7 @@
         "discriminator": {
           "mapping": {
             "create_node": "#/components/schemas/AddNode",
+            "create_note": "#/components/schemas/AddNodeNote",
             "create_opportunity": "#/components/schemas/AddOpportunity",
             "create_relationship": "#/components/schemas/AddRelationship",
             "create_task": "#/components/schemas/AddTask",
@@ -1560,6 +1629,9 @@
           },
           {
             "$ref": "#/components/schemas/EditTaskStatus"
+          },
+          {
+            "$ref": "#/components/schemas/AddNodeNote"
           }
         ]
       },
@@ -2377,6 +2449,24 @@
             "title": "Groups",
             "type": "array"
           },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.",
+            "title": "Milestone Status"
+          },
           "mode": {
             "default": "active",
             "description": "Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.",
@@ -2501,6 +2591,11 @@
             ],
             "title": "Description"
           },
+          "has_notes": {
+            "default": false,
+            "title": "Has Notes",
+            "type": "boolean"
+          },
           "has_power_interest": {
             "default": false,
             "title": "Has Power Interest",
@@ -2551,6 +2646,11 @@
           "is_event": {
             "default": false,
             "title": "Is Event",
+            "type": "boolean"
+          },
+          "is_milestone": {
+            "default": false,
+            "title": "Is Milestone",
             "type": "boolean"
           },
           "key": {
@@ -2728,6 +2828,18 @@
               }
             ],
             "title": "Inverse Label"
+          },
+          "is_acyclic": {
+            "default": false,
+            "description": "Links of this type may not form a cycle (for example \"depends on\").",
+            "title": "Is Acyclic",
+            "type": "boolean"
+          },
+          "is_ownership": {
+            "default": false,
+            "description": "A link of this type names its source's owner (for example \"has owner\").",
+            "title": "Is Ownership",
+            "type": "boolean"
           },
           "is_symmetric": {
             "default": false,
@@ -3084,6 +3196,23 @@
             "title": "Id",
             "type": "string"
           },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Status"
+          },
           "node": {
             "$ref": "#/components/schemas/ExistingNode"
           },
@@ -3368,7 +3497,8 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -4314,6 +4444,187 @@
         "title": "MemberOut",
         "type": "object"
       },
+      "MilestoneList": {
+        "properties": {
+          "items": {
+            "description": "Sorted by target date (undated last), then name.",
+            "items": {
+              "$ref": "#/components/schemas/MilestoneRow"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MilestoneList",
+        "type": "object"
+      },
+      "MilestoneOwner": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "MilestoneOwner",
+        "type": "object"
+      },
+      "MilestoneRef": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "milestone_status": {
+            "enum": [
+              "not_started",
+              "in_progress",
+              "at_risk",
+              "achieved"
+            ],
+            "title": "Milestone Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "milestone_status"
+        ],
+        "title": "MilestoneRef",
+        "type": "object"
+      },
+      "MilestoneRow": {
+        "properties": {
+          "confirmed_events": {
+            "description": "Linked events that are confirmed.",
+            "title": "Confirmed Events",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "milestone_status": {
+            "enum": [
+              "not_started",
+              "in_progress",
+              "at_risk",
+              "achieved"
+            ],
+            "title": "Milestone Status",
+            "type": "string"
+          },
+          "next_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The earliest linked planned event on or after today, if any.",
+            "title": "Next Date"
+          },
+          "open_dependencies": {
+            "description": "Milestones it depends on that are not achieved yet.",
+            "items": {
+              "$ref": "#/components/schemas/MilestoneRef"
+            },
+            "title": "Open Dependencies",
+            "type": "array"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MilestoneOwner"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Target of its active ownership link, if any."
+          },
+          "planned_events": {
+            "description": "Linked events still planned.",
+            "title": "Planned Events",
+            "type": "integer"
+          },
+          "status_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Changed At"
+          },
+          "status_changed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The milestone's business date (`starts_on`).",
+            "title": "Target Date"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "milestone_status",
+          "target_date",
+          "owner",
+          "confirmed_events",
+          "planned_events",
+          "next_date",
+          "open_dependencies",
+          "status_changed_at",
+          "status_changed_by"
+        ],
+        "title": "MilestoneRow",
+        "type": "object"
+      },
       "Neighbourhood": {
         "properties": {
           "edges": {
@@ -4488,6 +4799,24 @@
             "title": "Is Draft",
             "type": "boolean"
           },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.",
+            "title": "Milestone Status"
+          },
           "neighbour_count": {
             "default": 0,
             "description": "Distinct neighbours across the workspace's active graph.",
@@ -4619,6 +4948,24 @@
             "maxItems": 20,
             "title": "Groups",
             "type": "array"
+          },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.",
+            "title": "Milestone Status"
           },
           "mode": {
             "default": "active",
@@ -4765,6 +5112,23 @@
             ],
             "title": "Groups"
           },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Status"
+          },
           "power_interest": {
             "anyOf": [
               {
@@ -4871,6 +5235,12 @@
             "title": "Node Id",
             "type": "string"
           },
+          "note_count": {
+            "default": 0,
+            "description": "Notes on the node, every lifecycle. They are deleted with it, with their revisions, and are part of the fingerprint.",
+            "title": "Note Count",
+            "type": "integer"
+          },
           "relationship_count": {
             "description": "Incident relationships, every lifecycle.",
             "title": "Relationship Count",
@@ -4961,6 +5331,48 @@
             "title": "Lifecycle",
             "type": "string"
           },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.",
+            "title": "Milestone Status"
+          },
+          "milestone_status_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestones: when a person last set the status.",
+            "title": "Milestone Status Changed At"
+          },
+          "milestone_status_changed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestones: who last set the status."
+          },
           "missing_participants": {
             "description": "Required role keys without an active participant relationship (ended ones still count). Computed at read time, never stored: deleting or archiving a participant relationship makes the association incomplete without writing to it.",
             "items": {
@@ -4975,6 +5387,14 @@
               "type": "string"
             },
             "title": "Missing Required",
+            "type": "array"
+          },
+          "open_dependencies": {
+            "description": "Milestones: the milestones this one depends on (active links of an acyclic type) that are not achieved yet. Marking it achieved still succeeds; show these as a warning.",
+            "items": {
+              "$ref": "#/components/schemas/MilestoneRef"
+            },
+            "title": "Open Dependencies",
             "type": "array"
           },
           "participants": {
@@ -5249,6 +5669,24 @@
             "title": "Lifecycle",
             "type": "string"
           },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.",
+            "title": "Milestone Status"
+          },
           "power_interest": {
             "anyOf": [
               {
@@ -5362,6 +5800,12 @@
             ],
             "title": "Description"
           },
+          "has_notes": {
+            "default": false,
+            "description": "Records of this type can hold notes: text with an author, a date, a claim type and an optional personal-data marker. Turning it off hides notes without deleting them.",
+            "title": "Has Notes",
+            "type": "boolean"
+          },
           "has_power_interest": {
             "default": false,
             "description": "Nodes of this type can hold one power / interest value. Turning it off keeps stored values hidden, never deleted.",
@@ -5421,6 +5865,12 @@
             "default": false,
             "description": "Records of this type are events: a business date (`starts_on`) and a status, `planned` or `confirmed`. Hidden on the graph canvas by default.",
             "title": "Is Event",
+            "type": "boolean"
+          },
+          "is_milestone": {
+            "default": false,
+            "description": "Records of this type are milestones: a target date (`starts_on`) and a status set by people (`not_started`, `in_progress`, `at_risk`, `achieved`). Listed on the Milestones tab; progress comes from linked events.",
+            "title": "Is Milestone",
             "type": "boolean"
           },
           "key": {
@@ -5565,6 +6015,201 @@
           "state"
         ],
         "title": "NoneInput",
+        "type": "object"
+      },
+      "NoteArchiveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "NoteArchiveIn",
+        "type": "object"
+      },
+      "NoteBody": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "NoteClaimType": {
+        "enum": [
+          "fact",
+          "observation",
+          "assumption"
+        ],
+        "type": "string"
+      },
+      "NoteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/NoteBody"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/NoteClaimType",
+            "default": "observation"
+          },
+          "personal": {
+            "default": false,
+            "description": "Marks the note as personal information in the interface only.",
+            "title": "Personal",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "NoteIn",
+        "type": "object"
+      },
+      "NoteList": {
+        "properties": {
+          "enabled": {
+            "description": "Whether the node's type has notes turned on.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Active notes, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "policy": {
+            "description": "The one-line notes policy to show on the note form.",
+            "title": "Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "policy",
+          "items"
+        ],
+        "title": "NoteList",
+        "type": "object"
+      },
+      "NoteOut": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who wrote the note; null if the account is gone."
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/NoteClaimType"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "edited": {
+            "description": "True when the note was changed after it was written.",
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "personal": {
+            "title": "Personal",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "node_id",
+          "body",
+          "claim_type",
+          "personal",
+          "author",
+          "created_at",
+          "updated_at",
+          "edited",
+          "version"
+        ],
+        "title": "NoteOut",
+        "type": "object"
+      },
+      "NoteUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claim_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteClaimType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "personal": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "NoteUpdateIn",
         "type": "object"
       },
       "OpenBound": {
@@ -6719,6 +7364,16 @@
             "title": "Inverse Label",
             "type": "string"
           },
+          "is_acyclic": {
+            "default": false,
+            "title": "Is Acyclic",
+            "type": "boolean"
+          },
+          "is_ownership": {
+            "default": false,
+            "title": "Is Ownership",
+            "type": "boolean"
+          },
           "is_symmetric": {
             "title": "Is Symmetric",
             "type": "boolean"
@@ -7142,7 +7797,8 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -7228,10 +7884,28 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Status"
           },
           "power_interest": {
             "anyOf": [
@@ -7337,7 +8011,8 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -7391,7 +8066,8 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -7465,7 +8141,8 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -7501,7 +8178,8 @@
             "enum": [
               "node",
               "relationship",
-              "task"
+              "task",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -8383,6 +9061,24 @@
             ],
             "title": "Groups"
           },
+          "milestone_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_started",
+                  "in_progress",
+                  "at_risk",
+                  "achieved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types. Omitted keeps it.",
+            "title": "Milestone Status"
+          },
           "mode": {
             "default": "active",
             "description": "Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.",
@@ -8467,7 +9163,7 @@
                 "type": "null"
               }
             ],
-            "description": "Business date (an event's date). Omitted keeps it.",
+            "description": "Business date (an event's date, a milestone's target date). Omitted keeps it.",
             "title": "Starts On"
           }
         },
@@ -8500,6 +9196,17 @@
               }
             ],
             "title": "Description"
+          },
+          "has_notes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Notes"
           },
           "has_power_interest": {
             "anyOf": [
@@ -8576,6 +9283,17 @@
               }
             ],
             "title": "Is Event"
+          },
+          "is_milestone": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Milestone"
           },
           "label": {
             "anyOf": [
@@ -11582,6 +12300,50 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/milestones": {
+      "get": {
+        "description": "Every active milestone with its status, owner, progress from linked events, next linked\ndate and open dependencies, sorted by target date. Viewers can read it.",
+        "operationId": "get_milestones_api_v1_workspaces__workspace_id__milestones_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilestoneList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Milestones",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/node-types": {
       "get": {
         "operationId": "list_node_types_api_v1_workspaces__workspace_id__node_types_get",
@@ -12932,6 +13694,121 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/notes": {
+      "get": {
+        "description": "The node's active notes, newest first, with the notes policy line. Viewers can read them.",
+        "operationId": "get_notes_api_v1_workspaces__workspace_id__nodes__node_id__notes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Notes",
+        "tags": [
+          "notes"
+        ]
+      },
+      "post": {
+        "operationId": "add_note_api_v1_workspaces__workspace_id__nodes__node_id__notes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Note",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/relationships": {
       "get": {
         "operationId": "list_node_relationships_api_v1_workspaces__workspace_id__nodes__node_id__relationships_get",
@@ -13068,6 +13945,134 @@
         "summary": "Restore Node",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/notes/{note_id}": {
+      "patch": {
+        "description": "Edit a note. Its previous text is kept as a revision; the audit records field keys only.",
+        "operationId": "update_note_api_v1_workspaces__workspace_id__notes__note_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Note",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/notes/{note_id}/archive": {
+      "post": {
+        "description": "Remove a note from the record. It is archived, not deleted; its revisions stay.",
+        "operationId": "archive_note_api_v1_workspaces__workspace_id__notes__note_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteArchiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Note",
+        "tags": [
+          "notes"
         ]
       }
     },

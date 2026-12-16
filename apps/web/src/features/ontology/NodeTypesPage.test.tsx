@@ -22,7 +22,7 @@ const nodeType: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
-  has_power_interest: false, is_event: false,
+  has_power_interest: false, is_event: false, is_milestone: false, has_notes: false,
   color: "#1343F0",
   archived_at: null,
   version: 3,
@@ -637,7 +637,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const fetchMock = vi.fn(async (request: Request) =>
-        request.method === "PATCH" ? jsonResponse({ ...nodeType, has_power_interest: true, is_event: false, version: 4 }) : jsonResponse([nodeType]),
+        request.method === "PATCH" ? jsonResponse({ ...nodeType, has_power_interest: true, is_event: false, is_milestone: false, has_notes: false, version: 4 }) : jsonResponse([nodeType]),
       )
       vi.stubGlobal("fetch", fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
@@ -765,7 +765,7 @@ describe("NodeTypesPage", () => {
       forward_label: label.toLowerCase(),
       inverse_label: `inverse of ${label.toLowerCase()}`,
       is_symmetric: false,
-      allow_self_loop: false,
+      allow_self_loop: false, is_acyclic: false, is_ownership: false,
       context_types: null,
       max_per_source: null,
       max_per_target: null,

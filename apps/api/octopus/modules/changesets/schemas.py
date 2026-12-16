@@ -18,12 +18,14 @@ from octopus.modules.graph.schemas import (
     DisplayName,
     EventStatus,
     GroupLabels,
+    MilestoneStatus,
     ParticipantIn,
     Participants,
     PowerInterestPatch,
     RelationshipTypeKeyStr,
     Validity,
 )
+from octopus.modules.notes.service import NoteBody, NoteClaimType
 from octopus.modules.ontology.compiler import PropertyInput, PropertyPatches
 from octopus.modules.tasks.service import TaskOut, TaskStatus, TaskTitle, TaskUpdateIn
 from octopus.platform.text import NoControl
@@ -123,6 +125,7 @@ class NodeFields(Input):
     groups: GroupLabels | None = None
     power_interest: PowerInterestPatch = None
     event_status: EventStatus | None = None  # event types only; None keeps
+    milestone_status: MilestoneStatus | None = None  # milestone types only; None keeps
     starts_on: date | None = None  # None keeps
     properties: PropertyPatches = Field(default_factory=dict)
 
@@ -138,6 +141,7 @@ class EditNodeFields(Item, NodeFields):
             and self.groups is None
             and self.power_interest is None
             and self.event_status is None
+            and self.milestone_status is None
             and self.starts_on is None
             and not self.properties
         ):
@@ -179,6 +183,16 @@ class AddTask(Item):
     related: NodeRef | None = None
 
 
+class AddNodeNote(Item):
+    """A note on an existing or new node whose type has notes on."""
+
+    action: Literal["create_note"]
+    node: NodeRef
+    body: NoteBody
+    claim_type: NoteClaimType = "observation"
+    personal: bool = False
+
+
 class EditTaskStatus(Item):
     action: Literal["update_task_status"]
     task_id: UUID
@@ -203,7 +217,8 @@ type ChangeItem = Annotated[
     | AddOpportunity
     | EditOpportunity
     | AddTask
-    | EditTaskStatus,
+    | EditTaskStatus
+    | AddNodeNote,
     Field(discriminator="action"),
 ]
 type Items = Annotated[list[ChangeItem], Field(min_length=1, max_length=20)]
@@ -229,7 +244,7 @@ class UndoIn(Input):
 
 
 class Effect(Input):
-    kind: Literal["node", "relationship", "task"]
+    kind: Literal["node", "relationship", "task", "note"]
     id: UUID
     version: Version
 

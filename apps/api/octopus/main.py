@@ -17,6 +17,7 @@ from octopus.modules.changesets.api import router as change_sets_router
 from octopus.modules.graph.api import router as graph_router
 from octopus.modules.identity.api import auth_router, me_router
 from octopus.modules.identity.oidc import OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE, OidcClient
+from octopus.modules.notes.api import router as notes_router
 from octopus.modules.ontology.api import router as ontology_router
 from octopus.modules.tasks.api import router as tasks_router
 from octopus.modules.workspaces.api import router as workspaces_router
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(graph_router)
     app.include_router(change_sets_router)
     app.include_router(tasks_router)
+    app.include_router(notes_router)
     app.include_router(ai_router)
     app.include_router(bootstrap_router)
     return app

@@ -246,6 +246,7 @@ export function describeNode(view: GraphView, nodeId: string, selected: boolean)
   const parts = [node.display_name, node.type.label, `${count} ${count === 1 ? "relationship" : "relationships"} in view`]
   if (node.power_interest) parts.push(`power / interest: ${powerInterestLabel(node.power_interest)}`)
   if (node.event_status) parts.push(`${node.event_status} event${node.starts_on ? ` on ${node.starts_on}` : ""}`)
+  if (node.milestone_status) parts.push(`milestone, ${node.milestone_status.replace("_", " ")}${node.starts_on ? `, target ${node.starts_on}` : ""}`)
   if (node.is_draft) parts.push("incomplete")
   if (selected) parts.push("selected")
   return parts.join(", ")

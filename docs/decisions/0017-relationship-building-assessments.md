@@ -1,6 +1,6 @@
 # ADR-0017: Assessments may cover relationship building and shared interests
 
-- **Status:** Accepted (2026-12-15)
+- **Status:** Accepted (2026-12-15); content limits superseded by ADR-0021 (2026-12-16)
 - **Amends:** ADR-0003 (assessment context and allowed content)
 - **Related:** PRODUCT_SPEC §5.6, §9, AI_DESIGN §10
 

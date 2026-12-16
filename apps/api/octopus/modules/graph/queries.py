@@ -39,6 +39,7 @@ from octopus.modules.graph.schemas import (
     LinkedEvent,
     LinkedEvents,
     MedpiccAssignment,
+    MilestoneRef,
     Neighbourhood,
     NeighbourhoodEdge,
     NeighbourhoodNode,
@@ -56,6 +57,7 @@ from octopus.modules.graph.schemas import (
     RelationshipTypeRef,
     StyledTypeRef,
     TypeRef,
+    UserRef,
     Verification,
 )
 from octopus.modules.graph.validity import (
@@ -106,6 +108,7 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
         groups=row["groups"],
         power_interest=row["power_interest"],
         event_status=row["event_status"],
+        milestone_status=row["milestone_status"],
         starts_on=row["starts_on"],
         is_draft=row["is_draft"],
         saved_as_draft=row["saved_as_draft"],
@@ -122,6 +125,8 @@ _NODE_COLS = (
     "n.created_at, n.groups, n.starts_on, "
     "CASE WHEN nt.has_power_interest THEN n.power_interest END AS power_interest, "
     "CASE WHEN nt.is_event THEN coalesce(n.event_status, 'planned') END AS event_status, "
+    "CASE WHEN nt.is_milestone THEN coalesce(n.milestone_status, 'not_started') END "
+    "AS milestone_status, n.milestone_status_changed_at, n.milestone_status_changed_by, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
 )
 
@@ -199,7 +204,15 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
     ).scalars()
     participants, missing = await _participants(session, workspace_id, node_id, row["type_id"])
     summary = _summary(row, claims[ClaimRef(kind="node", id=node_id)])
+    changed_by = None
+    open_deps: list[MilestoneRef] = []
+    if row["milestone_status"] is not None:
+        changed_by = await _user_ref(session, row["milestone_status_changed_by"])
+        open_deps = await open_dependencies(session, workspace_id, node_id)
     return NodeOut(
+        milestone_status_changed_at=row["milestone_status_changed_at"],
+        milestone_status_changed_by=changed_by,
+        open_dependencies=open_deps,
         **summary.model_dump(exclude={"properties", "claim"}),
         aliases=list(aliases),
         participants=participants,
@@ -209,6 +222,42 @@ async def fetch_node(session: AsyncSession, workspace_id: UUID, node_id: UUID) -
         missing_required=[k for k in required if k not in props],
         created_at=row["created_at"],
     )
+
+
+async def _user_ref(session: AsyncSession, user_id: UUID | None) -> UserRef | None:
+    if user_id is None:
+        return None
+    name = (
+        await session.execute(
+            text("SELECT display_name FROM user_account WHERE id = :id"), {"id": user_id}
+        )
+    ).scalar_one_or_none()
+    return None if name is None else UserRef(id=user_id, display_name=name)
+
+
+# Milestones a milestone depends on: active links of an acyclic type from it to milestone nodes.
+_DEPENDENCIES_SQL = text(
+    f"""
+    SELECT m.id, m.display_name,
+           coalesce(m.milestone_status, 'not_started') AS milestone_status
+    FROM relationship r
+    JOIN relationship_type rt ON rt.workspace_id = r.workspace_id
+        AND rt.id = r.relationship_type_id AND rt.is_acyclic
+    JOIN node m ON m.workspace_id = r.workspace_id AND m.id = r.target_id
+        AND m.lifecycle = 'active'
+    JOIN node_type mt ON mt.workspace_id = m.workspace_id AND mt.id = m.node_type_id
+        AND mt.is_milestone
+    WHERE r.workspace_id = :ws AND r.source_id = ANY(:ids) AND r.lifecycle = 'active'
+      AND NOT {ENDED_SQL} AND r.source_id <> r.target_id
+    ORDER BY lower(m.display_name), m.id
+    """  # noqa: S608 - fixed fragments only
+)
+
+
+async def open_dependencies(session: AsyncSession, ws: UUID, node_id: UUID) -> list[MilestoneRef]:
+    """Milestones ``node_id`` depends on that are not achieved yet (the "achieved" warning)."""
+    rows = (await session.execute(_DEPENDENCIES_SQL, {"ws": ws, "ids": [node_id]})).mappings()
+    return [MilestoneRef(**r) for r in rows if r["milestone_status"] != "achieved"]
 
 
 # Association participants (plan M1.4 decision 10): every role of the node's type with its
@@ -374,7 +423,11 @@ async def list_nodes(
                         "WHERE a.workspace_id = n.workspace_id AND a.node_id = n.id "
                         "AND CASE WHEN :exact THEN octopus_name_key(a.alias) = "
                         "octopus_name_key(CAST(:q AS text)) "
-                        "ELSE a.alias ILIKE CAST(:pat AS text) ESCAPE '\\' END)) "
+                        "ELSE a.alias ILIKE CAST(:pat AS text) ESCAPE '\\' END) "
+                        "OR (NOT :exact AND nt.has_notes AND EXISTS (SELECT 1 FROM node_note nn "
+                        "WHERE nn.workspace_id = n.workspace_id AND nn.node_id = n.id "
+                        "AND nn.lifecycle = 'active' "
+                        "AND nn.body ILIKE CAST(:pat AS text) ESCAPE '\\'))) "
                         "AND (CAST(:cn AS text) IS NULL "
                         "OR (lower(n.display_name), n.id) > "
                         "(CAST(:cn AS text), CAST(:ci AS uuid))) "
@@ -818,6 +871,7 @@ def impact_fingerprint(
     node_version: int,
     rels: list[tuple[UUID, int]],
     evidence_link_ids: list[UUID],
+    notes: list[tuple[UUID, int]] | None = None,
 ) -> str:
     """SHA-256 hex over the node, its version, the sorted (relationship id, version) pairs and
     the sorted evidence link IDs.
@@ -829,12 +883,24 @@ def impact_fingerprint(
         f"{node_id}:{node_version}",
         *(f"{r}:{v}" for r, v in sorted(rels, key=_pair_key)),
         *sorted(str(i) for i in evidence_link_ids),
+        *(f"note:{n}:{v}" for n, v in sorted(notes or [], key=_pair_key)),
     ]
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
 def _pair_key(pair: tuple[UUID, int]) -> str:
     return str(pair[0])
+
+
+async def node_note_versions(
+    session: AsyncSession, workspace_id: UUID, node_id: UUID
+) -> list[tuple[UUID, int]]:
+    """Every note on the node, any lifecycle: deleting the node deletes them and revisions."""
+    rows = await session.execute(
+        text("SELECT id, version FROM node_note WHERE workspace_id = :ws AND node_id = :n"),
+        {"ws": workspace_id, "n": node_id},
+    )
+    return [(r[0], r[1]) for r in rows.all()]
 
 
 # Relationships (any lifecycle) that use the node as their context. Incident ones are excluded:
@@ -870,6 +936,7 @@ async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: 
         )
     ).scalar_one()
     link_ids, evidence = await node_evidence(session, workspace_id, node_id)
+    notes = await node_note_versions(session, workspace_id, node_id)
     return NodeImpact(
         node_id=node_id,
         version=version,
@@ -879,8 +946,9 @@ async def fetch_node_impact(session: AsyncSession, workspace_id: UUID, node_id: 
         context_relationship_count=context_count,
         evidence_count=len(link_ids),
         evidence=evidence,
+        note_count=len(notes),
         fingerprint=impact_fingerprint(
-            node_id, version, [(r.id, r.version) for r in rels], link_ids
+            node_id, version, [(r.id, r.version) for r in rels], link_ids, notes
         ),
     )
 
@@ -1126,6 +1194,9 @@ async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUI
                             AS power_interest,
                         CASE WHEN nt.is_event THEN coalesce(n.event_status, 'planned') END
                             AS event_status, n.starts_on,
+                        CASE WHEN nt.is_milestone
+                            THEN coalesce(n.milestone_status, 'not_started') END
+                            AS milestone_status,
                         nt.key AS t_key, nt.label AS t_label, nt.color AS t_color,
                         nt.secondary_display_property_id
                     FROM node n JOIN node_type nt ON nt.workspace_id = n.workspace_id
@@ -1216,6 +1287,7 @@ def _neighbourhood_node(
         groups=i["groups"],
         power_interest=i["power_interest"],
         event_status=i["event_status"],
+        milestone_status=i["milestone_status"],
         starts_on=i["starts_on"],
         type=StyledTypeRef(id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]),
         is_draft=i["is_draft"],

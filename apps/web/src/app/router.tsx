@@ -19,6 +19,7 @@ import { ChangeSetsPage } from "@/features/changesets/ChangeSetsPage"
 import { EntitiesPage } from "@/features/entities/EntitiesPage"
 import { EntityPage } from "@/features/entities/EntityPage"
 import { OpportunitiesPage, OpportunityPage } from "@/features/opportunities/OpportunitiesPage"
+import { MilestonesPage } from "@/features/milestones/MilestonesPage"
 import { TasksPage } from "@/features/tasks/TasksPage"
 import { ImportPage } from "@/features/bootstrap/ImportPage"
 import { NodeTypesPage } from "@/features/ontology/NodeTypesPage"
@@ -96,6 +97,8 @@ const workspaceRoute = createRoute({
     const { workspaceId } = workspaceRoute.useParams()
     return <WorkspaceContent key={workspaceId} workspaceId={workspaceId} />
   },
+  // An unknown page inside a workspace keeps the workspace header and menu (rendered in its Outlet).
+  notFoundComponent: () => <NotFoundState />,
 })
 
 const workspaceRoadmapRoute = createRoute({
@@ -144,6 +147,15 @@ const tasksRoute = createRoute({
   component: function TasksRouteComponent() {
     const { workspaceId } = tasksRoute.useParams()
     return <TasksPage workspaceId={workspaceId} />
+  },
+})
+
+const milestonesRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "milestones",
+  component: function MilestonesRouteComponent() {
+    const { workspaceId } = milestonesRoute.useParams()
+    return <MilestonesPage workspaceId={workspaceId} />
   },
 })
 
@@ -291,6 +303,7 @@ export const routeTree = rootRoute.addChildren([
     entityRoute,
     opportunitiesRoute,
     tasksRoute,
+    milestonesRoute,
     importRoute,
     opportunityRoute,
     graphRoute,

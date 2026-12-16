@@ -23,7 +23,7 @@ from octopus.platform.icons import ICON_KEYS
 
 _TYPE_COLS = (
     "id, key, label, description, icon, color, version, archived_at, "
-    "is_association, is_context_capable, has_power_interest, is_event, "
+    "is_association, is_context_capable, has_power_interest, is_event, is_milestone, has_notes, "
     "secondary_display_property_id"
 )
 _PROP_COLS = (
@@ -189,7 +189,8 @@ async def list_node_types(ctx: WorkspaceContext, include_archived: bool) -> list
 
 _RT_COLS = (
     "id, key, label, description, color, forward_label, inverse_label, is_symmetric, "
-    "source_types, target_types, allow_self_loop, version, archived_at, "
+    "source_types, target_types, allow_self_loop, is_acyclic, is_ownership, version, "
+    "archived_at, "
     "context_types, max_per_source, "
     "max_per_target, cardinality_scope, duplicate_policy"
 )

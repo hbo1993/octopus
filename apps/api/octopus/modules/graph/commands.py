@@ -71,6 +71,7 @@ from octopus.modules.graph.queries import (
     fetch_relationship,
     find_possible_duplicates,
     impact_fingerprint,
+    node_note_versions,
 )
 from octopus.modules.graph.rules import (
     Candidate,
@@ -93,6 +94,7 @@ from octopus.modules.graph.schemas import (
     EventStatus,
     Fingerprint,
     GroupLabels,
+    MilestoneStatus,
     ParticipantIn,
     PowerInterest,
     PowerInterestPatch,
@@ -140,6 +142,7 @@ class CreateNode(Command):
     groups: GroupLabels = Field(default_factory=list)
     power_interest: PowerInterest | None = None
     event_status: EventStatus | None = None  # event types only; defaults to planned
+    milestone_status: MilestoneStatus | None = None  # milestone types only; not_started
     display_name: DisplayName | None = None
     participants: list[ParticipantIn] = Field(
         default_factory=lambda: list[ParticipantIn](), max_length=MAX_PARTICIPANTS
@@ -159,6 +162,7 @@ class UpdateNode(Command):
     groups: GroupLabels | None = None
     power_interest: PowerInterestPatch = None  # None keeps; "clear" empties
     event_status: EventStatus | None = None  # None keeps; event types only
+    milestone_status: MilestoneStatus | None = None  # None keeps; milestone types only
     starts_on: date | None = None  # None keeps
     node_id: UUID
     expected_version: int
@@ -397,8 +401,8 @@ async def handle_create_node(
         (
             await session.execute(
                 text(
-                    "SELECT id, archived_at, is_association, has_power_interest, is_event "
-                    "FROM node_type "
+                    "SELECT id, archived_at, is_association, has_power_interest, is_event, "
+                    "is_milestone FROM node_type "
                     "WHERE workspace_id = :ws AND key = :k FOR SHARE"
                 ),
                 {"ws": ws, "k": cmd.node_type_key},
@@ -416,6 +420,7 @@ async def handle_create_node(
     if cmd.power_interest is not None and not nt["has_power_interest"]:
         _power_interest_not_enabled()
     event_status = _event_status_on_create(cmd, is_event=nt["is_event"])
+    milestone_status = _milestone_status_on_create(cmd, is_milestone=nt["is_milestone"])
     compiled = await get_compiled(session, ws, nt["id"])
     parsed = compiled.validate_inputs(
         _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
@@ -442,13 +447,18 @@ async def handle_create_node(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, created_by, updated_by, asserted_by, claim_type, "
-            "verification, origin, groups, starts_on, power_interest, event_status) "
+            "verification, origin, groups, starts_on, power_interest, event_status, "
+            "milestone_status, milestone_status_changed_at, milestone_status_changed_by) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
             "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin), "
-            "CAST(:groups AS text[]), :starts_on, :power_interest, :event_status)"
+            "CAST(:groups AS text[]), :starts_on, :power_interest, :event_status, "
+            ":milestone_status, CASE WHEN CAST(:milestone_status AS text) IS NULL THEN NULL "
+            "ELSE now() END, CASE WHEN CAST(:milestone_status AS text) IS NULL THEN NULL "
+            "ELSE CAST(:uid AS uuid) END)"
         ),
         {
+            "milestone_status": milestone_status,
             "starts_on": cmd.starts_on,
             "power_interest": cmd.power_interest,
             "event_status": event_status,
@@ -505,6 +515,7 @@ async def handle_create_node(
         + (["power_interest"] if cmd.power_interest else [])
         + (["starts_on"] if cmd.starts_on else [])
         + (["event_status"] if event_status else [])
+        + (["milestone_status"] if milestone_status else [])
         + (["confirmation_task"] if task_ids else []),
     )
 
@@ -540,15 +551,34 @@ async def _check_power_interest_enabled(
         _power_interest_not_enabled()
 
 
-async def _is_event_type(session: AsyncSession, ws: UUID, node_type_id: UUID) -> bool:
-    return bool(
-        (
-            await session.execute(
-                text("SELECT is_event FROM node_type WHERE workspace_id = :ws AND id = :id"),
-                {"ws": ws, "id": node_type_id},
+async def _type_kind(session: AsyncSession, ws: UUID, node_type_id: UUID) -> tuple[bool, bool]:
+    """``(is_event, is_milestone)`` of a node type."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT is_event, is_milestone FROM node_type WHERE workspace_id = :ws AND id = :id"
+            ),
+            {"ws": ws, "id": node_type_id},
+        )
+    ).one()
+    return bool(row[0]), bool(row[1])
+
+
+def _milestone_status_on_create(cmd: CreateNode, *, is_milestone: bool) -> MilestoneStatus | None:
+    """Milestones need a target date and start not started unless a person states otherwise."""
+    if not is_milestone:
+        if cmd.milestone_status is not None:
+            raise _event_error(
+                "milestone_status",
+                "milestone_not_enabled",
+                "This node type is not a milestone type.",
             )
-        ).scalar_one()
-    )
+        return None
+    if cmd.starts_on is None:
+        raise _event_error(
+            "starts_on", "milestone_date_required", "Give the milestone a target date."
+        )
+    return cmd.milestone_status or "not_started"
 
 
 def _event_error(loc: str, code: str, msg: str) -> ValidationFailed:
@@ -708,7 +738,7 @@ async def _locked_node(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
                     "saved_as_draft, archive_batch_id, groups, power_interest, event_status, "
-                    "starts_on "
+                    "milestone_status, starts_on "
                     "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
@@ -954,7 +984,7 @@ async def handle_update_node(
         await _check_power_interest_enabled(session, ws, node["node_type_id"])
         power_interest = None if cmd.power_interest == "clear" else cmd.power_interest
     power_interest_changed = power_interest != node["power_interest"]
-    is_event = await _is_event_type(session, ws, node["node_type_id"])
+    is_event, is_milestone = await _type_kind(session, ws, node["node_type_id"])
     starts_on = node["starts_on"] if cmd.starts_on is None else cmd.starts_on
     starts_on_changed = starts_on != node["starts_on"]
     event_status = node["event_status"]
@@ -969,6 +999,19 @@ async def handle_update_node(
     event_status_changed = event_status != (
         node["event_status"] or ("planned" if is_event else None)
     )
+    # Only a person's explicit choice sets the status: linked events never change it.
+    milestone_status = node["milestone_status"]
+    if cmd.milestone_status is not None:
+        if not is_milestone:
+            raise _event_error(
+                "milestone_status",
+                "milestone_not_enabled",
+                "This node type is not a milestone type.",
+            )
+        milestone_status = cmd.milestone_status
+    milestone_status_changed = milestone_status != (
+        node["milestone_status"] or ("not_started" if is_milestone else None)
+    )
     if not (
         changed
         or renamed
@@ -979,6 +1022,7 @@ async def handle_update_node(
         or power_interest_changed
         or starts_on_changed
         or event_status_changed
+        or milestone_status_changed
     ):
         return CommandResult(
             value=await fetch_node(session, ws, cmd.node_id), target_ids=[cmd.node_id], audit=False
@@ -987,10 +1031,17 @@ async def handle_update_node(
         text(
             "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
             "groups = CAST(:groups AS text[]), power_interest = :power_interest, "
-            "starts_on = :starts_on, event_status = :event_status, version = version + 1, "
+            "starts_on = :starts_on, event_status = :event_status, "
+            "milestone_status = :milestone_status, "
+            "milestone_status_changed_at = CASE WHEN :ms_changed THEN now() "
+            "ELSE milestone_status_changed_at END, "
+            "milestone_status_changed_by = CASE WHEN :ms_changed THEN CAST(:uid AS uuid) "
+            "ELSE milestone_status_changed_by END, version = version + 1, "
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
+            "milestone_status": milestone_status,
+            "ms_changed": milestone_status_changed,
             "name": new_name,
             "groups": groups,
             "power_interest": power_interest,
@@ -1044,6 +1095,7 @@ async def handle_update_node(
         + (["power_interest"] if power_interest_changed else [])
         + (["starts_on"] if starts_on_changed else [])
         + (["event_status"] if event_status_changed else [])
+        + (["milestone_status"] if milestone_status_changed else [])
         + (["confirmation_task"] if task_ids else [])
         + changed
         + (["is_draft"] if redrafted else [])
@@ -1284,8 +1336,14 @@ async def handle_delete_node(
     # Attaching evidence takes FOR KEY SHARE on the owning nodes, which this node's FOR UPDATE
     # lock excludes: the links read here are exactly the ones the delete removes.
     link_ids, _ = await node_evidence(session, ws, cmd.node_id)
+    # Lock the notes too, so none is added or edited between this check and the delete.
+    await session.execute(
+        text("SELECT 1 FROM node_note WHERE workspace_id = :ws AND node_id = :n FOR UPDATE"),
+        {"ws": ws, "n": cmd.node_id},
+    )
+    notes = await node_note_versions(session, ws, cmd.node_id)
     current = impact_fingerprint(
-        cmd.node_id, node["version"], [(r["id"], r["version"]) for r in rels], link_ids
+        cmd.node_id, node["version"], [(r["id"], r["version"]) for r in rels], link_ids, notes
     )
     if not hmac.compare_digest(current, cmd.confirm_fingerprint):
         raise ConfirmationRequired("The entity changed since the preview", code="preview_stale")
@@ -1296,7 +1354,7 @@ async def handle_delete_node(
         raise RuntimeError("delete removed a different relationship set than was locked")
     return CommandResult(
         value=DeletedNodeOut(id=cmd.node_id, deleted_relationship_ids=deleted),
-        target_ids=[cmd.node_id, *deleted],
+        target_ids=[cmd.node_id, *deleted, *(n for n, _ in notes)],
         field_keys=[],
     )
 

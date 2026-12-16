@@ -66,6 +66,8 @@ node_type = Table(
     Column("is_context_capable", Boolean, nullable=False),
     Column("has_power_interest", Boolean, nullable=False),
     Column("is_event", Boolean, nullable=False),
+    Column("is_milestone", Boolean, nullable=False),
+    Column("has_notes", Boolean, nullable=False),
     UniqueConstraint("workspace_id", "key"),
 )
 
@@ -104,6 +106,8 @@ relationship_type = Table(
     Column("source_types", ARRAY(UUID(as_uuid=True))),
     Column("target_types", ARRAY(UUID(as_uuid=True))),
     Column("allow_self_loop", Boolean, nullable=False),
+    Column("is_acyclic", Boolean, nullable=False),
+    Column("is_ownership", Boolean, nullable=False),
     Column("version", Integer, nullable=False),
     Column("archived_at", DateTime(timezone=True)),
     Column("context_types", ARRAY(UUID(as_uuid=True))),

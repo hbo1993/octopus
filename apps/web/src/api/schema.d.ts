@@ -616,6 +616,27 @@ export interface paths {
         patch: operations["change_member_role_api_v1_workspaces__workspace_id__members__user_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Milestones
+         * @description Every active milestone with its status, owner, progress from linked events, next linked
+         *     date and open dependencies, sorted by target date. Viewers can read it.
+         */
+        get: operations["get_milestones_api_v1_workspaces__workspace_id__milestones_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/node-types": {
         parameters: {
             query?: never;
@@ -927,6 +948,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Notes
+         * @description The node's active notes, newest first, with the notes policy line. Viewers can read them.
+         */
+        get: operations["get_notes_api_v1_workspaces__workspace_id__nodes__node_id__notes_get"];
+        put?: never;
+        /** Add Note */
+        post: operations["add_note_api_v1_workspaces__workspace_id__nodes__node_id__notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/relationships": {
         parameters: {
             query?: never;
@@ -955,6 +997,46 @@ export interface paths {
         put?: never;
         /** Restore Node */
         post: operations["restore_node_api_v1_workspaces__workspace_id__nodes__node_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Note
+         * @description Edit a note. Its previous text is kept as a revision; the audit records field keys only.
+         */
+        patch: operations["update_note_api_v1_workspaces__workspace_id__notes__note_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/notes/{note_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Note
+         * @description Remove a note from the record. It is archived, not deleted; its revisions stay.
+         */
+        post: operations["archive_note_api_v1_workspaces__workspace_id__notes__note_id__archive_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1360,6 +1442,35 @@ export interface components {
             /** Supporting Spans */
             supporting_spans?: components["schemas"]["SourceSpan"][];
         };
+        /**
+         * AddNodeNote
+         * @description A note on an existing or new node whose type has notes on.
+         */
+        AddNodeNote: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "create_note";
+            body: components["schemas"]["NoteBody"];
+            /** @default observation */
+            claim_type: components["schemas"]["NoteClaimType"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            node: components["schemas"]["NodeRef"];
+            /**
+             * Personal
+             * @default false
+             */
+            personal: boolean;
+            rationale?: components["schemas"]["Rationale"] | null;
+            source_span?: components["schemas"]["SourceSpan"] | null;
+            /** Supporting Spans */
+            supporting_spans?: components["schemas"]["SourceSpan"][];
+        };
         /** AddOpportunity */
         AddOpportunity: {
             /**
@@ -1558,7 +1669,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
             version: components["schemas"]["Version"];
         };
         /**
@@ -1878,7 +1989,7 @@ export interface components {
             /** Quotes */
             quotes: components["schemas"]["SourceSpan"][];
         };
-        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"] | components["schemas"]["AddOpportunity"] | components["schemas"]["EditOpportunity"] | components["schemas"]["AddTask"] | components["schemas"]["EditTaskStatus"];
+        ChangeItem: components["schemas"]["AddNode"] | components["schemas"]["AddRelationship"] | components["schemas"]["RenameNode"] | components["schemas"]["SetRole"] | components["schemas"]["EditNodeFields"] | components["schemas"]["SetValidity"] | components["schemas"]["AddOpportunity"] | components["schemas"]["EditOpportunity"] | components["schemas"]["AddTask"] | components["schemas"]["EditTaskStatus"] | components["schemas"]["AddNodeNote"];
         /** ChangeRoleIn */
         ChangeRoleIn: {
             /**
@@ -2228,6 +2339,11 @@ export interface components {
             /** Groups */
             groups?: string[];
             /**
+             * Milestone Status
+             * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
+             */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
+            /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
              * @default active
@@ -2273,6 +2389,11 @@ export interface components {
             /** Description */
             description?: string | null;
             /**
+             * Has Notes
+             * @default false
+             */
+            has_notes: boolean;
+            /**
              * Has Power Interest
              * @default false
              */
@@ -2294,6 +2415,11 @@ export interface components {
              * @default false
              */
             is_event: boolean;
+            /**
+             * Is Milestone
+             * @default false
+             */
+            is_milestone: boolean;
             /** Key */
             key?: string | null;
             /** Label */
@@ -2352,6 +2478,18 @@ export interface components {
             forward_label: string;
             /** Inverse Label */
             inverse_label?: string | null;
+            /**
+             * Is Acyclic
+             * @description Links of this type may not form a cycle (for example "depends on").
+             * @default false
+             */
+            is_acyclic: boolean;
+            /**
+             * Is Ownership
+             * @description A link of this type names its source's owner (for example "has owner").
+             * @default false
+             */
+            is_ownership: boolean;
             /**
              * Is Symmetric
              * @default false
@@ -2494,6 +2632,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Milestone Status */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
             node: components["schemas"]["ExistingNode"];
             /**
              * Power Interest
@@ -2577,7 +2717,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
             version: components["schemas"]["Version"];
         };
         /** EmptyInput */
@@ -3005,6 +3145,84 @@ export interface components {
              */
             user_id: string;
         };
+        /** MilestoneList */
+        MilestoneList: {
+            /**
+             * Items
+             * @description Sorted by target date (undated last), then name.
+             */
+            items: components["schemas"]["MilestoneRow"][];
+        };
+        /** MilestoneOwner */
+        MilestoneOwner: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** MilestoneRef */
+        MilestoneRef: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Milestone Status
+             * @enum {string}
+             */
+            milestone_status: "not_started" | "in_progress" | "at_risk" | "achieved";
+        };
+        /** MilestoneRow */
+        MilestoneRow: {
+            /**
+             * Confirmed Events
+             * @description Linked events that are confirmed.
+             */
+            confirmed_events: number;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Milestone Status
+             * @enum {string}
+             */
+            milestone_status: "not_started" | "in_progress" | "at_risk" | "achieved";
+            /**
+             * Next Date
+             * @description The earliest linked planned event on or after today, if any.
+             */
+            next_date: string | null;
+            /**
+             * Open Dependencies
+             * @description Milestones it depends on that are not achieved yet.
+             */
+            open_dependencies: components["schemas"]["MilestoneRef"][];
+            /** @description Target of its active ownership link, if any. */
+            owner: components["schemas"]["MilestoneOwner"] | null;
+            /**
+             * Planned Events
+             * @description Linked events still planned.
+             */
+            planned_events: number;
+            /** Status Changed At */
+            status_changed_at: string | null;
+            status_changed_by: components["schemas"]["UserRef"] | null;
+            /**
+             * Target Date
+             * @description The milestone's business date (`starts_on`).
+             */
+            target_date: string | null;
+        };
         /** Neighbourhood */
         Neighbourhood: {
             /** Edges */
@@ -3084,6 +3302,11 @@ export interface components {
             /** Is Draft */
             is_draft: boolean;
             /**
+             * Milestone Status
+             * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
+             */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
+            /**
              * Neighbour Count
              * @description Distinct neighbours across the workspace's active graph.
              * @default 0
@@ -3126,6 +3349,11 @@ export interface components {
             event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[];
+            /**
+             * Milestone Status
+             * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
+             */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
             /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
@@ -3173,6 +3401,8 @@ export interface components {
             event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[] | null;
+            /** Milestone Status */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
             /**
              * Power Interest
              * @description Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
@@ -3221,6 +3451,12 @@ export interface components {
              */
             node_id: string;
             /**
+             * Note Count
+             * @description Notes on the node, every lifecycle. They are deleted with it, with their revisions, and are part of the fingerprint.
+             * @default 0
+             */
+            note_count: number;
+            /**
              * Relationship Count
              * @description Incident relationships, every lifecycle.
              */
@@ -3265,6 +3501,18 @@ export interface components {
             /** Lifecycle */
             lifecycle: string;
             /**
+             * Milestone Status
+             * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
+             */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
+            /**
+             * Milestone Status Changed At
+             * @description Milestones: when a person last set the status.
+             */
+            milestone_status_changed_at?: string | null;
+            /** @description Milestones: who last set the status. */
+            milestone_status_changed_by?: components["schemas"]["UserRef"] | null;
+            /**
              * Missing Participants
              * @description Required role keys without an active participant relationship (ended ones still count). Computed at read time, never stored: deleting or archiving a participant relationship makes the association incomplete without writing to it.
              */
@@ -3274,6 +3522,11 @@ export interface components {
              * @description Required property keys without an answer (unknown), in display order; empty when the record is complete.
              */
             missing_required: string[];
+            /**
+             * Open Dependencies
+             * @description Milestones: the milestones this one depends on (active links of an acyclic type) that are not achieved yet. Marking it achieved still succeeds; show these as a warning.
+             */
+            open_dependencies?: components["schemas"]["MilestoneRef"][];
             /**
              * Participants
              * @description Association types only: the active participant relationships (ended ones included), in role order; empty for other types.
@@ -3374,6 +3627,11 @@ export interface components {
             /** Lifecycle */
             lifecycle: string;
             /**
+             * Milestone Status
+             * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
+             */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
+            /**
              * Power Interest
              * @description Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
              */
@@ -3410,6 +3668,12 @@ export interface components {
             /** Description */
             description: string | null;
             /**
+             * Has Notes
+             * @description Records of this type can hold notes: text with an author, a date, a claim type and an optional personal-data marker. Turning it off hides notes without deleting them.
+             * @default false
+             */
+            has_notes: boolean;
+            /**
              * Has Power Interest
              * @description Nodes of this type can hold one power / interest value. Turning it off keeps stored values hidden, never deleted.
              * @default false
@@ -3434,6 +3698,12 @@ export interface components {
              * @default false
              */
             is_event: boolean;
+            /**
+             * Is Milestone
+             * @description Records of this type are milestones: a target date (`starts_on`) and a status set by people (`not_started`, `in_progress`, `at_risk`, `achieved`). Listed on the Milestones tab; progress comes from linked events.
+             * @default false
+             */
+            is_milestone: boolean;
             /** Key */
             key: string;
             /** Label */
@@ -3490,6 +3760,90 @@ export interface components {
              * @enum {string}
              */
             state: "none";
+        };
+        /** NoteArchiveIn */
+        NoteArchiveIn: {
+            /** Expected Version */
+            expected_version: number;
+        };
+        NoteBody: string;
+        /** @enum {string} */
+        NoteClaimType: "fact" | "observation" | "assumption";
+        /** NoteIn */
+        NoteIn: {
+            body: components["schemas"]["NoteBody"];
+            /** @default observation */
+            claim_type: components["schemas"]["NoteClaimType"];
+            /**
+             * Personal
+             * @description Marks the note as personal information in the interface only.
+             * @default false
+             */
+            personal: boolean;
+        };
+        /** NoteList */
+        NoteList: {
+            /**
+             * Enabled
+             * @description Whether the node's type has notes turned on.
+             */
+            enabled: boolean;
+            /**
+             * Items
+             * @description Active notes, newest first.
+             */
+            items: components["schemas"]["NoteOut"][];
+            /**
+             * Policy
+             * @description The one-line notes policy to show on the note form.
+             */
+            policy: string;
+        };
+        /** NoteOut */
+        NoteOut: {
+            /** @description Who wrote the note; null if the account is gone. */
+            author: components["schemas"]["UserRef"] | null;
+            /** Body */
+            body: string;
+            claim_type: components["schemas"]["NoteClaimType"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Edited
+             * @description True when the note was changed after it was written.
+             */
+            edited: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Personal */
+            personal: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** NoteUpdateIn */
+        NoteUpdateIn: {
+            body?: components["schemas"]["NoteBody"] | null;
+            claim_type?: components["schemas"]["NoteClaimType"] | null;
+            /** Expected Version */
+            expected_version: number;
+            /** Personal */
+            personal?: boolean | null;
         };
         /** OpenBound */
         OpenBound: {
@@ -3921,6 +4275,16 @@ export interface components {
             id: string;
             /** Inverse Label */
             inverse_label: string;
+            /**
+             * Is Acyclic
+             * @default false
+             */
+            is_acyclic: boolean;
+            /**
+             * Is Ownership
+             * @default false
+             */
+            is_ownership: boolean;
             /** Is Symmetric */
             is_symmetric: boolean;
             /** Key */
@@ -4069,7 +4433,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
             /** Saved As Draft */
             saved_as_draft: boolean;
             version: components["schemas"]["Version"];
@@ -4096,7 +4460,9 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
+            /** Milestone Status */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
             /**
              * Power Interest
              * @description Omitted or null keeps the value; `clear` empties it. Power / interest value, for node types with `has_power_interest`: `manage_closely` (high power, high interest), `keep_satisfied` (high power, lower interest), `keep_informed` (lower power, high interest) or `monitor` (lower power, lower interest). Null = not set.
@@ -4129,7 +4495,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
             version: components["schemas"]["Version"];
         };
         /** RestoreRole */
@@ -4150,7 +4516,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
             /** Previous */
             previous: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Saved As Draft */
@@ -4174,7 +4540,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
             version: components["schemas"]["Version"];
         };
         /** RestoreValidity */
@@ -4193,7 +4559,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "node" | "relationship" | "task";
+            kind: "node" | "relationship" | "task" | "note";
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
         };
@@ -4503,6 +4869,11 @@ export interface components {
             /** Groups */
             groups?: string[] | null;
             /**
+             * Milestone Status
+             * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types. Omitted keeps it.
+             */
+            milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
+            /**
              * Mode
              * @description Save mode. `active` (default) rejects the write with one `missing_required` error per required property left unanswered (unknown); `draft` is always accepted. A record saved as a draft stays a draft until it is saved active.
              * @default active
@@ -4530,7 +4901,7 @@ export interface components {
             };
             /**
              * Starts On
-             * @description Business date (an event's date). Omitted keeps it.
+             * @description Business date (an event's date, a milestone's target date). Omitted keeps it.
              */
             starts_on?: string | null;
         };
@@ -4540,6 +4911,8 @@ export interface components {
             color?: string | null;
             /** Description */
             description?: string | null;
+            /** Has Notes */
+            has_notes?: boolean | null;
             /** Has Power Interest */
             has_power_interest?: boolean | null;
             /** Icon */
@@ -4550,6 +4923,8 @@ export interface components {
             is_context_capable?: boolean | null;
             /** Is Event */
             is_event?: boolean | null;
+            /** Is Milestone */
+            is_milestone?: boolean | null;
             /** Label */
             label?: string | null;
             /** Secondary Display Property Id */
@@ -6168,6 +6543,37 @@ export interface operations {
             };
         };
     };
+    get_milestones_api_v1_workspaces__workspace_id__milestones_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_node_types_api_v1_workspaces__workspace_id__node_types_get: {
         parameters: {
             query?: {
@@ -6864,6 +7270,74 @@ export interface operations {
             };
         };
     };
+    get_notes_api_v1_workspaces__workspace_id__nodes__node_id__notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_note_api_v1_workspaces__workspace_id__nodes__node_id__notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_node_relationships_api_v1_workspaces__workspace_id__nodes__node_id__relationships_get: {
         parameters: {
             query?: {
@@ -6919,6 +7393,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_note_api_v1_workspaces__workspace_id__notes__note_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_note_api_v1_workspaces__workspace_id__notes__note_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteArchiveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteOut"];
                 };
             };
             /** @description Validation Error */

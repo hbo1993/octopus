@@ -64,6 +64,9 @@ node = Table(
     Column("archived_at", DateTime(timezone=True)),
     Column("archive_batch_id", UUID(as_uuid=True)),
     Column("power_interest", Text),
+    Column("milestone_status", Text),
+    Column("milestone_status_changed_at", DateTime(timezone=True)),
+    Column("milestone_status_changed_by", UUID(as_uuid=True)),
     *_claim(),
 )
 

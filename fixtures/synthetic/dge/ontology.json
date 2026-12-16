@@ -7,6 +7,7 @@
       "label": "Person",
       "icon": "user",
       "has_power_interest": true,
+      "has_notes": true,
       "properties": [{ "key": "role", "label": "Role", "datatype": "short_text" }]
     },
     {
@@ -50,6 +51,13 @@
       "label": "Event",
       "icon": "calendar",
       "is_event": true,
+      "properties": [{ "key": "notes", "label": "Notes", "datatype": "long_text" }]
+    },
+    {
+      "key": "milestone",
+      "label": "Milestone",
+      "icon": "target",
+      "is_milestone": true,
       "properties": [{ "key": "notes", "label": "Notes", "datatype": "long_text" }]
     },
     {
@@ -147,6 +155,33 @@
       "forward_label": "involves",
       "inverse_label": "involved in",
       "source_types": ["event"]
+    },
+    {
+      "key": "has_owner",
+      "label": "Has owner",
+      "forward_label": "has owner",
+      "inverse_label": "owns",
+      "source_types": ["milestone"],
+      "target_types": ["person"],
+      "is_ownership": true,
+      "max_per_source": 1
+    },
+    {
+      "key": "contributes_to_milestone",
+      "label": "Contributes to milestone",
+      "forward_label": "contributes to",
+      "inverse_label": "has contribution from",
+      "source_types": ["event"],
+      "target_types": ["milestone"]
+    },
+    {
+      "key": "depends_on",
+      "label": "Depends on",
+      "forward_label": "depends on",
+      "inverse_label": "is a prerequisite for",
+      "source_types": ["milestone"],
+      "target_types": ["milestone"],
+      "is_acyclic": true
     },
     {
       "key": "collaborates_with",

@@ -18,7 +18,7 @@ function rt(key: string, extra: Partial<RelationshipType> = {}): RelationshipTyp
     forward_label: `${key} fwd`,
     inverse_label: `${key} inv`,
     is_symmetric: false,
-    allow_self_loop: false,
+    allow_self_loop: false, is_acyclic: false, is_ownership: false,
     context_types: null,
     max_per_source: null,
     max_per_target: null,

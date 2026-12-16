@@ -24,6 +24,36 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Production CSP header served by the app | — | Dev and local pilot only. | pre-real-data |
 | DPIA, legal basis and transparency notice cover relationship-building assessments and shared interests (ADR-0017); set short retention defaults for them | §9 | Assessments are not built yet and the pilot uses synthetic data only. | pre-real-data |
 
+## Notes follow-ups (ADR-0021)
+
+| Item | Requirement | Why it can wait | Target |
+|---|---|---|---|
+| Show a note's earlier versions | Notes request: edits keep the original text | Revisions are stored (`node_note_revision`) but not shown in the interface yet | After pilot feedback |
+| Restore a removed note | Notes lifecycle | Removing archives the note and keeps its revisions; there is no restore button yet | After pilot feedback |
+| Notes in Time travel | Replay | Replay doesn't read notes yet | With replay follow-ups |
+| Notes on the entity page and table | Placement beyond the inspector | The inspector is the main place to read a record | After pilot feedback |
+| Personal-data marker in retention and subject-access tooling | GDPR before real data | The marker is display-only in the synthetic pilot | Before real data |
+| Check notes when a Change Set is staged | Security review L4 | Apply already refuses a note for a type with notes off or an archived record; staging could warn earlier | After pilot feedback |
+| Index for note-text search | Security review L6 | A sequential scan is fine at pilot volumes | When search slows |
+| Notes in as-of (Time travel) search | Security review L6 | Search matches current notes only | With replay follow-ups |
+| Note text in AI evidence is untrusted | Security review L2 | Same exposure as other graph text; the system prompt marks it untrusted and AI changes are reviewed | Ongoing |
+| Notes in pasted-text capture | Capture | Claude can propose notes in chat; capture still proposes entities and links only | M3 |
+
+## Milestones follow-ups (ADR-0020)
+
+| Item | Requirement | Why it can wait | Target |
+|---|---|---|---|
+| Turn "no cycles" or "names the owner" on or off for an existing relationship type (needs a check of existing links) | — | Set at creation; the demo types have them. | post-feedback |
+| Show milestone status and progress in Time travel | — | The replay history trigger records a fixed set of node fields. | post-feedback |
+| Filter the Milestones tab (by status, owner) and a timeline or Gantt view | — | Sorting by target date, status or name covers the pilot list. | post-feedback |
+| Set the owner and dependencies from the create dialog and the inspector instead of as relationships | — | Relationships already do it, with validation and audit. | post-feedback |
+| Warn before (not only after) marking a milestone achieved with open dependencies | — | The change succeeds and the warning shows right after it. | post-feedback |
+| Show the milestone status on the graph node (badge) and in the grouped layout | — | The inspector and the Milestones tab show it. | post-feedback |
+| Milestones on the entity page and table | — | The Milestones tab and the inspector cover the pilot journey. | post-feedback |
+| Real Claude run for create_milestone / update_milestone (tests use a scripted agent) | — | The staging path is the same as other actions and is tested end to end. | pre-pilot |
+| Show "former member" for a status changed by someone who has since left the workspace (security review, low) | — | It names the person who made the change, as audit attribution does; no other workspace's data is shown. | post-feedback |
+| Negative tests: restoring a link that would close a cycle, and a Change Set whose links form a cycle (security review) | — | Restore and Change Set apply call the same rule check, which the create tests cover. | post-feedback |
+
 ## Events and member nodes follow-ups (ADR-0019)
 
 | Item | Requirement | Why it can wait | Target |

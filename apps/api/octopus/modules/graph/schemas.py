@@ -117,6 +117,12 @@ EVENT_STATUS_DOC = (
     "`confirmed` (it happened). New events default to `planned`, which also creates their "
     '"Confirm: ..." task. Null for other types.'
 )
+MilestoneStatus = Literal["not_started", "in_progress", "at_risk", "achieved"]
+MILESTONE_STATUS_DOC = (
+    "Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, "
+    "`at_risk` or `achieved`. Set by people only; linked events never change it. New milestones "
+    "default to `not_started`. Null for other types."
+)
 PowerInterestPatch = Annotated[
     PowerInterest | Literal["clear"] | None,
     Field(description="Omitted or null keeps the value; `clear` empties it. " + POWER_INTEREST_DOC),
@@ -215,6 +221,7 @@ class CreateNodeIn(_In):
     groups: GroupLabels = Field(default_factory=list)
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
+    milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
     participants: Participants = Field(default_factory=lambda: list[ParticipantIn]())
@@ -243,8 +250,12 @@ class UpdateNodeIn(_In):
     event_status: EventStatus | None = Field(
         default=None, description=f"{EVENT_STATUS_DOC} Omitted keeps it."
     )
+    milestone_status: MilestoneStatus | None = Field(
+        default=None, description=f"{MILESTONE_STATUS_DOC} Omitted keeps it."
+    )
     starts_on: date | None = Field(
-        default=None, description="Business date (an event's date). Omitted keeps it."
+        default=None,
+        description="Business date (an event's date, a milestone's target date). Omitted keeps it.",
     )
     display_name: DisplayName | None = None
     properties: PropertyPatches = Field(
@@ -470,6 +481,7 @@ class _NodeFields(BaseModel):
     groups: list[str] = Field(default_factory=list)
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
+    milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     type: TypeRef
     display_name: str
     is_draft: bool
@@ -502,8 +514,28 @@ class NodePage(BaseModel):
     next_cursor: str | None
 
 
+class MilestoneRef(BaseModel):
+    id: UUID
+    display_name: str
+    milestone_status: MilestoneStatus
+
+
 class NodeOut(_NodeFields):
     claim: ClaimOut
+    milestone_status_changed_at: datetime | None = Field(
+        default=None, description="Milestones: when a person last set the status."
+    )
+    milestone_status_changed_by: UserRef | None = Field(
+        default=None, description="Milestones: who last set the status."
+    )
+    open_dependencies: list[MilestoneRef] = Field(
+        default_factory=lambda: list[MilestoneRef](),
+        description=(
+            "Milestones: the milestones this one depends on (active links of an acyclic type) "
+            "that are not achieved yet. Marking it achieved still succeeds; show these as a "
+            "warning."
+        ),
+    )
     # Required here (always present on a full node); optional on list summaries.
     properties: dict[str, PropertyValueOut]
     missing_required: list[str] = Field(
@@ -738,6 +770,7 @@ class NeighbourhoodNode(BaseModel):
     groups: list[str] = Field(default_factory=list)
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
+    milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     starts_on: date | None = None
     display_name: str
     secondary_display: GraphSecondaryValue | None = None
@@ -876,6 +909,13 @@ class NodeImpact(BaseModel):
     )
     evidence: list[EvidenceSummary] = Field(
         description=f"Those evidence links, newest first, at most {IMPACT_EVIDENCE_LIMIT}."
+    )
+    note_count: int = Field(
+        default=0,
+        description=(
+            "Notes on the node, every lifecycle. They are deleted with it, with their revisions, "
+            "and are part of the fingerprint."
+        ),
     )
     fingerprint: str = Field(
         description=(
