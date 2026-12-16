@@ -232,6 +232,33 @@ def _xlsx(data: bytes, out: _Builder) -> None:
         book.close()
 
 
+_SENTENCE_END: Final = re.compile(r"[.!?:;]\s*$")
+_CONTINUES: Final = (",", "(", "/", "&", "-", "\u2013")
+
+
+def unwrap_lines(raw: str) -> str:
+    """Join lines a PDF wrapped mid-sentence, so each sentence is one line.
+
+    PDF text keeps the page's visual line breaks. A line joins the previous one only when the
+    previous line does not end a sentence and the new line starts in lower case, or the
+    previous line ends with a connector. Headings, names and list items stay on their own lines.
+    """
+    out: list[str] = []
+    for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        stripped = line.strip()
+        previous = out[-1].rstrip() if out else ""
+        if (
+            stripped
+            and previous
+            and not _SENTENCE_END.search(previous)
+            and (stripped[:1].islower() or previous.endswith(_CONTINUES))
+        ):
+            out[-1] = f"{previous} {stripped}"
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def _pdf(data: bytes, out: _Builder) -> None:
     from pypdf import PdfReader
 
@@ -243,7 +270,7 @@ def _pdf(data: bytes, out: _Builder) -> None:
             raise ValidationFailed(f"The PDF has more than {MAX_PDF_PAGES} pages.")
         for number, page in enumerate(reader.pages, start=1):
             out.line(f"## Page {number}")
-            out.text_block(page.extract_text() or "")
+            out.text_block(unwrap_lines(page.extract_text() or ""))
             out.line("")
     except ValidationFailed:
         raise
