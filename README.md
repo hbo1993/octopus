@@ -58,6 +58,10 @@ Review the proposed schema, with a source passage for each proposal, and apply i
 
 Stop with `Ctrl-C` and `make down`. `make reset-db` deletes the local database volume.
 
+## Deploy to Azure
+
+Every push to `main` that passes CI deploys to Azure Container Apps. The one-time Azure, Entra ID and GitHub setup is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) ([ADR-0024](docs/decisions/0024-azure-container-apps-deployment.md)).
+
 ## Tests
 
 | Command | What runs |

@@ -67,3 +67,16 @@ async def test_dev_rejects_unverified_idp_email_but_allows_synthetic_fallback() 
         )
         == "dave@synthetic.test"
     )
+
+
+async def test_prod_accepts_an_entra_verified_domain_instead_of_email_verified() -> None:
+    base = {"iss": ISSUER, "sub": "erin", "email": "Erin@Example.com"}
+    for extra in ({"xms_edov": False}, {"xms_edov": "true"}, {"xms_edov": 1}):
+        with pytest.raises(Unauthenticated):
+            await _complete(_prod(), {**base, **extra})
+    assert await _complete(_prod(), {**base, "xms_edov": True}) == "erin@example.com"
+    # Only from the configured issuer, and never against an explicit email_verified false.
+    with pytest.raises(Unauthenticated):
+        await _complete(_prod(), {**base, "iss": "https://other.example", "xms_edov": True})
+    with pytest.raises(Unauthenticated):
+        await _complete(_prod(), {**base, "xms_edov": True, "email_verified": False})

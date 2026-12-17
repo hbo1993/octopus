@@ -24,6 +24,21 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Production CSP header served by the app | — | Dev and local pilot only. | before production use |
 | DPIA, legal basis and transparency notice cover relationship-building assessments and shared interests (ADR-0017); set short retention defaults for them | §9 | Assessments are not built yet. | before production use |
 
+## Deployment follow-ups (ADR-0024)
+
+| Item | Requirement | Why it can wait | Target |
+|---|---|---|---|
+| Private networking | Apps and PostgreSQL in a virtual network; database without public access | The firewall admits only Azure-hosted services and needs TLS and strong passwords; a VNet adds cost and setup | Before more teams or clients use it |
+| Custom domain and certificate | A company domain instead of the `azurecontainerapps.io` address | The default address works with HTTPS | When the pilot is announced |
+| Staging environment | Deploy to staging first, promote to production | One environment is enough for the pilot | When more people depend on it |
+| Key Vault for secrets | Secrets in Key Vault with rotation, referenced by the apps | GitHub environment secrets reach only the production environment | With private networking |
+| Browser tests in CI | Run Playwright against a CI instance | Unit, integration and build checks run on every push | After pilot feedback |
+| Toast style CSP warning | Sonner still tries to inject its stylesheet inline, which the CSP blocks and logs once per page | The same styles load from `sonner/dist/styles.css`, so toasts look right | When Sonner offers an option to skip injection |
+| Monitoring and alerts | Alerts on errors, failed migrations and database load | Logs go to Log Analytics; the workflow fails visibly | After the first weeks of use |
+| Pin actions and base images by digest | GitHub actions by commit SHA, Docker base images by digest | Pinned by version tag; only maintained official actions and images are used | Before more people can merge to main |
+| Workspace creators by identity | Match creators on issuer and subject, not e-mail | A tenant admin could give a user a creator's e-mail address; sign-in is single-tenant | Before multi-tenant or guest sign-in |
+| Trusted proxy before any IP-based control | Configure which proxy's X-Forwarded-For to trust | The API does not use client IPs today | With rate limiting or IP rules |
+
 ## Client entries follow-ups (ADR-0022)
 
 | Item | Requirement | Why it can wait | Target |

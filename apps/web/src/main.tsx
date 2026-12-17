@@ -1,6 +1,8 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
+// Sonner also injects these styles inline, which the production CSP (style-src 'self') blocks.
+import "sonner/dist/styles.css"
 import "./index.css"
 import { App } from "./app/App"
 import { applyInitialTheme } from "./app/theme"

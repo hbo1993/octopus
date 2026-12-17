@@ -1,0 +1,189 @@
+# CI on every pull request and push; on main it also deploys to Azure (ADR-0024).
+# One-time Azure and GitHub setup: docs/DEPLOYMENT.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Lint, types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Start PostgreSQL
+        run: docker compose up -d --wait postgres
+      - name: Run CI
+        run: |
+          cp .env.example .env
+          ./scripts/ci.sh
+
+  deploy:
+    name: Deploy to Azure
+    needs: test
+    # Off until the one-time setup is done: set the repository variable OCTOPUS_DEPLOY to true.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.OCTOPUS_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # OIDC login to Azure: no stored Azure secret
+    env:
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+      PREFIX: octopus
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Container registry
+        id: registry
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+          out=$(az deployment group create -g "$RG" -n octopus-registry \
+            -f infra/azure/registry.bicep -p prefix="$PREFIX" \
+            --query properties.outputs -o json)
+          echo "acr=$(jq -r .acrName.value <<<"$out")" >> "$GITHUB_OUTPUT"
+          echo "server=$(jq -r .acrLoginServer.value <<<"$out")" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push images
+        id: images
+        env:
+          ACR: ${{ steps.registry.outputs.acr }}
+          SERVER: ${{ steps.registry.outputs.server }}
+        run: |
+          az acr login -n "$ACR"
+          api="$SERVER/octopus-api:$TAG"
+          web="$SERVER/octopus-web:$TAG"
+          docker build -f apps/api/Dockerfile -t "$api" .
+          docker build -f apps/web/Dockerfile -t "$web" .
+          docker push "$api"
+          docker push "$web"
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+
+      # Keep the running apps on their current images until the migrations have run.
+      - name: Current images
+        id: current
+        env:
+          NEW_API: ${{ steps.images.outputs.api }}
+          NEW_WEB: ${{ steps.images.outputs.web }}
+        run: |
+          current() { az containerapp show -g "$RG" -n "$1" --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true; }
+          api=$(current "$PREFIX-api"); web=$(current "$PREFIX-web")
+          echo "api=${api:-$NEW_API}" >> "$GITHUB_OUTPUT"
+          echo "web=${web:-$NEW_WEB}" >> "$GITHUB_OUTPUT"
+
+      - name: Infrastructure
+        id: infra
+        env:
+          CURRENT_API: ${{ steps.current.outputs.api }}
+          CURRENT_WEB: ${{ steps.current.outputs.web }}
+          NEW_API: ${{ steps.images.outputs.api }}
+          OIDC_CLIENT_ID: ${{ vars.OCTOPUS_OIDC_CLIENT_ID }}
+          WORKSPACE_CREATORS: ${{ vars.OCTOPUS_WORKSPACE_CREATORS }}
+          ANTHROPIC_MODEL: ${{ vars.OCTOPUS_ANTHROPIC_MODEL || 'claude-sonnet-5-5' }}
+          OIDC_CLIENT_SECRET: ${{ secrets.OCTOPUS_OIDC_CLIENT_SECRET }}
+          SESSION_SECRET: ${{ secrets.OCTOPUS_SESSION_SECRET }}
+          ANTHROPIC_API_KEY: ${{ secrets.OCTOPUS_ANTHROPIC_API_KEY }}
+          PG_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
+          MIGRATOR_DB_PASSWORD: ${{ secrets.OCTOPUS_MIGRATOR_DB_PASSWORD }}
+          APP_DB_PASSWORD: ${{ secrets.OCTOPUS_APP_DB_PASSWORD }}
+        run: |
+          out=$(az deployment group create -g "$RG" -n octopus-main \
+            -f infra/azure/main.bicep \
+            -p prefix="$PREFIX" \
+               apiImage="$CURRENT_API" \
+               webImage="$CURRENT_WEB" \
+               migrateImage="$NEW_API" \
+               oidcClientId="$OIDC_CLIENT_ID" \
+               workspaceCreators="$WORKSPACE_CREATORS" \
+               anthropicModel="$ANTHROPIC_MODEL" \
+               oidcClientSecret="$OIDC_CLIENT_SECRET" \
+               sessionSecret="$SESSION_SECRET" \
+               anthropicApiKey="$ANTHROPIC_API_KEY" \
+               postgresAdminPassword="$PG_ADMIN_PASSWORD" \
+               migratorDbPassword="$MIGRATOR_DB_PASSWORD" \
+               appDbPassword="$APP_DB_PASSWORD" \
+            --query properties.outputs -o json)
+          echo "url=$(jq -r .webUrl.value <<<"$out")" >> "$GITHUB_OUTPUT"
+          echo "redirect=$(jq -r .redirectUri.value <<<"$out")" >> "$GITHUB_OUTPUT"
+
+      - name: Migrate database
+        run: |
+          job="$PREFIX-migrate"
+          run=$(az containerapp job start -g "$RG" -n "$job" --query name -o tsv)
+          echo "Started $run"
+          for _ in $(seq 1 90); do
+            status=$(az containerapp job execution show -g "$RG" -n "$job" --job-execution-name "$run" --query properties.status -o tsv)
+            case "$status" in
+              Succeeded) echo "Migrations applied"; exit 0 ;;
+              Failed|Stopped|Degraded)
+                echo "::error::Migration job $run ended: $status. See its logs in the Azure portal (Container Apps job $job, Execution history)."
+                exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Migration job $run did not finish in 15 minutes"; exit 1
+
+      - name: Release new images
+        env:
+          NEW_API: ${{ steps.images.outputs.api }}
+          NEW_WEB: ${{ steps.images.outputs.web }}
+        run: |
+          az containerapp update -g "$RG" -n "$PREFIX-api" --image "$NEW_API" -o none
+          az containerapp update -g "$RG" -n "$PREFIX-web" --image "$NEW_WEB" -o none
+
+      - name: Smoke test
+        env:
+          URL: ${{ steps.infra.outputs.url }}
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS "$URL/api/v1/health"; then echo; exit 0; fi
+            sleep 10
+          done
+          echo "::error::$URL/api/v1/health did not answer"; exit 1
+
+      - name: Summary
+        env:
+          URL: ${{ steps.infra.outputs.url }}
+          REDIRECT: ${{ steps.infra.outputs.redirect }}
+        run: |
+          {
+            echo "### Octopus deployed"
+            echo "- App: $URL"
+            echo "- Sign-in redirect URI (Entra app registration): $REDIRECT"
+            echo "- Images: \`$TAG\`"
+          } >> "$GITHUB_STEP_SUMMARY"
