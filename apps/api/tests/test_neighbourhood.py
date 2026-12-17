@@ -512,3 +512,58 @@ async def test_opportunity_form_creates_and_updates_the_same_graph_assignments(e
         f"{env.root}/nodes", params={"type": "opportunity"}, headers=editor.cookies
     )
     assert [item["id"] for item in listed.json()["items"]] == [opportunity_id]
+
+
+async def test_show_all_adds_unconnected_records_most_connected_first_up_to_100(
+    client: AsyncClient, env: Env
+) -> None:
+    rt = await env.rel_type("Knows")
+    focus, friend = await env.node("Focus"), await env.node("Friend")
+    await env.link(rt["key"], focus, friend)
+    hub, loner = await env.node("Hub"), await env.node("Loner")
+    spokes = await env.bulk(rt["id"], hub, 3, "Spoke ")
+    # A record in another workspace must never appear.
+    other = await create_test_session("other@synthetic.test")
+    ws_b = await create_ws(client, other)
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/node-types", json={"label": "Person"}, headers=other.headers
+    )
+    r = await client.post(
+        f"/api/v1/workspaces/{ws_b}/nodes",
+        json={"node_type_key": r.json()["key"], "display_name": "Foreign"},
+        headers=other.headers,
+    )
+    foreign = r.json()["id"]
+
+    plain = (await env.nb(focus)).json()
+    assert ids(plain) == {focus, friend}
+
+    body = (await env.nb(focus, show_all=True)).json()
+    order = [n["id"] for n in body["nodes"]]
+    assert set(order) == {focus, friend, hub, loner, *map(str, spokes)}
+    assert foreign not in order
+    assert order[:2] == [focus, friend]  # the focus and its neighbours come first
+    assert order[2] == hub  # then the most connected record
+    assert loner in order[3:]
+    # Links among every record shown, not only around the focus.
+    assert {(e["source_id"], e["target_id"]) for e in body["edges"]} >= {
+        (hub, str(s)) for s in spokes
+    }
+    assert body["truncated"] is False
+
+    # At most 100 records, and the response says when more exist.
+    await env.bulk(rt["id"], hub, 120, "More ")
+    capped = (await env.nb(focus, show_all=True)).json()
+    assert len(capped["nodes"]) == 100
+    assert capped["truncated"] is True
+    assert capped["total_nodes"] == 2 + 2 + 3 + 120  # every active record in the workspace
+    assert capped["nodes"][0]["id"] == focus
+
+    # Viewers can use it: it is a view, not an action.
+    viewer = await create_test_session("viewer@synthetic.test")
+    r = await env.post(
+        "/members", {"email": viewer.email, "role": "viewer", "reason": "Synthetic setup"}
+    )
+    assert r.status_code == 201, r.text
+    seen = await env.nb(focus, who=viewer, show_all=True)
+    assert seen.status_code == 200 and len(seen.json()["nodes"]) == 100

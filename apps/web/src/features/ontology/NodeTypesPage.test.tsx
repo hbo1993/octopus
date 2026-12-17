@@ -273,11 +273,13 @@ describe("NodeTypesPage", () => {
       expect(search).toHaveFocus()
       await user.keyboard("user")
       const listbox = within(dialog).getByRole("listbox", { name: /icons/i })
-      expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["User", "Users"])
+      // "user" matches User, Role (user-cog) and Users, in the curated order.
+      expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["User", "Role", "Users"])
       const user1 = within(listbox).getByRole("option", { name: "User" }).id
+      const role = within(listbox).getByRole("option", { name: "Role" }).id
       const users = within(listbox).getByRole("option", { name: "Users" }).id
       await user.keyboard("{ArrowDown}{ArrowDown}")
-      expect(search).toHaveAttribute("aria-activedescendant", users)
+      expect(search).toHaveAttribute("aria-activedescendant", role)
       await user.keyboard("{Home}")
       expect(search).toHaveAttribute("aria-activedescendant", user1)
       await user.keyboard("{End}")
@@ -285,6 +287,8 @@ describe("NodeTypesPage", () => {
       // Left/Right belong to the caret while there is search text.
       await user.keyboard("{ArrowLeft}")
       expect(search).toHaveAttribute("aria-activedescendant", users)
+      await user.keyboard("{ArrowUp}")
+      expect(search).toHaveAttribute("aria-activedescendant", role)
       await user.keyboard("{ArrowUp}")
       expect(search).toHaveAttribute("aria-activedescendant", user1)
       await user.keyboard("{Enter}")

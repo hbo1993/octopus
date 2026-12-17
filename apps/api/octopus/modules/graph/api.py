@@ -496,6 +496,15 @@ async def get_neighbourhood(
     limit: Annotated[int, Query(ge=1, le=300)] = 300,
     opportunity_id: UUID | None = None,
     medpicc_overview: bool = False,
+    show_all: Annotated[
+        bool,
+        Query(
+            description=(
+                "After the focus and its neighbours, add the most-connected other records, up "
+                "to 100 in total (a lower `limit` still applies). `truncated` says when more exist."
+            )
+        ),
+    ] = False,
 ) -> Neighbourhood:
     keys = [k.strip() for k in types.split(",") if k.strip()] if types else None
     return await queries.get_neighbourhood(
@@ -506,6 +515,7 @@ async def get_neighbourhood(
         limit=limit,
         opportunity_id=opportunity_id,
         medpicc_overview=medpicc_overview,
+        show_all=show_all,
     )
 
 

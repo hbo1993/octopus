@@ -33,6 +33,11 @@ _MAX_TOKENS = 2048
 _THINKING = frozenset({"thinking", "redacted_thinking"})
 
 
+def _guided(payload: dict[str, Any], instructions: str) -> dict[str, Any]:
+    """Add the import user's modelling instructions, when there are any."""
+    return {"instructions": instructions, **payload} if instructions.strip() else payload
+
+
 class _Block(BaseModel):
     # Responses may carry extra fields such as `caller`; they are ignored and never echoed back.
     model_config = ConfigDict(extra="ignore")
@@ -141,20 +146,26 @@ class AnthropicProvider:
         except ValidationError:
             raise ProviderUnavailable() from None
 
-    async def scan_schema(self, section: str, known: dict[str, Any]) -> SchemaScan:
-        return await self._bootstrap(
-            SCAN_SYSTEM, {"known_types": known, "document": section}, SCAN_SCHEMA, SchemaScan
-        )
+    async def scan_schema(
+        self, section: str, known: dict[str, Any], instructions: str = ""
+    ) -> SchemaScan:
+        payload = _guided({"known_types": known, "document": section}, instructions)
+        return await self._bootstrap(SCAN_SYSTEM, payload, SCAN_SCHEMA, SchemaScan)
 
-    async def consolidate(self, candidates: dict[str, Any]) -> Consolidation:
-        return await self._bootstrap(
-            CONSOLIDATE_SYSTEM, {"proposals": candidates}, CONSOLIDATE_SCHEMA, Consolidation
-        )
+    async def consolidate(
+        self, candidates: dict[str, Any], instructions: str = ""
+    ) -> Consolidation:
+        payload = _guided({"proposals": candidates}, instructions)
+        return await self._bootstrap(CONSOLIDATE_SYSTEM, payload, CONSOLIDATE_SCHEMA, Consolidation)
 
     async def extract_records(
-        self, section: str, schema: dict[str, Any], found: dict[str, Any] | None = None
+        self,
+        section: str,
+        schema: dict[str, Any],
+        found: dict[str, Any] | None = None,
+        instructions: str = "",
     ) -> RecordExtraction:
-        payload: dict[str, Any] = {"schema": schema, "document": section}
+        payload = _guided({"schema": schema, "document": section}, instructions)
         if found is not None:
             payload["already_found"] = found
         return await self._bootstrap(

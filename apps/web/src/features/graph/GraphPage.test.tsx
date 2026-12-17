@@ -1238,6 +1238,24 @@ describe("GraphPage power / interest", () => {
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
   })
 
+  it("shows the whole graph (up to 100 records) from the layout menu, and remembers it", async () => {
+    const fetchMock = setup({ hood: piHood, handler: withTypes() })
+    await mount(PM)
+    await canvasWidget()
+    const asked = () => fetchMock.mock.calls
+      .map(([request]) => new URL(request.url))
+      .filter((url) => url.pathname.endsWith("/graph/neighbourhood"))
+    expect(asked().every((url) => !url.searchParams.has("show_all"))).toBe(true)
+    await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
+    const item = await screen.findByRole("menuitemcheckbox", { name: "Show whole graph (up to 100 records)" })
+    expect(item).toHaveAttribute("aria-checked", "false")
+    await userEvent.click(item)
+    await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true")).toBe(true))
+    expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("on")
+    // A view preference: nothing is written.
+    expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
+  })
+
   it("remembers a hidden preference and shows no toggle when no type has power / interest", async () => {
     window.localStorage.setItem(`octopus.graph.powerInterest:${WS}`, "hidden")
     setup({ hood: piHood, handler: withTypes() })

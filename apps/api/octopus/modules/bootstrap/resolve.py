@@ -11,11 +11,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date
 from difflib import SequenceMatcher
 from typing import Literal
 from uuid import UUID
 
-from octopus.modules.bootstrap.models import RecordCandidate, RecordValue, Span
+from octopus.modules.bootstrap.models import NoteCandidate, RecordCandidate, RecordValue, Span
 from octopus.modules.bootstrap.values import loose_key
 
 Decision = Literal["same", "different"]
@@ -46,6 +47,9 @@ class Cluster:
     existing: ExistingNode | None = None
     # Other names the model read in a quote; they never merge records on their own.
     alias_names: list[str] = field(default_factory=lambda: list[str]())
+    starts_on: date | None = None
+    status: str | None = None
+    notes: list[NoteCandidate] = field(default_factory=lambda: list[NoteCandidate]())
 
     @property
     def aliases(self) -> list[str]:
@@ -233,6 +237,13 @@ def resolve(
                 cluster.groups.append(group)
         if len(cluster.spans) < 5:
             cluster.spans.append(record.span)
+        cluster.starts_on = cluster.starts_on or record.starts_on
+        cluster.status = cluster.status or record.status
+        for note in record.notes:
+            if len(cluster.notes) < 10 and loose_key(note.text) not in {
+                loose_key(n.text) for n in cluster.notes
+            }:
+                cluster.notes.append(note)
     for cluster in clusters.values():
         cluster.name = _pick_name([n for n in cluster.names if n][:50]) if cluster.names else ""
         cluster.conflicts = sorted(set(cluster.conflicts))

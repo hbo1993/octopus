@@ -713,6 +713,15 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
         assert calls[-2:] == ["extract", "extract again"] and run["phase"] == "staging"
         assert "Left out 3 candidates" in run["review"][0]  # ghost, ungrounded value, unknown type
         assert run["progress"]["to_create"] == 2 and run["progress"]["links"] == 1
+        # The graph preview links records by their preview keys.
+        keys = {r["name"]: r["key"] for r in run["records"]}
+        assert run["links"] == [
+            {
+                "source_key": keys["Riley Chen"],
+                "target_key": keys["Northwind Energy"],
+                "label": "works for",
+            }
+        ]
         staged = (
             await client.post(
                 f"{root}/bootstrap/{run['id']}/stage",
@@ -916,6 +925,11 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
             assert response.status_code == 200, response.text
             run = response.json()
         assert run["phase"] == "staging"
+        # The Client tab previews what Claude found, before anything is written.
+        assert [(e["title"], e["quote"]) for e in run["client_entries"]] == [
+            ("Rules of engagement", RULES),
+            ("Sponsor priorities", "Alice Martin is the sponsor at Acme."),
+        ]
         before = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
         assert [e["title"] for e in before] == ["Sponsor priorities"]  # staged, not written
         staged = (
@@ -1038,3 +1052,554 @@ def test_a_second_reading_adds_only_what_the_first_missed() -> None:
     ]
     assert [e.title for e in merged.client_entries] == ["Rules of engagement", "Sponsor priorities"]
     assert merged.excluded == 3
+
+
+async def test_import_instructions_guide_claude_and_stage_events_and_notes(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    root, admin = await _workspace(client)
+    GUIDE = "Every worker is a Person. Show the job title under the name."
+    WHO = "Alice Martin, Head of Data, prefers short written updates."
+    VISIT = "Kickoff workshop with Alice Martin on 4 January 2027."
+    prose = "\n".join(["# Who is who", WHO, VISIT])
+    seen: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        system: str = payload["system"]
+        content = json.loads(payload["messages"][0]["content"])
+        # The user's instructions go with every Claude call of the import.
+        assert content.get("instructions") == GUIDE
+        if "design the knowledge-graph schema" in system:
+            seen.append("scan")
+            result: dict[str, Any] = {
+                "node_types": [
+                    {
+                        "label": "Person",
+                        "is_person": True,
+                        "description": "",
+                        "properties": [
+                            {"label": "Job title", "datatype": "short_text", "options": []}
+                        ],
+                        "kind": "record",
+                        "has_notes": True,
+                        "subtitle_property": "Job title",
+                        "icon": "user-cog",
+                        "quote": WHO,
+                    },
+                    {
+                        "label": "Workshop",
+                        "is_person": False,
+                        "description": "",
+                        "properties": [],
+                        "kind": "event",
+                        "has_notes": False,
+                        "subtitle_property": None,
+                        # Built-in kinds keep their own icon whatever Claude picks.
+                        "icon": "rocket",
+                        "quote": VISIT,
+                    },
+                ],
+                "relationship_types": [],
+                "groups": [],
+            }
+        elif "You review schema proposals" in system:
+            seen.append("consolidate")
+            result = {"merges": []}
+        elif "already_found" in content:
+            seen.append("extract again")
+            result = {"records": [], "links": [], "client_entries": []}
+        else:
+            seen.append("extract")
+            kinds = {t["label"]: t["kind"] for t in content["schema"]["node_types"]}
+            assert kinds == {"Person": "record", "Event": "event"}
+            result = {
+                "records": [
+                    {
+                        "name": "Alice Martin",
+                        "type": "Person",
+                        "aliases": [],
+                        "description": "",
+                        "values": [
+                            {"property": "Job title", "value": "Head of Data", "quote": WHO}
+                        ],
+                        "groups": [],
+                        "notes": [
+                            {
+                                "text": "Prefers short written updates.",
+                                "claim_type": "observation",
+                                "personal": False,
+                                "quote": WHO,
+                            },
+                            # Not in the document: left out.
+                            {
+                                "text": "Likes golf.",
+                                "claim_type": "observation",
+                                "personal": True,
+                                "quote": "Alice likes golf.",
+                            },
+                        ],
+                        "quote": WHO,
+                    },
+                    {
+                        "name": "Kickoff workshop",
+                        "type": "Event",
+                        "aliases": [],
+                        "description": "",
+                        "values": [],
+                        "groups": [],
+                        "date": "2027-01-04",
+                        "date_quote": VISIT,
+                        "status": "planned",
+                        "notes": [],
+                        "quote": VISIT,
+                    },
+                ],
+                "links": [],
+                "client_entries": [],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(result)}],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        provider = AnthropicProvider(
+            SecretStr("synthetic-test-key"), "claude-test", client=transport
+        )
+        app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
+        app.state.llm_mode = "anthropic"
+        run = (
+            await _start(
+                client,
+                root,
+                admin,
+                prose.encode(),
+                "who.md",
+                use_claude=True,
+                instructions=GUIDE,
+            )
+        ).json()
+        assert run["instructions"] == GUIDE
+        for step in ("advance", "schema", "advance"):
+            if step == "schema":
+                kinds = {
+                    n["label"]: (n["is_event"], n["has_notes"], n["subtitle_ref"])
+                    for n in run["proposal"]["node_types"]
+                }
+                assert kinds == {
+                    "Person": (False, True, "job_title"),
+                    "Event": (True, False, None),
+                }
+                icons = {n["label"]: n["icon"] for n in run["proposal"]["node_types"]}
+                assert icons == {"Person": "user-cog", "Event": "calendar"}
+                # The administrator can change Claude's pick before applying; only curated keys.
+                proposal = run["proposal"]
+                for node in proposal["node_types"]:
+                    if node["label"] == "Person":
+                        node["icon"] = "not-an-icon"
+                bad = await client.put(
+                    f"{root}/bootstrap/{run['id']}/proposal",
+                    headers=admin.headers,
+                    json={"version": run["version"], "proposal": proposal},
+                )
+                assert bad.status_code == 422, bad.text
+                for node in proposal["node_types"]:
+                    if node["label"] == "Person":
+                        node["icon"] = "user"
+                edited = await client.put(
+                    f"{root}/bootstrap/{run['id']}/proposal",
+                    headers=admin.headers,
+                    json={"version": run["version"], "proposal": proposal},
+                )
+                assert edited.status_code == 200, edited.text
+                run = edited.json()
+            body: dict[str, Any] = {"version": run["version"]}
+            if step == "schema":
+                body["fingerprint"] = run["proposal_fingerprint"]
+            response = await client.post(
+                f"{root}/bootstrap/{run['id']}/{step}", headers=admin.headers, json=body
+            )
+            assert response.status_code == 200, response.text
+            run = response.json()
+        assert seen == ["scan", "consolidate", "extract", "extract again"]
+        types = {
+            t["label"]: t
+            for t in (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
+        }
+        person = types["Person"]
+        job_title = next(p for p in person["properties"] if p["label"] == "Job title")
+        assert person["has_notes"] is True
+        assert person["secondary_display_property_id"] == job_title["id"]
+        assert person["icon"] == "user" and types["Event"]["icon"] == "calendar"
+        assert types["Event"]["is_event"] is True
+        staged = (
+            await client.post(
+                f"{root}/bootstrap/{run['id']}/stage",
+                headers=admin.headers,
+                json={"version": run["version"]},
+            )
+        ).json()
+        draft = (
+            await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
+        ).json()
+    by_action: dict[str, list[dict[str, Any]]] = {}
+    for item in draft["items"]:
+        by_action.setdefault(item["action"], []).append(item)
+    workshop = next(
+        i for i in by_action["create_node"] if i["node"]["display_name"] == "Kickoff workshop"
+    )
+    assert workshop["node"]["starts_on"] == "2027-01-04"
+    assert workshop["node"]["event_status"] == "planned"
+    [note] = by_action["create_note"]
+    assert note["claim_type"] == "observation" and note["personal"] is False
+    assert note["body"].startswith("Prefers short written updates.\n\nSource: “")
+    applied = await client.post(
+        f"{root}/change-sets/{draft['id']}/apply",
+        json={"fingerprint": draft["fingerprint"], "approve": [i["id"] for i in draft["items"]]},
+        headers=admin.headers,
+    )
+    assert applied.status_code == 200, applied.text
+
+
+async def test_import_instructions_are_bounded_and_only_kept_for_claude(
+    client: httpx.AsyncClient,
+) -> None:
+    root, admin = await _workspace(client)
+    data = b"# Notes\nAlice Martin works at Acme."
+    too_long = await _start(client, root, admin, data, "a.md", instructions="x" * 8001)
+    assert too_long.status_code == 422
+    local = await _start(client, root, admin, data, "a.md", instructions="Model people.")
+    assert local.status_code == 200, local.text
+    assert local.json()["instructions"] == ""  # local imports do not use Claude
+
+
+def test_an_event_date_must_be_stated_in_its_quoted_line() -> None:
+    from octopus.modules.bootstrap.models import NodeTypeProposal
+    from octopus.modules.bootstrap.provider import ExtractedRecord
+    from octopus.modules.bootstrap.service import _record_date
+
+    section = "Kickoff workshop on 4 January 2027.\nReview in spring."
+    event = NodeTypeProposal(ref="workshop", label="Workshop", is_event=True)
+
+    def record(day: str, quote: str) -> ExtractedRecord:
+        return ExtractedRecord.model_validate(
+            {
+                "name": "Kickoff workshop",
+                "type": "Workshop",
+                "aliases": [],
+                "description": "",
+                "values": [],
+                "groups": [],
+                "date": day,
+                "date_quote": quote,
+                "quote": quote,
+            }
+        )
+
+    assert str(_record_date(section, 0, record("2027-01-04", section.split("\n")[0]), event)) == (
+        "2027-01-04"
+    )
+    assert _record_date(section, 0, record("2027-01-09", section.split("\n")[0]), event) is None
+    assert _record_date(section, 0, record("2027-04-01", "Review in spring."), event) is None
+    person = NodeTypeProposal(ref="person", label="Person")
+    assert _record_date(section, 0, record("2027-01-04", section.split("\n")[0]), person) is None
+
+
+def test_a_date_needs_its_day_and_month_in_the_line() -> None:
+    from datetime import date
+
+    from octopus.modules.bootstrap.service import _states_date
+
+    day = date(2027, 1, 4)
+    for line in (
+        "Kickoff on 4 January 2027.",
+        "Kickoff on 4th Jan 2027.",
+        "Kickoff on January 4, 2027.",
+        "Atelier le 4 janvier 2027.",
+        "Kickoff: 2027-01-04.",
+        "Kickoff: 04/01/2027.",
+    ):
+        assert _states_date(line, day), line
+    for line in (
+        "Q1 2027 budget of 4 FTE.",
+        "Kickoff on 4 March 2027.",
+        "Kickoff on 14 January 2027.",
+        "Kickoff on 4 January 2026.",
+    ):
+        assert not _states_date(line, day), line
+
+
+def test_status_and_notes_follow_the_type() -> None:
+    from octopus.modules.bootstrap.models import Extraction, NodeTypeProposal
+    from octopus.modules.bootstrap.provider import ExtractedRecord
+    from octopus.modules.bootstrap.service import _record_notes, _record_status
+
+    section = "Alice Martin prefers short updates."
+    record = ExtractedRecord.model_validate(
+        {
+            "name": "Alice Martin",
+            "type": "Person",
+            "aliases": [],
+            "description": "",
+            "values": [],
+            "groups": [],
+            "status": "achieved",
+            "notes": [
+                {
+                    "text": "Prefers short updates.",
+                    "claim_type": "observation",
+                    "personal": False,
+                    "quote": section,
+                }
+            ],
+            "quote": section,
+        }
+    )
+    event = NodeTypeProposal(ref="event", label="Event", is_event=True)
+    milestone = NodeTypeProposal(ref="milestone", label="Milestone", is_milestone=True)
+    assert _record_status(record, event) is None  # achieved is a milestone status
+    assert _record_status(record, milestone) == "achieved"
+    out = Extraction()
+    without = NodeTypeProposal(ref="person", label="Person")
+    assert _record_notes(section, 0, record, without, out) == [] and out.excluded == 1
+    with_notes = NodeTypeProposal(ref="person", label="Person", has_notes=True)
+    assert [n.text for n in _record_notes(section, 0, record, with_notes, out)] == [
+        "Prefers short updates."
+    ]
+
+
+async def test_a_repeated_import_step_returns_the_run_instead_of_an_error(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # Regression: the browser sent each "read next section" twice (React strict mode), and
+    # the second request's 409 stopped the import with "This changed while you were working".
+    root, admin = await _workspace(client)
+    prose = "\n".join(["# Notes", "Alice Martin is the sponsor at Acme."])
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        system: str = json.loads(request.content)["system"]
+        calls.append(system[:20])
+        if "design the knowledge-graph schema" in system:
+            result: dict[str, Any] = {"node_types": [], "relationship_types": [], "groups": []}
+        else:
+            result = {"merges": []}
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(result)}],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        provider = AnthropicProvider(
+            SecretStr("synthetic-test-key"), "claude-test", client=transport
+        )
+        app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
+        app.state.llm_mode = "anthropic"
+        run = (
+            await _start(client, root, admin, prose.encode(), "notes.md", use_claude=True)
+        ).json()
+        step = {"version": run["version"]}
+        first = await client.post(
+            f"{root}/bootstrap/{run['id']}/advance", headers=admin.headers, json=step
+        )
+        assert first.status_code == 200, first.text
+        made = len(calls)
+        again = await client.post(
+            f"{root}/bootstrap/{run['id']}/advance", headers=admin.headers, json=step
+        )
+    assert again.status_code == 200, again.text
+    assert again.json()["version"] == first.json()["version"]
+    assert again.json()["phase"] == first.json()["phase"]
+    assert len(calls) == made  # the repeat did not call Claude again
+
+
+def test_events_milestones_and_opportunities_use_one_built_in_type_each() -> None:
+    from octopus.modules.bootstrap.models import NodeTypeProposal, SchemaProposal
+    from octopus.modules.bootstrap.provider import SchemaScan
+    from octopus.modules.bootstrap.schema import add_scan, check, reconcile
+    from octopus.modules.ontology.schemas import NodeTypeOut
+
+    section = "Kickoff workshop on 4 January.\nPilot live by March.\nRenewal deal under discussion."
+
+    def scanned(label: str, kind: str, quote: str) -> dict[str, Any]:
+        return {
+            "label": label,
+            "is_person": False,
+            "description": "",
+            "properties": [],
+            "kind": kind,
+            "has_notes": False,
+            "subtitle_property": None,
+            "quote": quote,
+        }
+
+    scan = SchemaScan.model_validate(
+        {
+            "node_types": [
+                scanned("Workshop", "event", "Kickoff workshop on 4 January."),
+                scanned("Meeting", "event", "Kickoff workshop on 4 January."),
+                scanned("Goal", "milestone", "Pilot live by March."),
+                scanned("Deal", "record", "Renewal deal under discussion."),
+                scanned("Meeting note", "record", "Kickoff workshop on 4 January."),
+            ],
+            "relationship_types": [
+                {
+                    "label": "Involves",
+                    "forward_label": "involves",
+                    "inverse_label": "involved in",
+                    "symmetric": False,
+                    "source_type": "Workshop",
+                    "target_type": "Deal",
+                    "quote": "Kickoff workshop on 4 January.",
+                },
+                {
+                    "label": "About",
+                    "forward_label": "about",
+                    "inverse_label": "has note",
+                    "symmetric": False,
+                    "source_type": "Meeting note",
+                    "target_type": "Deal",
+                    "quote": "Kickoff workshop on 4 January.",
+                },
+            ],
+            "groups": [],
+        }
+    )
+    proposal = SchemaProposal()
+    assert add_scan(proposal, scan, 0, section) == 0
+    kinds = {n.label: (n.ref, n.is_event, n.is_milestone) for n in proposal.node_types}
+    # One type per built-in kind; no Workshop, Meeting, Goal, Deal or note type.
+    assert kinds == {
+        "Event": ("event", True, False),
+        "Milestone": ("milestone", False, True),
+        "Opportunity": ("opportunity", False, False),
+    }
+    [rel] = proposal.relationship_types
+    assert (rel.source_refs, rel.target_refs) == (["event"], ["opportunity"])
+    assert check(proposal) == []
+
+    # A workspace that already has an event type keeps it, whatever its label.
+    existing = NodeTypeOut.model_construct(
+        id=uuid4(),
+        key="occasion",
+        label="Occasion",
+        is_event=True,
+        is_milestone=False,
+        properties=[],
+    )
+    reconcile(proposal, [existing], [], [])
+    event = next(n for n in proposal.node_types if n.ref == "event")
+    assert event.existing_key == "occasion"
+
+    # A reviewer cannot turn a second new type into an event type.
+    proposal.node_types.append(NodeTypeProposal(ref="visit", label="Visit", is_event=True))
+    proposal.node_types[0].existing_key = None
+    assert "Keep one event type: Octopus files every event under it." in check(proposal)
+
+
+async def test_a_failed_second_reading_keeps_the_first_reading(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # Regression: the second reading of a dense section ran past the step's time limit and the
+    # whole section failed. Now it is a bonus: the section keeps what the first reading found.
+    root, admin = await _workspace(client)
+    WHO = "Alice Martin, Head of Data at Acme."
+    prose = "\n".join(["# Who is who", WHO])
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        system: str = payload["system"]
+        content = json.loads(payload["messages"][0]["content"])
+        if "already_found" in content:
+            return httpx.Response(529, json={"type": "error"})  # Claude overloaded
+        if "design the knowledge-graph schema" in system:
+            result: dict[str, Any] = {
+                "node_types": [
+                    {
+                        "label": "Person",
+                        "is_person": True,
+                        "description": "",
+                        "properties": [],
+                        "quote": WHO,
+                    }
+                ],
+                "relationship_types": [],
+                "groups": [],
+            }
+        elif "You review schema proposals" in system:
+            result = {"merges": []}
+        else:
+            result = {
+                "records": [
+                    {
+                        "name": "Alice Martin",
+                        "type": "Person",
+                        "aliases": [],
+                        "description": "",
+                        "values": [],
+                        "groups": [],
+                        "quote": WHO,
+                    }
+                ],
+                "links": [],
+                "client_entries": [],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(result)}],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        provider = AnthropicProvider(
+            SecretStr("synthetic-test-key"), "claude-test", client=transport
+        )
+        app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
+        app.state.llm_mode = "anthropic"
+        run = (await _start(client, root, admin, prose.encode(), "who.md", use_claude=True)).json()
+        for step in ("advance", "schema", "advance"):
+            body: dict[str, Any] = {"version": run["version"]}
+            if step == "schema":
+                body["fingerprint"] = run["proposal_fingerprint"]
+            response = await client.post(
+                f"{root}/bootstrap/{run['id']}/{step}", headers=admin.headers, json=body
+            )
+            assert response.status_code == 200, response.text
+            run = response.json()
+    assert run["phase"] == "staging"
+    assert [r["name"] for r in run["records"]] == ["Alice Martin"]
+
+
+def test_types_without_a_claude_icon_get_one_from_their_name() -> None:
+    from octopus.modules.bootstrap.icons import suggest_icons
+    from octopus.modules.bootstrap.models import NodeTypeProposal, SchemaProposal
+
+    names = {
+        "Client contact": "user",
+        "Project team": "users",
+        "Ministry": "landmark",
+        "Company": "building-2",
+        "Data platform": "server",
+        "Policies": "scale",
+        "Approval": None,  # nothing fits: no icon rather than a wrong one
+    }
+    proposal = SchemaProposal(
+        node_types=[NodeTypeProposal(ref=n.lower().replace(" ", "_"), label=n) for n in names]
+        + [
+            NodeTypeProposal(ref="vendor", label="Vendor", icon="cloud"),  # Claude's pick stays
+            NodeTypeProposal(ref="event", label="Event", is_event=True, icon="rocket"),
+            NodeTypeProposal(ref="opportunity", label="Opportunity"),
+        ]
+    )
+    suggest_icons(proposal)
+    icons = {n.label: n.icon for n in proposal.node_types}
+    assert icons == names | {"Vendor": "cloud", "Event": "calendar", "Opportunity": "target"}

@@ -1868,12 +1868,25 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** BootstrapClientEntryPreview */
+        BootstrapClientEntryPreview: {
+            /** Claim Type */
+            claim_type: string;
+            /** Quote */
+            quote: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
         /** BootstrapCreateRunIn */
         BootstrapCreateRunIn: {
             /** Content Base64 */
             content_base64: string;
             /** Filename */
             filename: string;
+            /** @default  */
+            instructions: components["schemas"]["Instructions"];
             /**
              * Request Id
              * Format: uuid
@@ -1893,6 +1906,15 @@ export interface components {
             };
             /** Version */
             version: number;
+        };
+        /** BootstrapLinkPreview */
+        BootstrapLinkPreview: {
+            /** Label */
+            label: string;
+            /** Source Key */
+            source_key: string;
+            /** Target Key */
+            target_key: string;
         };
         /** BootstrapProgressOut */
         BootstrapProgressOut: {
@@ -1952,10 +1974,19 @@ export interface components {
             aliases: string[];
             /** Conflicts */
             conflicts: string[];
+            /** Key */
+            key: string;
             /** Name */
             name: string;
             /** Node Id */
             node_id: string | null;
+            /**
+             * Notes
+             * @default 0
+             */
+            notes: number;
+            /** Starts On */
+            starts_on?: string | null;
             /**
              * Status
              * @enum {string}
@@ -1970,6 +2001,8 @@ export interface components {
         BootstrapRunOut: {
             /** Batches */
             batches: components["schemas"]["BootstrapBatchOut"][];
+            /** Client Entries */
+            client_entries?: components["schemas"]["BootstrapClientEntryPreview"][];
             /**
              * Created At
              * Format: date-time
@@ -1986,6 +2019,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            /** Links */
+            links?: components["schemas"]["BootstrapLinkPreview"][];
             /**
              * Method
              * @enum {string}
@@ -2038,6 +2078,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
             /**
              * Method
              * @enum {string}
@@ -2550,7 +2595,7 @@ export interface components {
              */
             has_power_interest: boolean;
             /** Icon */
-            icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
+            icon?: ("app-window" | "award" | "banknote" | "book-open" | "box" | "briefcase" | "bug" | "building-2" | "calendar" | "chart-line" | "circle" | "clipboard-list" | "cloud" | "cpu" | "database" | "factory" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "globe" | "graduation-cap" | "handshake" | "landmark" | "layers" | "lightbulb" | "link-2" | "mail" | "map-pin" | "message-square" | "network" | "package" | "phone" | "receipt" | "rocket" | "scale" | "server" | "shield" | "sparkles" | "tag" | "target" | "triangle-alert" | "user" | "user-cog" | "users" | "wrench") | null;
             /**
              * Is Association
              * @default false
@@ -3229,6 +3274,7 @@ export interface components {
              */
             property_key: string | null;
         };
+        Instructions: string;
         Items: components["schemas"]["ChangeItem"][];
         /** LinkSelfNodeIn */
         LinkSelfNodeIn: {
@@ -3862,7 +3908,7 @@ export interface components {
              */
             has_power_interest: boolean;
             /** Icon */
-            icon: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
+            icon: ("app-window" | "award" | "banknote" | "book-open" | "box" | "briefcase" | "bug" | "building-2" | "calendar" | "chart-line" | "circle" | "clipboard-list" | "cloud" | "cpu" | "database" | "factory" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "globe" | "graduation-cap" | "handshake" | "landmark" | "layers" | "lightbulb" | "link-2" | "mail" | "map-pin" | "message-square" | "network" | "package" | "phone" | "receipt" | "rocket" | "scale" | "server" | "shield" | "sparkles" | "tag" | "target" | "triangle-alert" | "user" | "user-cog" | "users" | "wrench") | null;
             /** Icon Unrecognised */
             icon_unrecognised: boolean;
             /**
@@ -3914,15 +3960,32 @@ export interface components {
             /** Existing Key */
             existing_key?: string | null;
             /**
+             * Has Notes
+             * @default false
+             */
+            has_notes: boolean;
+            /**
              * Has Power Interest
              * @default false
              */
             has_power_interest: boolean;
+            /** Icon */
+            icon?: string | null;
             /**
              * Include
              * @default true
              */
             include: boolean;
+            /**
+             * Is Event
+             * @default false
+             */
+            is_event: boolean;
+            /**
+             * Is Milestone
+             * @default false
+             */
+            is_milestone: boolean;
             /** Label */
             label: string;
             /**
@@ -3934,6 +3997,8 @@ export interface components {
             properties?: components["schemas"]["PropertyProposal"][];
             /** Ref */
             ref: string;
+            /** Subtitle Ref */
+            subtitle_ref?: string | null;
         };
         /** NoneInput */
         NoneInput: {
@@ -5126,7 +5191,7 @@ export interface components {
             /** Has Power Interest */
             has_power_interest?: boolean | null;
             /** Icon */
-            icon?: ("box" | "briefcase" | "building-2" | "calendar" | "circle" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "layers" | "lightbulb" | "link-2" | "map-pin" | "tag" | "target" | "triangle-alert" | "user" | "users") | null;
+            icon?: ("app-window" | "award" | "banknote" | "book-open" | "box" | "briefcase" | "bug" | "building-2" | "calendar" | "chart-line" | "circle" | "clipboard-list" | "cloud" | "cpu" | "database" | "factory" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "globe" | "graduation-cap" | "handshake" | "landmark" | "layers" | "lightbulb" | "link-2" | "mail" | "map-pin" | "message-square" | "network" | "package" | "phone" | "receipt" | "rocket" | "scale" | "server" | "shield" | "sparkles" | "tag" | "target" | "triangle-alert" | "user" | "user-cog" | "users" | "wrench") | null;
             /** Is Association */
             is_association?: boolean | null;
             /** Is Context Capable */
@@ -6479,6 +6544,8 @@ export interface operations {
                 limit?: number;
                 opportunity_id?: string | null;
                 medpicc_overview?: boolean;
+                /** @description After the focus and its neighbours, add the most-connected other records, up to 100 in total (a lower `limit` still applies). `truncated` says when more exist. */
+                show_all?: boolean;
             };
             header?: never;
             path: {

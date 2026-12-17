@@ -1102,6 +1102,34 @@
         "title": "BootstrapBatchOut",
         "type": "object"
       },
+      "BootstrapClientEntryPreview": {
+        "properties": {
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "claim_type",
+          "quote"
+        ],
+        "title": "BootstrapClientEntryPreview",
+        "type": "object"
+      },
       "BootstrapCreateRunIn": {
         "additionalProperties": false,
         "properties": {
@@ -1116,6 +1144,10 @@
             "minLength": 1,
             "title": "Filename",
             "type": "string"
+          },
+          "instructions": {
+            "$ref": "#/components/schemas/Instructions",
+            "default": ""
           },
           "request_id": {
             "format": "uuid",
@@ -1164,6 +1196,29 @@
           "decisions"
         ],
         "title": "BootstrapDecisionsIn",
+        "type": "object"
+      },
+      "BootstrapLinkPreview": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source_key": {
+            "title": "Source Key",
+            "type": "string"
+          },
+          "target_key": {
+            "title": "Target Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_key",
+          "target_key",
+          "label"
+        ],
+        "title": "BootstrapLinkPreview",
         "type": "object"
       },
       "BootstrapProgressOut": {
@@ -1324,6 +1379,10 @@
             "title": "Conflicts",
             "type": "array"
           },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1339,6 +1398,23 @@
               }
             ],
             "title": "Node Id"
+          },
+          "notes": {
+            "default": 0,
+            "title": "Notes",
+            "type": "integer"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
           },
           "status": {
             "enum": [
@@ -1360,6 +1436,7 @@
           }
         },
         "required": [
+          "key",
           "name",
           "type_label",
           "status",
@@ -1378,6 +1455,13 @@
               "$ref": "#/components/schemas/BootstrapBatchOut"
             },
             "title": "Batches",
+            "type": "array"
+          },
+          "client_entries": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapClientEntryPreview"
+            },
+            "title": "Client Entries",
             "type": "array"
           },
           "created_at": {
@@ -1401,6 +1485,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "title": "Instructions",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapLinkPreview"
+            },
+            "title": "Links",
+            "type": "array"
           },
           "method": {
             "enum": [
@@ -1529,6 +1625,11 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "title": "Instructions",
             "type": "string"
           },
           "method": {
@@ -2864,25 +2965,53 @@
             "anyOf": [
               {
                 "enum": [
+                  "app-window",
+                  "award",
+                  "banknote",
+                  "book-open",
                   "box",
                   "briefcase",
+                  "bug",
                   "building-2",
                   "calendar",
+                  "chart-line",
                   "circle",
+                  "clipboard-list",
+                  "cloud",
+                  "cpu",
+                  "database",
+                  "factory",
                   "file-signature",
                   "file-text",
                   "flag",
                   "folder-kanban",
                   "gavel",
+                  "globe",
+                  "graduation-cap",
+                  "handshake",
+                  "landmark",
                   "layers",
                   "lightbulb",
                   "link-2",
+                  "mail",
                   "map-pin",
+                  "message-square",
+                  "network",
+                  "package",
+                  "phone",
+                  "receipt",
+                  "rocket",
+                  "scale",
+                  "server",
+                  "shield",
+                  "sparkles",
                   "tag",
                   "target",
                   "triangle-alert",
                   "user",
-                  "users"
+                  "user-cog",
+                  "users",
+                  "wrench"
                 ],
                 "type": "string"
               },
@@ -4575,6 +4704,10 @@
         "title": "HistoryTarget",
         "type": "object"
       },
+      "Instructions": {
+        "maxLength": 8000,
+        "type": "string"
+      },
       "Items": {
         "items": {
           "$ref": "#/components/schemas/ChangeItem"
@@ -6179,25 +6312,53 @@
             "anyOf": [
               {
                 "enum": [
+                  "app-window",
+                  "award",
+                  "banknote",
+                  "book-open",
                   "box",
                   "briefcase",
+                  "bug",
                   "building-2",
                   "calendar",
+                  "chart-line",
                   "circle",
+                  "clipboard-list",
+                  "cloud",
+                  "cpu",
+                  "database",
+                  "factory",
                   "file-signature",
                   "file-text",
                   "flag",
                   "folder-kanban",
                   "gavel",
+                  "globe",
+                  "graduation-cap",
+                  "handshake",
+                  "landmark",
                   "layers",
                   "lightbulb",
                   "link-2",
+                  "mail",
                   "map-pin",
+                  "message-square",
+                  "network",
+                  "package",
+                  "phone",
+                  "receipt",
+                  "rocket",
+                  "scale",
+                  "server",
+                  "shield",
+                  "sparkles",
                   "tag",
                   "target",
                   "triangle-alert",
                   "user",
-                  "users"
+                  "user-cog",
+                  "users",
+                  "wrench"
                 ],
                 "type": "string"
               },
@@ -6323,14 +6484,40 @@
             ],
             "title": "Existing Key"
           },
+          "has_notes": {
+            "default": false,
+            "title": "Has Notes",
+            "type": "boolean"
+          },
           "has_power_interest": {
             "default": false,
             "title": "Has Power Interest",
             "type": "boolean"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "include": {
             "default": true,
             "title": "Include",
+            "type": "boolean"
+          },
+          "is_event": {
+            "default": false,
+            "title": "Is Event",
+            "type": "boolean"
+          },
+          "is_milestone": {
+            "default": false,
+            "title": "Is Milestone",
             "type": "boolean"
           },
           "label": {
@@ -6356,6 +6543,18 @@
             "pattern": "^[a-z0-9_]{1,80}$",
             "title": "Ref",
             "type": "string"
+          },
+          "subtitle_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,80}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle Ref"
           }
         },
         "required": [
@@ -9653,25 +9852,53 @@
             "anyOf": [
               {
                 "enum": [
+                  "app-window",
+                  "award",
+                  "banknote",
+                  "book-open",
                   "box",
                   "briefcase",
+                  "bug",
                   "building-2",
                   "calendar",
+                  "chart-line",
                   "circle",
+                  "clipboard-list",
+                  "cloud",
+                  "cpu",
+                  "database",
+                  "factory",
                   "file-signature",
                   "file-text",
                   "flag",
                   "folder-kanban",
                   "gavel",
+                  "globe",
+                  "graduation-cap",
+                  "handshake",
+                  "landmark",
                   "layers",
                   "lightbulb",
                   "link-2",
+                  "mail",
                   "map-pin",
+                  "message-square",
+                  "network",
+                  "package",
+                  "phone",
+                  "receipt",
+                  "rocket",
+                  "scale",
+                  "server",
+                  "shield",
+                  "sparkles",
                   "tag",
                   "target",
                   "triangle-alert",
                   "user",
-                  "users"
+                  "user-cog",
+                  "users",
+                  "wrench"
                 ],
                 "type": "string"
               },
@@ -12254,6 +12481,18 @@
             "schema": {
               "default": false,
               "title": "Medpicc Overview",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "After the focus and its neighbours, add the most-connected other records, up to 100 in total (a lower `limit` still applies). `truncated` says when more exist.",
+            "in": "query",
+            "name": "show_all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "After the focus and its neighbours, add the most-connected other records, up to 100 in total (a lower `limit` still applies). `truncated` says when more exist.",
+              "title": "Show All",
               "type": "boolean"
             }
           }

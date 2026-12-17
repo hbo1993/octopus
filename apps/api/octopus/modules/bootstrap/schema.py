@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable
 from hashlib import sha256
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Final, Literal
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octopus.modules.bootstrap.models import (
     MAX_EVIDENCE,
     OPPORTUNITY_KEY,
+    OPPORTUNITY_LABELS,
     Extraction,
     GroupProposal,
     NodeTypeProposal,
@@ -41,13 +42,16 @@ from octopus.modules.ontology.commands import (
     AddPropertyDef,
     CreateNodeType,
     CreateRelationshipType,
+    UpdateNodeType,
     handle_add_property_def,
     handle_create_node_type,
     handle_create_relationship_type,
+    handle_update_node_type,
 )
 from octopus.modules.ontology.queries import fetch_node_type
 from octopus.modules.ontology.schemas import NodeTypeOut, OptionIn, RelationshipTypeOut
 from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
+from octopus.platform.icons import ICON_KEYS
 
 SOURCE = "bootstrap"
 
@@ -90,17 +94,70 @@ def _node(proposal: SchemaProposal, label: str) -> NodeTypeProposal:
     return node
 
 
+# Built-in kinds: each has one type per workspace, so the import never invents another.
+EVENT_REF: Final = "event"
+MILESTONE_REF: Final = "milestone"
+_BUILT_IN: Final[dict[str, tuple[str, str]]] = {
+    "event": (EVENT_REF, "Event"),
+    "milestone": (MILESTONE_REF, "Milestone"),
+    "opportunity": (OPPORTUNITY_KEY, "Opportunity"),
+}
+_NOTE_LABELS: Final = frozenset({"note", "comment", "remark", "meeting note", "observation"})
+
+
+def _built_in_kind(label: str, kind: str) -> str | None:
+    """Which built-in kind a scanned type stands for, if any."""
+    if kind in _BUILT_IN:
+        return kind
+    label_key = key(singular(label))
+    if label_key in ("event", "milestone"):
+        return label_key
+    if label_key in OPPORTUNITY_LABELS or key(label) in OPPORTUNITY_LABELS:
+        return "opportunity"
+    return None
+
+
+def is_note_label(label: str) -> bool:
+    """Notes are a feature of a type, never a type of their own."""
+    return key(singular(label)) in _NOTE_LABELS or key(label) in _NOTE_LABELS
+
+
+def _built_in(proposal: SchemaProposal, kind: str) -> NodeTypeProposal:
+    type_ref, label = _BUILT_IN[kind]
+    node = next((n for n in proposal.node_types if n.ref == type_ref), None)
+    if node is None and kind == "event":
+        node = next((n for n in proposal.node_types if n.is_event), None)
+    if node is None and kind == "milestone":
+        node = next((n for n in proposal.node_types if n.is_milestone), None)
+    if node is None:
+        node = NodeTypeProposal(ref=type_ref, label=label)
+        proposal.node_types.append(node)
+    node.is_event = kind == "event"
+    node.is_milestone = kind == "milestone"
+    return node
+
+
 def add_scan(proposal: SchemaProposal, scan: SchemaScan, offset: int, section: str) -> int:
-    """Merge one section's scan; returns the number of proposals whose quote did not verify."""
+    """Merge one section's scan; returns the number of proposals whose quote did not verify.
+
+    Events, milestones and opportunities go to their one built-in type, and note-like types
+    are dropped: Claude never adds a second type for any of them.
+    """
     excluded = 0
+    aliases: dict[str, NodeTypeProposal] = {}
     for scanned in scan.node_types:
+        if is_note_label(scanned.label):
+            continue
         span = locate(section, offset, scanned.quote)
         if span is None:
             excluded += 1
             continue
-        node = _node(proposal, scanned.label)
+        built_in = _built_in_kind(scanned.label, scanned.kind)
+        node = _built_in(proposal, built_in) if built_in else _node(proposal, scanned.label)
+        aliases[key(scanned.label)] = node
         node.mentions += 1
         node.has_power_interest = node.has_power_interest or scanned.is_person
+        node.has_notes = node.has_notes or scanned.has_notes
         if not node.description and scanned.description:
             node.description = scanned.description
         _add_evidence(node.evidence, span)
@@ -122,12 +179,21 @@ def add_scan(proposal: SchemaProposal, scan: SchemaScan, offset: int, section: s
                 for option in prop.options:
                     if key(option) not in {key(o) for o in current.options}:
                         current.options.append(option)
+        if node.icon is None and scanned.icon in ICON_KEYS:
+            node.icon = scanned.icon
+        if node.subtitle_ref is None and scanned.subtitle_property:
+            wanted = ref(scanned.subtitle_property)
+            if any(p.ref == wanted for p in node.properties):
+                node.subtitle_ref = wanted
     for scanned in scan.relationship_types:
+        if is_note_label(scanned.source_type) or is_note_label(scanned.target_type):
+            continue
         span = locate(section, offset, scanned.quote)
         if span is None:
             excluded += 1
             continue
-        source, target = _node(proposal, scanned.source_type), _node(proposal, scanned.target_type)
+        source = aliases.get(key(scanned.source_type)) or _node(proposal, scanned.source_type)
+        target = aliases.get(key(scanned.target_type)) or _node(proposal, scanned.target_type)
         rel_ref = ref(scanned.forward_label)
         rel = next((r for r in proposal.relationship_types if r.ref == rel_ref), None)
         if rel is None:
@@ -194,6 +260,10 @@ def _merge_node(proposal: SchemaProposal, source: NodeTypeProposal, into: NodeTy
     if not into.description:
         into.description = source.description
     into.has_power_interest = into.has_power_interest or source.has_power_interest
+    into.has_notes = into.has_notes or source.has_notes
+    if not (into.is_event or into.is_milestone):
+        into.is_event, into.is_milestone = source.is_event, source.is_milestone
+    into.subtitle_ref = into.subtitle_ref or source.subtitle_ref
     proposal.node_types.remove(source)
     for rel in proposal.relationship_types:
         rel.source_refs = list(
@@ -229,7 +299,9 @@ def apply_merges(
             source, into = nodes.get(key(merge.label)), nodes.get(key(merge.into))
             if source is None or into is None or source.existing_key is not None:
                 continue
-            if source.ref == OPPORTUNITY_KEY:
+            if source.ref in (OPPORTUNITY_KEY, EVENT_REF, MILESTONE_REF):
+                continue
+            if (source.is_event, source.is_milestone) != (into.is_event, into.is_milestone):
                 continue
             renamed_types[source.ref] = into.ref
             _merge_node(proposal, source, into)
@@ -295,6 +367,10 @@ def reconcile(
         )
         if node.ref == OPPORTUNITY_KEY:
             found = next((t for t in node_types if t.key == OPPORTUNITY_KEY), None)
+        elif node.is_event:
+            found = next((t for t in node_types if t.is_event), None) or found
+        elif node.is_milestone:
+            found = next((t for t in node_types if t.is_milestone), None) or found
         node.existing_key = found.key if found else None
         if found is None:
             for prop in node.properties:
@@ -351,12 +427,23 @@ def check(proposal: SchemaProposal) -> list[str]:
     if len(set(labels)) != len(labels):
         problems.append("Two selected node types have the same label.")
     included = {n.ref for n in proposal.node_types if n.include}
+    new = [n for n in proposal.node_types if n.include and n.existing_key is None]
+    if sum(n.is_event for n in new) > 1:
+        problems.append("Keep one event type: Octopus files every event under it.")
+    if sum(n.is_milestone for n in new) > 1:
+        problems.append("Keep one milestone type: Octopus files every milestone under it.")
     for node in proposal.node_types:
         if not node.include:
             continue
         props = [key(p.label) for p in node.properties if p.include and not p.medpicc]
         if len(set(props)) != len(props):
             problems.append(f"{node.label} has two selected properties with the same label.")
+        if node.is_event and node.is_milestone:
+            problems.append(f"{node.label} can be an event type or a milestone type, not both.")
+        if node.subtitle_ref is not None and not any(
+            p.ref == node.subtitle_ref and p.include for p in node.properties
+        ):
+            problems.append(f"Choose a selected property to show under {node.label} names.")
         for prop in node.properties:
             if (
                 prop.include
@@ -452,6 +539,7 @@ async def handle_apply_schema(
     type_ids: dict[str, UUID] = {}
     existing_types = {t.key: t for t in await _types(session, ws)}
     created: list[UUID] = []
+    created_types: set[str] = set()
 
     async def run(command: Command, handler: Any) -> CommandResult:
         result = await dispatch_reviewed(session, ctx, command, handler, source=SOURCE)
@@ -473,11 +561,16 @@ async def handle_apply_schema(
                     label=node.label,
                     description=node.description or None,
                     has_power_interest=node.has_power_interest,
+                    is_event=node.is_event,
+                    is_milestone=node.is_milestone,
+                    has_notes=node.has_notes,
+                    icon=node.icon,
                 ),
                 handle_create_node_type,
             )
             type_ids[node.ref] = result.value.id
             node.existing_key = result.value.key
+            created_types.add(node.ref)
         for prop in node.properties:
             if not prop.include or prop.existing_key is not None or prop.medpicc is not None:
                 continue
@@ -496,7 +589,19 @@ async def handle_apply_schema(
                 )
             except ValidationError:
                 raise ValidationFailed(f"Check the property {node.label}: {prop.label}.") from None
-            prop.existing_key = (await run(command, handle_add_property_def)).value.key
+            added = (await run(command, handle_add_property_def)).value
+            prop.existing_key = added.key
+            if node.ref in created_types and prop.ref == node.subtitle_ref:
+                # Show this property under the name on the graph (secondary display).
+                current_type = await fetch_node_type(session, ws, type_ids[node.ref])
+                await run(
+                    UpdateNodeType(
+                        node_type_id=type_ids[node.ref],
+                        expected_version=current_type.version,
+                        secondary_display_property_id=added.id,
+                    ),
+                    handle_update_node_type,
+                )
     for rel in proposal.relationship_types:
         if not rel.include or rel.existing_key is not None or rel.medpicc is not None:
             continue

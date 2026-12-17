@@ -32,6 +32,55 @@
   }
 }
 
+/* Import: a graph assembling itself while Claude reads the file (BuildingGraph.tsx). */
+.building-graph .building-spoke { stroke: #4B47E7; stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.18; }
+.building-graph .building-edge { stroke: currentColor; stroke-width: 1.5; opacity: 0.35; color: var(--muted-foreground); }
+.building-graph .building-node { transform-box: fill-box; transform-origin: center; }
+.building-graph .building-pulse { background: radial-gradient(circle, rgb(75 71 231 / 0.22), transparent 70%); }
+.building-graph .building-scan { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .building-graph .building-node { animation: building-pop 7s var(--delay) ease-out infinite backwards; }
+  .building-graph .building-edge {
+    stroke-dasharray: 1; stroke-dashoffset: 1;
+    animation: building-draw 7s var(--delay) ease-in-out infinite backwards;
+  }
+  .building-graph .building-spoke { animation: building-spoke 7s var(--delay) ease-out infinite backwards; }
+  .building-graph .building-pulse { animation: building-pulse 2.4s ease-in-out infinite; }
+  .building-graph .building-scan { opacity: 1; animation: building-scan 3.5s linear infinite; }
+}
+
+@keyframes building-pop {
+  0% { opacity: 0; transform: scale(0); }
+  6% { opacity: 1; transform: scale(1.25); }
+  10% { transform: scale(1); }
+  80% { opacity: 1; transform: scale(1); }
+  92%, 100% { opacity: 0; transform: scale(0.6); }
+}
+
+@keyframes building-draw {
+  0% { stroke-dashoffset: 1; opacity: 0.35; }
+  10% { stroke-dashoffset: 0; }
+  80% { stroke-dashoffset: 0; opacity: 0.35; }
+  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes building-spoke {
+  0% { opacity: 0; }
+  3% { opacity: 0.45; }
+  9%, 100% { opacity: 0; }
+}
+
+@keyframes building-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.6; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+
+@keyframes building-scan {
+  from { transform: translateX(0); }
+  to { transform: translateX(720px); }
+}
+
 @keyframes ai-graph-frame-reveal {
   0% { opacity: 0; background-position: 0% 20%; }
   22% { opacity: 1; }

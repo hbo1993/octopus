@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from datetime import date
+from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
+from octopus.platform.icons import ICON_KEYS
 from octopus.platform.text import NoControl, NoControlMultiline
 
 Label = Annotated[
@@ -29,6 +31,7 @@ MedpiccNote = Literal[
 ]
 MedpiccRole = Literal["champion", "economic_buyer"]
 OPPORTUNITY_KEY = "opportunity"
+OPPORTUNITY_LABELS: Final = ("opportunity", "deal", "sales opportunity", "pursuit")
 Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 # Datatypes a bootstrap proposal may suggest. user_ref and date_range need members or two
 # bounds that a document cannot reliably supply; administrators add them in the ontology forms.
@@ -74,6 +77,12 @@ class PropertyProposal(_Model):
     )
 
 
+def _curated_icon(value: str | None) -> str | None:
+    if value is not None and value not in ICON_KEYS:
+        raise ValueError("Icon is not in the curated icon set.")
+    return value
+
+
 class NodeTypeProposal(_Model):
     ref: Ref
     label: Label
@@ -82,6 +91,13 @@ class NodeTypeProposal(_Model):
     existing_key: Key | None = None
     # Power / interest applies to people who take part in the work, never to things (ADR-0018).
     has_power_interest: bool = False
+    is_event: bool = False
+    is_milestone: bool = False
+    has_notes: bool = False
+    # Property shown under the name on the graph; a ref from `properties`.
+    subtitle_ref: Ref | None = None
+    # Graph icon for a new type: a key from the curated set (fixtures/validation/icon_keys.json).
+    icon: Annotated[str | None, AfterValidator(_curated_icon)] = None
     properties: list[PropertyProposal] = Field(
         default_factory=lambda: list[PropertyProposal](), max_length=60
     )
@@ -134,6 +150,13 @@ class RecordValue(_Model):
     value: Annotated[str, StringConstraints(max_length=2000), NoControlMultiline]
 
 
+class NoteCandidate(_Model):
+    text: Annotated[str, StringConstraints(min_length=1, max_length=2000), NoControlMultiline]
+    claim_type: Literal["fact", "observation", "assumption"]
+    personal: bool = False
+    span: Span
+
+
 class RecordCandidate(_Model):
     name: Name
     type_ref: Ref
@@ -142,6 +165,10 @@ class RecordCandidate(_Model):
     values: list[RecordValue] = Field(default_factory=lambda: list[RecordValue](), max_length=60)
     groups: list[Ref] = Field(default_factory=lambda: list[str](), max_length=20)
     span: Span
+    # Events and milestones: business date (`starts_on`) and status, read from the text.
+    starts_on: date | None = None
+    status: str | None = None
+    notes: list[NoteCandidate] = Field(default_factory=lambda: list[NoteCandidate](), max_length=5)
 
 
 class LinkCandidate(_Model):

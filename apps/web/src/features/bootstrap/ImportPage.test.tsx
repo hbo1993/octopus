@@ -9,10 +9,11 @@ import { ImportPage } from "./ImportPage"
 
 const WS = "55555555-5555-4555-8555-555555555555"
 
-function serve() {
+function serve(statusDelay = 0) {
   setCsrfToken("csrf-synthetic-token")
   const fetchMock = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname
+    if (path.endsWith("/ai/status") && statusDelay) await new Promise((resolve) => setTimeout(resolve, statusDelay))
     if (path === `/api/v1/workspaces/${WS}`) {
       return jsonResponse({ id: WS, name: "New engagement", role: "admin", version: 1, team_group: "Unit8" })
     }
@@ -41,7 +42,7 @@ describe("ImportPage file choice", () => {
     expect(open).toHaveBeenCalledTimes(1)
     await userEvent.upload(input, new File(["# Brief"], "brief.md", { type: "text/markdown" }))
     expect(screen.getByText("brief.md")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Analyze file/ })).toBeEnabled()
+    expect(screen.getByRole("button", { name: /Build graph/ })).toBeEnabled()
   })
 
   it("accepts a file dropped on the area", async () => {
@@ -51,6 +52,48 @@ describe("ImportPage file choice", () => {
     const dropped = new File(["# Brief"], "dropped.md", { type: "text/markdown" })
     fireEvent.drop(area, { dataTransfer: { files: [dropped] } })
     expect(await screen.findByText("dropped.md")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Analyze file/ })).toBeEnabled()
+    expect(screen.getByRole("button", { name: /Build graph/ })).toBeEnabled()
+  })
+})
+
+describe("ImportPage instructions for Claude", () => {
+  it("starts with the default instructions, lets the user edit them and sends them with the file", async () => {
+    const fetchMock = serve()
+    await renderPage()
+    const box = await screen.findByLabelText("Instructions for Claude (optional)")
+    const value = () => (box as HTMLTextAreaElement).value
+    expect(value()).toMatch(/^How to model this client\n\nBuilt-in types/)
+    expect(value()).toContain('node type "Person"')
+    expect(screen.queryByRole("button", { name: "Restore default instructions" })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }))
+    expect(box).toHaveValue("")
+    await userEvent.click(screen.getByRole("button", { name: "Restore default instructions" }))
+    expect(value()).toMatch(/^How to model this client/)
+    await userEvent.type(box, "\nAlso: keep it short.")
+    await userEvent.upload(screen.getByLabelText(/File \(\.xlsx/), new File(["# Brief"], "brief.md", { type: "text/markdown" }))
+    await userEvent.click(screen.getByRole("button", { name: /Build graph/ }))
+    const started = fetchMock.mock.calls
+      .map(([request]) => request as Request)
+      .find((request) => request.method === "POST" && new URL(request.url).pathname.endsWith("/bootstrap"))
+    expect(started).toBeDefined()
+    const body = (await started!.clone().json()) as { use_claude: boolean; instructions: string }
+    expect(body.use_claude).toBe(true)
+    expect(body.instructions).toMatch(/^How to model this client[\s\S]*Also: keep it short\.$/)
+  })
+
+  it("ticks Claude and shows the default instructions even when Claude's status arrives after the page", async () => {
+    serve(150)
+    await renderPage()
+    const box = await screen.findByLabelText("Instructions for Claude (optional)")
+    expect(screen.getByLabelText(/Send this file to Claude/)).toBeChecked()
+    expect((box as HTMLTextAreaElement).value).toMatch(/^How to model this client/)
+  })
+
+  it("hides the instructions when the file is not sent to Claude", async () => {
+    serve()
+    await renderPage()
+    await screen.findByLabelText("Instructions for Claude (optional)")
+    await userEvent.click(screen.getByLabelText(/Send this file to Claude/))
+    expect(screen.queryByLabelText("Instructions for Claude (optional)")).not.toBeInTheDocument()
   })
 })
