@@ -54,12 +54,14 @@ GitHub signs in with a federated credential that trusts only this repository's `
 environment, which only the `main` branch deploys to.
 
 ```bash
+# The braces matter: zsh reads "$REPO:e..." as a modifier and garbles the subject.
+SUBJECT="repo:${REPO}:environment:production"
 DEPLOY_ID=$(az ad app create --display-name "Octopus GitHub deploy" --query appId -o tsv)
 az ad sp create --id "$DEPLOY_ID" -o none
 az ad app federated-credential create --id "$DEPLOY_ID" --parameters "{
   \"name\": \"github-production\",
   \"issuer\": \"https://token.actions.githubusercontent.com\",
-  \"subject\": \"repo:$REPO:environment:production\",
+  \"subject\": \"$SUBJECT\",
   \"audiences\": [\"api://AzureADTokenExchange\"]
 }"
 # Deploy into the resource group.
@@ -69,6 +71,16 @@ ACRPULL=7f951dda-4ed3-4680-a7ca-43fe172d538d
 az role assignment create --assignee "$DEPLOY_ID" \
   --role "Role Based Access Control Administrator" --scope "$RG_ID" -o none \
   --condition-version 2.0 --condition "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ACRPULL} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ACRPULL}))"
+```
+
+If the first deployment fails at **Azure login** with `AADSTS700213 ... assertion subject
+'repo:owner@123/octopus@456:environment:production'`, GitHub identifies this repository by numeric
+IDs. Add a credential with exactly the subject the error shows:
+
+```bash
+az ad app federated-credential create --id "$DEPLOY_ID" --parameters '{
+  "name": "github-production-ids", "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "<subject from the error>", "audiences": ["api://AzureADTokenExchange"]}'
 ```
 
 Anything merged to `main` runs with these rights, so protect `main`: require a pull request
