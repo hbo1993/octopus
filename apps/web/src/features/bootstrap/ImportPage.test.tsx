@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -72,10 +72,13 @@ describe("ImportPage instructions for Claude", () => {
     await userEvent.type(box, "\nAlso: keep it short.")
     await userEvent.upload(screen.getByLabelText(/File \(\.xlsx/), new File(["# Brief"], "brief.md", { type: "text/markdown" }))
     await userEvent.click(screen.getByRole("button", { name: /Build graph/ }))
-    const started = fetchMock.mock.calls
-      .map(([request]) => request as Request)
-      .find((request) => request.method === "POST" && new URL(request.url).pathname.endsWith("/bootstrap"))
-    expect(started).toBeDefined()
+    // The page reads the file before sending it, so the request can arrive after the click.
+    const findStart = () =>
+      fetchMock.mock.calls
+        .map(([request]) => request as Request)
+        .find((request) => request.method === "POST" && new URL(request.url).pathname.endsWith("/bootstrap"))
+    await waitFor(() => expect(findStart()).toBeDefined())
+    const started = findStart()
     const body = (await started!.clone().json()) as { use_claude: boolean; instructions: string }
     expect(body.use_claude).toBe(true)
     expect(body.instructions).toMatch(/^How to model this client[\s\S]*Also: keep it short\.$/)
