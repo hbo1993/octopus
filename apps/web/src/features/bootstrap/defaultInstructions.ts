@@ -1,0 +1,47 @@
+/** Default modelling instructions for a Claude import. They fill the form; users edit them before each import. */
+export const DEFAULT_IMPORT_INSTRUCTIONS = `How to model this client
+
+Built-in types
+Octopus has built-in types with their own features. Always use them; never create another type for the same thing.
+- "Event": anything that happens on a date (meeting, workshop, visit, call, contract signature, go-live). Events have a date and a status: planned or confirmed. They are hidden on the graph until shown, and a planned event gets a "Confirm" task.
+- "Milestone": a goal with a target date (for example "Pilot live by March"). Milestones have a target date, an owner and a status: not started, in progress, at risk or achieved.
+- "Opportunity": a potential sale, extension or new piece of work. Opportunities have MEDPICC fields: metrics, economic buyer, decision criteria, decision process, paper process, identified pain, champion and competition. Add "Stage" and "Value" as ordinary properties when the document gives them.
+So do not create types such as Meeting, Workshop, Visit, Goal, Objective, Deal or Pursuit: use Event, Milestone or Opportunity.
+Notes and client entries are not types at all:
+- Notes are attached to a record, such as a person. Never create a Note, Comment or Remark type.
+- Client entries hold information about the engagement as a whole (see the last section).
+
+People
+- Every individual involved (client staff, partners, contractors, our own team) is a record of node type "Person". Do not create other node types for people (no "Employee", "Contact" or "Stakeholder").
+- Person has at least these properties: "Job title" (shown under the name on the graph), "Start date" (date), "LinkedIn profile" (URL) and "Employing company" (text). Fill a value only when the document states it.
+- Person has notes switched on.
+
+Companies
+- Each company (for example Unit8, Capgemini) is a group. Put each person in the group of the company that employs them. Do not create node types for companies, teams or groups.
+
+Platforms and tools
+- Do not create records for platforms or tools (for example Databricks, Foundry). Reflect them in the person's job title, such as "Foundry administrator" or "Head of Platform".
+
+Hierarchy
+- When the document states who reports to whom, link the report to the manager with "reports to" (inverse: "leads"). Only link people this way.
+
+Interactions
+- When people interact repeatedly over time (for example "Sam works closely with Sebastian every day"), create one record of node type "Interaction" named after the participants and the subject, and link each person to it with "takes part in". Do not create a relationship type per action ("sends contract", "signs contract", "proposes changes"); record those actions as events linked to the interaction.
+
+Events
+- Name each event after what happened. Set its date when stated. Mark it confirmed if the text says it happened, planned if it is upcoming. Link it to the people or interaction involved with "involves".
+
+Milestones
+- Set the target date when stated, link the milestone to its owner with "has owner", and link events that move it forward with "contributes to".
+
+Opportunities
+- Record the opportunity's name, and its stage and value when stated. Link the people involved, using the MEDPICC roles (economic buyer, champion) when the document names them.
+
+Notes
+- Useful information about a person that is not a property (how to approach them, what they care about, working style, interests, what was said in a meeting) is a note on that person.
+
+Client and project information
+- The engagement or project as a whole is not a record. Do not create node types for projects, engagements or workstreams.
+- Everything about the engagement as a whole goes into client entries: overview, goals, scope, status, rules of engagement, sponsor priorities, constraints and ways of working. Give each entry a short title, such as "Project goals" or "Rules of engagement".`
+
+export const MAX_INSTRUCTIONS = 8000

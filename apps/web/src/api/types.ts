@@ -74,6 +74,8 @@ export type ProblemType =
   | "not_found"
   | "confirmation_required"
   | "unauthenticated"
+  | "ai_unavailable"
+  | "ai_rate_limited"
 export interface ProblemDetails {
   type: ProblemType | (string & {})
   title: string

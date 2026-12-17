@@ -1,0 +1,73 @@
+import { screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+
+import { setCsrfToken } from "@/api/client"
+import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
+
+import { ChangeSetsPage } from "./ChangeSetsPage"
+
+const WS = "88888888-8888-4888-8888-888888888888"
+const CS = "99999999-9999-4999-8999-999999999999"
+const ITEMS = ["Alice Martin", "Bob Lee", "Chen Wu"].map((name, i) => ({
+  id: `aaaaaaaa-aaaa-4aaa-8aaa-00000000000${i}`,
+  action: "create_node",
+  node: { display_name: name, node_type_key: "person", mode: "draft", acknowledge_duplicates: false },
+}))
+
+function serve(role: "editor" | "viewer") {
+  setCsrfToken("csrf-synthetic-token")
+  const proposal = {
+    id: CS, title: "Import batch 1", status: "draft", created_at: "2026-12-17T09:00:00Z", reverts_id: null,
+    proposed_by: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", reviewed_by: null, source: "import", items: ITEMS,
+    labels: { nodes: {}, relationships: {} }, fingerprint: "f".repeat(64), application: null,
+    undone_by_id: null, undo_fingerprint: null,
+  }
+  const fetchMock = vi.fn(async (request: Request) => {
+    const path = new URL(request.url).pathname
+    if (path === `/api/v1/workspaces/${WS}`) {
+      return jsonResponse({ id: WS, name: "Engagement", role, version: 1, team_group: "Unit8" })
+    }
+    if (path.endsWith(`/change-sets/${CS}/apply`)) return jsonResponse({ ...proposal, status: "applied" })
+    if (path.endsWith(`/change-sets/${CS}`)) return jsonResponse(proposal)
+    if (path.endsWith("/change-sets")) return jsonResponse([proposal])
+    if (path.endsWith("/node-types")) return jsonResponse([])
+    return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
+  })
+  vi.stubGlobal("fetch", fetchMock)
+  return fetchMock
+}
+
+async function render() {
+  await renderWithProviders(<ChangeSetsPage workspaceId={WS} proposalId={CS} select={() => {}} />, {
+    queryClient: createTestQueryClient(), initialPath: `/w/${WS}/change-sets?proposal=${CS}`,
+  })
+}
+
+describe("Approve all in a change set", () => {
+  it("ticks every item in one click, and applies them all with the apply button", async () => {
+    const fetchMock = serve("editor")
+    await render()
+    await userEvent.click(await screen.findByRole("button", { name: /Approve all 3/ }))
+    for (const n of [1, 2, 3]) expect(screen.getByRole("checkbox", { name: `Approve item ${n}` })).toBeChecked()
+    // Nothing is written until the reviewer applies.
+    expect(fetchMock.mock.calls.some(([r]) => (r as Request).method === "POST")).toBe(false)
+    await userEvent.click(screen.getByRole("button", { name: "Clear selection" }))
+    expect(screen.getByRole("checkbox", { name: "Approve item 2" })).not.toBeChecked()
+    await userEvent.click(screen.getByRole("button", { name: /Approve all 3/ }))
+    // The same apply action sits next to "Approve all" and at the bottom of the list.
+    const applyButtons = screen.getAllByRole("button", { name: "Apply 3 approved" })
+    expect(applyButtons).toHaveLength(2)
+    await userEvent.click(applyButtons[0])
+    const applied = fetchMock.mock.calls.map(([r]) => r as Request).find((r) => r.method === "POST")
+    expect(new URL(applied!.url).pathname).toBe(`/api/v1/workspaces/${WS}/change-sets/${CS}/apply`)
+    expect(((await applied!.clone().json()) as { approve: string[] }).approve).toEqual(ITEMS.map((i) => i.id))
+  })
+
+  it("is not offered to viewers", async () => {
+    serve("viewer")
+    await render()
+    await screen.findByRole("heading", { name: "Import batch 1" })
+    expect(screen.queryByRole("button", { name: /Approve all/ })).not.toBeInTheDocument()
+  })
+})

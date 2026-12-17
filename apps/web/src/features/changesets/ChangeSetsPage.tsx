@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { Archive, Pencil, Plus } from "lucide-react"
+import { Archive, CheckCheck, Pencil, Plus } from "lucide-react"
 import { useState, type FormEvent, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -377,6 +377,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
   const pending = edit.isPending || apply.isPending || undo.isPending
   const error = edit.error || apply.error || undo.error
   const outcomes = proposal.application
+  const allApproved = proposal.items.length > 0 && proposal.items.every((item) => approved.includes(item.id))
 
   function toggle(itemId: string, checked: boolean) {
     apply.reset()
@@ -411,7 +412,32 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
         undo.reset()
         reload()
       } : undefined} />
-      {canReview ? <p className="text-sm text-muted-foreground">Select each change to approve. Unselected changes will be rejected.</p> : null}
+      {canReview ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">Select each change to approve. Unselected changes will be rejected.</p>
+          {proposal.items.length > 1 ? (
+            <div className="flex flex-wrap gap-2">
+              {allApproved ? (
+                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => {
+                  apply.reset()
+                  setApproved([])
+                }}>Clear selection</Button>
+              ) : (
+                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => {
+                  apply.reset()
+                  setApproved(proposal.items.map((item) => item.id))
+                }}><CheckCheck aria-hidden /> Approve all {proposal.items.length}</Button>
+              )}
+              {/* Long batches: apply without scrolling to the bottom. Same action as the button below. */}
+              {approved.length > 0 ? (
+                <Button type="button" size="sm" onClick={reviewItems} disabled={pending || editing !== undefined}>
+                  Apply {approved.length} approved
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <ProposalConflicts proposal={proposal} />
       <ul className="grid gap-3">
         {proposal.items.map((item, index) => {

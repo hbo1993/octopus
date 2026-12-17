@@ -12,26 +12,35 @@ import binascii
 import json
 import re
 from asyncio import timeout
-from datetime import datetime
-from typing import Annotated, Any, Literal
+from datetime import date, datetime
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
+from octopus.modules.ai.budget import PilotLimitReached
+from octopus.modules.ai.provider import ProviderUnavailable
 from octopus.modules.bootstrap import ingest
+from octopus.modules.bootstrap.icons import suggest_icons
 from octopus.modules.bootstrap.infer import local_analysis, tag_opportunities
 from octopus.modules.bootstrap.models import (
     ClientEntryCandidate,
     Extraction,
     LinkCandidate,
+    NodeTypeProposal,
+    NoteCandidate,
     RecordCandidate,
     RecordValue,
     SchemaProposal,
 )
 from octopus.modules.bootstrap.plan import ExistingEdge, Plan, build_plan, item_id
-from octopus.modules.bootstrap.provider import BootstrapExtractor, RecordExtraction
+from octopus.modules.bootstrap.provider import (
+    BootstrapExtractor,
+    ExtractedRecord,
+    RecordExtraction,
+)
 from octopus.modules.bootstrap.resolve import Decision, ExistingNode
 from octopus.modules.bootstrap.schema import (
     ApplySchema,
@@ -46,7 +55,7 @@ from octopus.modules.bootstrap.schema import (
     pending_changes,
     reconcile,
 )
-from octopus.modules.bootstrap.values import key, singular
+from octopus.modules.bootstrap.values import key, loose_key, singular
 from octopus.modules.changesets.schemas import StageIn
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
 from octopus.modules.client.service import list_entries
@@ -56,7 +65,7 @@ from octopus.modules.ontology.queries import list_node_types, list_relationship_
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed, VersionConflict
-from octopus.platform.text import NoControl
+from octopus.platform.text import NoControl, NoControlMultiline
 
 Phase = Literal["scanning", "schema_review", "extracting", "staging"]
 # Small enough that one reading lists every record of a dense who's-who page.
@@ -64,6 +73,14 @@ PROSE_SECTION = 4000
 PARSE_SECONDS = 30
 MAX_UPLOAD = (ingest.MAX_FILE_BYTES * 4) // 3 + 8
 _PREVIEW = 200
+
+
+# The second reading of a section gets what is left of the step's time (see api.STEP_SECONDS).
+SECOND_READING_SECONDS: Final = 60
+MAX_INSTRUCTIONS: Final = 8000
+type Instructions = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=MAX_INSTRUCTIONS), NoControlMultiline
+]
 
 
 class BootstrapCreateRunIn(BaseModel):
@@ -75,6 +92,8 @@ class BootstrapCreateRunIn(BaseModel):
     ]
     content_base64: Annotated[str, StringConstraints(min_length=1, max_length=MAX_UPLOAD)]
     use_claude: bool = False
+    # How Claude should model this client; sent with every Claude call of the import.
+    instructions: Instructions = ""
 
 
 class BootstrapProposalIn(BaseModel):
@@ -116,6 +135,7 @@ class BootstrapQuestionOut(BaseModel):
 
 
 class BootstrapRecordPreview(BaseModel):
+    key: str
     name: str
     type_label: str
     status: Literal["existing", "new", "waiting", "not_in_schema"]
@@ -123,6 +143,21 @@ class BootstrapRecordPreview(BaseModel):
     values: int
     conflicts: list[str]
     node_id: UUID | None
+    notes: int = 0
+    starts_on: date | None = None
+
+
+class BootstrapLinkPreview(BaseModel):
+    source_key: str
+    target_key: str
+    label: str
+
+
+class BootstrapClientEntryPreview(BaseModel):
+    title: str
+    text: str
+    claim_type: str
+    quote: str
 
 
 class BootstrapBatchOut(BaseModel):
@@ -154,6 +189,7 @@ class BootstrapRunSummary(BaseModel):
     filename: str
     file_format: str
     method: Literal["local", "claude"]
+    instructions: str = ""
     phase: Phase
     sections: int
     cursor: int
@@ -169,6 +205,10 @@ class BootstrapRunOut(BootstrapRunSummary):
     problems: list[str]
     questions: list[BootstrapQuestionOut]
     records: list[BootstrapRecordPreview]
+    links: list[BootstrapLinkPreview] = Field(default_factory=lambda: list[BootstrapLinkPreview]())
+    client_entries: list[BootstrapClientEntryPreview] = Field(
+        default_factory=lambda: list[BootstrapClientEntryPreview]()
+    )
     progress: BootstrapProgressOut | None
     batches: list[BootstrapBatchOut]
     review: list[str]
@@ -182,7 +222,8 @@ class BootstrapStageOut(BaseModel):
 
 _EXTRACTION = TypeAdapter(Extraction)
 _COLUMNS = (
-    "id, filename, file_format, method, phase, sections, cursor, version, created_at, updated_at"
+    "id, filename, file_format, method, instructions, phase, sections, cursor, version, "
+    "created_at, updated_at"
 )
 
 
@@ -315,6 +356,7 @@ async def create_run(
         ) from None
     proposal, local = local_analysis(document)
     merge_same_relationships(proposal, [local])
+    suggest_icons(proposal)
     node_types, rel_types, groups = await _ontology(ctx)
     reconcile(proposal, node_types, rel_types, groups)
     sections = prose_sections(document.text) if body.use_claude else []
@@ -325,9 +367,9 @@ async def create_run(
                 text("""
                     INSERT INTO bootstrap_run (
                         workspace_id, user_id, request_id, filename, file_format, method,
-                        phase, document, sections, proposal, local_records, records
+                        instructions, phase, document, sections, proposal, local_records, records
                     ) VALUES (
-                        :ws, :uid, :rid, :filename, :format, :method, :phase,
+                        :ws, :uid, :rid, :filename, :format, :method, :instructions, :phase,
                         :document, :sections, CAST(:proposal AS jsonb), CAST(:local AS jsonb),
                         CAST(:records AS jsonb)
                     ) RETURNING id
@@ -339,6 +381,7 @@ async def create_run(
                     "filename": body.filename,
                     "format": ingest.file_format(body.filename),
                     "method": "claude" if body.use_claude else "local",
+                    "instructions": body.instructions if body.use_claude else "",
                     "phase": phase,
                     "document": document.text,
                     "sections": len(sections),
@@ -491,6 +534,30 @@ async def get_run(ctx: WorkspaceContext, run_id: UUID) -> BootstrapRunOut:
     return await _out(ctx, row)
 
 
+def _link_previews(
+    proposal: SchemaProposal, plan: Plan, links: list[LinkCandidate]
+) -> list[BootstrapLinkPreview]:
+    """Links between previewed records, for the import's graph preview."""
+    labels = {r.ref: r.forward_label for r in proposal.relationship_types}
+
+    def find(name: str) -> str | None:
+        found = plan.resolution.index.get(loose_key(name), [])
+        return found[0] if len(found) == 1 else None
+
+    out: list[BootstrapLinkPreview] = []
+    seen: set[tuple[str, str, str]] = set()
+    for link in links:
+        source, target = find(link.source), find(link.target)
+        label = labels.get(link.relationship_ref, link.relationship_ref)
+        if source is None or target is None or source == target:
+            continue
+        if (source, target, label) in seen or len(out) >= 500:
+            continue
+        seen.add((source, target, label))
+        out.append(BootstrapLinkPreview(source_key=source, target_key=target, label=label))
+    return out
+
+
 async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
     proposal = SchemaProposal.model_validate(row["proposal"])
     local = _EXTRACTION.validate_python(row["local_records"])
@@ -503,6 +570,8 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
     questions: list[BootstrapQuestionOut] = []
     previews: list[BootstrapRecordPreview] = []
     batches: list[BootstrapBatchOut] = []
+    link_previews: list[BootstrapLinkPreview] = []
+    entry_previews: list[BootstrapClientEntryPreview] = []
     if row["phase"] == "staging":
         batches, skipped = await _batches(ctx, row["staged"])
         plan = await _plan(ctx, row, skipped)
@@ -534,6 +603,9 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
                 status = "new"
             previews.append(
                 BootstrapRecordPreview(
+                    key=cluster.key,
+                    notes=len(cluster.notes),
+                    starts_on=cluster.starts_on,
                     name=cluster.name,
                     type_label=_type_label(proposal, cluster.type_ref),
                     status=status,
@@ -543,6 +615,13 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
                     node_id=cluster.existing.id if cluster.existing else None,
                 )
             )
+        link_previews = _link_previews(proposal, plan, [*local.links, *extracted.links])
+        entry_previews = [
+            BootstrapClientEntryPreview(
+                title=e.title, text=e.text, claim_type=e.claim_type, quote=e.span.quote
+            )
+            for e in extracted.client_entries
+        ]
     return BootstrapRunOut(
         **{name: row[name] for name in BootstrapRunSummary.model_fields},
         proposal=proposal,
@@ -551,6 +630,8 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
         problems=check(proposal),
         questions=questions,
         records=previews,
+        links=link_previews,
+        client_entries=entry_previews,
         progress=progress,
         batches=batches,
         review=review,
@@ -568,6 +649,10 @@ def _merge_edits(stored: SchemaProposal, submitted: SchemaProposal) -> SchemaPro
         node.label, node.description, node.include = edit.label, edit.description, edit.include
         if node.existing_key is None:
             node.has_power_interest = edit.has_power_interest
+            node.is_event, node.is_milestone = edit.is_event, edit.is_milestone
+            node.has_notes = edit.has_notes
+            node.subtitle_ref = edit.subtitle_ref
+            node.icon = edit.icon
         props = {p.ref: p for p in edit.properties}
         for prop in node.properties:
             change = props.get(prop.ref)
@@ -657,6 +742,8 @@ def _schema_hint(proposal: SchemaProposal) -> dict[str, Any]:
         "node_types": [
             {
                 "label": n.label,
+                "kind": "event" if n.is_event else "milestone" if n.is_milestone else "record",
+                "has_notes": n.has_notes,
                 "properties": [p.label for p in n.properties if p.include],
             }
             for n in proposal.node_types
@@ -681,6 +768,87 @@ def _mentions(text: str, name: str) -> bool:
     if len(wanted) < 2:
         return False
     return re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", key(text)) is not None
+
+
+_EVENT_STATUSES: Final = frozenset(("planned", "confirmed"))
+_MILESTONE_STATUSES: Final = frozenset(("not_started", "in_progress", "at_risk", "achieved"))
+
+
+def _record_date(
+    section: str, offset: int, record: ExtractedRecord, node: NodeTypeProposal
+) -> date | None:
+    """An event's or milestone's date, kept only when its quoted line states that day."""
+    if not (node.is_event or node.is_milestone) or not record.date or not record.date_quote:
+        return None
+    try:
+        parsed = date.fromisoformat(record.date)
+    except ValueError:
+        return None
+    span = locate(section, offset, record.date_quote, lambda line: str(parsed.year) in line)
+    return parsed if span is not None and _states_date(span.quote, parsed) else None
+
+
+_MONTHS: Final = (
+    ("jan", "janv"),
+    ("feb", "fév", "fev"),
+    ("mar", "mär"),
+    ("apr", "avr"),
+    ("may", "mai"),
+    ("jun", "juin"),
+    ("jul", "juil"),
+    ("aug", "août", "aou"),
+    ("sep",),
+    ("oct",),
+    ("nov",),
+    ("dec", "déc"),
+)
+
+
+def _states_date(line: str, day: date) -> bool:
+    """The line states this year, month and day: as numbers or with an English or French
+    month name (for example 2027-01-04, 04/01/2027, 4 January 2027, Jan 4, 2027)."""
+    text = line.casefold()
+    if str(day.year) not in text:
+        return False
+    d, m = rf"0?{day.day}", rf"0?{day.month}"
+    numeric = (
+        rf"{day.year}[-/.]{m}[-/.]{d}(?!\d)",
+        rf"(?<!\d){d}[-/.]{m}[-/.]{day.year}",
+        rf"(?<!\d){m}[-/.]{d}[-/.]{day.year}",
+    )
+    if any(re.search(pattern, text) for pattern in numeric):
+        return True
+    names = "|".join(re.escape(n) for n in _MONTHS[day.month - 1])
+    return bool(
+        re.search(rf"(?<!\d){d}(?:st|nd|rd|th|er)?\s+(?:{names})", text)
+        or re.search(rf"(?:{names})[a-zé.]*\s+{d}(?!\d)", text)
+    )
+
+
+def _record_status(record: ExtractedRecord, node: NodeTypeProposal) -> str | None:
+    allowed = _EVENT_STATUSES if node.is_event else _MILESTONE_STATUSES if node.is_milestone else ()
+    return record.status if record.status in allowed else None
+
+
+def _record_notes(
+    section: str, offset: int, record: ExtractedRecord, node: NodeTypeProposal, out: Extraction
+) -> list[NoteCandidate]:
+    """Notes for types with notes on, each grounded in a quoted line of the section."""
+    if not node.has_notes:
+        out.excluded += len(record.notes)
+        return []
+    notes: list[NoteCandidate] = []
+    for note in record.notes:
+        span = locate(section, offset, note.quote)
+        if span is None:
+            out.excluded += 1
+            continue
+        notes.append(
+            NoteCandidate(
+                text=note.text, claim_type=note.claim_type, personal=note.personal, span=span
+            )
+        )
+    return notes
 
 
 def verify_extraction(
@@ -739,6 +907,9 @@ def verify_extraction(
                     if key(g) in groups and _mentions(span.quote, g)
                 ][:20],
                 span=span,
+                starts_on=_record_date(section, offset, record, node),
+                status=_record_status(record, node),
+                notes=_record_notes(section, offset, record, node, out),
             )
         )
     for link in result.links:
@@ -825,11 +996,29 @@ async def advance(
     body: BootstrapVersionIn,
     extractor: BootstrapExtractor | None,
 ) -> BootstrapRunOut:
-    """Process the next section of a Claude run (schema scan, then record extraction)."""
+    """Process the next section of a Claude run (schema scan, then record extraction).
+
+    "Read the next section" is safe to repeat: a request for a step another request already
+    took (a stale version, or one that loses the race to save) returns the current run
+    instead of an error, so the browser simply continues from there.
+    """
     await _member(ctx)
     row = await _row(ctx, run_id)
     if row["version"] != body.version:
-        raise VersionConflict("The import changed. Refresh and try again.")
+        return await _out(ctx, row)
+    try:
+        return await _advance(ctx, run_id, body, extractor, row)
+    except VersionConflict:
+        return await get_run(ctx, run_id)
+
+
+async def _advance(
+    ctx: WorkspaceContext,
+    run_id: UUID,
+    body: BootstrapVersionIn,
+    extractor: BootstrapExtractor | None,
+    row: dict[str, Any],
+) -> BootstrapRunOut:
     if row["phase"] not in ("scanning", "extracting"):
         return await _out(ctx, row)
     if extractor is None or row["method"] != "claude":
@@ -837,11 +1026,12 @@ async def advance(
     sections = prose_sections(row["document"])
     proposal = SchemaProposal.model_validate(row["proposal"])
     cursor: int = row["cursor"]
+    instructions: str = row["instructions"]
     if row["phase"] == "scanning":
         if cursor < len(sections):
             offset, section = sections[cursor]
             known = [n.label for n in proposal.node_types][:60]
-            scan = await extractor.scan_schema(section, {"node_types": known})
+            scan = await extractor.scan_schema(section, {"node_types": known}, instructions)
             await _member(ctx)  # recheck membership after the outbound call
             proposal.notes = proposal.notes[:49]
             excluded = add_scan(proposal, scan, offset, section)
@@ -853,11 +1043,12 @@ async def advance(
         if cursor >= len(sections):
             local = _EXTRACTION.validate_python(row["local_records"])
             if len(proposal.node_types) + len(proposal.relationship_types) > 1:
-                merges = await extractor.consolidate(consolidation_input(proposal))
+                merges = await extractor.consolidate(consolidation_input(proposal), instructions)
                 await _member(ctx)
                 apply_merges(proposal, merges, [local])
             tag_opportunities(proposal, local)
             merge_same_relationships(proposal, [local])
+            suggest_icons(proposal)
             reconcile(proposal, *(await _ontology(ctx)))
             await _save(
                 ctx,
@@ -878,16 +1069,22 @@ async def advance(
         offset, section = sections[cursor]
         hint = _schema_hint(proposal)
         found = verify_extraction(
-            proposal, await extractor.extract_records(section, hint), offset, section
-        )
-        # A second reading asks only for what the first one missed; one pass alone skips
-        # records on dense pages and varies a lot from run to run.
-        more = verify_extraction(
             proposal,
-            await extractor.extract_records(section, hint, _already_found(proposal, found)),
+            await extractor.extract_records(section, hint, None, instructions),
             offset,
             section,
         )
+        # A second reading asks only for what the first one missed; one pass alone skips
+        # records on dense pages and varies a lot from run to run. It is a bonus: when Claude
+        # cannot give it in time, the section keeps the first reading instead of failing.
+        try:
+            async with timeout(SECOND_READING_SECONDS):
+                second = await extractor.extract_records(
+                    section, hint, _already_found(proposal, found), instructions
+                )
+            more = verify_extraction(proposal, second, offset, section)
+        except (ProviderUnavailable, PilotLimitReached, TimeoutError):
+            more = Extraction()
         await _member(ctx)
         found = _merge_extractions(found, more)
         records.records.extend(found.records)

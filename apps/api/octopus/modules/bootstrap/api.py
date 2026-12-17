@@ -31,6 +31,9 @@ from octopus.modules.bootstrap.service import (
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
 
+# One section: a first reading (Claude allows 55 s) plus a second one capped at 60 s.
+STEP_SECONDS = 125
+
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/bootstrap", tags=["bootstrap"])
 
 
@@ -74,7 +77,7 @@ async def next_section(
 ) -> BootstrapRunOut:
     response.headers["Cache-Control"] = "no-store"
     try:
-        async with timeout(65):
+        async with timeout(STEP_SECONDS):
             return await advance(ctx, run_id, body, _extractor(request))
     except ProviderUnavailable:
         raise AiUnavailable("Claude could not read this section. Try again.") from None

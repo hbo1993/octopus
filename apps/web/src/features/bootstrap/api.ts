@@ -102,7 +102,7 @@ function useRunUpdate(workspaceId: string) {
 export function useStartImport(workspaceId: string) {
   const update = useRunUpdate(workspaceId)
   return useMutation({
-    mutationFn: async ({ file, useClaude }: { file: File; useClaude: boolean }) =>
+    mutationFn: async ({ file, useClaude, instructions = "" }: { file: File; useClaude: boolean; instructions?: string }) =>
       unwrap(api.POST(collection, {
         params: { path: { workspace_id: workspaceId } },
         body: {
@@ -110,6 +110,7 @@ export function useStartImport(workspaceId: string) {
           filename: file.name,
           content_base64: await readBase64(file),
           use_claude: useClaude,
+          instructions: useClaude ? instructions.trim() : "",
         },
       })),
     onSuccess: update,

@@ -17,6 +17,7 @@ from octopus.modules.bootstrap.ingest import Document, Table
 from octopus.modules.bootstrap.models import (
     MAX_EVIDENCE,
     OPPORTUNITY_KEY,
+    OPPORTUNITY_LABELS,
     Extraction,
     GroupProposal,
     LinkCandidate,
@@ -418,7 +419,6 @@ def _lines(doc: Document, schema: SchemaProposal, out: Extraction) -> None:
                 record.groups.append(group_ref)
 
 
-_OPPORTUNITY_LABELS: Final = ("opportunity", "deal", "sales opportunity", "pursuit")
 _MEDPICC_NOTES: Final[dict[str, MedpiccNote]] = {
     "description": "description",
     "summary": "description",
@@ -450,8 +450,8 @@ def tag_opportunities(schema: SchemaProposal, out: Extraction | None = None) -> 
     if not any(node.ref == OPPORTUNITY_KEY for node in schema.node_types):
         for node in schema.node_types:
             if (
-                key(node.label) in _OPPORTUNITY_LABELS
-                or key(singular(node.label)) in _OPPORTUNITY_LABELS
+                key(node.label) in OPPORTUNITY_LABELS
+                or key(singular(node.label)) in OPPORTUNITY_LABELS
             ):
                 renamed[node.ref] = OPPORTUNITY_KEY
                 node.ref = OPPORTUNITY_KEY

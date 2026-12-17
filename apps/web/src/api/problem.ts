@@ -7,6 +7,8 @@ const KNOWN_TYPES: readonly ProblemType[] = [
   "not_found",
   "confirmation_required",
   "unauthenticated",
+  "ai_unavailable",
+  "ai_rate_limited",
 ]
 
 /** One located validation error from a 422 response (`loc` is e.g. ["properties", key] or ["display_name"]). */
@@ -124,13 +126,16 @@ export const PROBLEM_COPY: Record<ApiError["type"], string> = {
   not_found: "We couldn't find that.",
   confirmation_required: "This action needs an explicit confirmation.",
   unauthenticated: "Your session has ended. Redirecting to sign in…",
+  ai_unavailable: "Octopus AI is unavailable right now. Try again in a moment.",
+  ai_rate_limited: "Octopus AI has reached its usage limit for now. Wait a minute and try again.",
   network_error: "Octopus can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong on our side. Try again in a moment.",
 }
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.type === "validation_failed" && error.detail) return error.detail
+    // These details are fixed server-side sentences ("This section took too long. Try again."), never record content.
+    if ((error.type === "validation_failed" || error.type === "ai_unavailable") && error.detail) return error.detail
     return PROBLEM_COPY[error.type]
   }
   return PROBLEM_COPY.unknown

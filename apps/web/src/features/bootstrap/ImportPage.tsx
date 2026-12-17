@@ -9,8 +9,16 @@ import { ErrorState, PageSkeleton, PermissionDeniedState } from "@/components/st
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Page, PageHeader } from "@/components/layout/Page"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
+
+import { DEFAULT_IMPORT_INSTRUCTIONS, MAX_INSTRUCTIONS } from "./defaultInstructions"
+import { TypeIcon } from "@/components/TypeIcon"
+import { IconPicker } from "@/features/ontology/IconPicker"
+
+import { BuildingGraph } from "./BuildingGraph"
+import { ImportGraphPreview } from "./ImportGraphPreview"
 
 import {
   IMPORT_FORMATS,
@@ -56,13 +64,16 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
     const dropped = event.dataTransfer.files[0]
     if (dropped && !start.isPending) setFile(dropped)
   }
-  const [useClaude, setUseClaude] = useState(claude)
+  // Follows Claude's availability (which loads after the page) until the user ticks or unticks it.
+  const [choice, setUseClaude] = useState<boolean | null>(null)
+  const useClaude = claude && (choice ?? true)
+  const [instructions, setInstructions] = useState(DEFAULT_IMPORT_INSTRUCTIONS)
   const tooLarge = file !== undefined && file.size > MAX_IMPORT_BYTES
 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!file || tooLarge || start.isPending) return
-    start.mutate({ file, useClaude }, { onSuccess: (run) => onStarted(run.id) })
+    start.mutate({ file, useClaude, instructions }, { onSuccess: (run) => onStarted(run.id) })
   }
 
   return (
@@ -111,10 +122,38 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
           </p>
         )}
       </div>
+      {claude && useClaude ? (
+        <div className="grid gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="import-instructions" className="text-sm font-medium">Instructions for Claude (optional)</label>
+            <div className="flex gap-1">
+              {instructions !== DEFAULT_IMPORT_INSTRUCTIONS ? (
+                <Button type="button" size="sm" variant="ghost" disabled={start.isPending}
+                  onClick={() => setInstructions(DEFAULT_IMPORT_INSTRUCTIONS)}>
+                  Restore default instructions
+                </Button>
+              ) : null}
+              {instructions ? (
+                <Button type="button" size="sm" variant="ghost" disabled={start.isPending} onClick={() => setInstructions("")}>
+                  Clear
+                </Button>
+              ) : null}
+            </div>
+          </div>
+          <Textarea id="import-instructions" aria-describedby="import-instructions-hint" rows={instructions ? 14 : 3}
+            maxLength={MAX_INSTRUCTIONS} value={instructions} disabled={start.isPending}
+            placeholder="How to model this client: which node types, properties, groups and relationships to use."
+            className="font-mono text-xs" onChange={(event) => setInstructions(event.target.value)} />
+          <p id="import-instructions-hint" className="text-xs text-muted-foreground">
+            Claude follows these when it proposes types and reads records. Every record still has to quote the file, and
+            nothing is written until you review it. {instructions.length.toLocaleString()} / {MAX_INSTRUCTIONS.toLocaleString()} characters.
+          </p>
+        </div>
+      ) : null}
       {start.isError ? <p role="alert" className="text-sm text-destructive">{errorMessage(start.error)}</p> : null}
       <div>
         <Button type="submit" disabled={!file || tooLarge || start.isPending}>
-          <FileUp aria-hidden /> {start.isPending ? "Reading file…" : "Analyze file"}
+          <FileUp aria-hidden /> {start.isPending ? "Starting…" : "Build graph"}
         </Button>
       </div>
     </form>
@@ -125,17 +164,40 @@ function Reading({ workspaceId, run }: { workspaceId: string; run: ImportRun }) 
   const advance = useAdvanceImport(workspaceId)
   const [paused, setPaused] = useState(false)
   const running = !paused && !advance.isPending && !advance.isError
+  // Each step is sent once per run version, even when React runs the effect twice
+  // (development strict mode); a duplicate would race the first one.
+  const sent = useRef<number | null>(null)
   useEffect(() => {
-    if (running) advance.mutate(run)
+    if (!running || sent.current === run.version) return
+    sent.current = run.version
+    advance.mutate(run, { onError: () => { sent.current = null } })
     // Each response replaces the run, so this runs once per section.
   }, [run.version, running]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = Math.min(run.cursor, run.sections)
+  const scanning = run.phase === "scanning"
+  const found = (run.proposal?.node_types?.length ?? 0) + (run.proposal?.relationship_types?.length ?? 0)
   return (
     <section className="grid gap-3 rounded-lg border bg-card p-4" aria-labelledby="reading-title">
-      <h2 id="reading-title" className="font-semibold">{phaseLabels[run.phase]}</h2>
-      <p role="status" className="text-sm">Section {Math.min(done + 1, run.sections)} of {run.sections}</p>
-      <progress className="w-full" max={run.sections} value={done} aria-label="Sections read" />
+      <h2 id="reading-title" className="font-semibold">
+        {scanning ? "Octopus AI is designing your graph" : "Octopus AI is building your graph"}
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        {scanning
+          ? "Claude reads the file and sketches the types of people, records and links it contains. You review them next."
+          : "Claude places the people and records it finds, links them, and collects the client's general information."}
+      </p>
+      {paused || advance.isError ? null : <BuildingGraph />}
+      <p role="status" className="text-sm">
+        Section {Math.min(done + 1, run.sections)} of {run.sections}
+        {scanning && found ? ` · ${found} types and links sketched so far` : ""}
+        {paused ? " · paused" : ""}
+      </p>
+      <div role="progressbar" aria-label="Sections read" aria-valuemin={0} aria-valuemax={run.sections} aria-valuenow={done}
+        className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-linear-to-r from-[#1685EA] via-[#4B47E7] to-[#9F43D0] transition-[width] duration-700"
+          style={{ width: `${run.sections ? Math.max(4, (done / run.sections) * 100) : 0}%` }} />
+      </div>
       {advance.isError ? (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-sm text-destructive">{errorMessage(advance.error)}</p>
@@ -210,11 +272,37 @@ function SchemaReview({ workspaceId, run, admin }: { workspaceId: string; run: I
               <Badge variant={node.existing_key ? "secondary" : "outline"}>{node.existing_key ? "Existing type" : "New type"}</Badge>
               {node.ref === "opportunity" ? <Badge variant="outline">Opportunity with MEDPICC</Badge> : null}
               {!node.existing_key ? (
-                <label className="flex items-center gap-1 text-xs" title="For people who take part in the work, not for projects, organizations or other things">
-                  <input type="checkbox" checked={node.has_power_interest ?? false} disabled={busy}
-                    onChange={(event) => change((p) => { p.node_types[nodeIndex].has_power_interest = event.target.checked })} />
-                  Power / interest
-                </label>
+                <>
+                  <label htmlFor={`import-icon-${node.ref}`} className="sr-only">Icon for {node.label}</label>
+                  <div className="shrink-0">
+                    <IconPicker id={`import-icon-${node.ref}`} value={node.icon ?? null}
+                      onChange={(icon) => change((p) => { p.node_types[nodeIndex].icon = icon })} />
+                  </div>
+                  <label className="flex items-center gap-1 text-xs" title="For people who take part in the work, not for projects, organizations or other things">
+                    <input type="checkbox" checked={node.has_power_interest ?? false} disabled={busy}
+                      onChange={(event) => change((p) => { p.node_types[nodeIndex].has_power_interest = event.target.checked })} />
+                    Power / interest
+                  </label>
+                  <label className="flex items-center gap-1 text-xs">
+                    <input type="checkbox" checked={node.has_notes ?? false} disabled={busy}
+                      onChange={(event) => change((p) => { p.node_types[nodeIndex].has_notes = event.target.checked })} />
+                    Notes
+                  </label>
+                  {/* Built-in kinds: one type each per workspace, so they are not chosen here. */}
+                  {node.is_event ? <Badge variant="outline" title="Dated occurrences, hidden on the graph until shown">Built-in: events</Badge> : null}
+                  {node.is_milestone ? <Badge variant="outline" title="Goals with a target date">Built-in: milestones</Badge> : null}
+                  {node.ref === "opportunity" ? <Badge variant="outline" title="Potential sales or new work, with MEDPICC">Built-in: opportunities</Badge> : null}
+                  {node.properties.length ? (
+                    <select aria-label={`Second line under ${node.label} names`} className={selectClass} disabled={busy}
+                      value={node.subtitle_ref ?? ""}
+                      onChange={(event) => change((p) => { p.node_types[nodeIndex].subtitle_ref = event.target.value || null })}>
+                      <option value="">No second line</option>
+                      {node.properties.filter((prop) => prop.include).map((prop) => (
+                        <option key={prop.ref} value={prop.ref}>Show {prop.label} under the name</option>
+                      ))}
+                    </select>
+                  ) : null}
+                </>
               ) : null}
               <span className="text-xs text-muted-foreground">{node.mentions} in the file</span>
             </div>
@@ -399,21 +487,28 @@ function Staging({ workspaceId, run }: { workspaceId: string; run: ImportRun }) 
   return (
     <section className="grid gap-4" aria-labelledby="staging-title">
       <div className="grid gap-1">
-        <h2 id="staging-title" className="text-lg font-semibold">Stage the records</h2>
+        <h2 id="staging-title" className="text-lg font-semibold">Send for review</h2>
         <p className="text-sm text-muted-foreground">
           Each batch holds up to 20 changes and opens in Change sets for review. Records are created first, then
-          opportunities, missing values and links. Existing values are never overwritten.
+          opportunities, missing values, links, client entries and notes. Existing values are never overwritten.
         </p>
       </div>
-      {stats.length ? (
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {stats.map(([label, value]) => (
-            <div key={label} className="rounded-lg border bg-card p-2">
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="text-lg font-semibold tabular-nums">{value}</dd>
-            </div>
-          ))}
-        </dl>
+      {progress ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer">
+            {progress.to_create} records to create · {progress.links_ready} links ready
+            {progress.waiting_for_answers ? ` · ${progress.waiting_for_answers} need an answer` : ""}
+            {progress.values_to_fill ? ` · ${progress.values_to_fill} values to fill` : ""}
+          </summary>
+          <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
+            {stats.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-2 border-b py-1">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="font-medium tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       ) : null}
 
       {run.questions.length ? (
@@ -477,6 +572,142 @@ function Staging({ workspaceId, run }: { workspaceId: string; run: ImportRun }) 
         </div>
       ) : null}
 
+    </section>
+  )
+}
+
+type TabId = "client" | "schema" | "entities"
+const TABS: { id: TabId; label: string }[] = [
+  { id: "client", label: "Client" },
+  { id: "schema", label: "Schema" },
+  { id: "entities", label: "Entities" },
+]
+
+function Tabs({ active, onChange, counts }: { active: TabId; onChange: (tab: TabId) => void; counts: Partial<Record<TabId, number>> }) {
+  function onKeyDown(event: React.KeyboardEvent) {
+    const index = TABS.findIndex((t) => t.id === active)
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
+    if (!step) return
+    event.preventDefault()
+    const next = TABS[(index + step + TABS.length) % TABS.length]
+    onChange(next.id)
+    document.getElementById(`import-tab-${next.id}`)?.focus()
+  }
+  return (
+    <div role="tablist" aria-label="Import results" className="flex gap-1 border-b" onKeyDown={onKeyDown}>
+      {TABS.map((tab) => (
+        <button key={tab.id} id={`import-tab-${tab.id}`} type="button" role="tab" aria-selected={active === tab.id}
+          aria-controls={`import-panel-${tab.id}`} tabIndex={active === tab.id ? 0 : -1} onClick={() => onChange(tab.id)}
+          className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${active === tab.id ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+          {tab.label}
+          {counts[tab.id] !== undefined ? <span className="ml-1.5 text-xs tabular-nums text-muted-foreground">{counts[tab.id]}</span> : null}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Waiting({ children }: { children: React.ReactNode }) {
+  return <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">{children}</p>
+}
+
+const claimLabels: Record<string, string> = { fact: "Fact", observation: "Observation", assumption: "Assumption", proposal: "Proposal" }
+
+function ClientTab({ run }: { run: ImportRun }) {
+  if (run.phase !== "staging") {
+    return <Waiting>{run.phase === "schema_review" ? "Apply the schema in the Schema tab first. " : ""}The client&apos;s general information (overview, goals, rules of engagement, priorities) appears here once the schema is applied and Claude has read the file.</Waiting>
+  }
+  const entries = run.client_entries ?? []
+  if (!entries.length) return <Waiting>Claude found no general client information in this file.</Waiting>
+  return (
+    <div className="grid gap-3">
+      <p className="text-sm text-muted-foreground">
+        These become entries in the Client tab when you apply their batch. A title that already exists there is skipped.
+      </p>
+      <ul className="grid gap-2">
+        {entries.map((entry) => (
+          <li key={entry.title} className="grid gap-1.5 rounded-lg border bg-card p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-medium">{entry.title}</h3>
+              <Badge variant="outline">{claimLabels[entry.claim_type] ?? entry.claim_type}</Badge>
+            </div>
+            <p className="text-sm whitespace-pre-wrap">{entry.text}</p>
+            <Quote text={entry.quote} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function SchemaSummary({ run }: { run: ImportRun }) {
+  const proposal = normalizeProposal(run.proposal)
+  const types = proposal.node_types.filter((n) => n.include)
+  const labels = Object.fromEntries(proposal.node_types.map((n) => [n.ref, n.label]))
+  return (
+    <div className="grid gap-4">
+      <p className="text-sm text-muted-foreground">The schema is applied. Change it later under Admin, Node types.</p>
+      <div className="grid gap-2">
+        <h3 className="font-semibold">Node types</h3>
+        <ul className="grid gap-2">
+          {types.map((node) => {
+            const subtitle = node.properties.find((p) => p.ref === node.subtitle_ref)
+            return (
+              <li key={node.ref} className="grid gap-1 rounded-lg border bg-card p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <TypeIcon iconKey={node.icon} className="text-muted-foreground" />
+                  <span className="font-medium">{node.label}</span>
+                  {node.is_event ? <Badge variant="outline">Event</Badge> : null}
+                  {node.is_milestone ? <Badge variant="outline">Milestone</Badge> : null}
+                  {node.has_notes ? <Badge variant="outline">Notes</Badge> : null}
+                  {node.has_power_interest ? <Badge variant="outline">Power / interest</Badge> : null}
+                  {subtitle ? <span className="text-xs text-muted-foreground">Shows {subtitle.label} under the name</span> : null}
+                </div>
+                {node.properties.some((p) => p.include) ? (
+                  <p className="text-xs text-muted-foreground">{node.properties.filter((p) => p.include).map((p) => p.label).join(", ")}</p>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+      {proposal.relationship_types.some((r) => r.include) ? (
+        <div className="grid gap-2">
+          <h3 className="font-semibold">Relationship types</h3>
+          <ul className="grid gap-1 text-sm">
+            {proposal.relationship_types.filter((r) => r.include).map((rel) => (
+              <li key={rel.ref}>
+                {rel.source_refs.map((r) => labels[r] ?? r).join(", ")} <span className="font-medium">{rel.forward_label}</span>{" "}
+                {rel.target_refs.map((r) => labels[r] ?? r).join(", ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {proposal.groups.some((g) => g.include) ? (
+        <div className="grid gap-2">
+          <h3 className="font-semibold">Groups</h3>
+          <p className="text-sm">{proposal.groups.filter((g) => g.include).map((g) => g.name).join(", ")}</p>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function SchemaTab({ workspaceId, run, admin }: { workspaceId: string; run: ImportRun; admin: boolean }) {
+  if (run.phase === "scanning") return <Waiting>Claude is reading the file to propose node types, relationships and groups.</Waiting>
+  if (run.phase === "schema_review") return <SchemaReview key={run.id} workspaceId={workspaceId} run={run} admin={admin} />
+  return <SchemaSummary run={run} />
+}
+
+function EntitiesTab({ workspaceId, run }: { workspaceId: string; run: ImportRun }) {
+  if (run.phase !== "staging") {
+    return <Waiting>{run.phase === "schema_review" ? "Apply the schema in the Schema tab first. " : ""}People, records and their links appear here as a graph once the schema is applied and Claude has read the file.</Waiting>
+  }
+  if (!run.records.length) return <Waiting>No records were found in this file.</Waiting>
+  return (
+    <div className="grid gap-4">
+      <ImportGraphPreview records={run.records} links={run.links ?? []} />
       {run.records.length ? (
         <div className="grid gap-2">
           <h3 className="font-semibold">Records found</h3>
@@ -508,15 +739,19 @@ function Staging({ workspaceId, run }: { workspaceId: string; run: ImportRun }) 
           </div>
         </div>
       ) : null}
-    </section>
+    </div>
   )
 }
 
 function RunView({ workspaceId, runId, admin, close }: { workspaceId: string; runId: string; admin: boolean; close: () => void }) {
   const run = useImport(workspaceId, runId)
+  const [picked, setTab] = useState<TabId | null>(null)
   if (run.isPending) return <PageSkeleton />
   if (run.isError) return <ErrorState error={run.error} onRetry={() => void run.refetch()} />
   const data = run.data
+  const staged = data.phase === "staging"
+  // Open on the step that needs attention: the schema first, then the entities found.
+  const tab: TabId = picked ?? (staged ? "entities" : "schema")
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -525,10 +760,21 @@ function RunView({ workspaceId, runId, admin, close }: { workspaceId: string; ru
         <Badge variant="outline">{phaseLabels[data.phase]}</Badge>
         <Badge variant="secondary">{data.method === "claude" ? "Claude" : "Local"}</Badge>
       </div>
+      {data.instructions ? (
+        <details className="rounded-md border p-3 text-sm">
+          <summary className="cursor-pointer font-medium">Instructions Claude followed</summary>
+          <pre className="mt-2 whitespace-pre-wrap text-xs text-muted-foreground">{data.instructions}</pre>
+        </details>
+      ) : null}
       {data.review.length ? <ul className="grid gap-1 text-xs text-muted-foreground">{data.review.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       {data.phase === "scanning" || data.phase === "extracting" ? <Reading workspaceId={workspaceId} run={data} /> : null}
-      {data.phase === "schema_review" ? <SchemaReview key={data.id} workspaceId={workspaceId} run={data} admin={admin} /> : null}
       {data.phase === "staging" ? <Staging workspaceId={workspaceId} run={data} /> : null}
+      <Tabs active={tab} onChange={setTab} counts={staged ? { client: (data.client_entries ?? []).length, entities: data.records.length } : {}} />
+      <div id={`import-panel-${tab}`} role="tabpanel" aria-labelledby={`import-tab-${tab}`}>
+        {tab === "client" ? <ClientTab run={data} /> : null}
+        {tab === "schema" ? <SchemaTab workspaceId={workspaceId} run={data} admin={admin} /> : null}
+        {tab === "entities" ? <EntitiesTab workspaceId={workspaceId} run={data} /> : null}
+      </div>
     </div>
   )
 }
@@ -584,3 +830,4 @@ export function ImportPage({ workspaceId }: { workspaceId: string }) {
     </Page>
   )
 }
+

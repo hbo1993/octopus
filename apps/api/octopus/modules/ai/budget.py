@@ -66,19 +66,27 @@ class PilotBudget:
             raise RuntimeError("Bootstrap provider is unavailable.")
         return self.bootstrap_extractor
 
-    async def scan_schema(self, section: str, known: dict[str, Any]) -> SchemaScan:
+    async def scan_schema(
+        self, section: str, known: dict[str, Any], instructions: str = ""
+    ) -> SchemaScan:
         extractor = self._bootstrap()
         with self._slot():
-            return await extractor.scan_schema(section, known)
+            return await extractor.scan_schema(section, known, instructions)
 
-    async def consolidate(self, candidates: dict[str, Any]) -> Consolidation:
+    async def consolidate(
+        self, candidates: dict[str, Any], instructions: str = ""
+    ) -> Consolidation:
         extractor = self._bootstrap()
         with self._slot():
-            return await extractor.consolidate(candidates)
+            return await extractor.consolidate(candidates, instructions)
 
     async def extract_records(
-        self, section: str, schema: dict[str, Any], found: dict[str, Any] | None = None
+        self,
+        section: str,
+        schema: dict[str, Any],
+        found: dict[str, Any] | None = None,
+        instructions: str = "",
     ) -> RecordExtraction:
         extractor = self._bootstrap()
         with self._slot():
-            return await extractor.extract_records(section, schema, found)
+            return await extractor.extract_records(section, schema, found, instructions)

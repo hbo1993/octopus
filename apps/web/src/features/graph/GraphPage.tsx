@@ -6,7 +6,7 @@ import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useGroups } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
 import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvidence"
@@ -43,6 +43,7 @@ import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./p
 import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
 import { POWER_INTEREST, usePowerInterestShown } from "./powerInterest"
+import { SHOW_ALL_LIMIT, useShowAll } from "./showAll"
 import { PowerInterestBadge } from "./PowerInterestBadge"
 
 export type GraphDepth = 1 | 2
@@ -247,7 +248,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
   const relationshipColor = useMemo(() => relationshipColorFor(relationshipTypes.data ?? []), [relationshipTypes.data])
   const medpiccOverview = !opportunityId && columnLayout === "medpicc"
-  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined)
+  const [showAll, setShowAll] = useShowAll(workspaceId)
+  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined, showAll || undefined)
   const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
   const paths = usePaths(workspaceId, path, asOf)
 
@@ -827,6 +829,13 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
                 {powerInterestEnabled ? <DropdownMenuRadioItem value="power_interest">By power / interest</DropdownMenuRadioItem> : null}
               </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem checked={showAll} onCheckedChange={(checked) => {
+                rememberView(checked ? "showing the whole graph" : "showing the neighbourhood")
+                setShowAll(checked === true)
+              }}>
+                Show whole graph (up to {SHOW_ALL_LIMIT} records)
+              </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
           {opportunityPicker(true)}

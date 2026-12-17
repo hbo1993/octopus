@@ -19,6 +19,7 @@ from octopus.modules.bootstrap.models import (
     OPPORTUNITY_KEY,
     ClientEntryCandidate,
     LinkCandidate,
+    NoteCandidate,
     RecordCandidate,
     SchemaProposal,
     Span,
@@ -28,6 +29,7 @@ from octopus.modules.bootstrap.values import key, loose_key, to_input
 from octopus.modules.changesets.schemas import (
     AddClientEntryItem,
     AddNode,
+    AddNodeNote,
     AddOpportunity,
     AddRelationship,
     ChangeItem,
@@ -352,6 +354,7 @@ def build_plan(
                         "aliases": cluster.aliases,
                         "groups": [groups[g][:80] for g in cluster.groups if g in groups][:20],
                         "claim": claim.model_dump(),
+                        **_dated(node_type, cluster),
                     }
                 ),
                 source_span=span,
@@ -508,7 +511,49 @@ def build_plan(
             )
 
         add(f"client:{title_key}", entry_item)
+
+    # 6. Notes on records whose type has notes, once the record exists or is in this batch.
+    for cluster in mapped:
+        if not cluster.notes or cluster.key in resolution.blocked:
+            continue
+        if not types_by_key[type_keys[cluster.type_ref]].has_notes:
+            continue
+        node_ref = ref_for(cluster)
+        if node_ref is None:
+            continue
+        for note in cluster.notes:
+
+            def note_item(
+                identifier: UUID, note: NoteCandidate = note, node_ref: NodeRef = node_ref
+            ) -> ChangeItem | None:
+                span = _span(note.span)
+                if span is None:
+                    return None
+                return AddNodeNote(
+                    id=identifier,
+                    action="create_note",
+                    node=node_ref,
+                    body=f"{note.text}\n\nSource: \u201c{span.quote}\u201d ({filename})"[:4000],
+                    claim_type=note.claim_type,
+                    personal=note.personal,
+                    source_span=span,
+                    rationale=rationale,
+                )
+
+            add(f"note:{cluster.key}:{loose_key(note.text)[:80]}", note_item)
     return Plan(items=items, keys=keys, progress=progress, resolution=resolution, notes=notes)
+
+
+def _dated(node_type: NodeTypeOut, cluster: Cluster) -> dict[str, Any]:
+    """Business date and status for event and milestone records, when the text gave them."""
+    out: dict[str, Any] = {}
+    if not (node_type.is_event or node_type.is_milestone):
+        return out
+    if cluster.starts_on is not None:
+        out["starts_on"] = cluster.starts_on.isoformat()
+    if cluster.status is not None:
+        out["event_status" if node_type.is_event else "milestone_status"] = cluster.status
+    return out
 
 
 Status = Literal["draft", "applied", "rejected", "undone"]

@@ -977,6 +977,8 @@ MAX_EDGES = 5000  # hard bound on edges returned among at most MAX_NODES nodes
 
 # The canvas shows current facts: active relationships that have not ended (plan M1.4 decision
 # 5). Ended relationships stay listed on the entity page and in as-of views.
+# The most records "Show all" puts on the canvas.
+SHOW_ALL_NODES = 100
 _SHOWN = f"r.lifecycle = 'active' AND NOT {ENDED_SQL}"
 # The assignment is the source of truth for these current graph edges. The namespace and
 # endpoint IDs keep an edge stable across reads, including the merged graph-edges response.
@@ -1308,6 +1310,7 @@ async def get_neighbourhood(
     limit: int,
     opportunity_id: UUID | None = None,
     medpicc_overview: bool = False,
+    show_all: bool = False,
 ) -> Neighbourhood:
     # Bounds are enforced here too, not only by the HTTP layer: every caller shares them.
     if depth < 1 or depth > MAX_DEPTH:
@@ -1385,6 +1388,50 @@ async def get_neighbourhood(
                 ).scalars()
                 for node_id in remaining:
                     reached[node_id] = 2
+            # "Show all": after the focus and its neighbours, the most-connected other records,
+            # up to SHOW_ALL_NODES in total. A view setting; it reads the same active records.
+            rank: dict[UUID, int] = {}
+            all_records: int | None = None
+            if show_all:
+                all_records = (
+                    await s.execute(
+                        text("""
+                            SELECT count(*) FROM node n
+                            JOIN node_type nt ON nt.workspace_id = n.workspace_id
+                                AND nt.id = n.node_type_id
+                            WHERE n.workspace_id = :ws AND n.lifecycle = 'active'
+                                AND nt.archived_at IS NULL
+                        """),
+                        {"ws": ws},
+                    )
+                ).scalar_one()
+                limit = min(limit, SHOW_ALL_NODES)
+                others = (
+                    await s.execute(
+                        text(f"""
+                            SELECT n.id FROM node n
+                            JOIN node_type nt ON nt.workspace_id = n.workspace_id
+                                AND nt.id = n.node_type_id
+                            WHERE n.workspace_id = :ws AND n.lifecycle = 'active'
+                                AND nt.archived_at IS NULL
+                                AND NOT (n.id = ANY(CAST(:reached AS uuid[])))
+                            ORDER BY (
+                                SELECT count(*) FROM relationship r
+                                WHERE r.workspace_id = :ws AND {_SHOWN}
+                                    AND (r.source_id = n.id OR r.target_id = n.id)
+                            ) DESC, n.id
+                            LIMIT :limit
+                        """),  # noqa: S608 - _SHOWN is a constant
+                        {
+                            "ws": ws,
+                            "reached": list(reached),
+                            "limit": max(0, limit + 1 - len(reached)),
+                        },
+                    )
+                ).scalars()
+                for position, node_id in enumerate(others):
+                    reached[node_id] = 2
+                    rank[node_id] = position + 1
             ordered = sorted(
                 reached,
                 key=lambda n: (
@@ -1392,6 +1439,7 @@ async def get_neighbourhood(
                     n not in opportunities,
                     n not in medpicc,
                     reached[n],
+                    rank.get(n, 0),
                     str(n),
                 ),
             )
@@ -1452,7 +1500,10 @@ async def get_neighbourhood(
         nodes=nodes,
         edges=[*stakeholder_edges, *(_edge(e) for e in edge_rows)],
         truncated=truncated,
-        total_nodes=min(len(ordered), TOTAL_NODES_BOUND),
+        total_nodes=min(
+            len(ordered) if all_records is None else max(all_records, len(kept)),
+            TOTAL_NODES_BOUND,
+        ),
         medpicc={n: medpicc[n] for n in kept if n in medpicc},
     )
 
