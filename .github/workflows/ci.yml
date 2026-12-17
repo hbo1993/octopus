@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
+          python-version: "3.13"
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock
       - uses: pnpm/action-setup@v4
@@ -34,8 +35,14 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
-      - name: Start PostgreSQL
-        run: docker compose up -d --wait postgres
+      - name: Start PostgreSQL and the mock sign-in server
+        run: |
+          docker compose up -d --wait postgres mock-oidc
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:8080/default/.well-known/openid-configuration >/dev/null && exit 0
+            sleep 2
+          done
+          echo "mock sign-in server did not start"; exit 1
       - name: Run CI
         run: |
           cp .env.example .env
