@@ -106,8 +106,31 @@ async def main() -> None:
 
     conn = await _connect(db)
     try:
+        owner = await conn.fetchval(
+            "SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'public'"
+        )
+        if owner != "octopus_owner":
+            # Plain PostgreSQL: public belongs to pg_database_owner, i.e. octopus_owner here.
+            # Azure Flexible Server: it belongs to azure_pg_admin, whose member is the admin.
+            if owner == "pg_database_owner":
+                await conn.execute("SET ROLE octopus_owner")
+                await conn.execute("ALTER SCHEMA public OWNER TO octopus_owner")
+                await conn.execute("RESET ROLE")
+            else:
+                # Changing a schema's owner also needs CREATE on the database for the user
+                # running it; lend it to the admin for this one statement.
+                await conn.execute("SET ROLE octopus_owner")
+                await conn.execute(
+                    await _sql(conn, "GRANT CREATE ON DATABASE %I TO %I", db, str(admin))
+                )
+                await conn.execute("RESET ROLE")
+                await conn.execute("ALTER SCHEMA public OWNER TO octopus_owner")
+                await conn.execute("SET ROLE octopus_owner")
+                await conn.execute(
+                    await _sql(conn, "REVOKE CREATE ON DATABASE %I FROM %I", db, str(admin))
+                )
+                await conn.execute("RESET ROLE")
         await conn.execute("SET ROLE octopus_owner")
-        await conn.execute("ALTER SCHEMA public OWNER TO octopus_owner")
         await conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
         await conn.execute("GRANT USAGE ON SCHEMA public TO octopus_app")
         await conn.execute("RESET ROLE")
