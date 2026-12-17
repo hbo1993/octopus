@@ -32,6 +32,9 @@ def test_valid_prod_settings_are_accepted() -> None:
     [
         ({"workspace_creators": "*"}, "WORKSPACE_CREATORS"),
         ({"workspace_creators": "lead@synthetic.test,*"}, "WORKSPACE_CREATORS"),
+        ({"workspace_creators": "*@*"}, "WORKSPACE_CREATORS"),
+        ({"workspace_creators": "*@com"}, "WORKSPACE_CREATORS"),
+        ({"workspace_creators": "*unit8.co"}, "WORKSPACE_CREATORS"),
         ({"session_secret": "local-dev-session-secret-change-me"}, "SESSION_SECRET"),
         ({"session_secret": "short"}, "SESSION_SECRET"),
         ({"cookie_secure": False}, "COOKIE_SECURE"),
@@ -66,3 +69,12 @@ def test_non_prod_rejects_lookalike_local_hosts() -> None:
     for url in ("http://localhost.example.test", "http://127.0.0.1.example.test"):
         with pytest.raises(ValidationError, match="localhost"):
             Settings(environment="dev", app_base_url=url)
+
+
+def test_a_whole_domain_can_create_workspaces() -> None:
+    s = Settings(**{**PROD_OK, "workspace_creators": "*@unit8.co, guest@partner.example"})
+    assert s.workspace_creators == ["*@unit8.co", "guest@partner.example"]
+    assert s.can_create_workspaces("Anna.Lee@Unit8.co")
+    assert s.can_create_workspaces("guest@partner.example")
+    for other in ("anna@sub.unit8.co", "anna@notunit8.co", "anna@unit8.co.evil.example"):
+        assert not s.can_create_workspaces(other)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -10,6 +11,8 @@ from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+_CREATOR_ADDRESS = re.compile(r"[^@\s*]+@[^@\s*]+\.[^@\s*]+")
+_CREATOR_DOMAIN = re.compile(r"\*@[^@\s*]+\.[^@\s*]+")
 _DEV_SESSION_SECRET = "local-dev-session-secret-change-me"  # noqa: S105 - dev-only marker value
 _DEV_DB = "postgresql+asyncpg://{role}:{role}_local_dev@localhost:5432/{db}"
 
@@ -88,13 +91,24 @@ class Settings(BaseSettings):
             raise ValueError("OCTOPUS_COOKIE_SECURE must be true in prod")
         if self.oidc_dev_email_domain:
             raise ValueError("OCTOPUS_OIDC_DEV_EMAIL_DOMAIN must be empty in prod")
-        if "*" in self.workspace_creators:
-            raise ValueError("OCTOPUS_WORKSPACE_CREATORS must list explicit users in prod (no *)")
+        for creator in self.workspace_creators:
+            # Exact addresses, or a whole domain as *@example.com; never a bare * in prod.
+            if not (_CREATOR_ADDRESS.fullmatch(creator) or _CREATOR_DOMAIN.fullmatch(creator)):
+                raise ValueError(
+                    "OCTOPUS_WORKSPACE_CREATORS must list e-mail addresses or *@domain entries "
+                    "in prod (no bare *)"
+                )
         return self
 
     def can_create_workspaces(self, email: str) -> bool:
-        creators = [c.lower() for c in self.workspace_creators]
-        return "*" in creators or email.lower() in creators
+        address = email.lower()
+        for creator in (c.lower() for c in self.workspace_creators):
+            if creator == "*" or creator == address:
+                return True
+            # *@example.com matches name@example.com only, not sub.example.com or xexample.com.
+            if creator.startswith("*@") and address.endswith(creator[1:]):
+                return True
+        return False
 
 
 _current: Settings | None = None

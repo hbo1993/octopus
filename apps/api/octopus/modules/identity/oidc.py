@@ -31,6 +31,8 @@ class OidcIdentity:
 class OidcClient:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        # The issuer the discovery URL names, e.g. https://login.microsoftonline.com/<tenant>/v2.0.
+        self._issuer = settings.oidc_discovery_url.removesuffix("/.well-known/openid-configuration")
         oauth: Any = OAuth()
         oauth.register(
             name="octopus",
@@ -62,7 +64,16 @@ class OidcClient:
         if email:
             # E-mail drives workspace-creator checks and add-member lookups, so only an address
             # the IdP has verified is accepted (strict boolean True, never a truthy string).
-            if claims.get("email_verified") is not True:
+            # Microsoft Entra ID sends no email_verified; its optional xms_edov claim says the
+            # address's domain is verified by the tenant that owns it (ADR-0024). It counts only
+            # from the configured issuer, and never against an explicit email_verified false.
+            verified = claims.get("email_verified")
+            entra_verified = (
+                claims.get("xms_edov") is True
+                and verified is None
+                and str(claims["iss"]) == self._issuer
+            )
+            if verified is not True and not entra_verified:
                 raise Unauthenticated("Identity provider did not return a verified email address")
         elif self._settings.environment != "prod" and self._settings.oidc_dev_email_domain:
             # Dev/test only (mock IdP): derive a synthetic address from the typed username.
