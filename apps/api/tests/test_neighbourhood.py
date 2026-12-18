@@ -514,7 +514,7 @@ async def test_opportunity_form_creates_and_updates_the_same_graph_assignments(e
     assert [item["id"] for item in listed.json()["items"]] == [opportunity_id]
 
 
-async def test_show_all_adds_unconnected_records_most_connected_first_up_to_100(
+async def test_show_all_adds_unconnected_records_most_connected_first_up_to_the_limit(
     client: AsyncClient, env: Env
 ) -> None:
     rt = await env.rel_type("Knows")
@@ -551,9 +551,9 @@ async def test_show_all_adds_unconnected_records_most_connected_first_up_to_100(
     }
     assert body["truncated"] is False
 
-    # At most 100 records, and the response says when more exist.
+    # At most the chosen number of records, and the response says when more exist.
     await env.bulk(rt["id"], hub, 120, "More ")
-    capped = (await env.nb(focus, show_all=True)).json()
+    capped = (await env.nb(focus, show_all=True, limit=100)).json()
     assert len(capped["nodes"]) == 100
     assert capped["truncated"] is True
     assert capped["total_nodes"] == 2 + 2 + 3 + 120  # every active record in the workspace
@@ -565,5 +565,8 @@ async def test_show_all_adds_unconnected_records_most_connected_first_up_to_100(
         "/members", {"email": viewer.email, "role": "viewer", "reason": "Synthetic setup"}
     )
     assert r.status_code == 201, r.text
-    seen = await env.nb(focus, who=viewer, show_all=True)
-    assert seen.status_code == 200 and len(seen.json()["nodes"]) == 100
+    seen = await env.nb(focus, who=viewer, show_all=True, limit=50)
+    assert seen.status_code == 200 and len(seen.json()["nodes"]) == 50
+    # Never more than 300, whatever the limit asked.
+    everything = (await env.nb(focus, show_all=True)).json()
+    assert len(everything["nodes"]) == 2 + 2 + 3 + 120 and everything["truncated"] is False

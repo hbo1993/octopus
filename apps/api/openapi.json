@@ -12672,13 +12672,13 @@
             }
           },
           {
-            "description": "After the focus and its neighbours, add the most-connected other records, up to 100 in total (a lower `limit` still applies). `truncated` says when more exist.",
+            "description": "After the focus and its neighbours, add the most-connected other records, up to `limit` in total (at most 300). `truncated` says when more exist.",
             "in": "query",
             "name": "show_all",
             "required": false,
             "schema": {
               "default": false,
-              "description": "After the focus and its neighbours, add the most-connected other records, up to 100 in total (a lower `limit` still applies). `truncated` says when more exist.",
+              "description": "After the focus and its neighbours, add the most-connected other records, up to `limit` in total (at most 300). `truncated` says when more exist.",
               "title": "Show All",
               "type": "boolean"
             }
@@ -14026,6 +14026,18 @@
             "schema": {
               "default": false,
               "title": "Exclude Opportunities",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Leave out records of event and milestone types.",
+            "in": "query",
+            "name": "exclude_built_in",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Leave out records of event and milestone types.",
+              "title": "Exclude Built In",
               "type": "boolean"
             }
           },

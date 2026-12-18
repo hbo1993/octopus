@@ -1238,7 +1238,7 @@ describe("GraphPage power / interest", () => {
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
   })
 
-  it("shows the whole graph (up to 100 records) from the layout menu, and remembers it", async () => {
+  it("shows the whole graph from a toolbar button, up to a chosen number of nodes, and remembers it", async () => {
     const fetchMock = setup({ hood: piHood, handler: withTypes() })
     await mount(PM)
     await canvasWidget()
@@ -1246,12 +1246,18 @@ describe("GraphPage power / interest", () => {
       .map(([request]) => new URL(request.url))
       .filter((url) => url.pathname.endsWith("/graph/neighbourhood"))
     expect(asked().every((url) => !url.searchParams.has("show_all"))).toBe(true)
-    await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
-    const item = await screen.findByRole("menuitemcheckbox", { name: "Show whole graph (up to 100 records)" })
-    expect(item).toHaveAttribute("aria-checked", "false")
-    await userEvent.click(item)
-    await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true")).toBe(true))
-    expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("on")
+    const button = screen.getByRole("button", { name: "Whole graph" })
+    expect(button).toHaveAttribute("aria-pressed", "false")
+    expect(screen.queryByRole("combobox", { name: "Most nodes to show" })).toBeNull()
+    await userEvent.click(button)
+    expect(await screen.findByRole("button", { name: "Whole graph", pressed: true })).toBeInTheDocument()
+    await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true" && url.searchParams.get("limit") === "100")).toBe(true))
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Most nodes to show" }), "200")
+    await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true" && url.searchParams.get("limit") === "200")).toBe(true))
+    expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("200")
+    await userEvent.click(await screen.findByRole("button", { name: "Whole graph", pressed: true }))
+    expect(await screen.findByRole("button", { name: "Whole graph", pressed: false })).toBeInTheDocument()
+    expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("off:200")
     // A view preference: nothing is written.
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
   })

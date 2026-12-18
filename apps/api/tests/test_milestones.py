@@ -261,3 +261,20 @@ async def test_ai_proposes_milestones_and_cites_progress(
     assert (await _get(client, root, admin, pilot))["milestone_status"] == "not_started"
     await _apply(client, root, admin, status)
     assert (await _get(client, root, admin, pilot))["milestone_status"] == "in_progress"
+
+
+async def test_the_entity_list_can_leave_out_events_and_milestones(client: AsyncClient) -> None:
+    root, admin = await _seed(client)
+    assert (await _milestone(client, root, admin)).status_code == 201
+    assert (await _event(client, root, admin, "Kickoff")).status_code == 201
+
+    async def names(**params: Any) -> set[str]:
+        page = await client.get(f"{root}/nodes", params=params, headers=admin.cookies)
+        assert page.status_code == 200, page.text
+        return {n["display_name"] for n in page.json()["items"]}
+
+    everything = await names(limit=200)
+    assert {PILOT, "Kickoff"} <= everything
+    records = await names(limit=200, exclude_built_in=True)
+    assert PILOT not in records and "Kickoff" not in records
+    assert records == everything - {PILOT, "Kickoff"} and records  # other records stay

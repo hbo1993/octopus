@@ -131,6 +131,9 @@ async def list_nodes(
     ] = None,
     include_archived: Annotated[bool, Query()] = False,
     exclude_opportunities: bool = False,
+    exclude_built_in: Annotated[
+        bool, Query(description="Leave out records of event and milestone types.")
+    ] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=600), NoControl] = None,
     with_properties: Annotated[
@@ -156,6 +159,7 @@ async def list_nodes(
         q=q,
         include_archived=include_archived,
         exclude_opportunities=exclude_opportunities,
+        exclude_built_in=exclude_built_in,
         limit=limit,
         cursor=cursor,
         with_properties=with_properties,
@@ -501,7 +505,7 @@ async def get_neighbourhood(
         Query(
             description=(
                 "After the focus and its neighbours, add the most-connected other records, up "
-                "to 100 in total (a lower `limit` still applies). `truncated` says when more exist."
+                "to `limit` in total (at most 300). `truncated` says when more exist."
             )
         ),
     ] = False,

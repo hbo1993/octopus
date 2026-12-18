@@ -119,6 +119,27 @@ describe("EntitiesPage", () => {
     await waitFor(() => expect(nodeCalls(fetchMock).some((u) => u.searchParams.get("include_archived") === "true")).toBe(true))
   })
 
+  it("hides events and milestones by default, unless asked for or their type is picked", async () => {
+    const user = userEvent.setup()
+    const fetchMock = setup("editor", () => ({ items: [summary(1)], next_cursor: null }))
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await screen.findByRole("link", { name: "Synthetic Org 1" })
+    expect(nodeCalls(fetchMock).every((u) => u.searchParams.get("exclude_built_in") === "true")).toBe(true)
+
+    const toggle = screen.getByRole("checkbox", { name: "Show events and milestones" })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await waitFor(() => expect(nodeCalls(fetchMock).at(-1)?.searchParams.get("exclude_built_in")).toBeNull())
+
+    await user.click(toggle)
+    await user.click(screen.getByRole("combobox", { name: "Type" }))
+    await user.click(await screen.findByRole("option", { name: "Person" }))
+    await waitFor(() => expect(nodeCalls(fetchMock).at(-1)?.searchParams.get("type")).toBe("person"))
+    // A picked type is shown in full, so the checkbox goes away.
+    expect(nodeCalls(fetchMock).at(-1)?.searchParams.get("exclude_built_in")).toBeNull()
+    expect(screen.queryByRole("checkbox", { name: "Show events and milestones" })).toBeNull()
+  })
+
   it("loads more with the keyset cursor", async () => {
     const user = userEvent.setup()
     const fetchMock = setup("viewer", (url) =>

@@ -39,11 +39,13 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   const [typeKey, setTypeKey] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [showArchived, setShowArchived] = useState(false)
+  // Events and milestones are hidden unless asked for or their type is picked.
+  const [showBuiltIn, setShowBuiltIn] = useState(false)
   const [origin, setOrigin] = useState<Claim["origin"] | null>(null)
   const [creating, setCreating] = useState(false)
   const q = useDebounced(search, SEARCH_DEBOUNCE_MS)
   // A selected type turns the list into that type's table: its property values come with the page.
-  const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived, excludeOpportunities: true, withProperties: typeKey !== null, origin }
+  const filters: EntityFilters = { type: typeKey, q, includeArchived: showArchived, excludeOpportunities: true, excludeBuiltIn: !showBuiltIn && typeKey === null, withProperties: typeKey !== null, origin }
   const nodes = useNodes(workspaceId, filters)
   const canEdit = workspace.data?.role === "editor" || workspace.data?.role === "admin"
 
@@ -142,6 +144,12 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
             </SelectContent>
           </Select>
         </div>
+        {typeKey === null ? (
+          <label className="flex h-8 items-center gap-2 text-sm text-muted-foreground">
+            <input type="checkbox" className="size-4 accent-primary" checked={showBuiltIn} onChange={(e) => setShowBuiltIn(e.target.checked)} />
+            Show events and milestones
+          </label>
+        ) : null}
         <label className="flex h-8 items-center gap-2 text-sm text-muted-foreground">
           <input type="checkbox" className="size-4 accent-primary" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
           Show archived

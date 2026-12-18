@@ -6662,7 +6662,7 @@ export interface operations {
                 limit?: number;
                 opportunity_id?: string | null;
                 medpicc_overview?: boolean;
-                /** @description After the focus and its neighbours, add the most-connected other records, up to 100 in total (a lower `limit` still applies). `truncated` says when more exist. */
+                /** @description After the focus and its neighbours, add the most-connected other records, up to `limit` in total (at most 300). `truncated` says when more exist. */
                 show_all?: boolean;
             };
             header?: never;
@@ -7419,6 +7419,8 @@ export interface operations {
                 q?: string | null;
                 include_archived?: boolean;
                 exclude_opportunities?: boolean;
+                /** @description Leave out records of event and milestone types. */
+                exclude_built_in?: boolean;
                 limit?: number;
                 cursor?: string | null;
                 /** @description Add each item's active property values (`properties`). Requires `type`; otherwise 422 `type_required`. */
