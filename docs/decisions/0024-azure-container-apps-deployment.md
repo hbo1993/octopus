@@ -26,7 +26,11 @@ no container images and no production sign-in.
 - **Sign-in:** Microsoft Entra ID. Entra sends no `email_verified` claim, so the API also accepts
   Entra's optional `xms_edov` claim (the tenant has verified the e-mail's domain) as proof that
   the address is verified, only from the configured issuer and never when `email_verified` is
-  explicitly false. Both are strict booleans; anything else is refused as before.
+  explicitly false. Both are strict booleans; anything else is refused as before. Entra sends
+  `email` only for accounts with a mailbox, so for an account without one the API uses its
+  `upn` (sign-in name) instead: only from the configured Entra tenant, never for guests
+  (`#EXT#`), and only when it has the form of an address. Entra requires a UPN's domain to be
+  one the tenant has verified.
 - **Secrets:** GitHub environment secrets passed as secure Bicep parameters into Container Apps
   secrets. The API holds only the app-role database URL, the session and sign-in secrets and the
   Anthropic key; the migrator and administrator credentials exist only in the migrate job.

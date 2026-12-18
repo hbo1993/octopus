@@ -51,6 +51,19 @@ class OidcClient:
         response = await self._client.authorize_redirect(request, self.redirect_uri)
         return cast(RedirectResponse, response)
 
+    def _entra_upn(self, claims: dict[str, Any]) -> bool:
+        """True when `upn` is a member's sign-in name from the configured Entra tenant."""
+        upn = claims.get("upn")
+        return (
+            self._issuer.startswith("https://login.microsoftonline.com/")
+            and str(claims["iss"]) == self._issuer
+            and isinstance(upn, str)
+            and "#EXT#" not in upn.upper()
+            and "_EXT_@" not in upn.upper()
+            and upn.count("@") == 1
+            and "." in upn.split("@")[1]
+        )
+
     async def complete(self, request: Request) -> OidcIdentity:
         try:
             token = cast(dict[str, Any], await self._client.authorize_access_token(request))
@@ -75,6 +88,10 @@ class OidcClient:
             )
             if verified is not True and not entra_verified:
                 raise Unauthenticated("Identity provider did not return a verified email address")
+        elif self._entra_upn(claims):
+            # Entra sends `email` only for accounts with a mailbox. The UPN's domain is always
+            # one the tenant has verified, so it stands in for the address (ADR-0024).
+            email = claims["upn"]
         elif self._settings.environment != "prod" and self._settings.oidc_dev_email_domain:
             # Dev/test only (mock IdP): derive a synthetic address from the typed username.
             email = f"{subject}@{self._settings.oidc_dev_email_domain}"
