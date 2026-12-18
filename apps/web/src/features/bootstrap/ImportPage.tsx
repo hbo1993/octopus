@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { FileUp, Layers, Pause, Play, Trash2 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react"
+import { CheckCircle2, FileUp, ListTodo, Network, Pause, Play, Trash2 } from "lucide-react"
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react"
 
 import { api, unwrap } from "@/api/client"
 import { errorMessage } from "@/api/problem"
@@ -25,13 +25,11 @@ import {
   MAX_IMPORT_BYTES,
   datatypes,
   useAdvanceImport,
-  useAnswerQuestions,
-  useApplySchema,
+  useCreateGraph,
   useDeleteImport,
   useImport,
   useImports,
   useSaveProposal,
-  useStageBatch,
   useStartImport,
   normalizeProposal,
   type ImportRun,
@@ -41,9 +39,9 @@ import {
 
 const phaseLabels = {
   scanning: "Reading the file",
-  schema_review: "Schema review",
-  extracting: "Extracting records",
-  staging: "Staging records",
+  extracting: "Reading the file",
+  schema_review: "Ready to create",
+  staging: "Created",
 } as const
 
 const selectClass = "h-8 rounded-md border bg-background px-2 text-sm disabled:opacity-60"
@@ -81,9 +79,8 @@ function StartImport({ workspaceId, claude, onStarted }: { workspaceId: string; 
       <div className="grid gap-1">
         <h2 className="font-semibold">Import a file</h2>
         <p className="text-sm text-muted-foreground">
-          Octopus proposes node types, properties, relationship types and groups from the file. An administrator reviews and
-          applies the schema, then the records and the client&apos;s general information (such as rules of engagement) are
-          staged in batches for review.
+          Octopus reads the file and finds the types of records, the people and records themselves, their links and the
+          client&apos;s general information (such as rules of engagement). You check it once, then create it all in one go.
         </p>
       </div>
       <div className="grid gap-1.5">
@@ -184,12 +181,13 @@ function Reading({ workspaceId, run }: { workspaceId: string; run: ImportRun }) 
       </h2>
       <p className="text-sm text-muted-foreground">
         {scanning
-          ? "Claude reads the file and sketches the types of people, records and links it contains. You review them next."
-          : "Claude places the people and records it finds, links them, and collects the client's general information."}
+          ? "Claude reads the file and sketches the kinds of people, records and links it contains."
+          : "Claude places the people and records it finds, links them, and collects the client's general information. You check everything once before it's created."}
       </p>
       {paused || advance.isError ? null : <BuildingGraph />}
       <p role="status" className="text-sm">
         Section {Math.min(done + 1, run.sections)} of {run.sections}
+        {scanning ? " · designing" : " · finding people and records"}
         {scanning && found ? ` · ${found} types and links sketched so far` : ""}
         {paused ? " · paused" : ""}
       </p>
@@ -214,16 +212,16 @@ function Reading({ workspaceId, run }: { workspaceId: string; run: ImportRun }) 
   )
 }
 
-function SchemaReview({ workspaceId, run, admin }: { workspaceId: string; run: ImportRun; admin: boolean }) {
+function SchemaReview({ workspaceId, run, onDirty }: { workspaceId: string; run: ImportRun; onDirty: (dirty: boolean) => void }) {
   const save = useSaveProposal(workspaceId)
-  const apply = useApplySchema(workspaceId)
   // Local edits until they are saved; otherwise the server's current proposal.
   const [edits, setEdits] = useState<Proposal | null>(null)
   const saved = useMemo(() => normalizeProposal(run.proposal), [run.proposal])
   const draft = edits ?? saved
   const dirty = edits !== null
   const typeLabels = useMemo(() => Object.fromEntries(draft.node_types.map((n) => [n.ref, n.label])), [draft])
-  const busy = save.isPending || apply.isPending
+  const busy = save.isPending
+  useEffect(() => onDirty(dirty), [dirty, onDirty])
 
   function change(mutate: (proposal: Proposal) => void) {
     const next = structuredClone(draft)
@@ -231,22 +229,17 @@ function SchemaReview({ workspaceId, run, admin }: { workspaceId: string; run: I
     setEdits(next)
   }
 
-  function saveDraft(then?: (saved: ImportRun) => void) {
-    save.mutate({ run, proposal: draft }, {
-      onSuccess: (result) => { setEdits(null); then?.(result) },
-    })
+  function saveDraft() {
+    save.mutate({ run, proposal: draft }, { onSuccess: () => setEdits(null) })
   }
-
-  const needsAdmin = run.schema_changes > 0 && !admin
-  const applyLabel = run.schema_changes ? `Apply ${run.schema_changes} schema changes` : "Continue with the current schema"
 
   return (
     <section className="grid gap-4" aria-labelledby="schema-title">
       <div className="grid gap-1">
-        <h2 id="schema-title" className="text-lg font-semibold">Review the proposed schema</h2>
+        <h2 id="schema-title" className="text-lg font-semibold">The kinds of records and links</h2>
         <p className="text-sm text-muted-foreground">
-          Select what to create and rename anything that reads oddly. Existing types are reused and keep their settings.
-          Every proposal shows a passage from the file.
+          Optional: untick what you don&apos;t want and rename anything that reads oddly, then save. Existing types are
+          reused and keep their settings. Every proposal shows a passage from the file.
         </p>
       </div>
       {run.problems.length ? (
@@ -449,129 +442,116 @@ function SchemaReview({ workspaceId, run, admin }: { workspaceId: string; run: I
         </div>
       ) : null}
 
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-background py-3">
-        <Button variant="outline" disabled={!dirty || busy} onClick={() => saveDraft()}>Save changes</Button>
-        <Button disabled={busy || needsAdmin}
-          onClick={() => (dirty ? saveDraft((saved) => apply.mutate(saved)) : apply.mutate(run))}>
-          {apply.isPending ? "Applying…" : applyLabel}
-        </Button>
-        {needsAdmin ? <p className="text-sm text-muted-foreground">An administrator must apply new types.</p> : null}
-        {save.isError || apply.isError ? (
-          <p role="alert" className="text-sm text-destructive">{errorMessage(save.error ?? apply.error)}</p>
-        ) : null}
-      </div>
+      {dirty || save.isError ? (
+        <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-background py-3">
+          <Button disabled={!dirty || busy} onClick={() => saveDraft()}>{busy ? "Saving…" : "Save changes"}</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => setEdits(null)}>Discard</Button>
+          {save.isError ? <p role="alert" className="text-sm text-destructive">{errorMessage(save.error)}</p> : null}
+        </div>
+      ) : null}
     </section>
   )
 }
 
 const statusLabels = { existing: "Already in the graph", new: "New", waiting: "Needs an answer", not_in_schema: "Type not selected" } as const
 
-function Staging({ workspaceId, run }: { workspaceId: string; run: ImportRun }) {
-  const stage = useStageBatch(workspaceId)
-  const answer = useAnswerQuestions(workspaceId)
-  const progress = run.progress
-  const stats = progress ? [
-    ["Records", progress.records],
-    ["Already in the graph", progress.existing],
-    ["To create", progress.to_create],
-    ["Need an answer", progress.waiting_for_answers],
-    ["Values to fill", progress.values_to_fill],
-    ["Links ready", progress.links_ready],
-    ["Links waiting for records", progress.links_waiting],
-    ["Links in the graph", progress.links_existing],
-    ["Links with unclear names", progress.links_unresolved],
-    ["Values that did not fit", progress.values_not_converted],
-    ["Declined in review", progress.skipped],
-  ] as const : []
-
+function CreatePanel({ workspaceId, run, admin, schemaDirty }: { workspaceId: string; run: ImportRun; admin: boolean; schemaDirty: boolean }) {
+  const create = useCreateGraph(workspaceId)
+  const workspace = useWorkspace(workspaceId)
+  const self = workspace.data?.self_node ?? null
+  const people = run.people ?? []
+  const [me, setMe] = useState<string>(run.suggested_me ?? "new")
+  const tasks = run.tasks ?? []
+  const newRecords = run.records.filter((r) => r.status === "new").length
+  const needsAdmin = run.schema_changes > 0 && !admin
+  const meId = useId()
   return (
-    <section className="grid gap-4" aria-labelledby="staging-title">
+    <section className="grid gap-4 rounded-lg border bg-card p-4" aria-labelledby="create-title">
       <div className="grid gap-1">
-        <h2 id="staging-title" className="text-lg font-semibold">Send for review</h2>
+        <h2 id="create-title" className="text-lg font-semibold">Ready to create your graph</h2>
         <p className="text-sm text-muted-foreground">
-          Each batch holds up to 20 changes and opens in Change sets for review. Records are created first, then
-          opportunities, missing values, links, client entries and notes. Existing values are never overwritten.
+          Octopus found {newRecords} new {newRecords === 1 ? "record" : "records"}, {(run.links ?? []).length}{" "}
+          {(run.links ?? []).length === 1 ? "link" : "links"} and {(run.client_entries ?? []).length} client{" "}
+          {(run.client_entries ?? []).length === 1 ? "entry" : "entries"}. Check the tabs below if you like, then create
+          everything in one go. Each step is kept in Change sets, so you can undo it.
         </p>
       </div>
-      {progress ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer">
-            {progress.to_create} records to create · {progress.links_ready} links ready
-            {progress.waiting_for_answers ? ` · ${progress.waiting_for_answers} need an answer` : ""}
-            {progress.values_to_fill ? ` · ${progress.values_to_fill} values to fill` : ""}
-          </summary>
-          <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
-            {stats.map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-2 border-b py-1">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="font-medium tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      ) : null}
-
-      {run.questions.length ? (
-        <div className="grid gap-2">
-          <h3 className="font-semibold">Are these the same?</h3>
-          <ul className="grid gap-2">
-            {run.questions.map((question) => (
-              <li key={question.id} className="grid gap-1 rounded-lg border bg-card p-3">
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-medium">{question.name}</span>
-                  <span className="text-muted-foreground">and</span>
-                  <span className="font-medium">{question.other_name}</span>
-                  <Badge variant="outline">{question.type_label}</Badge>
-                  {question.existing_node_id ? <Badge variant="secondary">In the graph</Badge> : null}
-                </div>
-                <Quote text={question.quote} />
-                <div className="flex gap-2">
-                  {(["same", "different"] as const).map((decision) => (
-                    <Button key={decision} size="sm" variant="outline" disabled={answer.isPending}
-                      onClick={() => answer.mutate({ run, decisions: { [question.id]: decision } })}>
-                      {decision === "same" ? "Same" : "Different"}
-                    </Button>
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ul>
-          {answer.isError ? <p role="alert" className="text-sm text-destructive">{errorMessage(answer.error)}</p> : null}
+      {self ? (
+        <p className="text-sm">Tasks for anything missing will be assigned to you ({self.display_name}).</p>
+      ) : (
+        <div className="grid gap-1.5">
+          <label htmlFor={meId} className="text-sm font-medium">Which of these people is you?</label>
+          <select id={meId} className={`${selectClass} h-9 w-full max-w-sm`} value={me} onChange={(event) => setMe(event.target.value)}>
+            <option value="new">I&apos;m not in this file: add me as a new person</option>
+            {people.map((person) => <option key={person.key} value={person.key}>{person.name}</option>)}
+          </select>
+          <p className="text-xs text-muted-foreground">Tasks for anything missing are assigned to you.</p>
         </div>
-      ) : null}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={stage.isPending} onClick={() => stage.mutate(run)}>
-          <Layers aria-hidden /> {stage.isPending ? "Staging…" : "Stage next batch"}
-        </Button>
-        {stage.data ? (
-          <p role="status" className="text-sm">
-            {stage.data.message}{" "}
-            {stage.data.change_set_id ? (
-              <Link className="underline underline-offset-2" to="/w/$workspaceId/change-sets" params={{ workspaceId }}
-                search={{ proposal: stage.data.change_set_id }}>Review the batch</Link>
-            ) : null}
-          </p>
-        ) : null}
-        {stage.isError ? <p role="alert" className="text-sm text-destructive">{errorMessage(stage.error)}</p> : null}
-      </div>
-
-      {run.batches.length ? (
-        <div className="grid gap-2">
-          <h3 className="font-semibold">Batches</h3>
+      )}
+      {tasks.length ? (
+        <div className="grid gap-1.5">
+          <h3 className="flex items-center gap-1.5 text-sm font-medium"><ListTodo className="size-4" aria-hidden /> Tasks Octopus will create for you</h3>
           <ul className="grid gap-1 text-sm">
-            {run.batches.map((batch) => (
-              <li key={batch.change_set_id} className="flex flex-wrap items-center gap-2">
-                <Link className="underline underline-offset-2" to="/w/$workspaceId/change-sets" params={{ workspaceId }}
-                  search={{ proposal: batch.change_set_id }}>{batch.title}</Link>
-                <Badge variant={batch.status === "applied" ? "secondary" : "outline"}>{batch.status}</Badge>
-                <span className="text-xs text-muted-foreground">{batch.items} changes</span>
-              </li>
-            ))}
+            {tasks.slice(0, 8).map((task) => <li key={task} className="text-muted-foreground">{task}</li>)}
           </ul>
+          {tasks.length > 8 ? <p className="text-xs text-muted-foreground">and {tasks.length - 8} more</p> : null}
         </div>
       ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button disabled={create.isPending || needsAdmin || schemaDirty}
+          onClick={() => create.mutate({ run, me: self ? null : me })}>
+          <Network aria-hidden /> {create.isPending ? "Creating your graph…" : "Create graph"}
+        </Button>
+        {needsAdmin ? <p className="text-sm text-muted-foreground">This file adds new types: an administrator must create it.</p> : null}
+        {schemaDirty ? <p className="text-sm text-muted-foreground">Save or discard your schema changes first.</p> : null}
+        {create.isError ? <p role="alert" className="text-sm text-destructive">{errorMessage(create.error)}</p> : null}
+      </div>
+      {create.isPending ? <BuildingGraph /> : null}
+    </section>
+  )
+}
 
+function Resume({ workspaceId, run }: { workspaceId: string; run: ImportRun }) {
+  const create = useCreateGraph(workspaceId)
+  return (
+    <section className="grid gap-3 rounded-lg border bg-card p-4" aria-labelledby="resume-title">
+      <h2 id="resume-title" className="text-lg font-semibold">Creating your graph stopped part-way</h2>
+      <p className="text-sm">
+        What was created so far is kept. Continue to create the rest and add the tasks; nothing is created twice.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button disabled={create.isPending} onClick={() => create.mutate({ run, me: null })}>
+          <Network aria-hidden /> {create.isPending ? "Creating your graph…" : "Continue creating"}
+        </Button>
+        {create.isError ? <p role="alert" className="text-sm text-destructive">{errorMessage(create.error)}</p> : null}
+      </div>
+    </section>
+  )
+}
+
+function Done({ workspaceId, run }: { workspaceId: string; run: ImportRun }) {
+  const created = run.created
+  const parts = created ? [
+    [created.records, "record", "records"],
+    [created.links, "link", "links"],
+    [created.client_entries, "client entry", "client entries"],
+    [created.notes, "note", "notes"],
+  ].filter(([count]) => Number(count) > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`) : []
+  return (
+    <section className="grid gap-3 rounded-lg border bg-card p-4" aria-labelledby="done-title">
+      <h2 id="done-title" className="flex items-center gap-2 text-lg font-semibold">
+        <CheckCircle2 className="size-5 text-emerald-600" aria-hidden /> Your graph is ready
+      </h2>
+      <p className="text-sm">
+        {parts.length ? `Created ${parts.join(", ")}.` : "Everything in this file was already in the graph."}
+        {created?.tasks ? ` ${created.tasks} ${created.tasks === 1 ? "task lists" : "tasks list"} what the file left missing.` : ""}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild><Link to="/w/$workspaceId/graph" params={{ workspaceId }}><Network aria-hidden /> Open the graph</Link></Button>
+        {created?.tasks ? (
+          <Button asChild variant="outline"><Link to="/w/$workspaceId/tasks" params={{ workspaceId }}><ListTodo aria-hidden /> See your tasks</Link></Button>
+        ) : null}
+      </div>
     </section>
   )
 }
@@ -614,15 +594,15 @@ function Waiting({ children }: { children: React.ReactNode }) {
 const claimLabels: Record<string, string> = { fact: "Fact", observation: "Observation", assumption: "Assumption", proposal: "Proposal" }
 
 function ClientTab({ run }: { run: ImportRun }) {
-  if (run.phase !== "staging") {
-    return <Waiting>{run.phase === "schema_review" ? "Apply the schema in the Schema tab first. " : ""}The client&apos;s general information (overview, goals, rules of engagement, priorities) appears here once the schema is applied and Claude has read the file.</Waiting>
+  if (run.phase === "scanning" || run.phase === "extracting") {
+    return <Waiting>The client&apos;s general information (overview, goals, rules of engagement, priorities) appears here once Claude has read the file.</Waiting>
   }
   const entries = run.client_entries ?? []
   if (!entries.length) return <Waiting>Claude found no general client information in this file.</Waiting>
   return (
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">
-        These become entries in the Client tab when you apply their batch. A title that already exists there is skipped.
+        {run.phase === "staging" ? "These are now entries in the Client tab." : "These become entries in the Client tab. A title that already exists there is skipped."}
       </p>
       <ul className="grid gap-2">
         {entries.map((entry) => (
@@ -646,7 +626,7 @@ function SchemaSummary({ run }: { run: ImportRun }) {
   const labels = Object.fromEntries(proposal.node_types.map((n) => [n.ref, n.label]))
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-muted-foreground">The schema is applied. Change it later under Admin, Node types.</p>
+      <p className="text-sm text-muted-foreground">The schema is created. Change it later under Admin, Node types.</p>
       <div className="grid gap-2">
         <h3 className="font-semibold">Node types</h3>
         <ul className="grid gap-2">
@@ -694,15 +674,15 @@ function SchemaSummary({ run }: { run: ImportRun }) {
   )
 }
 
-function SchemaTab({ workspaceId, run, admin }: { workspaceId: string; run: ImportRun; admin: boolean }) {
+function SchemaTab({ workspaceId, run, onDirty }: { workspaceId: string; run: ImportRun; onDirty: (dirty: boolean) => void }) {
   if (run.phase === "scanning") return <Waiting>Claude is reading the file to propose node types, relationships and groups.</Waiting>
-  if (run.phase === "schema_review") return <SchemaReview key={run.id} workspaceId={workspaceId} run={run} admin={admin} />
+  if (run.phase === "schema_review") return <SchemaReview key={run.id} workspaceId={workspaceId} run={run} onDirty={onDirty} />
   return <SchemaSummary run={run} />
 }
 
 function EntitiesTab({ workspaceId, run }: { workspaceId: string; run: ImportRun }) {
-  if (run.phase !== "staging") {
-    return <Waiting>{run.phase === "schema_review" ? "Apply the schema in the Schema tab first. " : ""}People, records and their links appear here as a graph once the schema is applied and Claude has read the file.</Waiting>
+  if (run.phase === "scanning" || run.phase === "extracting") {
+    return <Waiting>People, records and their links appear here as a graph once Claude has read the file.</Waiting>
   }
   if (!run.records.length) return <Waiting>No records were found in this file.</Waiting>
   return (
@@ -746,12 +726,12 @@ function EntitiesTab({ workspaceId, run }: { workspaceId: string; run: ImportRun
 function RunView({ workspaceId, runId, admin, close }: { workspaceId: string; runId: string; admin: boolean; close: () => void }) {
   const run = useImport(workspaceId, runId)
   const [picked, setTab] = useState<TabId | null>(null)
+  const [schemaDirty, setSchemaDirty] = useState(false)
   if (run.isPending) return <PageSkeleton />
   if (run.isError) return <ErrorState error={run.error} onRetry={() => void run.refetch()} />
   const data = run.data
-  const staged = data.phase === "staging"
-  // Open on the step that needs attention: the schema first, then the entities found.
-  const tab: TabId = picked ?? (staged ? "entities" : "schema")
+  const read = data.phase === "schema_review" || data.phase === "staging"
+  const tab: TabId = picked ?? "entities"
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -768,11 +748,13 @@ function RunView({ workspaceId, runId, admin, close }: { workspaceId: string; ru
       ) : null}
       {data.review.length ? <ul className="grid gap-1 text-xs text-muted-foreground">{data.review.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       {data.phase === "scanning" || data.phase === "extracting" ? <Reading workspaceId={workspaceId} run={data} /> : null}
-      {data.phase === "staging" ? <Staging workspaceId={workspaceId} run={data} /> : null}
-      <Tabs active={tab} onChange={setTab} counts={staged ? { client: (data.client_entries ?? []).length, entities: data.records.length } : {}} />
+      {data.phase === "schema_review" ? <CreatePanel workspaceId={workspaceId} run={data} admin={admin} schemaDirty={schemaDirty} /> : null}
+      {data.phase === "staging" && data.complete === false ? <Resume workspaceId={workspaceId} run={data} /> : null}
+      {data.phase === "staging" && data.complete !== false ? <Done workspaceId={workspaceId} run={data} /> : null}
+      <Tabs active={tab} onChange={setTab} counts={read ? { client: (data.client_entries ?? []).length, entities: data.records.length } : {}} />
       <div id={`import-panel-${tab}`} role="tabpanel" aria-labelledby={`import-tab-${tab}`}>
         {tab === "client" ? <ClientTab run={data} /> : null}
-        {tab === "schema" ? <SchemaTab workspaceId={workspaceId} run={data} admin={admin} /> : null}
+        {tab === "schema" ? <SchemaTab workspaceId={workspaceId} run={data} onDirty={setSchemaDirty} /> : null}
         {tab === "entities" ? <EntitiesTab workspaceId={workspaceId} run={data} /> : null}
       </div>
     </div>
@@ -797,7 +779,7 @@ export function ImportPage({ workspaceId }: { workspaceId: string }) {
 
   return (
     <Page>
-      <PageHeader title="Import" description="Build or extend this workspace from a file, such as an org chart, meeting notes or a who-is-who. Octopus proposes the types, records and links it finds; nothing is written until you review and apply the changes." />
+      <PageHeader title="Import" description="Build or extend this workspace from a file, such as an org chart, meeting notes or a who-is-who. Octopus reads it, shows the types, records and links it finds, and creates them when you click Create graph. Anything the file leaves missing becomes a task for you." />
       {open ? (
         <RunView workspaceId={workspaceId} runId={open} admin={role === "admin"} close={() => setOpen(undefined)} />
       ) : (

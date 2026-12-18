@@ -11,7 +11,6 @@ export type NodeTypeProposal = components["schemas"]["NodeTypeProposal"]
 export type PropertyProposal = components["schemas"]["PropertyProposal"]
 export type RelationshipTypeProposal = components["schemas"]["RelationshipTypeProposal"]
 export type GroupProposal = components["schemas"]["GroupProposal"]
-export type ImportQuestion = components["schemas"]["BootstrapQuestionOut"]
 
 type Span = components["schemas"]["Span"]
 export type ProposalProperty = PropertyProposal & { options: string[]; examples: string[] }
@@ -141,56 +140,32 @@ export function useSaveProposal(workspaceId: string) {
   })
 }
 
-export function useApplySchema(workspaceId: string) {
-  const client = useQueryClient()
-  const update = useRunUpdate(workspaceId)
-  return useMutation({
-    mutationFn: (run: ImportRun) =>
-      unwrap(api.POST(`${one}/schema`, {
-        params: { path: { workspace_id: workspaceId, run_id: run.id } },
-        body: { version: run.version, fingerprint: run.proposal_fingerprint },
-      })),
-    onSuccess: (run) => {
-      update(run)
-      // New node types, relationship types and groups change every workspace view.
-      void client.invalidateQueries({ queryKey: workspaceKeys.all(workspaceId) })
-    },
-  })
-}
-
-export function useAnswerQuestions(workspaceId: string) {
-  const update = useRunUpdate(workspaceId)
-  return useMutation({
-    mutationFn: ({ run, decisions }: { run: ImportRun; decisions: Record<string, "same" | "different"> }) =>
-      unwrap(api.POST(`${one}/decisions`, {
-        params: { path: { workspace_id: workspaceId, run_id: run.id } },
-        body: { version: run.version, decisions },
-      })),
-    onSuccess: update,
-  })
-}
-
-export function useStageBatch(workspaceId: string) {
-  const client = useQueryClient()
-  const update = useRunUpdate(workspaceId)
-  return useMutation({
-    mutationFn: (run: ImportRun) =>
-      unwrap(api.POST(`${one}/stage`, {
-        params: { path: { workspace_id: workspaceId, run_id: run.id } },
-        body: { version: run.version },
-      })),
-    onSuccess: (result) => {
-      update(result.run)
-      void client.invalidateQueries({ queryKey: [...workspaceKeys.all(workspaceId), "change-sets"] })
-    },
-  })
-}
-
 export function useDeleteImport(workspaceId: string) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (runId: string) =>
       unwrap(api.DELETE(one, { params: { path: { workspace_id: workspaceId, run_id: runId } } })),
     onSuccess: () => void client.invalidateQueries({ queryKey: importKeys.all(workspaceId) }),
+  })
+}
+
+/**
+ * Create graph: apply the reviewed import in one go. `me` says who the importer is, so the tasks for
+ * what the file leaves missing are assigned to them: "new", a person's key from the file, or null.
+ */
+export function useCreateGraph(workspaceId: string) {
+  const client = useQueryClient()
+  const update = useRunUpdate(workspaceId)
+  return useMutation({
+    mutationFn: ({ run, me }: { run: ImportRun; me: string | null }) =>
+      unwrap(api.POST(`${one}/create`, {
+        params: { path: { workspace_id: workspaceId, run_id: run.id } },
+        body: { version: run.version, fingerprint: run.proposal_fingerprint, me },
+      })),
+    onSuccess: (run) => {
+      update(run)
+      // New types, records, tasks and your own node change every workspace view.
+      void client.invalidateQueries({ queryKey: workspaceKeys.all(workspaceId) })
+    },
   })
 }

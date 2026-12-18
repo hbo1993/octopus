@@ -212,6 +212,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create
+         * @description Apply the reviewed import in one go; what the file leaves missing becomes tasks.
+         */
+        post: operations["create_api_v1_workspaces__workspace_id__bootstrap__run_id__create_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/decisions": {
         parameters: {
             query?: never;
@@ -1879,6 +1899,15 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** BootstrapCreateIn */
+        BootstrapCreateIn: {
+            /** Fingerprint */
+            fingerprint: string;
+            /** Me */
+            me?: string | null;
+            /** Version */
+            version: number;
+        };
         /** BootstrapCreateRunIn */
         BootstrapCreateRunIn: {
             /** Content Base64 */
@@ -1898,6 +1927,34 @@ export interface components {
              */
             use_claude: boolean;
         };
+        /** BootstrapCreatedOut */
+        BootstrapCreatedOut: {
+            /**
+             * Client Entries
+             * @default 0
+             */
+            client_entries: number;
+            /**
+             * Links
+             * @default 0
+             */
+            links: number;
+            /**
+             * Notes
+             * @default 0
+             */
+            notes: number;
+            /**
+             * Records
+             * @default 0
+             */
+            records: number;
+            /**
+             * Tasks
+             * @default 0
+             */
+            tasks: number;
+        };
         /** BootstrapDecisionsIn */
         BootstrapDecisionsIn: {
             /** Decisions */
@@ -1915,6 +1972,16 @@ export interface components {
             source_key: string;
             /** Target Key */
             target_key: string;
+        };
+        /**
+         * BootstrapPersonOut
+         * @description A person found in the file, offered as "this is me" before creating the graph.
+         */
+        BootstrapPersonOut: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
         };
         /** BootstrapProgressOut */
         BootstrapProgressOut: {
@@ -2004,6 +2071,12 @@ export interface components {
             /** Client Entries */
             client_entries?: components["schemas"]["BootstrapClientEntryPreview"][];
             /**
+             * Complete
+             * @default true
+             */
+            complete: boolean;
+            created?: components["schemas"]["BootstrapCreatedOut"] | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -2031,6 +2104,8 @@ export interface components {
              * @enum {string}
              */
             method: "local" | "claude";
+            /** People */
+            people?: components["schemas"]["BootstrapPersonOut"][];
             /**
              * Phase
              * @enum {string}
@@ -2052,6 +2127,13 @@ export interface components {
             schema_changes: number;
             /** Sections */
             sections: number;
+            /** Suggested Me */
+            suggested_me?: string | null;
+            /**
+             * Tasks
+             * @description Tasks Create graph will add for what the file leaves missing.
+             */
+            tasks?: string[];
             /**
              * Updated At
              * Format: date-time
@@ -5855,6 +5937,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BootstrapVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_api_v1_workspaces__workspace_id__bootstrap__run_id__create_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapCreateIn"];
             };
         };
         responses: {

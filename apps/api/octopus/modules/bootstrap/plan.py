@@ -32,7 +32,6 @@ from octopus.modules.changesets.schemas import (
     AddNodeNote,
     AddOpportunity,
     AddRelationship,
-    AddTask,
     ChangeItem,
     EditNodeFields,
     NodeDraft,
@@ -152,7 +151,6 @@ def build_plan(
     skipped: set[str],
     client_entries: list[ClientEntryCandidate] | None = None,
     entry_titles: set[str] | None = None,
-    assignee: UUID | None = None,
 ) -> Plan:
     types_by_key = {t.key: t for t in node_types}
     type_keys = {
@@ -323,7 +321,6 @@ def build_plan(
             continue
         planned_links.append((link_key, rel, source, target, link))
 
-    me = next((n for n in existing if n.id == assignee), None)
     # 1. New records (opportunities use the opportunity command).
     for cluster in mapped:
         if cluster.existing is not None or cluster.key in resolution.blocked:
@@ -334,28 +331,8 @@ def build_plan(
             continue
         dated_type = types_by_key[type_key]
         if (dated_type.is_event or dated_type.is_milestone) and cluster.starts_on is None:
-            # An event or milestone can't exist without a date and the file gives none: rather
-            # than a record that would be refused, a task asks the importer to add it with one.
-            kind = "event" if dated_type.is_event else "milestone"
-
-            def date_task(
-                identifier: UUID,
-                cluster: Cluster = cluster,
-                kind: str = kind,
-                span: SourceSpan | None = span,
-            ) -> ChangeItem | None:
-                if span is None:
-                    return None
-                return AddTask(
-                    id=identifier,
-                    action="create_task",
-                    title=f"Add the {kind} {cluster.name} with its date (not in {filename})"[:200],
-                    assignee=ExistingRef(kind="node", id=me.id, version=me.version) if me else None,
-                    source_span=span,
-                    rationale=rationale,
-                )
-
-            add(f"task:date:{cluster.key}", date_task)
+            # An event or milestone can't exist without a date and the file gives none: it is
+            # left out here, and Create graph adds a task to add it with its date.
             continue
 
         def node_item(
@@ -392,36 +369,6 @@ def build_plan(
 
         if add(f"node:{cluster.key}", node_item):
             temporary[cluster.key] = items[-1].id
-            # The file left required fields empty: the record is saved as a draft, with a task
-            # (for the importer, once they've picked their own node) to complete it later.
-            missing = [
-                p.label
-                for p in types_by_key[type_key].properties
-                if p.required_for_complete and p.key not in values_for(cluster)
-            ]
-            if missing:
-
-                def task_item(
-                    identifier: UUID,
-                    cluster: Cluster = cluster,
-                    missing: list[str] = missing,
-                    span: SourceSpan | None = span,
-                ) -> ChangeItem | None:
-                    if span is None:
-                        return None
-                    return AddTask(
-                        id=identifier,
-                        action="create_task",
-                        title=f"Complete {cluster.name}: add {', '.join(missing)}"[:200],
-                        assignee=ExistingRef(kind="node", id=me.id, version=me.version)
-                        if me
-                        else None,
-                        related=TemporaryNode(kind="temporary", id=temporary[cluster.key]),
-                        source_span=span,
-                        rationale=rationale,
-                    )
-
-                add(f"task:complete:{cluster.key}", task_item)
 
     # 2. Opportunities with MEDPICC notes and stakeholder roles.
     for cluster in mapped:

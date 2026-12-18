@@ -1130,6 +1130,38 @@
         "title": "BootstrapClientEntryPreview",
         "type": "object"
       },
+      "BootstrapCreateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "me": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Me"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "fingerprint"
+        ],
+        "title": "BootstrapCreateIn",
+        "type": "object"
+      },
       "BootstrapCreateRunIn": {
         "additionalProperties": false,
         "properties": {
@@ -1166,6 +1198,37 @@
           "content_base64"
         ],
         "title": "BootstrapCreateRunIn",
+        "type": "object"
+      },
+      "BootstrapCreatedOut": {
+        "properties": {
+          "client_entries": {
+            "default": 0,
+            "title": "Client Entries",
+            "type": "integer"
+          },
+          "links": {
+            "default": 0,
+            "title": "Links",
+            "type": "integer"
+          },
+          "notes": {
+            "default": 0,
+            "title": "Notes",
+            "type": "integer"
+          },
+          "records": {
+            "default": 0,
+            "title": "Records",
+            "type": "integer"
+          },
+          "tasks": {
+            "default": 0,
+            "title": "Tasks",
+            "type": "integer"
+          }
+        },
+        "title": "BootstrapCreatedOut",
         "type": "object"
       },
       "BootstrapDecisionsIn": {
@@ -1219,6 +1282,25 @@
           "label"
         ],
         "title": "BootstrapLinkPreview",
+        "type": "object"
+      },
+      "BootstrapPersonOut": {
+        "description": "A person found in the file, offered as \"this is me\" before creating the graph.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "BootstrapPersonOut",
         "type": "object"
       },
       "BootstrapProgressOut": {
@@ -1464,6 +1546,21 @@
             "title": "Client Entries",
             "type": "array"
           },
+          "complete": {
+            "default": true,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BootstrapCreatedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1505,6 +1602,13 @@
             ],
             "title": "Method",
             "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapPersonOut"
+            },
+            "title": "People",
+            "type": "array"
           },
           "phase": {
             "enum": [
@@ -1568,6 +1672,25 @@
           "sections": {
             "title": "Sections",
             "type": "integer"
+          },
+          "suggested_me": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Me"
+          },
+          "tasks": {
+            "description": "Tasks Create graph will add for what the file leaves missing.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
           },
           "updated_at": {
             "format": "date-time",
@@ -11270,6 +11393,70 @@
           }
         },
         "summary": "Next Section",
+        "tags": [
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/bootstrap/{run_id}/create": {
+      "post": {
+        "description": "Apply the reviewed import in one go; what the file leaves missing becomes tasks.",
+        "operationId": "create_api_v1_workspaces__workspace_id__bootstrap__run_id__create_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create",
         "tags": [
           "bootstrap"
         ]
