@@ -15,6 +15,12 @@ const ITEMS = ["Alice Martin", "Bob Lee", "Chen Wu"].map((name, i) => ({
   node: { display_name: name, node_type_key: "person", mode: "draft", acknowledge_duplicates: false },
 }))
 
+const PERSON_T = {
+  id: "66666666-6666-4666-8666-666666666661", key: "person", label: "Person", color: null, description: null, icon: "user",
+  icon_unrecognised: false, is_association: false, is_context_capable: false, has_power_interest: true, is_event: false, is_milestone: false, has_notes: false,
+  archived_at: null, version: 1, properties: [], participants: [],
+}
+
 function serve(role: "editor" | "viewer") {
   setCsrfToken("csrf-synthetic-token")
   const proposal = {
@@ -31,7 +37,7 @@ function serve(role: "editor" | "viewer") {
     if (path.endsWith(`/change-sets/${CS}/apply`)) return jsonResponse({ ...proposal, status: "applied" })
     if (path.endsWith(`/change-sets/${CS}`)) return jsonResponse(proposal)
     if (path.endsWith("/change-sets")) return jsonResponse([proposal])
-    if (path.endsWith("/node-types")) return jsonResponse([])
+    if (path.endsWith("/node-types")) return jsonResponse([PERSON_T])
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
   })
   vi.stubGlobal("fetch", fetchMock)
@@ -43,6 +49,17 @@ async function render() {
     queryClient: createTestQueryClient(), initialPath: `/w/${WS}/change-sets?proposal=${CS}`,
   })
 }
+
+describe("Change set items", () => {
+  it("titles a new record by its type, with the type's icon, instead of a Type row", async () => {
+    serve("editor")
+    await render()
+    const headings = await screen.findAllByRole("heading", { level: 3, name: "Create Person" })
+    expect(headings).toHaveLength(3)
+    expect(headings[0].querySelector('[data-icon="user"]')).not.toBeNull()
+    expect(screen.queryByText("Create entity")).toBeNull()
+  })
+})
 
 describe("Approve all in a change set", () => {
   it("ticks every item in one click, and applies them all with the apply button", async () => {

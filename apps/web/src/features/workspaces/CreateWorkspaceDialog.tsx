@@ -135,7 +135,7 @@ export function CreateWorkspaceDialog({ open, onOpenChange }: { open: boolean; o
               aria-invalid={nameError ? true : undefined}
               aria-describedby={nameError ? errorId : undefined}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Demo engagement"
+              placeholder="Your client’s name, e.g. Acme Bank"
             />
             {nameError ? (
               <p id={errorId} className="text-xs text-destructive">

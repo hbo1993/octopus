@@ -125,7 +125,7 @@ export function TasksPage({ workspaceId }: { workspaceId: string }) {
 
   return (
     <Page>
-      <PageHeader title="Tasks" description="Follow-ups for the team, linked to records in the graph."
+      <PageHeader title="Tasks" description="A task is a follow-up someone on the team has to do, such as confirming a meeting or filling in missing details. Each task can be assigned to a person and linked to a record in the graph. Some are created for you, for example when an event is planned or an import leaves a field empty."
         actions={tasks.data.length ? createButton : null} />
       {tasks.data.length ? (
         <ul className="grid gap-2">

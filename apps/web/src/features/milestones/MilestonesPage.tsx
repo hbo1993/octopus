@@ -55,7 +55,7 @@ export function MilestonesPage({ workspaceId }: { workspaceId: string }) {
 
   return (
     <Page>
-      <PageHeader title="Milestones" description="Goals with a target date, an owner and progress from linked events."
+      <PageHeader title="Milestones" description="A milestone is a goal of the engagement with a target date and an owner, such as a signed contract or a go-live. Link events to it to follow progress; only a person changes its status."
         actions={rows.length ? (
           <label htmlFor={sortId} className="flex items-center gap-2 text-sm">
             Sort by

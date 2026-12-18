@@ -34,7 +34,7 @@ export function OpportunitiesPage({ workspaceId }: { workspaceId: string }) {
   const opportunities = list.data?.pages.flatMap((page) => page.items) ?? []
   return (
     <Page>
-      <PageHeader title="Opportunities" description="Deals in progress, with their MEDPICC stakeholders."
+      <PageHeader title="Opportunities" description="An opportunity is a potential sale, extension or new piece of work with this client. Track each one with MEDPICC: the metrics, economic buyer, decision criteria and process, paper process, pain, champion and competition."
         actions={canEdit ? <Button size="sm" onClick={() => setCreating(true)}><Plus aria-hidden />New opportunity</Button> : null} />
       <div className="flex flex-wrap items-center gap-3">
         <Input className="max-w-sm" type="search" value={search} maxLength={200} aria-label="Search opportunities"

@@ -1061,7 +1061,8 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
     GUIDE = "Every worker is a Person. Show the job title under the name."
     WHO = "Alice Martin, Head of Data, prefers short written updates."
     VISIT = "Kickoff workshop with Alice Martin on 4 January 2027."
-    prose = "\n".join(["# Who is who", WHO, VISIT])
+    REVIEW = "A steering review with Alice Martin is planned for the spring."
+    prose = "\n".join(["# Who is who", WHO, VISIT, REVIEW])
     seen: list[str] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -1154,6 +1155,21 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
                         "notes": [],
                         "quote": VISIT,
                     },
+                    # The document gives no day: an event can't exist without a date, so a task
+                    # asks for it rather than a record refused when the change set is applied.
+                    {
+                        "name": "Steering review",
+                        "type": "Event",
+                        "aliases": [],
+                        "description": "",
+                        "values": [],
+                        "groups": [],
+                        "date": "2027-04-01",
+                        "date_quote": REVIEW,
+                        "status": "planned",
+                        "notes": [],
+                        "quote": REVIEW,
+                    },
                 ],
                 "links": [],
                 "client_entries": [],
@@ -1236,6 +1252,13 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
         assert person["secondary_display_property_id"] == job_title["id"]
         assert person["icon"] == "user" and types["Event"]["icon"] == "calendar"
         assert types["Event"]["is_event"] is True
+        # A required field the file doesn't give: the record is still staged, with a task.
+        linkedin = await client.post(
+            f"{root}/node-types/{person['id']}/properties",
+            headers=admin.headers,
+            json={"label": "LinkedIn", "datatype": "short_text", "required_for_complete": True},
+        )
+        assert linkedin.status_code == 201, linkedin.text
         staged = (
             await client.post(
                 f"{root}/bootstrap/{run['id']}/stage",
@@ -1243,6 +1266,7 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
                 json={"version": run["version"]},
             )
         ).json()
+        assert "change_set_id" in staged, staged
         draft = (
             await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
         ).json()
@@ -1253,6 +1277,19 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
         i for i in by_action["create_node"] if i["node"]["display_name"] == "Kickoff workshop"
     )
     assert workshop["node"]["starts_on"] == "2027-01-04"
+    names = {i["node"]["display_name"] for i in by_action["create_node"]}
+    assert "Steering review" not in names
+    alice = next(i for i in by_action["create_node"] if i["node"]["display_name"] == "Alice Martin")
+    assert alice["node"]["mode"] == "draft"
+    tasks = {i["title"]: i for i in by_action["create_task"]}
+    assert set(tasks) == {
+        "Complete Alice Martin: add LinkedIn",
+        "Add the event Steering review with its date (not in who.md)",
+    }
+    assert tasks["Complete Alice Martin: add LinkedIn"]["related"] == {
+        "kind": "temporary",
+        "id": alice["id"],
+    }
     assert workshop["node"]["event_status"] == "planned"
     [note] = by_action["create_note"]
     assert note["claim_type"] == "observation" and note["personal"] is False

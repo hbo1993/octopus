@@ -797,7 +797,7 @@ export function ImportPage({ workspaceId }: { workspaceId: string }) {
 
   return (
     <Page>
-      <PageHeader title="Import" description="Build or extend this workspace from a file." />
+      <PageHeader title="Import" description="Build or extend this workspace from a file, such as an org chart, meeting notes or a who-is-who. Octopus proposes the types, records and links it finds; nothing is written until you review and apply the changes." />
       {open ? (
         <RunView workspaceId={workspaceId} runId={open} admin={role === "admin"} close={() => setOpen(undefined)} />
       ) : (

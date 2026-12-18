@@ -166,7 +166,7 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
   return (
     <Page width="narrow">
       <PageHeader title="Members" count={members.data?.length}
-        description={"Everyone listed here sees everything in this workspace."}
+        description={"The people who can open this workspace. Everyone here sees everything; their role decides what they can do: viewers read, editors change records, administrators also manage members and the schema."}
         actions={<><Button size="sm" onClick={() => setAddOpen(true)}>
           <Plus aria-hidden /> Add member
         </Button></>} />

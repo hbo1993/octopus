@@ -39,7 +39,7 @@ export function InlineChangeSet({ workspaceId, changeSetId, canApply, onApplied 
         <ul className="grid gap-2">
           {proposal.items.map((item) => (
             <li key={item.id} className="grid gap-2 rounded-md border bg-card p-2">
-              <ProposalItemHeading item={item} />
+              <ProposalItemHeading workspaceId={workspaceId} item={item} />
               <ItemDetails workspaceId={workspaceId} proposal={proposal} item={item} compact />
               <ProposalItemNotes proposal={proposal} item={item} />
               {proposal.application && !proposal.application.requested.includes(item.id) ? (

@@ -88,7 +88,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
 
   return (
     <Page>
-      <PageHeader title="Entities" description="The people, organisations and things tracked in this workspace."
+      <PageHeader title="Entities" description="Every record in this workspace: people, companies, projects, events and anything else your node types allow. Each record is a dot on the graph; open one to see its details, links, notes and history."
         actions={canEdit ? (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden /> New entity

@@ -48,7 +48,7 @@ export function GroupsPage({ workspaceId }: { workspaceId: string }) {
 
   return (
     <Page width="narrow">
-      <PageHeader title="Groups" description="Labels for grouping records on the graph, such as teams or organisations." />
+      <PageHeader title="Groups" description="Groups gather records on the graph, usually by company or team, such as the client and Unit8. A record can belong to several groups. Groups don't replace relationships: who reports to whom is still a link." />
       <form className="grid items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_auto_auto]"
         onSubmit={(event) => {
           event.preventDefault()

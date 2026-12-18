@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Page, PageHeader } from "@/components/layout/Page"
+import { TypeIcon } from "@/components/TypeIcon"
 import { useNodeTypes } from "@/features/ontology/api"
 import { clientClaimLabel } from "@/features/client/api"
 import { noteFields } from "@/features/opportunities/medpicc"
@@ -82,11 +83,20 @@ function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[st
   return value.state === "empty" ? "Empty" : "None"
 }
 
-export function ProposalItemHeading({ item }: { item: ChangeItem }) {
+export function ProposalItemHeading({ workspaceId, item }: { workspaceId: string; item: ChangeItem }) {
+  const types = useNodeTypes(workspaceId)
+  // A new entity is titled by its type, with the type's icon: "Create Event", not "Create entity".
+  const type = item.action === "create_node" ? types.data?.find((t) => t.key === item.node.node_type_key) : undefined
+  const title = item.action === "create_node"
+    ? `Create ${type?.label ?? item.node.node_type_key}`
+    : item.action === "create_opportunity" && item.suggestion ? "Suggested opportunity" : actions[item.action]
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ActionBadge kind={item.action.startsWith("create_") ? "new" : "change"} />
-      <h3 className="font-medium">{item.action === "create_opportunity" && item.suggestion ? "Suggested opportunity" : actions[item.action]}</h3>
+      <h3 className="flex items-center gap-1.5 font-medium">
+        {type ? <TypeIcon iconKey={type.icon} className="text-muted-foreground" /> : null}
+        {title}
+      </h3>
     </div>
   )
 }
@@ -152,7 +162,7 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
 }) {
   const data: ReactNode[] = []
   if (item.action === "create_node") {
-    data.push(field("Name", item.node.display_name || "Unnamed"), field("Type", item.node.node_type_key))
+    data.push(field("Name", item.node.display_name || "Unnamed"))
     if (!compact) data.push(field("Save as", item.node.mode), field("Duplicates", item.node.acknowledge_duplicates ? "Acknowledged" : "Check"))
     if (item.node.groups?.length) data.push(field("Groups", item.node.groups.join(", ")))
     if (item.node.power_interest) data.push(field("Power / interest", powerInterestLabel(item.node.power_interest)))
@@ -445,7 +455,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
           return (
             <li key={item.id} className="grid gap-3 rounded-md border bg-card p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <ProposalItemHeading item={item} />
+                <ProposalItemHeading workspaceId={workspaceId} item={item} />
                 {outcomes ? <Badge variant="outline">{outcome}</Badge> : null}
               </div>
               {item.rationale ? <p className="text-sm">{item.rationale}</p> : null}
@@ -535,7 +545,7 @@ export function ChangeSetsPage({ workspaceId, proposalId, select }: {
 
   return (
     <Page>
-      <PageHeader title="Change sets" description="Proposed graph changes waiting for review, and the ones already applied."
+      <PageHeader title="Change sets" description="A change set is a batch of proposed changes to the graph, from Octopus AI, an import or a colleague. Nothing changes until someone reviews it: approve the items you agree with and apply them. Applied change sets can be undone."
         actions={canEdit ? <Button size="sm" variant="outline" onClick={() => setStaging((current) => !current)}>
           {staging ? "Close proposal form" : "Propose an entity"}
         </Button> : null} />
