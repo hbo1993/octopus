@@ -19,7 +19,7 @@ const PERSON_T = {
 const workspace = (role: Workspace["role"]): Workspace =>
   ({ id: WS, name: "Synthetic", role, version: 1, team_group: "Unit8", self_node: null })
 
-function setup(role: Workspace["role"]) {
+function setup(role: Workspace["role"], { people = true }: { people?: boolean } = {}) {
   setCsrfToken("csrf-synthetic-token")
   const writes: { method: string; path: string; body: unknown }[] = []
   const fetchMock = vi.fn(async (request: Request) => {
@@ -33,6 +33,7 @@ function setup(role: Workspace["role"]) {
     if (path === "/api/v1/me") return jsonResponse({ id: "u1", email: "me@example.test", display_name: "Demo Me", can_create_workspaces: false, csrf_token: "t" })
     if (path.endsWith("/node-types")) return jsonResponse([PERSON_T])
     if (path.endsWith("/nodes")) {
+      if (!people) return jsonResponse({ items: [], next_cursor: null })
       return jsonResponse({ items: [{ id: ABDALLAH, display_name: "Abdallah", type: { id: PERSON_T.id, key: "person", label: "Person" } }], next_cursor: null })
     }
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
@@ -47,6 +48,13 @@ const render = (role: Workspace["role"]) =>
 afterEach(() => window.sessionStorage.clear())
 
 describe("SelfNodeDialog", () => {
+  it("waits while the workspace has nobody to pick (a new workspace)", async () => {
+    setup("editor", { people: false })
+    await render("editor")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it("a viewer picks an existing person; no create option", async () => {
     const writes = setup("viewer")
     await render("viewer")

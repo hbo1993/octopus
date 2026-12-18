@@ -525,6 +525,7 @@ async def _plan(ctx: WorkspaceContext, row: dict[str, Any], skipped: set[str]) -
         existing=existing,
         edges=edges,
         skipped=skipped,
+        assignee=me.id if (me := (await get_workspace(ctx)).self_node) else None,
     )
 
 
@@ -872,6 +873,7 @@ def verify_extraction(
         if node is None or span is None or not _mentions(span.quote, record.name):
             out.excluded += 1
             continue
+        starts_on = _record_date(section, offset, record, node)
         props = {key(p.label): p for p in node.properties if p.include}
         values: list[RecordValue] = []
         for value in record.values:
@@ -907,7 +909,7 @@ def verify_extraction(
                     if key(g) in groups and _mentions(span.quote, g)
                 ][:20],
                 span=span,
-                starts_on=_record_date(section, offset, record, node),
+                starts_on=starts_on,
                 status=_record_status(record, node),
                 notes=_record_notes(section, offset, record, node, out),
             )

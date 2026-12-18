@@ -117,7 +117,7 @@ export function AuditPage({ workspaceId }: { workspaceId: string }) {
   return (
     <Page>
       <PageHeader title="Audit log"
-        description="Immutable record of changes. Entries store IDs and field keys only, never values or reasons." />
+        description="Who changed what, and when, in this workspace. Entries can't be edited or deleted, and they record IDs and field names only, never the values." />
       {body}
     </Page>
   )

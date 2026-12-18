@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -173,6 +174,16 @@ export function GraphPage({
     <div className="flex h-full min-h-0 flex-col">
       <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
         <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" aria-label="About the graph" className="hidden shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:inline-flex">
+              <Info className="size-4" aria-hidden />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs">
+            Each dot is a record (a person, company, project…) and each line a relationship between two of them. Pick a record to focus on it and its neighbours, or use Time travel to see the graph as it was on an earlier date.
+          </TooltipContent>
+        </Tooltip>
         {!replay ? <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} /> : null}
         {!replay && !graphFocus ? opportunityPicker() : null}
         {!replay ? <Button type="button" size="sm" variant="outline" className="shrink-0"

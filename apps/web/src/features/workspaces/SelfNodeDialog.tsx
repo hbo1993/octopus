@@ -26,6 +26,15 @@ function postponed(workspaceId: string): boolean {
   }
 }
 
+type NodeType = components["schemas"]["NodeTypeOut"]
+
+/** People types: the ones with power / interest; otherwise anything that is not an event, milestone or association. */
+function personTypes(all: NodeType[]): NodeType[] {
+  const types = all.filter((t) => !t.archived_at && !t.is_event && !t.is_milestone && !t.is_association)
+  const people = types.filter((t) => t.has_power_interest)
+  return people.length ? people : types
+}
+
 function useLinkSelfNode(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -47,7 +56,16 @@ function useLinkSelfNode(workspaceId: string) {
  */
 export function SelfNodeDialog({ workspace }: { workspace: Workspace }) {
   const [open, setOpen] = useState(() => !workspace.self_node && !postponed(workspace.id))
-  if (workspace.self_node || !open) return null
+  // A new workspace has nobody to pick yet: ask only once it has people in it (after an import, say).
+  const nodeTypes = useNodeTypes(workspace.id)
+  const peopleType = personTypes(nodeTypes.data ?? [])[0]
+  const people = useNodes(
+    workspace.id,
+    { type: peopleType?.key ?? null, q: "", includeArchived: false, excludeOpportunities: true },
+    { enabled: open && !workspace.self_node && peopleType !== undefined },
+  )
+  const hasPeople = (people.data?.pages[0]?.items ?? []).some((n) => n.type.id === peopleType?.id)
+  if (workspace.self_node || !open || !hasPeople) return null
   const later = () => {
     try {
       window.sessionStorage.setItem(laterKey(workspace.id), "1")
@@ -77,10 +95,7 @@ function SelfNodePicker({ workspace, onLater }: { workspace: Workspace; onLater:
   const create = useCreateNode(workspace.id)
   const canCreate = workspace.role === "admin" || workspace.role === "editor"
 
-  // People types: the ones with power / interest; otherwise anything that is not an event or association.
-  const types = (nodeTypes.data ?? []).filter((t) => !t.archived_at && !t.is_event && !t.is_association)
-  const people = types.filter((t) => t.has_power_interest)
-  const candidates = people.length ? people : types
+  const candidates = personTypes(nodeTypes.data ?? [])
   const candidateIds = new Set(candidates.map((t) => t.id))
   const [typeKey, setTypeKey] = useState<string | null>(null)
   const chosenType = candidates.find((t) => t.key === typeKey) ?? candidates[0]
