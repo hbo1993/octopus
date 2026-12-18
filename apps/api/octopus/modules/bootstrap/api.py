@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request, Response
 from octopus.modules.ai.anthropic import ProviderUnavailable
 from octopus.modules.ai.budget import PilotBudget
 from octopus.modules.ai.service import AiUnavailable
+from octopus.modules.bootstrap.create import BootstrapCreateIn, create_graph
 from octopus.modules.bootstrap.provider import BootstrapExtractor
 from octopus.modules.bootstrap.service import (
     BootstrapApplyIn,
@@ -115,3 +116,12 @@ async def stage(
 ) -> BootstrapStageOut:
     response.headers["Cache-Control"] = "no-store"
     return await stage_next(ctx, run_id, body)
+
+
+@router.post("/{run_id}/create", dependencies=[CsrfProtected])
+async def create(
+    run_id: UUID, body: BootstrapCreateIn, ctx: Member, response: Response
+) -> BootstrapRunOut:
+    """Apply the reviewed import in one go; what the file leaves missing becomes tasks."""
+    response.headers["Cache-Control"] = "no-store"
+    return await create_graph(ctx, run_id, body)

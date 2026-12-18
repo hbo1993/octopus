@@ -294,3 +294,22 @@ async def test_update_proposals_validate_current_labels_and_compensate(env: Env)
     )
     assert restored_node.json()["display_name"] == "Original name"
     assert restored_edge.json()["validity"] == edge["validity"]
+
+
+async def test_an_undated_event_is_named_when_refused_and_the_reviewer_can_date_it(
+    env: Env,
+) -> None:
+    event = await env.admin_post("/node-types", {"label": "Meeting", "is_event": True})
+    item = _new_node(event["key"], "Steering review")
+    draft = await _stage(env, [item])
+    refused = await _apply(env, draft, item)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["item_id"] == item["id"]
+    item["node"]["starts_on"] = "2027-04-15"
+    url = f"{env.root}/change-sets/{draft['id']}"
+    edited = await env.client.patch(
+        url, headers=env.editor.headers, json={"fingerprint": draft["fingerprint"], "items": [item]}
+    )
+    assert edited.status_code == 200, edited.text
+    applied = await _apply(env, edited.json(), item)
+    assert applied.status_code == 200, applied.text

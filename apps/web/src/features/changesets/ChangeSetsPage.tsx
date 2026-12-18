@@ -83,6 +83,15 @@ function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[st
   return value.state === "empty" ? "Empty" : "None"
 }
 
+type NodeTypeList = ReturnType<typeof useNodeTypes>["data"]
+
+/** Events and milestones can't be created without a date: the label of the date a new one needs. */
+function dateLabelFor(types: NodeTypeList, item: ChangeItem): string | undefined {
+  if (item.action !== "create_node") return undefined
+  const type = types?.find((t) => t.key === item.node.node_type_key)
+  return type?.is_event ? "Date" : type?.is_milestone ? "Target date" : undefined
+}
+
 export function ProposalItemHeading({ workspaceId, item }: { workspaceId: string; item: ChangeItem }) {
   const types = useNodeTypes(workspaceId)
   // A new entity is titled by its type, with the type's icon: "Create Event", not "Create entity".
@@ -160,9 +169,15 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
   item: ChangeItem
   compact?: boolean
 }) {
+  const nodeTypes = useNodeTypes(workspaceId)
   const data: ReactNode[] = []
   if (item.action === "create_node") {
     data.push(field("Name", item.node.display_name || "Unnamed"))
+    const dateLabel = dateLabelFor(nodeTypes.data, item)
+    if (dateLabel) {
+      data.push(field(dateLabel, item.node.starts_on ? formatDate(item.node.starts_on)
+        : <span className="text-destructive">Missing: use Edit item to add it, or untick this item</span>))
+    }
     if (!compact) data.push(field("Save as", item.node.mode), field("Duplicates", item.node.acknowledge_duplicates ? "Acknowledged" : "Check"))
     if (item.node.groups?.length) data.push(field("Groups", item.node.groups.join(", ")))
     if (item.node.power_interest) data.push(field("Power / interest", powerInterestLabel(item.node.power_interest)))
@@ -264,12 +279,15 @@ const isEditableItem = (item: ChangeItem): item is EditableItem =>
   item.action === "create_node" || item.action === "create_relationship" ||
   item.action === "rename_node" || item.action === "set_node_role" || item.action === "set_relationship_validity"
 
-function ItemEditor({ item, pending, onSave, onCancel }: {
+function ItemEditor({ item, pending, onSave, onCancel, dateLabel }: {
   item: EditableItem
   pending: boolean
   onSave: (item: ChangeItem) => void
   onCancel: () => void
+  /** "Date" or "Target date" when the new record is an event or milestone, which needs one. */
+  dateLabel?: string
 }) {
+  const [startsOn, setStartsOn] = useState(item.action === "create_node" ? item.node.starts_on ?? "" : "")
   const isRole = item.action === "set_node_role"
   const isText = item.action === "create_node" || item.action === "rename_node" || isRole
   const [name, setName] = useState(item.action === "create_node" ? item.node.display_name ?? "" : item.action === "rename_node" ? item.display_name : isRole ? item.role : "")
@@ -279,10 +297,13 @@ function ItemEditor({ item, pending, onSave, onCancel }: {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (dateProblem || (isText && !name.trim())) return
+    if (dateProblem || (isText && !name.trim()) || (dateLabel && !startsOn)) return
     switch (item.action) {
       case "create_node":
-        onSave({ ...item, node: { ...item.node, display_name: name.trim(), acknowledge_duplicates: duplicates } })
+        onSave({ ...item, node: {
+          ...item.node, display_name: name.trim(), acknowledge_duplicates: duplicates,
+          ...(dateLabel ? { starts_on: startsOn } : {}),
+        } })
         break
       case "rename_node":
         onSave({ ...item, display_name: name.trim() })
@@ -307,6 +328,12 @@ function ItemEditor({ item, pending, onSave, onCancel }: {
           <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={isRole ? 200 : 1000} required />
         </label>
       ) : <ValidityField label="Proposed dates" value={validity} onChange={setValidity} error={dateProblem} />}
+      {dateLabel ? (
+        <label className="grid gap-1 text-sm">
+          {dateLabel}
+          <Input type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} required className="w-44" />
+        </label>
+      ) : null}
       {item.action === "create_node" || item.action === "create_relationship" ? (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={duplicates} onChange={(event) => setDuplicates(event.target.checked)} />
@@ -314,7 +341,7 @@ function ItemEditor({ item, pending, onSave, onCancel }: {
         </label>
       ) : null}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={pending || Boolean(dateProblem)}>Save edit</Button>
+        <Button type="submit" size="sm" disabled={pending || Boolean(dateProblem) || Boolean(dateLabel && !startsOn)}>Save edit</Button>
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
       </div>
     </form>
@@ -386,6 +413,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
   const { edit, apply, undo } = useChangeSetActions(workspaceId)
   const [approved, setApproved] = useState<string[]>([])
   const [editing, setEditing] = useState<string | undefined>()
+  const nodeTypes = useNodeTypes(workspaceId)
   const [confirmUndo, setConfirmUndo] = useState(false)
   const canReview = canEdit && proposal.status === "draft"
   const pending = edit.isPending || apply.isPending || undo.isPending
@@ -481,7 +509,8 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                 </div>
               ) : null}
               {canReview && editing === item.id && isEditableItem(item) ? (
-                <ItemEditor key={item.id} item={item} pending={pending} onSave={saveItem} onCancel={() => setEditing(undefined)} />
+                <ItemEditor key={item.id} item={item} pending={pending} onSave={saveItem} onCancel={() => setEditing(undefined)}
+                  dateLabel={dateLabelFor(nodeTypes.data, item)} />
               ) : null}
             </li>
           )

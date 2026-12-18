@@ -285,6 +285,53 @@ async def _stage_all(
     raise AssertionError("staging did not finish")
 
 
+async def _read_and_create(
+    client: httpx.AsyncClient,
+    root: str,
+    admin: Any,
+    run: dict[str, Any],
+    *,
+    me: str | None = None,
+    review: Any = None,
+) -> dict[str, Any]:
+    """The Claude flow: read the whole file, review once, then Create graph."""
+    while run["phase"] in ("scanning", "extracting"):
+        response = await client.post(
+            f"{root}/bootstrap/{run['id']}/advance",
+            headers=admin.headers,
+            json={"version": run["version"]},
+        )
+        assert response.status_code == 200, response.text
+        run = response.json()
+    assert run["phase"] == "schema_review"
+    if review is not None:
+        run = await review(run)
+    created = await client.post(
+        f"{root}/bootstrap/{run['id']}/create",
+        headers=admin.headers,
+        json={"version": run["version"], "fingerprint": run["proposal_fingerprint"], "me": me},
+    )
+    assert created.status_code == 200, created.text
+    return created.json()
+
+
+async def _import_items(
+    client: httpx.AsyncClient, root: str, admin: Any, run: dict[str, Any]
+) -> dict[str, list[dict[str, Any]]]:
+    """Every applied item of the import's change sets, by action."""
+    by_action: dict[str, list[dict[str, Any]]] = {}
+    for batch in run["batches"]:
+        change_set = (
+            await client.get(f"{root}/change-sets/{batch['change_set_id']}", headers=admin.cookies)
+        ).json()
+        assert change_set["status"] == "applied", change_set["status"]
+        applied = set(change_set["application"]["applied"])
+        for item in change_set["items"]:
+            if item["id"] in applied:
+                by_action.setdefault(item["action"], []).append(item)
+    return by_action
+
+
 async def test_bootstrap_from_spreadsheet_end_to_end(
     client: httpx.AsyncClient, owner_db: OwnerDB
 ) -> None:
@@ -682,7 +729,8 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
             )
         ).json()
         assert calls == ["scan", "consolidate"]
-        assert run["phase"] == "schema_review"
+        # The file is read for records straight away, against the proposed schema.
+        assert run["phase"] == "extracting"
         labels = {n["label"] for n in run["proposal"]["node_types"]}
         assert labels == {"Account", "Person"}  # Client merged, Invented had no quote
         power_interest = {
@@ -694,25 +742,19 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
         assert any("no verifiable quote" in note for note in run["proposal"]["notes"])
         run = (
             await client.post(
-                f"{root}/bootstrap/{run['id']}/schema",
-                headers=admin.headers,
-                json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
-            )
-        ).json()
-        assert run["phase"] == "extracting"
-        applied_types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
-        flags = {t["label"]: t["has_power_interest"] for t in applied_types}
-        assert flags["Person"] is True and flags["Account"] is False
-        run = (
-            await client.post(
                 f"{root}/bootstrap/{run['id']}/advance",
                 headers=admin.headers,
                 json={"version": run["version"]},
             )
         ).json()
-        assert calls[-2:] == ["extract", "extract again"] and run["phase"] == "staging"
+        assert calls[-2:] == ["extract", "extract again"] and run["phase"] == "schema_review"
+        # Nothing is written before Create graph.
+        assert (await client.get(f"{root}/node-types", headers=admin.cookies)).json() == []
         assert "Left out 3 candidates" in run["review"][0]  # ghost, ungrounded value, unknown type
-        assert run["progress"]["to_create"] == 2 and run["progress"]["links"] == 1
+        assert {r["name"]: r["status"] for r in run["records"]} == {
+            "Riley Chen": "new",
+            "Northwind Energy": "new",
+        }
         # The graph preview links records by their preview keys.
         keys = {r["name"]: r["key"] for r in run["records"]}
         assert run["links"] == [
@@ -722,22 +764,30 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
                 "label": "works for",
             }
         ]
-        staged = (
-            await client.post(
-                f"{root}/bootstrap/{run['id']}/stage",
-                headers=admin.headers,
-                json={"version": run["version"]},
-            )
-        ).json()
-        draft = (
-            await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
-        ).json()
-        actions = [item["action"] for item in draft["items"]]
-        assert actions == ["create_node", "create_node", "create_relationship"]
-        assert draft["items"][2]["source_span"]["start"] == prose.index("Riley Chen works")
-        person = next(
-            i for i in draft["items"] if i.get("node", {}).get("display_name") == "Riley Chen"
+        created = await client.post(
+            f"{root}/bootstrap/{run['id']}/create",
+            headers=admin.headers,
+            json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
         )
+        assert created.status_code == 200, created.text
+        run = created.json()
+        assert run["phase"] == "staging"
+        assert run["created"] == {
+            "records": 2,
+            "links": 1,
+            "client_entries": 0,
+            "notes": 0,
+            "tasks": 0,
+        }
+        applied_types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
+        flags = {t["label"]: t["has_power_interest"] for t in applied_types}
+        assert flags["Person"] is True and flags["Account"] is False
+        items = await _import_items(client, root, admin, run)
+        assert len(items["create_node"]) == 2 and len(items["create_relationship"]) == 1
+        assert items["create_relationship"][0]["source_span"]["start"] == prose.index(
+            "Riley Chen works"
+        )
+        person = next(i for i in items["create_node"] if i["node"]["display_name"] == "Riley Chen")
         assert list(person["node"]["properties"].values()) == [
             {"state": "value", "value": "Chief Data Officer"}
         ]
@@ -915,45 +965,24 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
         run = (
             await _start(client, root, admin, prose.encode(), "brief.md", use_claude=True)
         ).json()
-        for step in ("advance", "schema", "advance"):
-            body: dict[str, Any] = {"version": run["version"]}
-            if step == "schema":
-                body["fingerprint"] = run["proposal_fingerprint"]
-            response = await client.post(
-                f"{root}/bootstrap/{run['id']}/{step}", headers=admin.headers, json=body
-            )
-            assert response.status_code == 200, response.text
-            run = response.json()
-        assert run["phase"] == "staging"
-        # The Client tab previews what Claude found, before anything is written.
-        assert [(e["title"], e["quote"]) for e in run["client_entries"]] == [
-            ("Rules of engagement", RULES),
-            ("Sponsor priorities", "Alice Martin is the sponsor at Acme."),
-        ]
-        before = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
-        assert [e["title"] for e in before] == ["Sponsor priorities"]  # staged, not written
-        staged = (
-            await client.post(
-                f"{root}/bootstrap/{run['id']}/stage",
-                headers=admin.headers,
-                json={"version": run["version"]},
-            )
-        ).json()
-        draft = (
-            await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
-        ).json()
-    entries = [i for i in draft["items"] if i["action"] == "create_client_entry"]
+
+        async def review(run: dict[str, Any]) -> dict[str, Any]:
+            # The Client tab previews what Claude found, before anything is written.
+            assert [(e["title"], e["quote"]) for e in run["client_entries"]] == [
+                ("Rules of engagement", RULES),
+                ("Sponsor priorities", "Alice Martin is the sponsor at Acme."),
+            ]
+            before = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
+            assert [e["title"] for e in before] == ["Sponsor priorities"]  # not written yet
+            return run
+
+        run = await _read_and_create(client, root, admin, run, review=review)
+    entries = (await _import_items(client, root, admin, run))["create_client_entry"]
     assert [(e["title"], e["claim_type"]) for e in entries] == [("Rules of engagement", "fact")]
     assert entries[0]["source_span"]["quote"] == RULES
     assert entries[0]["body"] == (
         f"Client meetings go through Alice Martin.\n\nSource: \u201c{RULES}\u201d (brief.md)"
     )
-    applied = await client.post(
-        f"{root}/change-sets/{draft['id']}/apply",
-        json={"fingerprint": draft["fingerprint"], "approve": [i["id"] for i in draft["items"]]},
-        headers=admin.headers,
-    )
-    assert applied.status_code == 200, applied.text
     after = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
     assert [(e["title"], e["claim_type"]) for e in after] == [
         ("Sponsor priorities", "observation"),
@@ -1200,106 +1229,88 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
             )
         ).json()
         assert run["instructions"] == GUIDE
-        for step in ("advance", "schema", "advance"):
-            if step == "schema":
-                kinds = {
-                    n["label"]: (n["is_event"], n["has_notes"], n["subtitle_ref"])
-                    for n in run["proposal"]["node_types"]
-                }
-                assert kinds == {
-                    "Person": (False, True, "job_title"),
-                    "Event": (True, False, None),
-                }
-                icons = {n["label"]: n["icon"] for n in run["proposal"]["node_types"]}
-                assert icons == {"Person": "user-cog", "Event": "calendar"}
-                # The administrator can change Claude's pick before applying; only curated keys.
-                proposal = run["proposal"]
-                for node in proposal["node_types"]:
-                    if node["label"] == "Person":
-                        node["icon"] = "not-an-icon"
-                bad = await client.put(
-                    f"{root}/bootstrap/{run['id']}/proposal",
-                    headers=admin.headers,
-                    json={"version": run["version"], "proposal": proposal},
-                )
-                assert bad.status_code == 422, bad.text
-                for node in proposal["node_types"]:
-                    if node["label"] == "Person":
-                        node["icon"] = "user"
-                edited = await client.put(
-                    f"{root}/bootstrap/{run['id']}/proposal",
-                    headers=admin.headers,
-                    json={"version": run["version"], "proposal": proposal},
-                )
-                assert edited.status_code == 200, edited.text
-                run = edited.json()
-            body: dict[str, Any] = {"version": run["version"]}
-            if step == "schema":
-                body["fingerprint"] = run["proposal_fingerprint"]
-            response = await client.post(
-                f"{root}/bootstrap/{run['id']}/{step}", headers=admin.headers, json=body
-            )
-            assert response.status_code == 200, response.text
-            run = response.json()
-        assert seen == ["scan", "consolidate", "extract", "extract again"]
-        types = {
-            t["label"]: t
-            for t in (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
-        }
-        person = types["Person"]
-        job_title = next(p for p in person["properties"] if p["label"] == "Job title")
-        assert person["has_notes"] is True
-        assert person["secondary_display_property_id"] == job_title["id"]
-        assert person["icon"] == "user" and types["Event"]["icon"] == "calendar"
-        assert types["Event"]["is_event"] is True
-        # A required field the file doesn't give: the record is still staged, with a task.
-        linkedin = await client.post(
-            f"{root}/node-types/{person['id']}/properties",
-            headers=admin.headers,
-            json={"label": "LinkedIn", "datatype": "short_text", "required_for_complete": True},
-        )
-        assert linkedin.status_code == 201, linkedin.text
-        staged = (
-            await client.post(
-                f"{root}/bootstrap/{run['id']}/stage",
+
+        async def review(run: dict[str, Any]) -> dict[str, Any]:
+            kinds = {
+                n["label"]: (n["is_event"], n["has_notes"], n["subtitle_ref"])
+                for n in run["proposal"]["node_types"]
+            }
+            assert kinds == {
+                "Person": (False, True, "job_title"),
+                "Event": (True, False, None),
+            }
+            icons = {n["label"]: n["icon"] for n in run["proposal"]["node_types"]}
+            assert icons == {"Person": "user-cog", "Event": "calendar"}
+            # Types and records are reviewed together, before anything is written.
+            assert {r["name"] for r in run["records"]} == {
+                "Alice Martin",
+                "Kickoff workshop",
+                "Steering review",
+            }
+            assert [p["name"] for p in run["people"]] == ["Alice Martin"]
+            assert run["tasks"] == ["Add the event Steering review with its date (not in who.md)"]
+            # The administrator can change Claude's pick before creating; only curated keys.
+            proposal = run["proposal"]
+            for node in proposal["node_types"]:
+                if node["label"] == "Person":
+                    node["icon"] = "not-an-icon"
+            bad = await client.put(
+                f"{root}/bootstrap/{run['id']}/proposal",
                 headers=admin.headers,
-                json={"version": run["version"]},
+                json={"version": run["version"], "proposal": proposal},
             )
-        ).json()
-        assert "change_set_id" in staged, staged
-        draft = (
-            await client.get(f"{root}/change-sets/{staged['change_set_id']}", headers=admin.cookies)
-        ).json()
-    by_action: dict[str, list[dict[str, Any]]] = {}
-    for item in draft["items"]:
-        by_action.setdefault(item["action"], []).append(item)
+            assert bad.status_code == 422, bad.text
+            for node in proposal["node_types"]:
+                if node["label"] == "Person":
+                    node["icon"] = "user"
+            edited = await client.put(
+                f"{root}/bootstrap/{run['id']}/proposal",
+                headers=admin.headers,
+                json={"version": run["version"], "proposal": proposal},
+            )
+            assert edited.status_code == 200, edited.text
+            return edited.json()
+
+        run = await _read_and_create(client, root, admin, run, review=review, me="new")
+        assert seen == ["scan", "consolidate", "extract", "extract again"]
+    types = {
+        t["label"]: t
+        for t in (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
+    }
+    person = types["Person"]
+    job_title = next(p for p in person["properties"] if p["label"] == "Job title")
+    assert person["has_notes"] is True
+    assert person["secondary_display_property_id"] == job_title["id"]
+    assert person["icon"] == "user" and types["Event"]["icon"] == "calendar"
+    assert types["Event"]["is_event"] is True
+    # Everything is applied in one go; nothing waits in a change set.
+    by_action = await _import_items(client, root, admin, run)
     workshop = next(
         i for i in by_action["create_node"] if i["node"]["display_name"] == "Kickoff workshop"
     )
     assert workshop["node"]["starts_on"] == "2027-01-04"
-    names = {i["node"]["display_name"] for i in by_action["create_node"]}
-    assert "Steering review" not in names
-    alice = next(i for i in by_action["create_node"] if i["node"]["display_name"] == "Alice Martin")
-    assert alice["node"]["mode"] == "draft"
-    tasks = {i["title"]: i for i in by_action["create_task"]}
-    assert set(tasks) == {
-        "Complete Alice Martin: add LinkedIn",
-        "Add the event Steering review with its date (not in who.md)",
-    }
-    assert tasks["Complete Alice Martin: add LinkedIn"]["related"] == {
-        "kind": "temporary",
-        "id": alice["id"],
-    }
     assert workshop["node"]["event_status"] == "planned"
+    assert "Steering review" not in {i["node"]["display_name"] for i in by_action["create_node"]}
     [note] = by_action["create_note"]
     assert note["claim_type"] == "observation" and note["personal"] is False
     assert note["body"].startswith("Prefers short written updates.\n\nSource: “")
-    applied = await client.post(
-        f"{root}/change-sets/{draft['id']}/apply",
-        json={"fingerprint": draft["fingerprint"], "approve": [i["id"] for i in draft["items"]]},
-        headers=admin.headers,
-    )
-    assert applied.status_code == 200, applied.text
+    # The undated event is a task for the importer, who was added as a person in the team group.
+    workspace = (await client.get(root, headers=admin.cookies)).json()
+    me = workspace["self_node"]
+    assert me is not None
+    tasks = {
+        t["title"]: t for t in (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+    }
+    undated = tasks["Add the event Steering review with its date (not in who.md)"]
+    assert undated["assignee_name"] == me["display_name"]
+    assert run["created"]["tasks"] >= 1 and run["created"]["records"] >= 2
+    assert (await client.get(f"{root}/change-sets", headers=admin.cookies)).json()
+    drafts = [
+        c
+        for c in (await client.get(f"{root}/change-sets", headers=admin.cookies)).json()
+        if c["status"] == "draft"
+    ]
+    assert drafts == []
 
 
 async def test_import_instructions_are_bounded_and_only_kept_for_claude(
@@ -1603,17 +1614,9 @@ async def test_a_failed_second_reading_keeps_the_first_reading(
         app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
         app.state.llm_mode = "anthropic"
         run = (await _start(client, root, admin, prose.encode(), "who.md", use_claude=True)).json()
-        for step in ("advance", "schema", "advance"):
-            body: dict[str, Any] = {"version": run["version"]}
-            if step == "schema":
-                body["fingerprint"] = run["proposal_fingerprint"]
-            response = await client.post(
-                f"{root}/bootstrap/{run['id']}/{step}", headers=admin.headers, json=body
-            )
-            assert response.status_code == 200, response.text
-            run = response.json()
+        run = await _read_and_create(client, root, admin, run)
     assert run["phase"] == "staging"
-    assert [r["name"] for r in run["records"]] == ["Alice Martin"]
+    assert run["created"]["records"] == 1
 
 
 def test_types_without_a_claude_icon_get_one_from_their_name() -> None:
@@ -1640,3 +1643,230 @@ def test_types_without_a_claude_icon_get_one_from_their_name() -> None:
     suggest_icons(proposal)
     icons = {n.label: n.icon for n in proposal.node_types}
     assert icons == names | {"Vendor": "cloud", "Event": "calendar", "Opportunity": "target"}
+
+
+async def test_create_graph_turns_missing_data_into_tasks_for_the_importer(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    root, admin = await _workspace(client)
+    # An existing Person type whose LinkedIn field is required: the file doesn't give it.
+    person = (
+        await client.post(
+            f"{root}/node-types",
+            headers=admin.headers,
+            json={"label": "Person", "has_power_interest": True},
+        )
+    ).json()
+    required = await client.post(
+        f"{root}/node-types/{person['id']}/properties",
+        headers=admin.headers,
+        json={"label": "LinkedIn", "datatype": "short_text", "required_for_complete": True},
+    )
+    assert required.status_code == 201, required.text
+    ALICE = "Alice Martin leads data at Acme."
+    ALICIA = "A. Martin joined the steering group."
+    prose = "\n".join(["# Who is who", ALICE, ALICIA])
+
+    def record(name: str, quote: str) -> dict[str, Any]:
+        return {
+            "name": name,
+            "type": "Person",
+            "aliases": [],
+            "description": "",
+            "values": [],
+            "groups": [],
+            "quote": quote,
+        }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        system: str = json.loads(request.content)["system"]
+        result: dict[str, Any]
+        if "design the knowledge-graph schema" in system:
+            result = {
+                "node_types": [
+                    {
+                        "label": "Person",
+                        "is_person": True,
+                        "description": "",
+                        "properties": [],
+                        "quote": ALICE,
+                    }
+                ],
+                "relationship_types": [],
+                "groups": [],
+            }
+        elif "You review schema proposals" in system:
+            result = {"merges": []}
+        else:
+            result = {
+                "records": [record("Alice Martin", ALICE), record("A. Martin", ALICIA)],
+                "links": [],
+                "client_entries": [],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(result)}],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        provider = AnthropicProvider(
+            SecretStr("synthetic-test-key"), "claude-test", client=transport
+        )
+        app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
+        app.state.llm_mode = "anthropic"
+        run = (await _start(client, root, admin, prose.encode(), "who.md", use_claude=True)).json()
+        while run["phase"] in ("scanning", "extracting"):
+            run = (
+                await client.post(
+                    f"{root}/bootstrap/{run['id']}/advance",
+                    headers=admin.headers,
+                    json={"version": run["version"]},
+                )
+            ).json()
+    assert run["phase"] == "schema_review"
+    assert sorted(run["tasks"]) == [
+        "Check whether A. Martin and Alice Martin are the same person",
+        "Complete A. Martin: add LinkedIn",
+        "Complete Alice Martin: add LinkedIn",
+    ]
+    alice = next(p for p in run["people"] if p["name"] == "Alice Martin")
+    body = {"version": run["version"], "fingerprint": run["proposal_fingerprint"]}
+    # Viewers can't create, and another workspace's import doesn't exist.
+    viewer = await _member(client, root, admin, "viewer")
+    refused = await client.post(
+        f"{root}/bootstrap/{run['id']}/create", headers=viewer.headers, json=body
+    )
+    assert refused.status_code == 403
+    outsider = await create_test_session("bootstrap-create-outsider@synthetic.test")
+    other = f"/api/v1/workspaces/{await create_ws(client, outsider)}"
+    foreign = await client.post(
+        f"{other}/bootstrap/{run['id']}/create", headers=outsider.headers, json=body
+    )
+    assert foreign.status_code == 404
+    unknown_me = await client.post(
+        f"{root}/bootstrap/{run['id']}/create",
+        headers=admin.headers,
+        json={**body, "me": "not-a-record"},
+    )
+    assert unknown_me.status_code == 422
+    created = await client.post(
+        f"{root}/bootstrap/{run['id']}/create",
+        headers=admin.headers,
+        json={**body, "me": alice["key"]},
+    )
+    assert created.status_code == 200, created.text
+    # The importer picked themself from the file: every task is theirs.
+    workspace = (await client.get(root, headers=admin.cookies)).json()
+    assert workspace["self_node"]["display_name"] == "Alice Martin"
+    tasks = (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+    assert sorted(t["title"] for t in tasks) == [
+        "Check whether A. Martin and Alice Martin are the same person",
+        "Complete A. Martin: add LinkedIn",
+        "Complete Alice Martin: add LinkedIn",
+    ]
+    assert {t["assignee_name"] for t in tasks} == {"Alice Martin"}
+    nodes = (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"]
+    assert sorted(n["display_name"] for n in nodes) == ["A. Martin", "Alice Martin"]
+    # Creating again changes nothing.
+    again = await client.post(
+        f"{root}/bootstrap/{run['id']}/create",
+        headers=admin.headers,
+        json={**body, "version": created.json()["version"]},
+    )
+    assert again.status_code == 200, again.text
+    assert len((await client.get(f"{root}/tasks", headers=admin.cookies)).json()) == 3
+
+
+async def test_a_spreadsheet_is_created_in_one_step_too(client: httpx.AsyncClient) -> None:
+    root, admin = await _workspace(client)
+    run = (await _start(client, root, admin, sales_workbook())).json()
+    assert run["phase"] == "schema_review" and run["method"] == "local"
+    assert run["records"], "the review previews the spreadsheet's rows"
+    created = await client.post(
+        f"{root}/bootstrap/{run['id']}/create",
+        headers=admin.headers,
+        json={"version": run["version"], "fingerprint": run["proposal_fingerprint"], "me": "new"},
+    )
+    assert created.status_code == 200, created.text
+    run = created.json()
+    assert run["phase"] == "staging"
+    assert run["created"]["records"] >= 1
+    nodes = (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"]
+    assert len(nodes) >= run["created"]["records"]
+    drafts = [
+        c
+        for c in (await client.get(f"{root}/change-sets", headers=admin.cookies)).json()
+        if c["status"] == "draft"
+    ]
+    assert drafts == []
+
+
+async def test_create_graph_resumes_after_stopping_part_way(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from octopus.modules.bootstrap import create as create_module
+    from octopus.platform.errors import VersionConflict
+
+    root, admin = await _workspace(client)
+    run = (await _start(client, root, admin, sales_workbook())).json()
+    body = {"version": run["version"], "fingerprint": run["proposal_fingerprint"], "me": "new"}
+    real_link_me = create_module._link_me  # pyright: ignore[reportPrivateUsage]
+    calls = 0
+
+    async def flaky(*args: Any) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:  # after every batch was applied, as when another member edits a type
+            raise VersionConflict("The ontology changed while creating.")
+        await real_link_me(*args)
+
+    monkeypatch.setattr(create_module, "_link_me", flaky)
+    stopped = await client.post(
+        f"{root}/bootstrap/{run['id']}/create", headers=admin.headers, json=body
+    )
+    assert stopped.status_code == 409, stopped.text
+    run = (await client.get(f"{root}/bootstrap/{run['id']}", headers=admin.cookies)).json()
+    assert run["phase"] == "staging" and run["complete"] is False
+    nodes_before = len((await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"])
+    assert nodes_before > 0
+    workspace = (await client.get(root, headers=admin.cookies)).json()
+    assert workspace["self_node"] is None
+    resumed = await client.post(
+        f"{root}/bootstrap/{run['id']}/create",
+        headers=admin.headers,
+        json={**body, "version": run["version"]},
+    )
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["complete"] is True
+    # Nothing is created twice, and the importer is linked as they asked.
+    nodes = (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"]
+    assert len(nodes) == nodes_before + 1
+    workspace = (await client.get(root, headers=admin.cookies)).json()
+    assert workspace["self_node"] is not None
+
+
+async def test_create_graph_is_for_the_importer_and_administrators_of_new_types(
+    client: httpx.AsyncClient,
+) -> None:
+    root, admin = await _workspace(client)
+    editor = await _member(client, root, admin, "editor")
+    run = (await _start(client, root, editor, sales_workbook())).json()
+    assert run["schema_changes"] > 0
+    body = {"version": run["version"], "fingerprint": run["proposal_fingerprint"], "me": "new"}
+    # Another member of the same workspace can't see or create someone else's import.
+    other = await client.post(
+        f"{root}/bootstrap/{run['id']}/create", headers=admin.headers, json=body
+    )
+    assert other.status_code == 404
+    # An editor can't create a graph that adds types; nothing is written.
+    refused = await client.post(
+        f"{root}/bootstrap/{run['id']}/create", headers=editor.headers, json=body
+    )
+    assert refused.status_code == 403, refused.text
+    assert (await client.get(f"{root}/node-types", headers=admin.cookies)).json() == []
+    assert (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"] == []
+    after = (await client.get(f"{root}/bootstrap/{run['id']}", headers=editor.cookies)).json()
+    assert after["phase"] == "schema_review"

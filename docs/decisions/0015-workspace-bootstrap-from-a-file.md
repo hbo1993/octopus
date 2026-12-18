@@ -26,6 +26,21 @@ Runs are stored in `bootstrap_run`, private to the member who started them (owne
 ### Independent security review (2026-12-14)
 No critical findings. Fixed before handoff: the upload body limit, a race between two schema applies, ungrounded aliases and descriptions influencing entity matching, parsing on the event loop, an encoded-entity bypass, replayed batch keys, the role required to delete a run, and a whole-word name check. Remaining items are in the backlog.
 
+### One-step import (accepted by the product owner, 2026-12-18)
+
+The product owner found the stepwise flow (apply the schema, answer near-match questions, stage and approve batch after batch) too heavy for starting a workspace, and asked for one smooth step with tasks for anything missing. The flow is now:
+
+1. **Read everything first.** The scan proposes the schema and the extraction runs straight after it, against the proposed (not yet applied) schema. Nothing is written while the file is read.
+2. **One review.** The importer sees the proposed types (still editable), the records, links and client entries found, the tasks that will be created, and picks which person in the file is them (or "add me as a new person"; Claude's suggestion matches the member's display name).
+3. **Create graph** (`POST …/bootstrap/{run}/create`, with the fingerprint of the reviewed proposal). This one confirmation is the human approval for the whole import (ADR-0006, ADR-0016): it applies the schema (administrator only when it adds types, as before), then stages each batch as an ordinary AI-origin Change Set with its source passages and applies it at once as the importer. Same commands, validation, audit and undo as before; the Change Sets stay in the history.
+4. **Missing information becomes tasks**, assigned to the importer's own node: an event or milestone without a date, a required field the file leaves empty (the record is saved as a draft), two names that may be the same record (they are kept apart instead of asking), and any item the graph refuses (it is left out, the rest is applied).
+
+Create graph saves what it still has to do (who the importer is and the pending tasks) before it writes anything, so if it stops part-way (an ontology edit at the same moment, a timeout) the page offers **Continue creating**, which finishes without creating anything twice. Items that depended on a refused one become tasks too, and if linking the importer to their node is refused, the tasks stay unassigned instead of failing the import.
+
+**Accepted tradeoff (independent security review, 2026-12-18).** No critical or high finding. The one confirmation covers more than the importer reads: notes and property values appear as counts and only the first 200 records are listed, yet all are applied. The product owner chose the smooth step; every item still quotes the file and can be undone in Change sets. This is logged in the backlog to revisit with pilot feedback.
+
+The old endpoints (`/schema`, `/decisions`, `/stage`) remain for API compatibility; the web uses `/create`.
+
 ## Alternatives considered
 - **Schema items inside the Change Set engine (ADR-0004).** It would give one review surface, but it needs new item kinds, labels, fingerprints and compensations (archiving types) across the engine and its UI. Schema changes already require an administrator's explicit preview and confirmation under ADR-0006, and the reviewed proposal plus fingerprint provides exactly that. Deferred; recorded in the backlog.
 - **Raising the 20-item Change Set limit.** Larger atomic batches make a single failing item roll back everything and make review harder. Recomputed dependency-ordered batches keep the existing limit and its guarantees.

@@ -12,6 +12,7 @@ import binascii
 import json
 import re
 from asyncio import timeout
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
@@ -34,6 +35,7 @@ from octopus.modules.bootstrap.models import (
     RecordCandidate,
     RecordValue,
     SchemaProposal,
+    Span,
 )
 from octopus.modules.bootstrap.plan import ExistingEdge, Plan, build_plan, item_id
 from octopus.modules.bootstrap.provider import (
@@ -41,7 +43,7 @@ from octopus.modules.bootstrap.provider import (
     ExtractedRecord,
     RecordExtraction,
 )
-from octopus.modules.bootstrap.resolve import Decision, ExistingNode
+from octopus.modules.bootstrap.resolve import Decision, ExistingNode, Resolution, resolve
 from octopus.modules.bootstrap.schema import (
     ApplySchema,
     add_scan,
@@ -62,7 +64,7 @@ from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.groups import list_groups
 from octopus.modules.ontology.queries import list_node_types, list_relationship_types
-from octopus.modules.workspaces.queries import get_workspace
+from octopus.modules.workspaces.queries import fetch_member, get_workspace
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed, VersionConflict
 from octopus.platform.text import NoControl, NoControlMultiline
@@ -212,6 +214,30 @@ class BootstrapRunOut(BootstrapRunSummary):
     progress: BootstrapProgressOut | None
     batches: list[BootstrapBatchOut]
     review: list[str]
+    people: list[BootstrapPersonOut] = Field(default_factory=lambda: list[BootstrapPersonOut]())
+    suggested_me: str | None = None
+    tasks: list[str] = Field(
+        default_factory=lambda: list[str](),
+        description="Tasks Create graph will add for what the file leaves missing.",
+    )
+    created: BootstrapCreatedOut | None = None
+    # False while Create graph has stopped part-way: clicking it again continues.
+    complete: bool = True
+
+
+class BootstrapPersonOut(BaseModel):
+    """A person found in the file, offered as "this is me" before creating the graph."""
+
+    key: str
+    name: str
+
+
+class BootstrapCreatedOut(BaseModel):
+    records: int = 0
+    links: int = 0
+    client_entries: int = 0
+    notes: int = 0
+    tasks: int = 0
 
 
 class BootstrapStageOut(BaseModel):
@@ -290,7 +316,8 @@ async def _row(ctx: WorkspaceContext, run_id: UUID) -> dict[str, Any]:
                 await session.execute(
                     text(
                         f"SELECT {_COLUMNS}, document, proposal, local_records, records, "  # noqa: S608 - static
-                        "decisions, staged FROM bootstrap_run WHERE workspace_id = :ws AND id = :id"
+                        "decisions, staged, create_state FROM bootstrap_run "
+                        "WHERE workspace_id = :ws AND id = :id"
                     ),
                     {"ws": ctx.workspace_id, "id": run_id},
                 )
@@ -323,7 +350,7 @@ async def _save(ctx: WorkspaceContext, run_id: UUID, version: int, **fields: Any
         raise VersionConflict("The import changed. Refresh and try again.")
 
 
-_JSON = frozenset(("proposal", "local_records", "records", "decisions", "staged"))
+_JSON = frozenset(("proposal", "local_records", "records", "decisions", "staged", "create_state"))
 
 
 async def create_run(
@@ -525,7 +552,6 @@ async def _plan(ctx: WorkspaceContext, row: dict[str, Any], skipped: set[str]) -
         existing=existing,
         edges=edges,
         skipped=skipped,
-        assignee=me.id if (me := (await get_workspace(ctx)).self_node) else None,
     )
 
 
@@ -536,13 +562,13 @@ async def get_run(ctx: WorkspaceContext, run_id: UUID) -> BootstrapRunOut:
 
 
 def _link_previews(
-    proposal: SchemaProposal, plan: Plan, links: list[LinkCandidate]
+    proposal: SchemaProposal, resolution: Resolution, links: list[LinkCandidate]
 ) -> list[BootstrapLinkPreview]:
     """Links between previewed records, for the import's graph preview."""
     labels = {r.ref: r.forward_label for r in proposal.relationship_types}
 
     def find(name: str) -> str | None:
-        found = plan.resolution.index.get(loose_key(name), [])
+        found = resolution.index.get(loose_key(name), [])
         return found[0] if len(found) == 1 else None
 
     out: list[BootstrapLinkPreview] = []
@@ -556,6 +582,113 @@ def _link_previews(
             continue
         seen.add((source, target, label))
         out.append(BootstrapLinkPreview(source_key=source, target_key=target, label=label))
+    return out
+
+
+async def preview_resolution(
+    ctx: WorkspaceContext, row: dict[str, Any], proposal: SchemaProposal
+) -> Resolution:
+    """The records as they will be resolved, before the schema exists: new types get a
+    placeholder key, so they only merge within the file, never with existing records."""
+    local = _EXTRACTION.validate_python(row["local_records"])
+    extracted = _EXTRACTION.validate_python(row["records"])
+    type_keys = {n.ref: n.existing_key or f"~new:{n.ref}" for n in proposal.node_types if n.include}
+    existing, _ = await _snapshot(ctx)
+    return resolve([*local.records, *extracted.records], existing, type_keys, row["decisions"])
+
+
+def date_task_title(kind: str, name: str, filename: str) -> str:
+    return f"Add the {kind} {name} with its date (not in {filename})"[:200]
+
+
+def question_task_title(name: str, other: str, type_label: str) -> str:
+    return f"Check whether {name} and {other} are the same {type_label.lower()}"[:200]
+
+
+@dataclass(frozen=True)
+class TaskNeed:
+    """Something the file leaves missing, turned into a task by Create graph."""
+
+    title: str
+    span: Span
+    record: str | None = None  # the record it's about, by name, once it exists
+    type_ref: str | None = None
+
+
+def missing_tasks(
+    proposal: SchemaProposal,
+    resolution: Resolution,
+    node_types: dict[str, Any],
+    filename: str,
+) -> list[TaskNeed]:
+    """Undated events and milestones, required fields of existing types the file leaves
+    empty, and possible duplicates to check."""
+    out: list[TaskNeed] = []
+    by_ref = {n.ref: n for n in proposal.node_types if n.include}
+    for cluster in sorted(resolution.clusters.values(), key=lambda c: (c.type_ref, key(c.name))):
+        node = by_ref.get(cluster.type_ref)
+        if node is None or cluster.existing is not None or node.ref == "opportunity":
+            continue
+        span = cluster.spans[0]
+        if (node.is_event or node.is_milestone) and cluster.starts_on is None:
+            kind = "event" if node.is_event else "milestone"
+            out.append(TaskNeed(date_task_title(kind, cluster.name, filename), span))
+            continue
+        existing_type = node_types.get(node.existing_key or "")
+        if existing_type is None:
+            continue
+        filled = {
+            p.existing_key for p in node.properties if p.ref in cluster.values and p.existing_key
+        }
+        missing = [
+            p.label
+            for p in existing_type.properties
+            if p.required_for_complete and p.key not in filled
+        ]
+        if missing:
+            title = f"Complete {cluster.name}: add {', '.join(missing)}"[:200]
+            out.append(TaskNeed(title, span, cluster.name, cluster.type_ref))
+    for q in resolution.questions:
+        title = question_task_title(q.name, q.other_name, _type_label(proposal, q.type_ref))
+        out.append(TaskNeed(title, q.span))
+    return out
+
+
+def task_titles(
+    proposal: SchemaProposal,
+    resolution: Resolution,
+    node_types: dict[str, Any],
+    filename: str,
+) -> list[str]:
+    return [t.title for t in missing_tasks(proposal, resolution, node_types, filename)]
+
+
+async def created_counts(
+    ctx: WorkspaceContext, staged: list[dict[str, Any]]
+) -> BootstrapCreatedOut:
+    """What the import's applied change sets created."""
+    out = BootstrapCreatedOut()
+    for entry in staged:
+        try:
+            change_set = await get_change_set(ctx, UUID(entry["change_set_id"]))
+        except NotFound:
+            continue
+        if change_set.status != "applied" or change_set.application is None:
+            continue
+        applied = set(change_set.application.applied)
+        for item in change_set.items:
+            if item.id not in applied:
+                continue
+            if item.action in ("create_node", "create_opportunity"):
+                out.records += 1
+            elif item.action == "create_relationship":
+                out.links += 1
+            elif item.action == "create_client_entry":
+                out.client_entries += 1
+            elif item.action == "create_note":
+                out.notes += 1
+            elif item.action == "create_task":
+                out.tasks += 1
     return out
 
 
@@ -573,6 +706,10 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
     batches: list[BootstrapBatchOut] = []
     link_previews: list[BootstrapLinkPreview] = []
     entry_previews: list[BootstrapClientEntryPreview] = []
+    people: list[BootstrapPersonOut] = []
+    tasks: list[str] = []
+    suggested_me: str | None = None
+    created: BootstrapCreatedOut | None = None
     if row["phase"] == "staging":
         batches, skipped = await _batches(ctx, row["staged"])
         plan = await _plan(ctx, row, skipped)
@@ -616,13 +753,58 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
                     node_id=cluster.existing.id if cluster.existing else None,
                 )
             )
-        link_previews = _link_previews(proposal, plan, [*local.links, *extracted.links])
+        link_previews = _link_previews(proposal, plan.resolution, [*local.links, *extracted.links])
         entry_previews = [
             BootstrapClientEntryPreview(
                 title=e.title, text=e.text, claim_type=e.claim_type, quote=e.span.quote
             )
             for e in extracted.client_entries
         ]
+        created = await created_counts(ctx, row["staged"])
+    elif row["phase"] == "schema_review":
+        # Everything found, before anything is written: one review of types and records.
+        resolution = await preview_resolution(ctx, row, proposal)
+        node_types = {t.key: t for t in (await _ontology(ctx))[0]}
+        by_ref = {n.ref: n for n in proposal.node_types}
+        for cluster in sorted(
+            resolution.clusters.values(), key=lambda c: (c.type_ref, key(c.name))
+        )[:_PREVIEW]:
+            node = by_ref.get(cluster.type_ref)
+            previews.append(
+                BootstrapRecordPreview(
+                    key=cluster.key,
+                    notes=len(cluster.notes),
+                    starts_on=cluster.starts_on,
+                    name=cluster.name,
+                    type_label=_type_label(proposal, cluster.type_ref),
+                    status="not_in_schema"
+                    if node is None or not node.include
+                    else "existing"
+                    if cluster.existing is not None
+                    else "new",
+                    aliases=cluster.aliases,
+                    values=len(cluster.values),
+                    conflicts=cluster.conflicts,
+                    node_id=cluster.existing.id if cluster.existing else None,
+                )
+            )
+            if node is not None and node.include and node.has_power_interest:
+                people.append(BootstrapPersonOut(key=cluster.key, name=cluster.name))
+        link_previews = _link_previews(proposal, resolution, [*local.links, *extracted.links])
+        entry_previews = [
+            BootstrapClientEntryPreview(
+                title=e.title, text=e.text, claim_type=e.claim_type, quote=e.span.quote
+            )
+            for e in extracted.client_entries
+        ]
+        tasks = task_titles(proposal, resolution, node_types, row["filename"])
+        me = (await get_workspace(ctx)).self_node
+        if me is None and ctx.workspace_id is not None:
+            async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+                mine = loose_key(
+                    (await fetch_member(session, ctx.workspace_id, ctx.user_id)).display_name
+                )
+            suggested_me = next((p.key for p in people if loose_key(p.name) == mine), None)
     return BootstrapRunOut(
         **{name: row[name] for name in BootstrapRunSummary.model_fields},
         proposal=proposal,
@@ -636,6 +818,11 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
         progress=progress,
         batches=batches,
         review=review,
+        people=people[:200],
+        suggested_me=suggested_me,
+        tasks=tasks[:100],
+        created=created,
+        complete=not (row.get("create_state") or {}).get("pending", False),
     )
 
 
@@ -713,9 +900,7 @@ async def apply_schema(
     problems = check(proposal)
     if problems:
         raise ValidationFailed(" ".join(problems[:5]), code="invalid_proposal")
-    phase: Literal["extracting", "staging"] = (
-        "extracting" if row["method"] == "claude" and row["sections"] else "staging"
-    )
+    phase: Literal["extracting", "staging"] = "staging"
     if pending_changes(proposal):
         if role != "admin":
             raise ForbiddenAction("An administrator must apply the new types.")
@@ -1058,7 +1243,9 @@ async def _advance(
                 body.version,
                 proposal=proposal.model_dump(mode="json"),
                 local_records=local.model_dump(mode="json"),
-                phase="schema_review",
+                # Records are read against the proposed schema straight away; the importer
+                # reviews types and records together once, before anything is written.
+                phase="extracting",
                 cursor=0,
             )
         else:
@@ -1100,7 +1287,7 @@ async def _advance(
         body.version,
         records=records.model_dump(mode="json"),
         cursor=cursor,
-        phase="staging" if cursor >= len(sections) else "extracting",
+        phase="schema_review" if cursor >= len(sections) else "extracting",
     )
     return await get_run(ctx, run_id)
 
