@@ -38,6 +38,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Pin actions and base images by digest | GitHub actions by commit SHA, Docker base images by digest | Pinned by version tag; only maintained official actions and images are used | Before more people can merge to main |
 | Workspace creators by identity | Match creators on issuer and subject, not e-mail | A tenant admin could give a user a creator's e-mail address; sign-in is single-tenant | Before multi-tenant or guest sign-in |
 | Trusted proxy before any IP-based control | Configure which proxy's X-Forwarded-For to trust | The API does not use client IPs today | With rate limiting or IP rules |
+| Stale accounts after a UPN is reused | Entra accounts without a mailbox sign in with their UPN. If a UPN is renamed or reused, the old account keeps the old address until it signs in again, so adding a member by that address finds two accounts and is refused (fail-closed). Add an admin way to retire stale accounts. | Low; rare, never grants the wrong person |
 
 ## Client entries follow-ups (ADR-0022)
 

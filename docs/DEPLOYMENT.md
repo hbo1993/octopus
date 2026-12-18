@@ -93,9 +93,10 @@ environment (each deployment then waits for an approval).
 SIGNIN_ID=$(az ad app create --display-name "Octopus" --sign-in-audience AzureADMyOrg \
   --query appId -o tsv)
 # Octopus needs a verified e-mail address: ask Entra for the email claim and xms_edov
-# (the tenant has verified the address's domain).
+# (the tenant has verified the address's domain), and upn for accounts without a mailbox.
 az ad app update --id "$SIGNIN_ID" --optional-claims '{
-  "idToken": [{"name": "email", "essential": false}, {"name": "xms_edov", "essential": false}]
+  "idToken": [{"name": "email", "essential": false}, {"name": "xms_edov", "essential": false},
+              {"name": "upn", "essential": false}]
 }'
 SIGNIN_SECRET=$(az ad app credential reset --id "$SIGNIN_ID" --display-name github \
   --years 1 --query password -o tsv)

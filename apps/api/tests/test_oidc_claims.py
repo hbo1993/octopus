@@ -80,3 +80,32 @@ async def test_prod_accepts_an_entra_verified_domain_instead_of_email_verified()
         await _complete(_prod(), {**base, "iss": "https://other.example", "xms_edov": True})
     with pytest.raises(Unauthenticated):
         await _complete(_prod(), {**base, "xms_edov": True, "email_verified": False})
+
+
+ENTRA = "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0"
+
+
+def _entra() -> Settings:
+    return Settings(
+        **{**PROD_OK, "oidc_discovery_url": ENTRA + "/.well-known/openid-configuration"}
+    )
+
+
+async def test_entra_falls_back_to_the_upn_when_the_account_has_no_mailbox() -> None:
+    # Entra sends `email` only for accounts with a mailbox; the UPN's domain is always one the
+    # tenant has verified, so it stands in for the address, but only from the configured tenant.
+    base = {"iss": ENTRA, "sub": "hani", "upn": "Hani@Unit8.example"}
+    assert await _complete(_entra(), base) == "hani@unit8.example"
+    for bad in (
+        {**base, "iss": "https://login.microsoftonline.com/other-tenant/v2.0"},
+        {**base, "upn": "guest_partner.example#EXT#@tenant.onmicrosoft.com"},
+        {**base, "upn": "guest_partner.example_EXT_@tenant.onmicrosoft.com"},
+        {**base, "upn": "not-an-address"},
+        {**base, "upn": "a@b@unit8.example"},
+        {**base, "upn": True},
+    ):
+        with pytest.raises(Unauthenticated):
+            await _complete(_entra(), bad)
+    # A non-Microsoft issuer never gets the UPN fallback, even when it is the configured one.
+    with pytest.raises(Unauthenticated):
+        await _complete(_prod(), {"iss": ISSUER, "sub": "x", "upn": "x@unit8.example"})
