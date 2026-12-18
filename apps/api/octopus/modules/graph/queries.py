@@ -371,6 +371,7 @@ async def list_nodes(
     cursor: str | None,
     with_properties: bool = False,
     exclude_opportunities: bool = False,
+    exclude_built_in: bool = False,
     match_exact: bool = False,
     stable_snapshot: bool = False,
     claim_type: ClaimType | None = None,
@@ -408,6 +409,7 @@ async def list_nodes(
                         "AND nt.id = n.node_type_id WHERE n.workspace_id = :ws "
                         "AND (CAST(:type AS text) IS NULL OR nt.key = CAST(:type AS text)) "
                         "AND (NOT :exclude_opportunities OR nt.key <> 'opportunity') "
+                        "AND (NOT :exclude_built_in OR NOT (nt.is_event OR nt.is_milestone)) "
                         "AND (:inc OR n.lifecycle <> 'archived') "
                         "AND (CAST(:ct AS claim_type) IS NULL "
                         "OR n.claim_type = CAST(:ct AS claim_type)) "
@@ -438,6 +440,7 @@ async def list_nodes(
                         "type": type_key,
                         "inc": include_archived,
                         "exclude_opportunities": exclude_opportunities,
+                        "exclude_built_in": exclude_built_in,
                         "ct": claim_type,
                         "ver": verification,
                         "org": origin,
@@ -978,7 +981,7 @@ MAX_EDGES = 5000  # hard bound on edges returned among at most MAX_NODES nodes
 # The canvas shows current facts: active relationships that have not ended (plan M1.4 decision
 # 5). Ended relationships stay listed on the entity page and in as-of views.
 # The most records "Show all" puts on the canvas.
-SHOW_ALL_NODES = 100
+SHOW_ALL_NODES = 300
 _SHOWN = f"r.lifecycle = 'active' AND NOT {ENDED_SQL}"
 # The assignment is the source of truth for these current graph edges. The namespace and
 # endpoint IDs keep an edge stable across reads, including the merged graph-edges response.

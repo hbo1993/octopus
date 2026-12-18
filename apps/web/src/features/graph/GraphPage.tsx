@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Route, Scan, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Network, Route, Scan, Undo2 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
@@ -7,7 +7,7 @@ import { errorMessage, isApiError } from "@/api/problem"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useGroups } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
 import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvidence"
@@ -44,7 +44,7 @@ import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./p
 import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
 import { POWER_INTEREST, usePowerInterestShown } from "./powerInterest"
-import { SHOW_ALL_LIMIT, useShowAll } from "./showAll"
+import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
 import { PowerInterestBadge } from "./PowerInterestBadge"
 
 export type GraphDepth = 1 | 2
@@ -259,8 +259,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
   const relationshipColor = useMemo(() => relationshipColorFor(relationshipTypes.data ?? []), [relationshipTypes.data])
   const medpiccOverview = !opportunityId && columnLayout === "medpicc"
-  const [showAll, setShowAll] = useShowAll(workspaceId)
-  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined, showAll || undefined)
+  const [showAll, setShowAll, setShowAllLimit] = useShowAll(workspaceId)
+  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined, showAll ?? undefined)
   const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
   const paths = usePaths(workspaceId, path, asOf)
 
@@ -799,6 +799,27 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             </button>
           ))}
         </div>
+        <div role="group" aria-label="Whole graph" className="flex items-center gap-0.5">
+          <Button size="sm" variant="ghost" aria-pressed={showAll !== null}
+            className={cn(toolbarButton, showAll !== null && "bg-muted text-foreground")}
+            title="Show the whole graph instead of the focus's neighbours"
+            onClick={() => {
+              rememberView(showAll !== null ? "showing the neighbourhood" : "showing the whole graph")
+              setShowAll(showAll === null)
+            }}>
+            <Network aria-hidden /> Whole graph
+          </Button>
+          {showAll !== null ? (
+            <select aria-label="Most nodes to show" value={showAll}
+              className="h-7 rounded-md border border-input bg-transparent px-1 text-xs text-muted-foreground"
+              onChange={(event) => {
+                rememberView("changing how many nodes to show")
+                setShowAllLimit(Number(event.target.value) as ShowAllLimit)
+              }}>
+              {SHOW_ALL_LIMITS.map((limit) => <option key={limit} value={limit}>Max {limit}</option>)}
+            </select>
+          ) : null}
+        </div>
         <Button size="sm" variant="ghost" className={toolbarButton} disabled={!actionTargets.length} onClick={() => expandNodes(actionTargets)} aria-keyshortcuts="E">
           <Expand aria-hidden /> Expand
         </Button>
@@ -840,13 +861,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
                 {powerInterestEnabled ? <DropdownMenuRadioItem value="power_interest">By power / interest</DropdownMenuRadioItem> : null}
               </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem checked={showAll} onCheckedChange={(checked) => {
-                rememberView(checked ? "showing the whole graph" : "showing the neighbourhood")
-                setShowAll(checked === true)
-              }}>
-                Show whole graph (up to {SHOW_ALL_LIMIT} records)
-              </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
           {opportunityPicker(true)}

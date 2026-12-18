@@ -14,6 +14,8 @@ export interface EntityFilters {
   q: string
   includeArchived: boolean
   excludeOpportunities?: boolean
+  /** Leave out events and milestones, which have their own pages. */
+  excludeBuiltIn?: boolean
   /** Add each item's active property values (the type table view); sent only together with `type`. */
   withProperties?: boolean
   /** Claim filters on the node's own claim (G09); null/omitted = any. */
@@ -47,6 +49,7 @@ export function useNodes(workspaceId: string, filters: EntityFilters, options: {
               ...(filters.type && filters.withProperties ? { with_properties: true } : {}),
               ...(filters.q.trim() ? { q: filters.q.trim() } : {}),
               ...(filters.excludeOpportunities ? { exclude_opportunities: true } : {}),
+              ...(filters.excludeBuiltIn ? { exclude_built_in: true } : {}),
               ...(filters.includeArchived ? { include_archived: true } : {}),
               ...(filters.claimType ? { claim_type: filters.claimType } : {}),
               ...(filters.verification ? { verification: filters.verification } : {}),
