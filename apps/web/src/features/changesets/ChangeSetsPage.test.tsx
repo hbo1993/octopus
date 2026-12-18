@@ -21,7 +21,7 @@ const PERSON_T = {
   archived_at: null, version: 1, properties: [], participants: [],
 }
 
-function serve(role: "editor" | "viewer") {
+function serve(role: "editor" | "viewer", { refuse = false }: { refuse?: boolean } = {}) {
   setCsrfToken("csrf-synthetic-token")
   const proposal = {
     id: CS, title: "Import batch 1", status: "draft", created_at: "2026-12-17T09:00:00Z", reverts_id: null,
@@ -34,7 +34,15 @@ function serve(role: "editor" | "viewer") {
     if (path === `/api/v1/workspaces/${WS}`) {
       return jsonResponse({ id: WS, name: "Engagement", role, version: 1, team_group: "Unit8" })
     }
-    if (path.endsWith(`/change-sets/${CS}/apply`)) return jsonResponse({ ...proposal, status: "applied" })
+    if (path.endsWith(`/change-sets/${CS}/apply`)) {
+      if (refuse) {
+        return jsonResponse({
+          type: "validation_failed", title: "Validation failed", status: 422, detail: "Give the event a date.",
+          code: "event_date_required", item_id: ITEMS[1].id,
+        }, 422)
+      }
+      return jsonResponse({ ...proposal, status: "applied" })
+    }
     if (path.endsWith(`/change-sets/${CS}`)) return jsonResponse(proposal)
     if (path.endsWith("/change-sets")) return jsonResponse([proposal])
     if (path.endsWith("/node-types")) return jsonResponse([PERSON_T])
@@ -58,6 +66,14 @@ describe("Change set items", () => {
     expect(headings).toHaveLength(3)
     expect(headings[0].querySelector('[data-icon="user"]')).not.toBeNull()
     expect(screen.queryByText("Create entity")).toBeNull()
+  })
+
+  it("names the item a refused apply stopped on", async () => {
+    serve("editor", { refuse: true })
+    await render()
+    await userEvent.click(await screen.findByRole("button", { name: /Approve all 3/ }))
+    await userEvent.click(screen.getAllByRole("button", { name: "Apply 3 approved" })[0])
+    expect(await screen.findByRole("alert")).toHaveTextContent("Item 2, Bob Lee: Give the event a date.")
   })
 })
 

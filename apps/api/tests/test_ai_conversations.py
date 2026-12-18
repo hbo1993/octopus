@@ -413,6 +413,9 @@ async def test_bad_names_and_inputs_return_errors_to_claude_not_http_errors(
         {"kind": "add_to_group", "name": "Demo PM", "group": "Not A Group"},
         {"kind": "create_entity", "entity_type": "Spaceship", "name": "Voyager"},
         {"kind": "create_entity", "entity_type": "Opportunity", "name": "Deal"},
+        # Events and milestones need a date this action can't carry.
+        {"kind": "create_entity", "entity_type": "Event", "name": "Kickoff"},
+        {"kind": "create_entity", "entity_type": "Milestone", "name": "Go-live"},
         {"kind": "set_attribute", "name": "Demo PM", "attribute": "Shoe size", "value": "42"},
         {"kind": "set_task_status", "title": "No such task", "status": "done"},
         {
@@ -435,6 +438,9 @@ async def test_bad_names_and_inputs_return_errors_to_claude_not_http_errors(
     assert response.json()["kind"] == "answer"
     results = agent.tool_results(1)
     assert len(results) == len(bad_calls) + 1 and all(item.get("is_error") for item in results)
+    texts = [str(item.get("content")) for item in results]
+    assert any("Use create_event" in t for t in texts), texts
+    assert any("Use create_milestone" in t for t in texts), texts
     assert (await client.get(f"{root}/change-sets", headers=admin.cookies)).json() == []
     # A duplicated name is ambiguous, never silently picked.
     agent.queue.clear()

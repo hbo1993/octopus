@@ -47,6 +47,8 @@ export class ApiError extends Error {
   readonly conflictingIds: string[]
   /** Which endpoint a `cardinality_violation` counts on, when the server says. */
   readonly side: "source" | "target" | null
+  /** The change set item a refused apply stopped on, when the server says. */
+  readonly itemId: string | null
 
   constructor(args: {
     status: number
@@ -58,6 +60,7 @@ export class ApiError extends Error {
     code?: string | null
     conflictingIds?: string[]
     side?: "source" | "target" | null
+    itemId?: string | null
   }) {
     super(args.title)
     this.name = "ApiError"
@@ -69,6 +72,7 @@ export class ApiError extends Error {
     this.code = args.code ?? null
     this.conflictingIds = args.conflictingIds ?? []
     this.side = args.side ?? null
+    this.itemId = args.itemId ?? null
   }
 }
 
@@ -108,6 +112,7 @@ export function toApiError(error: unknown, response: Response): ApiError {
         ? extra.conflicting_ids.filter((id): id is string => typeof id === "string")
         : [],
       side: extra.side === "source" || extra.side === "target" ? extra.side : null,
+      itemId: typeof extra.item_id === "string" ? extra.item_id : null,
     })
   }
   return new ApiError({
