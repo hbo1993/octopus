@@ -321,12 +321,16 @@ function ItemEditor({ item, pending, onSave, onCancel }: {
   )
 }
 
-function MutationError({ error, retry }: { error: unknown; retry?: () => void }) {
+function MutationError({ error, retry, proposal }: { error: unknown; retry?: () => void; proposal?: ChangeSet }) {
   if (!error) return null
   const detail = isApiError(error) ? error.detail ?? error.fieldErrors[0]?.msg : undefined
+  // Name the item the apply stopped on, so the reviewer can fix or untick it.
+  const index = isApiError(error) && error.itemId ? proposal?.items.findIndex((item) => item.id === error.itemId) ?? -1 : -1
+  const failed = index >= 0 ? proposal?.items[index] : undefined
+  const where = failed ? `Item ${index + 1}${failed.action === "create_node" ? `, ${failed.node.display_name || "Unnamed"}` : ""}: ` : ""
   return (
     <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
-      <p>{detail || errorMessage(error)}</p>
+      <p>{where}{detail || errorMessage(error)}</p>
       {retry ? <Button className="mt-2" size="sm" variant="outline" onClick={retry}>Reload proposal</Button> : null}
     </div>
   )
@@ -416,7 +420,7 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
         params={{ workspaceId }} search={{ proposal: proposal.reverts_id }}>View original proposal</Link> : null}
       {proposal.undone_by_id ? <Link className="text-sm underline" to="/w/$workspaceId/change-sets"
         params={{ workspaceId }} search={{ proposal: proposal.undone_by_id }}>View undo record</Link> : null}
-      <MutationError error={error} retry={isApiError(error, "version_conflict") ? () => {
+      <MutationError error={error} proposal={proposal} retry={isApiError(error, "version_conflict") ? () => {
         edit.reset()
         apply.reset()
         undo.reset()

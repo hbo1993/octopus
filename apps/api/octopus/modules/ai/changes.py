@@ -775,6 +775,14 @@ async def _add_action(
                 )
             if found[0].key == "opportunity":
                 raise ValidationFailed("Use create_opportunity to add an opportunity.")
+            # Events and milestones need a date, which this action can't carry: a record without
+            # one would only be refused when the change set is applied.
+            if found[0].is_event:
+                raise ValidationFailed("Use create_event to add an event, with its date.")
+            if found[0].is_milestone:
+                raise ValidationFailed(
+                    "Use create_milestone to add a milestone, with its target date."
+                )
             items.append(
                 AddNode(
                     id=item_id,
