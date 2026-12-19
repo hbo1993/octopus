@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react"
+import { useId, useLayoutEffect, useRef, useState, type DragEvent } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import type { GroupDefinition } from "@/features/groups/api"
@@ -35,7 +35,10 @@ function influence(node: NeighbourhoodNode | undefined) {
   return (node?.neighbour_count ?? 0) + (node?.cross_group_neighbour_count ?? 0)
 }
 
-export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, onNode, onNodeMenu, onEdge }: {
+/** One end of a drag between columns: the column's key ("" for Ungrouped, Not set or Untagged) and label. */
+export type LaneRef = { key: string; label: string }
+
+export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, onNode, onNodeMenu, onEdge, onMove }: {
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
@@ -48,7 +51,11 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   onNode: (id: string, extend: boolean) => void
   onNodeMenu: (id: string, client: Point) => void
   onEdge: (id: string) => void
+  /** When set, cards can be dragged to another column to change their group, value or tag. */
+  onMove?: (nodeId: string, from: LaneRef, to: LaneRef) => void
 }) {
+  const [dragging, setDragging] = useState<{ nodeId: string; from: LaneRef } | null>(null)
+  const [over, setOver] = useState<string | null>(null)
   const arrow = useId()
   const cardHeight = medpicc ? 88 : 54
   const rowHeight = cardHeight + 14
@@ -93,6 +100,19 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     lane.nodes.push(node)
     byGroup.set(key, lane)
   }
+  // Every column a card can be dragged to, even when no card is in it yet.
+  if (onMove && layout !== "type") {
+    const targets: [string, string, string?][] =
+      layout === "power_interest" ? POWER_INTEREST.map((entry) => [entry.key, powerInterestLabel(entry.key), powerInterestBadgeUrl(entry.key)]) :
+      layout === "medpicc" ? MEDPICC_ORDER.map((tag) => [tag, MEDPICC[tag]]) :
+      (groups ?? []).map((group) => [group.name.toLowerCase(), group.name])
+    const blank = layout === "power_interest" ? "Not set" : layout === "medpicc" ? "Untagged" : "Ungrouped"
+    for (const [key, label, badgeUrl] of [...targets, ["", blank] as [string, string]]) {
+      if (byGroup.has(key)) continue
+      const definition = layout === "group" ? definitions.get(key) : undefined
+      byGroup.set(key, { key, label, orientation: definition?.orientation ?? "vertical", nodes: [], ...(badgeUrl ? { badgeUrl } : {}) })
+    }
+  }
   const lanes = [...byGroup.values()].sort((first, second) => {
     if (first.key === "") return 1
     if (second.key === "") return -1
@@ -116,8 +136,8 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   const columnCount = opportunityLane ? 2 * sideWidth + 1 : columns.length
   const rows = lanes.filter((lane) => lane.orientation === "horizontal")
   const horizontalStep = laneWidth + 34
-  const verticalHeight = columns.length ? headerHeight + Math.max(...columns.map((lane) => lane.nodes.length)) * rowHeight : 0
-  const rowWidth = (lane: Lane) => laneWidth + (lane.nodes.length - 1) * horizontalStep
+  const verticalHeight = columns.length ? headerHeight + Math.max(1, ...columns.map((lane) => lane.nodes.length)) * rowHeight : 0
+  const rowWidth = (lane: Lane) => laneWidth + (Math.max(1, lane.nodes.length) - 1) * horizontalStep
   const width = inset * 2 + Math.max(
     laneWidth, columnCount * (laneWidth + laneGap) - laneGap, ...rows.map(rowWidth),
   )
@@ -150,6 +170,23 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     panels.push({ lane, left: inset, top, width: rowWidth(lane), height: 36 + rowHeight })
   })
   const highlighted = new Set([...(overlays?.paths?.flat() ?? []), ...(overlays?.highlight ?? [])])
+  /** A column takes a dragged card unless it is the card's own column or the opportunities column. */
+  const accepts = (lane: Lane) => dragging !== null && lane.key !== dragging.from.key && !(layout === "medpicc" && lane.key === "opportunities")
+  const dropProps = (lane: Lane) => onMove ? {
+    onDragOver: (event: DragEvent) => {
+      if (!accepts(lane)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = "move"
+      if (over !== lane.key) setOver(lane.key)
+    },
+    onDragLeave: () => setOver((current) => current === lane.key ? null : current),
+    onDrop: (event: DragEvent) => {
+      event.preventDefault()
+      if (dragging && accepts(lane)) onMove(dragging.nodeId, dragging.from, { key: lane.key, label: lane.label })
+      setDragging(null)
+      setOver(null)
+    },
+  } : {}
   const parallel = parallelIndex(elements.edges)
 
   return (
@@ -159,8 +196,12 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
       tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
       <div className="relative m-auto shrink-0" style={{ width, height, zoom: scale }}>
         {panels.map((panel) => (
-          <div key={panel.lane.key} className="absolute rounded-xl border bg-muted/60 px-3 pt-2"
-            style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}>
+          <div key={panel.lane.key} data-lane={panel.lane.key}
+            className={cn("absolute rounded-xl border bg-muted/60 px-3 pt-2",
+              dragging && accepts(panel.lane) && "border-dashed border-primary/60",
+              over === panel.lane.key && "border-solid border-primary bg-primary/10")}
+            style={{ left: panel.left, top: panel.top, width: panel.width, height: panel.height }}
+            {...dropProps(panel.lane)}>
             <span className="flex items-center gap-1.5 truncate text-xs font-semibold"
               title={panel.lane.label}>
               {panel.lane.badgeUrl ? <img src={panel.lane.badgeUrl} alt="" className="size-4 shrink-0" /> : null}
@@ -207,6 +248,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
         {lanes.flatMap((lane) => lane.nodes.map((node) => {
           const point = points.get(node.id)!
           const record = view.nodes.get(node.id)
+          const movable = onMove !== undefined && layout !== "type" && !(layout === "medpicc" && lane.key === "opportunities")
           const selected = selection.includes(node.id)
           const tags = (medpicc?.[node.id]?.tags ?? []).map((tag) => MEDPICC[tag])
           const score = layout === "group" ? influence(record) : undefined
@@ -219,6 +261,16 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
                 (selected || highlighted.has(node.id)) && "border-primary ring-1 ring-primary",
                 overlays?.dimOthers && !highlighted.has(node.id) && !selected && "opacity-50")}
               style={{ left: point.x, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
+              draggable={movable}
+              {...(movable ? {
+                onDragStart: (event: DragEvent) => {
+                  event.dataTransfer.effectAllowed = "move"
+                  event.dataTransfer.setData("text/plain", node.id)
+                  setDragging({ nodeId: node.id, from: { key: lane.key, label: lane.label } })
+                },
+                onDragEnd: () => { setDragging(null); setOver(null) },
+              } : {})}
+              {...dropProps(lane)}
               onClick={(event) => onNode(node.id, event.shiftKey || event.metaKey || event.ctrlKey)}
               onContextMenu={(event) => {
                 event.preventDefault()

@@ -237,3 +237,5 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Value rows archived for reasons other than a user clearing them show as "cleared".
 - The 200-row history limit is applied before value and history rows are merged.
 - The graph relationship inspector has no history panel.
+
+- **Drag between columns: keyboard and touch.** Moving a card between grouped-graph columns uses native drag and drop, so it works with a mouse only. Keyboard and touch users change the same group, power / interest or MEDPICC tag from the inspector. Add a "Move to…" item in the node menu if pilots ask. Dragging by type is not offered, since changing a record's type is a schema-level change.
