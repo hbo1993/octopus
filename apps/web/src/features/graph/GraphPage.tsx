@@ -4,6 +4,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
+import { toast } from "sonner"
+import { useWorkspace } from "@/features/workspaces/api"
+import type { MedpiccTag } from "@/features/opportunities/medpicc"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -33,7 +36,8 @@ import { FocusPicker } from "./FocusPicker"
 import { GraphLegend } from "./GraphLegend"
 import { GraphInspector } from "./GraphInspector"
 import { KeyboardShortcuts } from "./KeyboardShortcuts"
-import { GroupedGraph, type ColumnLayout } from "./GroupedGraph"
+import { GroupedGraph, type ColumnLayout, type LaneRef } from "./GroupedGraph"
+import { useMoveNode, type NodeMove } from "./moveNode"
 import { GraphReplay } from "./GraphReplay"
 import { GraphStart } from "./GraphStart"
 import { NodeMenu } from "./NodeMenu"
@@ -43,7 +47,7 @@ import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
 import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
-import { POWER_INTEREST, usePowerInterestShown } from "./powerInterest"
+import { POWER_INTEREST, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
 import { PowerInterestBadge } from "./PowerInterestBadge"
 
@@ -306,6 +310,23 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks the expansion results
   }, [isolated, hidden, dataKey])
   const view = useMemo(() => filterView(fullView, filters, visibility), [fullView, filters, visibility])
+  const workspace = useWorkspace(workspaceId)
+  const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
+  const move = useMoveNode(workspaceId)
+  // Dragging a card to another column edits the record: editors only, and MEDPICC tags belong
+  // to one opportunity, so that layout needs one selected.
+  const canMove = canEdit && !asOf && (columnLayout === "group" || columnLayout === "power_interest" || (columnLayout === "medpicc" && Boolean(opportunityId)))
+  const moveNode = (nodeId: string, from: LaneRef, to: LaneRef) => {
+    const name = view.nodes.get(nodeId)?.display_name ?? "Record"
+    const request: NodeMove =
+      columnLayout === "group" ? { kind: "group", nodeId, from: from.key ? from.label : "", to: to.key ? to.label : "" } :
+      columnLayout === "power_interest" ? { kind: "power_interest", nodeId, to: to.key as PowerInterest | "" } :
+      { kind: "medpicc", nodeId, opportunityId: opportunityId!, from: from.key as MedpiccTag | "", to: to.key as MedpiccTag | "" }
+    move.mutate(request, {
+      onSuccess: () => toast.success(`${name} moved to ${to.label}`),
+      onError: (error) => toast.error(`Couldn't move ${name}: ${errorMessage(error)}`),
+    })
+  }
   const answerHighlights = useMemo(() => {
     const highlighted = new Set<string>()
     if (!answerRecords) return highlighted
@@ -983,7 +1004,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 if (!extend) openInspector("node", id)
               }}
               onNodeMenu={openNodeMenu}
-              onEdge={(id) => select([id])} />
+              onEdge={(id) => select([id])}
+              {...(canMove ? { onMove: moveNode } : {})} />
           ) : <GraphCanvas
             key={canvasRevision}
             ref={canvas}

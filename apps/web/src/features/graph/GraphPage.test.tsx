@@ -1231,7 +1231,8 @@ describe("GraphPage power / interest", () => {
     const manage = within(grouped).getByText("Manage closely")
     const notSet = within(grouped).getByText("Not set")
     expect(manage.compareDocumentPosition(notSet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(grouped).queryByText("Monitor")).toBeNull() // empty lanes are not drawn; unset is never Monitor
+    // Editors see every value as a column to drag cards into; unset stays "Not set", never Monitor.
+    expect(within(grouped).getByText("Monitor")).toBeInTheDocument()
     const pm = within(grouped).getByRole("button", { name: /demo pm/i })
     const fde = within(grouped).getByRole("button", { name: /demo fde a/i })
     expect(pm.compareDocumentPosition(fde) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1279,6 +1280,48 @@ describe("GraphPage power / interest", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
     expect(await screen.findByRole("menuitemradio", { name: "By node type" })).toBeInTheDocument()
     expect(screen.queryByRole("menuitemradio", { name: "By power / interest" })).toBeNull()
+  })
+
+  it("an editor drags a card to another column to change its power / interest", async () => {
+    const patches: unknown[] = []
+    setup({
+      hood: piHood,
+      handler: withTypes((request) => {
+        const path = new URL(request.url).pathname
+        if (!path.endsWith(`/nodes/${PM}`)) return undefined
+        if (request.method === "PATCH") {
+          return request.json().then((body: unknown) => {
+            patches.push({ body, ifMatch: request.headers.get("If-Match") })
+            return jsonResponse(pmRecord("monitor", 3))
+          })
+        }
+        return jsonResponse(pmRecord("manage_closely"))
+      }),
+    })
+    await mount(PM)
+    await canvasWidget()
+    await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "By power / interest" }))
+    const grouped = await screen.findByRole("region", { name: "Graph grouped by power / interest" })
+    const card = within(grouped).getByRole("button", { name: /demo pm/i })
+    expect(card).toHaveAttribute("draggable", "true")
+    const monitor = grouped.querySelector('[data-lane="monitor"]')!
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" }
+    fireEvent.dragStart(card, { dataTransfer })
+    fireEvent.dragOver(monitor, { dataTransfer })
+    fireEvent.drop(monitor, { dataTransfer })
+    await waitFor(() => expect(patches).toEqual([{ body: { power_interest: "monitor", mode: "active" }, ifMatch: '"2"' }]))
+  })
+
+  it("a viewer can't drag cards between columns", async () => {
+    setup({ role: "viewer", hood: piHood, handler: withTypes() })
+    await mount(PM)
+    await canvasWidget()
+    await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "By power / interest" }))
+    const grouped = await screen.findByRole("region", { name: "Graph grouped by power / interest" })
+    expect(within(grouped).getByRole("button", { name: /demo pm/i })).toHaveAttribute("draggable", "false")
+    expect(within(grouped).queryByText("Monitor")).toBeNull() // no empty drop columns
   })
 
   it("an editor sets the value from the inspector through the node update", async () => {

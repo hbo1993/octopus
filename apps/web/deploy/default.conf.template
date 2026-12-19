@@ -15,7 +15,13 @@ server {
     location /api/ { include /etc/nginx/conf.d/octopus-proxy.inc; }
     location /auth/ { include /etc/nginx/conf.d/octopus-proxy.inc; }
 
+    # Compress the app's own files (about 4x smaller); API responses are left as they are.
     location /assets/ {
+        gzip on;
+        gzip_comp_level 6;
+        gzip_min_length 1024;
+        gzip_vary on;
+        gzip_types text/css application/javascript image/svg+xml application/json font/woff2;
         add_header Cache-Control "public, max-age=31536000, immutable" always;
         add_header Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; object-src 'none'" always;
         add_header X-Content-Type-Options "nosniff" always;
@@ -23,6 +29,8 @@ server {
     }
 
     location / {
+        gzip on;
+        gzip_types text/html;
         add_header Cache-Control "no-cache" always;
         add_header Content-Security-Policy "default-src 'self'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'" always;
         add_header X-Content-Type-Options "nosniff" always;

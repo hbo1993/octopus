@@ -175,8 +175,9 @@ Then open the app URL and sign in.
 
 ## Cost and limits of this first setup
 
-- The apps scale to zero when idle, so the first request after a quiet period takes a few seconds.
-  Set `minReplicas` in `infra/azure/main.bicep` to 1 to keep them warm.
+- One replica of the web app and of the API is always running (`minReplicas = 1` in
+  `infra/azure/main.bicep`), so the first visit after a quiet period doesn't wait for them to
+  start. This has a small always-on cost; set it to 0 to let them scale to zero instead.
 - PostgreSQL runs on the smallest burstable size (B1ms, 32 GB, 14 days of backups). Its firewall
   admits only Azure-hosted services, but that means any Azure customer's services, not only yours:
   access still needs TLS and the strong passwords above. Private networking (a virtual network for

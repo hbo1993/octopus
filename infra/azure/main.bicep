@@ -62,9 +62,9 @@ param migratorDbPassword string
 @secure()
 param appDbPassword string
 
-@description('Minimum replicas for the web and API apps; 0 lets them scale to zero when idle.')
+@description('Minimum replicas for the web and API apps. 1 keeps one of each running, so the first visit after a quiet period does not wait for them to start; 0 lets them scale to zero to save cost.')
 @minValue(0)
-param minReplicas int = 0
+param minReplicas int = 1
 
 var suffix = uniqueString(resourceGroup().id)
 var pgName = '${prefix}-pg-${suffix}'
