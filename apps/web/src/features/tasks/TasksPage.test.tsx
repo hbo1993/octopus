@@ -110,6 +110,7 @@ describe("TasksPage actions", () => {
     expect(screen.getByRole("button", { name: 'Edit "Call the sponsor"' })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: 'Confirm the event of "Confirm Kickoff"' })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: 'Mark "Confirm Kickoff" done' })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: 'Delete the event "Kickoff"' })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: '"Acme Ltd" and "Acme" are the same' })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: '"Acme Ltd" and "Acme" are different' })).toBeInTheDocument()
     expect(screen.getAllByRole("link", { name: "Acme" })[0]).toHaveAttribute("href", `/w/${WS}/entities/${EXISTING}`)

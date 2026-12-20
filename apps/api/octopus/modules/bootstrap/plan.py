@@ -174,6 +174,96 @@ def _type_targets(
     return out
 
 
+# The Client tab keeps a few sections, not one entry per point: every imported point is filed
+# under one of these titles (the extraction is asked to use them; other titles are mapped by
+# their words, and the rest goes to the overview).
+CLIENT_SECTIONS = (
+    "Engagement overview",
+    "Goals and priorities",
+    "Ways of working",
+    "Risks and constraints",
+)
+_SECTION_WORDS = {
+    "Goals and priorities": (
+        "goal",
+        "objective",
+        "priorit",
+        "outcome",
+        "success",
+        "vision",
+        "strateg",
+        "target",
+        "kpi",
+        "ambition",
+    ),
+    "Ways of working": (
+        "rule",
+        "way",
+        "working",
+        "governance",
+        "process",
+        "meeting",
+        "cadence",
+        "communicat",
+        "agreement",
+        "contract",
+        "staffing",
+        "collaborat",
+    ),
+    "Risks and constraints": (
+        "risk",
+        "constraint",
+        "issue",
+        "challenge",
+        "concern",
+        "blocker",
+        "limitation",
+        "dependenc",
+        "budget",
+    ),
+}
+
+
+def client_section(title: str) -> str:
+    lowered = title.lower()
+    for section in CLIENT_SECTIONS:
+        if lowered == section.lower():
+            return section
+    for section, words in _SECTION_WORDS.items():
+        if any(word in lowered for word in words):
+            return section
+    return CLIENT_SECTIONS[0]
+
+
+@dataclass(frozen=True)
+class ClientSection:
+    title: str
+    points: tuple[ClientEntryCandidate, ...]
+
+    @property
+    def claim_type(self) -> Literal["fact", "observation", "assumption", "proposal"]:
+        first = self.points[0].claim_type
+        return first if all(p.claim_type == first for p in self.points) else "observation"
+
+    @property
+    def text(self) -> str:
+        return "\n".join(f"- {p.text}" for p in self.points)
+
+
+def group_client_entries(entries: list[ClientEntryCandidate]) -> list[ClientSection]:
+    """The imported points grouped into the Client tab's sections, in the sections' order;
+    the same point (same text) is kept once."""
+    grouped: dict[str, list[ClientEntryCandidate]] = {}
+    seen: set[str] = set()
+    for entry in entries:
+        text_key = key(entry.text)
+        if text_key in seen:
+            continue
+        seen.add(text_key)
+        grouped.setdefault(client_section(entry.title), []).append(entry)
+    return [ClientSection(t, tuple(grouped[t])) for t in CLIENT_SECTIONS if t in grouped]
+
+
 def build_plan(
     *,
     run_id: UUID,
@@ -572,27 +662,33 @@ def build_plan(
 
         add(link_key, link_item)
 
-    # 5. Client entries: workspace-level information, once per title.
+    # 5. Client entries: a few sections, each grouping the file's points; a section the
+    # workspace already has is left as it is.
     seen_titles = set(entry_titles or ())
-    for entry in client_entries or []:
-        title_key = key(entry.title)
+    for section in group_client_entries(list(client_entries or [])):
+        title_key = key(section.title)
         if title_key in seen_titles:
             continue
         seen_titles.add(title_key)
 
-        def entry_item(identifier: UUID, entry: ClientEntryCandidate = entry) -> ChangeItem | None:
-            span = _span(entry.span)
-            if span is None:  # every imported item carries its source quote
+        def entry_item(identifier: UUID, section: ClientSection = section) -> ChangeItem | None:
+            spans = [s for s in (_span(p.span) for p in section.points) if s is not None]
+            if not spans:  # every imported item carries its source quote
                 return None
+            # Each point keeps the passage it comes from, so readers and Octopilot can check
+            # what the document actually says.
+            lines = [
+                f"- {p.text}\n  Source: \u201c{p.span.quote}\u201d"
+                for p in section.points
+                if _span(p.span) is not None
+            ]
             return AddClientEntryItem(
                 id=identifier,
                 action="create_client_entry",
-                title=entry.title,
-                # The passage stays with the entry after it is applied, so readers and
-                # Octopilot can check what the document actually says.
-                body=f"{entry.text}\n\nSource: \u201c{span.quote}\u201d ({filename})"[:8000],
-                claim_type=entry.claim_type,
-                source_span=span,
+                title=section.title,
+                body=("\n".join(lines) + f"\n\n({filename})")[:8000],
+                claim_type=section.claim_type,
+                source_span=spans[0],
                 rationale=rationale,
             )
 
