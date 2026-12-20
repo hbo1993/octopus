@@ -293,7 +293,12 @@ def _tables(doc: Document, schema: SchemaProposal, out: Extraction) -> None:
                     for part in split_values(value):
                         group_ref = ref(part)
                         group = groups.setdefault(
-                            group_ref, GroupProposal(ref=group_ref, name=part[:120])
+                            group_ref,
+                            GroupProposal(
+                                ref=group_ref,
+                                name=part[:120],
+                                category=column.header.strip()[:80] or None,
+                            ),
                         )
                         group.mentions += 1
                         _evidence(group.evidence, span)

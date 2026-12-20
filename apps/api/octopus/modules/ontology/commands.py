@@ -102,6 +102,8 @@ class CreateNodeType(Command):
     is_event: bool = False
     is_milestone: bool = False
     has_notes: bool = False
+    can_have_events: bool = True
+    can_have_milestones: bool = True
 
 
 class UpdateNodeType(Command):
@@ -121,6 +123,8 @@ class UpdateNodeType(Command):
     is_event: bool | None = None
     is_milestone: bool | None = None
     has_notes: bool | None = None
+    can_have_events: bool | None = None
+    can_have_milestones: bool | None = None
 
 
 class ArchiveNodeType(Command):
@@ -417,6 +421,32 @@ def _check_kind(*, is_event: bool, is_milestone: bool, is_association: bool) -> 
         )
 
 
+_BUILT_IN_KINDS: Final[dict[str, str]] = {"is_event": "Event", "is_milestone": "Milestone"}
+
+
+async def _check_built_in_unique(
+    session: AsyncSession, ws: UUID, flag: str, exclude: UUID | None = None
+) -> None:
+    """Event and Milestone are built in: one (active) type each per workspace. Existing
+    duplicates are left alone; only a new one is refused."""
+    label = _BUILT_IN_KINDS[flag]
+    found = (
+        await session.execute(
+            text(
+                f"SELECT 1 FROM node_type WHERE workspace_id = :ws AND {flag} "  # noqa: S608
+                "AND archived_at IS NULL AND (CAST(:ex AS uuid) IS NULL OR id <> :ex) LIMIT 1"
+            ),
+            {"ws": ws, "ex": exclude},
+        )
+    ).scalar_one_or_none()
+    if found is not None:
+        raise _field_error(
+            flag,
+            "built_in_type_exists",
+            f"{label} is built in: this workspace already has an {label} type.",
+        )
+
+
 async def handle_create_node_type(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateNodeType
 ) -> CommandResult:
@@ -434,6 +464,9 @@ async def handle_create_node_type(
     _check_kind(
         is_event=cmd.is_event, is_milestone=cmd.is_milestone, is_association=cmd.is_association
     )
+    for flag in _BUILT_IN_KINDS:
+        if getattr(cmd, flag):
+            await _check_built_in_unique(session, ws, flag)
     key = (
         _explicit_key(cmd.key, keys, "node type")
         if cmd.key is not None
@@ -444,9 +477,10 @@ async def handle_create_node_type(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
             "is_association, is_context_capable, has_power_interest, is_event, is_milestone, "
-            "has_notes, created_by, updated_by) "
+            "has_notes, can_have_events, can_have_milestones, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
-            ":assoc, :ctx, :pi, :event, :milestone, :notes, :uid, :uid)"
+            ":assoc, :ctx, :pi, :event, :milestone, :notes, :can_events, :can_milestones, "
+            ":uid, :uid)"
         ),
         {
             "ws": ws,
@@ -462,6 +496,8 @@ async def handle_create_node_type(
             "event": cmd.is_event,
             "milestone": cmd.is_milestone,
             "notes": cmd.has_notes,
+            "can_events": cmd.can_have_events,
+            "can_milestones": cmd.can_have_milestones,
             "uid": ctx.user_id,
         },
     )
@@ -480,6 +516,7 @@ async def handle_create_node_type(
         )
         if getattr(cmd, f)
     ]
+    fields += [f for f in ("can_have_events", "can_have_milestones") if not getattr(cmd, f)]
     return CommandResult(
         value=await fetch_node_type(session, ws, type_id), target_ids=[type_id], field_keys=fields
     )
@@ -505,6 +542,8 @@ async def handle_update_node_type(
             "is_event",
             "is_milestone",
             "has_notes",
+            "can_have_events",
+            "can_have_milestones",
         )
         if f in cmd.model_fields_set
     ]
@@ -518,6 +557,8 @@ async def handle_update_node_type(
         "is_event",
         "is_milestone",
         "has_notes",
+        "can_have_events",
+        "can_have_milestones",
     ):
         if f in changed and getattr(cmd, f) is None:
             raise ValidationFailed(f"{f} cannot be cleared")
@@ -531,6 +572,9 @@ async def handle_update_node_type(
         is_milestone=flag("is_milestone"),
         is_association=flag("is_association"),
     )
+    for kind in _BUILT_IN_KINDS:
+        if kind in changed and getattr(cmd, kind) and not row[kind]:
+            await _check_built_in_unique(session, ws, kind, exclude=cmd.node_type_id)
     if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
         await _check_context_type_unused(session, ws, cmd.node_type_id)
     if "is_association" in changed and row["is_association"] and not cmd.is_association:

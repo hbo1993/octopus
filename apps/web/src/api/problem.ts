@@ -49,6 +49,8 @@ export class ApiError extends Error {
   readonly side: "source" | "target" | null
   /** The change set item a refused apply stopped on, when the server says. */
   readonly itemId: string | null
+  /** Field labels the server names (e.g. a task's `fields_still_missing`). */
+  readonly labels: string[]
 
   constructor(args: {
     status: number
@@ -61,6 +63,7 @@ export class ApiError extends Error {
     conflictingIds?: string[]
     side?: "source" | "target" | null
     itemId?: string | null
+    labels?: string[]
   }) {
     super(args.title)
     this.name = "ApiError"
@@ -73,6 +76,7 @@ export class ApiError extends Error {
     this.conflictingIds = args.conflictingIds ?? []
     this.side = args.side ?? null
     this.itemId = args.itemId ?? null
+    this.labels = args.labels ?? []
   }
 }
 
@@ -113,6 +117,7 @@ export function toApiError(error: unknown, response: Response): ApiError {
         : [],
       side: extra.side === "source" || extra.side === "target" ? extra.side : null,
       itemId: typeof extra.item_id === "string" ? extra.item_id : null,
+      labels: Array.isArray(extra.labels) ? extra.labels.filter((l): l is string => typeof l === "string") : [],
     })
   }
   return new ApiError({

@@ -251,7 +251,8 @@ export function mapFieldErrors(error: unknown, defs: readonly Pick<PropertyDef, 
   for (const { loc, code, msg } of error.fieldErrors) {
     const path = loc[0] === "body" ? loc.slice(1) : loc
     const datatype = path[0] === "properties" ? defs.find((d) => d.key === path[1])?.datatype : undefined
-    const copy =
+    // Group rules (one value per category, category not for this type) keep the server's sentence.
+    const copy = code === "one_value_per_category" || code === "group_not_for_type" ? msg :
       path[0] === "property_validity"
         ? VALIDITY_CODE_COPY[code]
         : code === "invalid_format"

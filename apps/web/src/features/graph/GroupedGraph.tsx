@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } f
 import { Button } from "@/components/ui/button"
 
 import { Badge } from "@/components/ui/badge"
-import type { GroupDefinition } from "@/features/groups/api"
+import type { GroupValue } from "@/features/groups/api"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "@/features/opportunities/medpicc"
 import { iconUrl } from "@/graph/cytoscape/elements"
 import { parallelIndex } from "@/graph/reactflow/elements"
@@ -20,6 +20,7 @@ const POWER_INTEREST_ORDER: readonly string[] = POWER_INTEREST.map((entry) => en
 
 import type { ColumnLayout } from "./lanes"
 export type { ColumnLayout }
+type LaneDefinition = Pick<GroupValue, "name" | "orientation">
 const laneWidth = 248
 const laneGap = 88
 const headerHeight = 48
@@ -29,7 +30,7 @@ type Point = { x: number; y: number }
 type Lane = {
   key: string
   label: string
-  orientation: GroupDefinition["orientation"]
+  orientation: LaneDefinition["orientation"]
   nodes: GraphElements["nodes"]
   /** Badge shown before the lane label (power / interest lanes). */
   badgeUrl?: string
@@ -50,7 +51,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
-  groups?: GroupDefinition[]
+  groups?: LaneDefinition[]
   medpicc?: Readonly<Record<string, MedpiccAssignment | undefined>>
   selection: string[]
   overlays?: GraphOverlays
@@ -86,14 +87,14 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     return () => observer.disconnect()
   }, [])
   const byGroup = new Map<string, Lane>()
-  const definitions = new Map((groups ?? []).map((item) => [item.name.toLowerCase(), item]))
+  const definitions = groups ? new Map(groups.map((item) => [item.name.toLowerCase(), item])) : undefined
   for (const node of elements.nodes) {
     const record = view.nodes.get(node.id)
     if (!record) continue
     const place = laneOf(record, layout, medpicc, definitions)
     if (hiddenLanes?.has(place.key)) continue
     const key = place.key
-    const definition = layout === "group" ? definitions.get(key) : undefined
+    const definition = layout === "group" ? definitions?.get(key) : undefined
     const powerInterest = layout === "power_interest" ? record.power_interest ?? undefined : undefined
     const lane = byGroup.get(key) ?? {
       key,
@@ -114,7 +115,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     const blank = layout === "power_interest" ? "Not set" : layout === "medpicc" ? "Untagged" : "Ungrouped"
     for (const [key, label, badgeUrl] of [...targets, ["", blank] as [string, string]]) {
       if (byGroup.has(key) || hiddenLanes?.has(key)) continue
-      const definition = layout === "group" ? definitions.get(key) : undefined
+      const definition = layout === "group" ? definitions?.get(key) : undefined
       byGroup.set(key, { key, label, orientation: definition?.orientation ?? "vertical", nodes: [], ...(badgeUrl ? { badgeUrl } : {}) })
     }
   }

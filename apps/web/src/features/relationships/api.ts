@@ -182,11 +182,15 @@ const CODE_COPY: Record<string, string> = {
 }
 
 /** Inline message for a relationship 422, keyed by the server's machine-readable code. */
+const SERVER_MESSAGE_CODES = new Set(["events_not_allowed", "milestones_not_allowed"])
+
 export function relationshipErrorCopy(error: unknown): string | null {
   if (!isApiError(error, "validation_failed")) return null
   const code = error.code ?? error.fieldErrors[0]?.code ?? null
   // The server's message names the limit and its scope ("At most 1 … per source (per context node)").
   if (code === "cardinality_violation" && error.detail) return error.detail
+  // These name the record type and the Can have switch to turn on: show the server's sentence.
+  if (code && SERVER_MESSAGE_CODES.has(code) && error.detail) return error.detail
   return (code && CODE_COPY[code]) || null
 }
 

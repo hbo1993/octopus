@@ -24,6 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from octopus.modules.ai.budget import PilotLimitReached
 from octopus.modules.ai.provider import ProviderUnavailable
 from octopus.modules.bootstrap import ingest
+from octopus.modules.bootstrap.categories import widen_categories
 from octopus.modules.bootstrap.icons import suggest_icons
 from octopus.modules.bootstrap.infer import local_analysis, tag_opportunities
 from octopus.modules.bootstrap.models import (
@@ -43,7 +44,13 @@ from octopus.modules.bootstrap.provider import (
     ExtractedRecord,
     RecordExtraction,
 )
-from octopus.modules.bootstrap.resolve import Decision, ExistingNode, Resolution, resolve
+from octopus.modules.bootstrap.resolve import (
+    Decision,
+    ExistingNode,
+    Question,
+    Resolution,
+    resolve,
+)
 from octopus.modules.bootstrap.schema import (
     ApplySchema,
     add_scan,
@@ -549,6 +556,7 @@ async def _plan(ctx: WorkspaceContext, row: dict[str, Any], skipped: set[str]) -
         node_types=node_types,
         rel_types=rel_types,
         group_names={key(g.name): g.name for g in groups},
+        group_categories={key(g.name): g.category_id for g in groups},
         existing=existing,
         edges=edges,
         skipped=skipped,
@@ -613,6 +621,25 @@ class TaskNeed:
     span: Span
     record: str | None = None  # the record it's about, by name, once it exists
     type_ref: str | None = None
+    # Actionable kinds: missing_fields lists the property keys; same_records names the record
+    # ``record`` may be the same as (an existing node, or another record of the file by name).
+    kind: str = "general"
+    missing_keys: tuple[str, ...] = ()
+    other_name: str | None = None
+    other_node: UUID | None = None
+
+
+def question_need(q: Question, type_label: str) -> TaskNeed:
+    """A possible duplicate kept apart: a task to check whether the two records are the same."""
+    return TaskNeed(
+        question_task_title(q.name, q.other_name, type_label),
+        q.span,
+        q.name,
+        q.type_ref,
+        kind="same_records",
+        other_name=q.other_name if q.other_node is None else None,
+        other_node=q.other_node,
+    )
 
 
 def missing_tasks(
@@ -641,16 +668,22 @@ def missing_tasks(
             p.existing_key for p in node.properties if p.ref in cluster.values and p.existing_key
         }
         missing = [
-            p.label
-            for p in existing_type.properties
-            if p.required_for_complete and p.key not in filled
+            p for p in existing_type.properties if p.required_for_complete and p.key not in filled
         ]
         if missing:
-            title = f"Complete {cluster.name}: add {', '.join(missing)}"[:200]
-            out.append(TaskNeed(title, span, cluster.name, cluster.type_ref))
+            title = f"Complete {cluster.name}: add {', '.join(p.label for p in missing)}"[:200]
+            out.append(
+                TaskNeed(
+                    title,
+                    span,
+                    cluster.name,
+                    cluster.type_ref,
+                    kind="missing_fields",
+                    missing_keys=tuple(p.key for p in missing),
+                )
+            )
     for q in resolution.questions:
-        title = question_task_title(q.name, q.other_name, _type_label(proposal, q.type_ref))
-        out.append(TaskNeed(title, q.span))
+        out.append(question_need(q, _type_label(proposal, q.type_ref)))
     return out
 
 
@@ -1307,7 +1340,7 @@ async def decide(
 async def stage_next(
     ctx: WorkspaceContext, run_id: UUID, body: BootstrapVersionIn
 ) -> BootstrapStageOut:
-    await _member(ctx)
+    role = await _member(ctx)
     row = await _row(ctx, run_id)
     if row["version"] != body.version:
         raise VersionConflict("The import changed. Refresh and try again.")
@@ -1329,6 +1362,9 @@ async def stage_next(
             else "Everything from this file is in the graph or was declined."
         )
         return BootstrapStageOut(run=await _out(ctx, row), change_set_id=None, message=message)
+    # A staged batch can still be declined: it only gives types to categories that have none yet
+    # (made by the reviewed schema step). Other mismatches are refused when the batch is applied.
+    await widen_categories(ctx, role, plan.items, unconfigured_only=True)
     number = len(row["staged"]) + 1
     staged = await dispatch(
         ctx.model_copy(update={"origin": "ai"}),

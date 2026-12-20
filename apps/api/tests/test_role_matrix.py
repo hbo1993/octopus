@@ -286,6 +286,69 @@ async def _opportunity_cell(
     )
 
 
+async def _company(client: AsyncClient, root: str, admin: SignedInUser) -> str:
+    categories = (await client.get(f"{root}/group-categories", headers=admin.cookies)).json()
+    return str(next(c["id"] for c in categories if c["name"] == "Company"))
+
+
+async def _resolve_cell(
+    client: AsyncClient,
+    command: str,
+    root: str,
+    type_key: str,
+    node: dict[str, Any],
+    admin: SignedInUser,
+    actor: SignedInUser,
+) -> Response:
+    """resolve_task answers a general task; merge_nodes runs through "same" on a same_records
+    task (it has no route of its own)."""
+    if command == "graph.resolve_task":
+        created = await client.post(
+            f"{root}/tasks", json={"title": "Fixture task"}, headers=admin.headers
+        )
+        assert created.status_code == 201, created.text
+        task = created.json()
+        answer, extra = "done", {}
+    else:
+        r = await client.post(
+            f"{root}/nodes",
+            json={"node_type_key": type_key, "display_name": "Fixture copy"},
+            headers=admin.headers,
+        )
+        assert r.status_code == 201, r.text
+        copy = r.json()
+        item = {
+            "id": str(uuid4()),
+            "action": "create_task",
+            "title": "Fixture same",
+            "kind": "same_records",
+            "related": {"kind": "node", "id": copy["id"], "version": copy["version"]},
+            "other": {"kind": "node", "id": node["id"], "version": node["version"]},
+        }
+        draft = (
+            await client.post(
+                f"{root}/change-sets",
+                json={"title": "Fixture", "items": [item]},
+                headers=admin.headers,
+            )
+        ).json()
+        applied = await client.post(
+            f"{root}/change-sets/{draft['id']}/apply",
+            json={"fingerprint": draft["fingerprint"], "approve": [item["id"]]},
+            headers=admin.headers,
+        )
+        assert applied.status_code == 200, applied.text
+        tasks = (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+        task = next(t for t in tasks if t["title"] == "Fixture same")
+        answer = "same"
+        extra = {"related_version": copy["version"], "other_version": node["version"]}
+    return await client.post(
+        f"{root}/tasks/{task['id']}/resolve",
+        json={"answer": answer, **extra},
+        headers={**actor.headers, "If-Match": f'"{task["version"]}"'},
+    )
+
+
 def _graph_cells() -> list[tuple[str, str, str]]:
     return [(c, r, load_matrix()[c][r]) for c in GRAPH_COMMANDS for r in ROLES]
 
@@ -329,6 +392,8 @@ async def test_graph_role_matrix_api_cells(
             json={"title": task["title"], "status": "done", "expected_version": task["version"]},
             headers=actor.headers,
         )
+    elif command in ("graph.resolve_task", "graph.merge_nodes"):
+        r = await _resolve_cell(client, command, root, nt["key"], node, admin, actor)
     elif command == "graph.add_note":
         r = await client.post(
             f"{root}/nodes/{node['id']}/notes", json={"body": "Fixture"}, headers=actor.headers
@@ -373,7 +438,9 @@ async def test_graph_role_matrix_api_cells(
         )
     elif command == "graph.update_group":
         group = await client.post(
-            f"{root}/groups", json={"name": "Fixture Group"}, headers=admin.headers
+            f"{root}/groups",
+            json={"name": "Fixture Group", "category_id": await _company(client, root, admin)},
+            headers=admin.headers,
         )
         assert group.status_code == 201, group.text
         r = await client.patch(
@@ -383,7 +450,21 @@ async def test_graph_role_matrix_api_cells(
         )
     elif command == "graph.create_group":
         r = await client.post(
-            f"{root}/groups", json={"name": "Fixture Group"}, headers=actor.headers
+            f"{root}/groups",
+            json={"name": "Fixture Group", "category_id": await _company(client, root, admin)},
+            headers=actor.headers,
+        )
+    elif command == "graph.create_group_category":
+        r = await client.post(
+            f"{root}/group-categories",
+            json={"name": "Fixture Category", "node_type_ids": [nt["id"]]},
+            headers=actor.headers,
+        )
+    elif command == "graph.update_group_category":
+        r = await client.patch(
+            f"{root}/group-categories/{await _company(client, root, admin)}",
+            json={"node_type_ids": [nt["id"]]},
+            headers={**actor.headers, **if_match},
         )
     elif command == "graph.create_node":
         r = await client.post(

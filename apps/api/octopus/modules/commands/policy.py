@@ -69,6 +69,15 @@ POLICY: Final[dict[str, Policy]] = {
     # Groups proposed by workspace bootstrap are created only after an administrator reviews
     # and confirms the schema (ADR-0015); there is no direct AI path.
     "graph.create_group": Policy(required_role="admin", ai_exposure="confirmation"),
+    # Group categories are schema: admin only, never an AI tool. Create is confirmation so the
+    # reviewed import (ADR-0015) can add the default "Company" category; update takes the write
+    # lock because record validation reads the types a category applies to.
+    "graph.create_group_category": Policy(
+        required_role="admin", ai_exposure="confirmation", lock="share"
+    ),
+    "graph.update_group_category": Policy(
+        required_role="admin", ai_exposure="manual_only", lock="update"
+    ),
     # Bootstrap schema apply: the administrator's explicit confirmation of a reviewed proposal.
     "bootstrap.apply_schema": Policy(
         required_role="admin", ai_exposure="manual_only", lock="update"
@@ -84,6 +93,9 @@ POLICY: Final[dict[str, Policy]] = {
     ),
     "graph.create_task": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.update_task": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    # Answering an actionable task may merge two records: manual only, never an AI tool.
+    "graph.resolve_task": Policy(required_role="editor", ai_exposure="manual_only", lock="share"),
+    "graph.merge_nodes": Policy(required_role="editor", ai_exposure="manual_only", lock="share"),
     "graph.add_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.update_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.archive_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),

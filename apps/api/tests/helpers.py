@@ -263,3 +263,29 @@ async def race_on_anchor(
             {"ws": uuid.UUID(ws), "id": rel_id, "u": user, **conflicting},
         )
     return await asyncio.wait_for(task, 10), rel_id
+
+
+async def group_category(
+    client: AsyncClient,
+    root: str,
+    admin: SignedInUser,
+    name: str,
+    node_type_ids: list[str],
+    values: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Create a group category for the given types, with its values; returns the category."""
+    r = await client.post(
+        f"{root}/group-categories",
+        json={"name": name, "node_type_ids": node_type_ids},
+        headers=admin.headers,
+    )
+    assert r.status_code == 201, r.text
+    category: dict[str, Any] = r.json()
+    for value in values:
+        created = await client.post(
+            f"{root}/groups",
+            json={"name": value, "category_id": category["id"]},
+            headers=admin.headers,
+        )
+        assert created.status_code == 201, created.text
+    return category

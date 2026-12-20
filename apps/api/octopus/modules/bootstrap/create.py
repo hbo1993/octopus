@@ -10,13 +10,17 @@ item the graph refused. Tasks come last, once the importer is linked to their ow
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
+from sqlalchemy import text
 
+from octopus.modules.bootstrap.categories import widen_categories
 from octopus.modules.bootstrap.models import SchemaProposal, Span
 from octopus.modules.bootstrap.plan import _span, item_id  # pyright: ignore[reportPrivateUsage]
+from octopus.modules.bootstrap.resolve import ExistingNode
 from octopus.modules.bootstrap.schema import fingerprint, pending_changes
 from octopus.modules.bootstrap.service import (
     BootstrapApplyIn,
@@ -33,7 +37,7 @@ from octopus.modules.bootstrap.service import (
     get_run,
     missing_tasks,
     preview_resolution,
-    question_task_title,
+    question_need,
 )
 from octopus.modules.bootstrap.values import loose_key
 from octopus.modules.changesets.schemas import (
@@ -54,6 +58,7 @@ from octopus.modules.changesets.service import (
 )
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.commands import CreateNode, handle_create_node
+from octopus.modules.tasks.service import CreatedTaskKind
 from octopus.modules.workspaces.commands import LinkSelfNode, handle_link_self_node
 from octopus.modules.workspaces.queries import fetch_member, get_workspace
 from octopus.platform.db import workspace_session
@@ -77,9 +82,20 @@ class BootstrapCreateIn(BaseModel):
     me: Annotated[str, StringConstraints(max_length=400)] | None = None
 
 
-# A task to add: its title, the passage it comes from, and the record it's about (by type
-# key and name), once that record exists.
-type Task = tuple[str, SourceSpan | None, tuple[str, str] | None]
+@dataclass(frozen=True)
+class Task:
+    """A task to add: its title, the passage it comes from, and the record it's about (by type
+    key and name), once that record exists. ``same_records`` tasks also name the other record
+    (an existing node by ID, or another record of the file by type key and name);
+    ``missing_fields`` tasks list the property keys."""
+
+    title: str
+    span: SourceSpan | None
+    about: tuple[str, str] | None = None
+    kind: CreatedTaskKind = "general"
+    other: tuple[str, str] | None = None
+    other_id: UUID | None = None
+    missing_keys: tuple[str, ...] = ()
 
 
 async def create_graph(
@@ -134,11 +150,12 @@ async def create_graph(
         if open_questions:
             # Possible duplicates are kept apart, each with a task to check, instead of a
             # question that holds the import up.
-            found: list[Task] = []
-            for q in open_questions:
-                label = _type_label(proposal, q.type_ref)
-                title = question_task_title(q.name, q.other_name, label)
-                found.append((title, _span(q.span), None))
+            found = [
+                _from_need(
+                    _need_json(question_need(q, _type_label(proposal, q.type_ref))), type_keys
+                )
+                for q in open_questions
+            ]
             await _remember(ctx, run_id, found)
             tasks += found
             row = await _row(ctx, run_id)
@@ -147,6 +164,7 @@ async def create_graph(
             continue
         if not plan.items:
             break
+        await widen_categories(ctx, role, plan.items)
         change_set = await _stage(ctx, row, plan.items, plan.keys)
         found = await _apply_all(ctx, change_set)
         await _remember(ctx, run_id, found)
@@ -168,13 +186,33 @@ def _need_json(need: TaskNeed) -> dict[str, Any]:
         "span": need.span.model_dump(mode="json"),
         "record": need.record,
         "type_ref": need.type_ref,
+        "kind": need.kind,
+        "missing_keys": list(need.missing_keys),
+        "other_name": need.other_name,
+        "other_node": str(need.other_node) if need.other_node else None,
     }
+
+
+def _kind(value: Any) -> CreatedTaskKind:
+    return value if value in ("same_records", "missing_fields") else "general"
+
+
+def _pair(value: Any) -> tuple[str, str] | None:
+    return (str(value[0]), str(value[1])) if value else None
 
 
 def _task_from_json(task: dict[str, Any]) -> Task:
     span = SourceSpan.model_validate(task["span"]) if task["span"] else None
-    about = (task["about"][0], task["about"][1]) if task["about"] else None
-    return (task["title"], span, about)
+    other_id = task.get("other_id")
+    return Task(
+        task["title"],
+        span,
+        _pair(task["about"]),
+        kind=_kind(task.get("kind")),
+        other=_pair(task.get("other")),
+        other_id=UUID(other_id) if other_id else None,
+        missing_keys=tuple(task.get("missing_keys", ())),
+    )
 
 
 async def _remember(ctx: WorkspaceContext, run_id: UUID, found: list[Task]) -> None:
@@ -185,11 +223,15 @@ async def _remember(ctx: WorkspaceContext, run_id: UUID, found: list[Task]) -> N
     state = row["create_state"]
     saved = [
         {
-            "title": title,
-            "span": span.model_dump(mode="json") if span else None,
-            "about": list(about) if about else None,
+            "title": t.title,
+            "span": t.span.model_dump(mode="json") if t.span else None,
+            "about": list(t.about) if t.about else None,
+            "kind": t.kind,
+            "other": list(t.other) if t.other else None,
+            "other_id": str(t.other_id) if t.other_id else None,
+            "missing_keys": list(t.missing_keys),
         }
-        for title, span, about in found
+        for t in found
     ]
     await _save(
         ctx, run_id, row["version"], create_state={**state, "tasks": state["tasks"] + saved}
@@ -197,10 +239,23 @@ async def _remember(ctx: WorkspaceContext, run_id: UUID, found: list[Task]) -> N
 
 
 def _from_need(need: dict[str, Any], type_keys: dict[str, str]) -> Task:
-    about = None
-    if need["record"] is not None and need["type_ref"] in type_keys:
-        about = (type_keys[need["type_ref"]], need["record"])
-    return (need["title"], _span(Span.model_validate(need["span"])), about)
+    about = other = None
+    type_key = type_keys.get(need["type_ref"]) if need["type_ref"] is not None else None
+    if need["record"] is not None and type_key is not None:
+        about = (type_key, need["record"])
+    kind = _kind(need.get("kind"))
+    if kind == "same_records" and type_key is not None and need.get("other_name"):
+        other = (type_key, need["other_name"])
+    other_node = need.get("other_node")
+    return Task(
+        need["title"],
+        _span(Span.model_validate(need["span"])),
+        about,
+        kind=kind,
+        other=other,
+        other_id=UUID(other_node) if other_node else None,
+        missing_keys=tuple(need.get("missing_keys") or ()),
+    )
 
 
 async def _stage(
@@ -253,7 +308,7 @@ async def _apply_all(ctx: WorkspaceContext, change_set: ChangeSetOut) -> list[Ta
                     title = (
                         f"Add {_describe(item)} by hand: it depends on a record that wasn't created"
                     )
-                    failed.append((title[:200], item.source_span, None))
+                    failed.append(Task(title[:200], item.source_span))
             return failed
         except DomainError as exc:
             refused = exc.extra.get("item_id")
@@ -262,7 +317,7 @@ async def _apply_all(ctx: WorkspaceContext, change_set: ChangeSetOut) -> list[Ta
                 raise
             reason = (exc.detail or "it was refused").rstrip(".")
             title = f"Add {_describe(item)} by hand: {reason}"[:200]
-            failed.append((title, item.source_span, None))
+            failed.append(Task(title, item.source_span))
             approve = [i for i in approve if i != item.id]
     return failed
 
@@ -307,6 +362,16 @@ async def _link_me(ctx: WorkspaceContext, proposal: SchemaProposal, state: dict[
             return
         async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
             member = await fetch_member(session, ctx.workspace_id, ctx.user_id)
+            role = await session.execute(
+                text("SELECT role FROM membership WHERE workspace_id = :ws AND user_id = :uid"),
+                {"ws": ctx.workspace_id, "uid": ctx.user_id},
+            )
+        team = [workspace.team_group] if workspace.team_group else []
+        # The team group's category applies to the people type (added for an administrator);
+        # otherwise the importer's node is created without it rather than refused.
+        await widen_categories(ctx, str(role.scalar_one()), [], [(g, people[0].key) for g in team])
+        if team and not await _group_applies(ctx, team[0], people[0].id):
+            team = []
         # Required fields the importer hasn't given yet: saved as a draft.
         draft = any(p.required_for_complete for p in people[0].properties)
         created = await dispatch(
@@ -314,7 +379,7 @@ async def _link_me(ctx: WorkspaceContext, proposal: SchemaProposal, state: dict[
             CreateNode(
                 node_type_key=people[0].key,
                 display_name=member.display_name[:200],
-                groups=[workspace.team_group] if workspace.team_group else [],
+                groups=team,
                 mode="draft" if draft else "active",
                 acknowledge_duplicates=True,
             ),
@@ -328,11 +393,41 @@ async def _link_me(ctx: WorkspaceContext, proposal: SchemaProposal, state: dict[
             return
 
 
+async def _group_applies(ctx: WorkspaceContext, label: str, type_id: UUID) -> bool:
+    assert ctx.workspace_id is not None
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        found = (
+            await session.execute(
+                text(
+                    "SELECT CAST(:nt AS uuid) = ANY(c.node_type_ids) FROM node_group g "
+                    "JOIN group_category c ON c.workspace_id = g.workspace_id "
+                    "AND c.id = g.category_id WHERE g.workspace_id = :ws "
+                    "AND lower(g.name) = lower(:label)"
+                ),
+                {"ws": ctx.workspace_id, "nt": type_id, "label": label},
+            )
+        ).scalar_one_or_none()
+    return bool(found)
+
+
 async def _add_tasks(ctx: WorkspaceContext, run_id: UUID, tasks: list[Task]) -> None:
     """Tasks for what the import could not do, assigned to the importer when known."""
     workspace = await get_workspace(ctx)
     existing, _ = await _snapshot(ctx)
-    by_name = {(n.type_key, loose_key(n.display_name)): n for n in existing}
+    by_id = {n.id: n for n in existing}
+    by_name: dict[tuple[str, str], list[ExistingNode]] = {}
+    for n in existing:
+        by_name.setdefault((n.type_key, loose_key(n.display_name)), []).append(n)
+
+    def named(ref: tuple[str, str] | None, other_than: UUID | None = None) -> ExistingNode | None:
+        if ref is None:
+            return None
+        found = [n for n in by_name.get((ref[0], loose_key(ref[1])), []) if n.id != other_than]
+        return found[0] if len(found) == 1 else None
+
+    def node_ref(node: ExistingNode | None) -> ExistingRef | None:
+        return ExistingRef(kind="node", id=node.id, version=node.version) if node else None
+
     assignee = None
     if workspace.self_node is not None:
         me = next((n for n in existing if n.id == workspace.self_node.id), None)
@@ -343,11 +438,25 @@ async def _add_tasks(ctx: WorkspaceContext, run_id: UUID, tasks: list[Task]) -> 
     seen: set[str] = set()
     row = await _row(ctx, run_id)
     done = {key for entry in row["staged"] for key in entry["keys"].values()}
-    for title, span, about in tasks:
+    # One task per title; an actionable version wins over a plain one (a question can be found
+    # both before and while creating).
+    best: dict[str, Task] = {}
+    for task in tasks:
+        if task.span is None:
+            continue
+        if task.title not in best or best[task.title].kind == "general":
+            best[task.title] = task
+    for task in best.values():
+        title, span = task.title, task.span
         if span is None or title in seen or f"task:{title}" in done:
             continue
         seen.add(title)
-        related = by_name.get((about[0], loose_key(about[1]))) if about else None
+        related = named(task.about, task.other_id)
+        other = by_id.get(task.other_id) if task.other_id else named(task.other)
+        if task.kind == "same_records" and (related is None or other is None or other == related):
+            task = replace(task, kind="general")
+        if task.kind == "missing_fields" and related is None:
+            task = replace(task, kind="general")
         identifier = item_id(run_id, f"task:{title}")
         items.append(
             AddTask(
@@ -355,9 +464,10 @@ async def _add_tasks(ctx: WorkspaceContext, run_id: UUID, tasks: list[Task]) -> 
                 action="create_task",
                 title=title,
                 assignee=assignee,
-                related=ExistingRef(kind="node", id=related.id, version=related.version)
-                if related
-                else None,
+                related=node_ref(related),
+                kind=task.kind,
+                other=node_ref(other) if task.kind == "same_records" else None,
+                missing_keys=list(task.missing_keys) if task.kind == "missing_fields" else [],
                 source_span=span,
                 rationale="Missing from the imported file.",
             )

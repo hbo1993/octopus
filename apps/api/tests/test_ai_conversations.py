@@ -347,7 +347,8 @@ async def test_propose_attribute_and_group_changes_apply_and_undo(
     applied = await _apply(client, root, admin, draft)
     changed = (await client.get(node_url, headers=admin.cookies)).json()
     assert changed["properties"]["role"]["value"] == "Delivery Coordinator"
-    assert changed["groups"] == ["Demo Client", "Delivery Partner A"]
+    # One value per category: the new Company value replaces Demo Client.
+    assert changed["groups"] == ["Delivery Partner A"]
     undo = await client.post(
         f"{root}/change-sets/{draft['id']}/undo",
         headers=admin.headers,

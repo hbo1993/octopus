@@ -33,10 +33,16 @@ from octopus.modules.commands.bus import (
     dispatch_reviewed,
 )
 from octopus.modules.graph.groups import (
+    DEFAULT_CATEGORY,
+    POWER_INTEREST_CATEGORY,
     CreateGroup,
+    CreateGroupCategory,
+    GroupCategoryIn,
     GroupDefinitionIn,
     GroupDefinitionOut,
+    category_id_by_name,
     create_group,
+    create_group_category,
 )
 from octopus.modules.ontology.commands import (
     AddPropertyDef,
@@ -618,13 +624,31 @@ async def handle_apply_schema(
                 handle_create_relationship_type,
             )
         ).value.key
+    categories: dict[str, UUID] = {}
     for group in proposal.groups:
         if group.include and not group.exists:
             try:
                 definition = GroupDefinitionIn(name=group.name, orientation=group.orientation)
             except ValidationError:
                 raise ValidationFailed(f"Check the group name {group.name}.") from None
-            await run(CreateGroup(definition=definition), create_group)
+            # A spreadsheet column's values go into a category named after the column (so a
+            # record keeps one value per column); other groups go into "Company". The types of
+            # the records that hold them are added when the graph is created.
+            name = (group.category or "").strip() or DEFAULT_CATEGORY
+            if name.casefold() == POWER_INTEREST_CATEGORY.casefold():
+                name = DEFAULT_CATEGORY
+            if name.casefold() not in categories:
+                found = await category_id_by_name(session, ws, name)
+                if found is None:
+                    created_category = await run(
+                        CreateGroupCategory(body=GroupCategoryIn(name=name)),
+                        create_group_category,
+                    )
+                    found = created_category.value.id
+                assert found is not None
+                categories[name.casefold()] = found
+            category = categories[name.casefold()]
+            await run(CreateGroup(definition=definition, category_id=category), create_group)
             group.exists = True
     await session.execute(
         text(

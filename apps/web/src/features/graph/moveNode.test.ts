@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest"
 import { movedGroups, movedTags } from "./moveNode"
 
 describe("moving a card between columns", () => {
-  it("moves a record from one group to another and keeps its other groups", () => {
-    expect(movedGroups(["Unit8", "Steering"], "unit8", "DGE")).toEqual(["DGE", "Steering"])
-    expect(movedGroups(["Steering"], "", "DGE")).toEqual(["DGE", "Steering"])
-    expect(movedGroups(["DGE", "Unit8"], "Unit8", "dge")).toEqual(["dge"])
-    expect(movedGroups(["Unit8", "Steering"], "Unit8", "")).toEqual([]) // Ungrouped
+  it("replaces the value in the moved category only and keeps other categories", () => {
+    const company = ["Unit8", "DGE", "Capgemini"]
+    expect(movedGroups(["Unit8", "Steering"], company, "DGE")).toEqual(["DGE", "Steering"])
+    expect(movedGroups(["Steering"], company, "DGE")).toEqual(["DGE", "Steering"])
+    expect(movedGroups(["DGE", "Unit8", "Steering"], company, "Capgemini")).toEqual(["Capgemini", "Steering"]) // legacy multi-value fixed
+    expect(movedGroups(["Unit8", "Steering"], company, "")).toEqual(["Steering"]) // Ungrouped clears the category only
   })
 
   it("puts the new MEDPICC tag first and drops the one it came from", () => {

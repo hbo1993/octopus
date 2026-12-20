@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 
 from tests.conftest import SignedInUser, create_test_session
-from tests.helpers import OwnerDB
+from tests.helpers import OwnerDB, group_category
 from tests.test_workspaces import create_ws
 
 
@@ -282,8 +282,9 @@ async def test_medpicc_stakeholder_edges_follow_the_opportunity_assignments(env:
 
 async def test_neighbour_counts_are_distinct_and_independent_of_graph_filters(env: Env) -> None:
     for group in ("Delivery", "Training", "Client"):
-        response = await env.post("/groups", {"name": group})
-        assert response.status_code == 201
+        await group_category(
+            env.client, env.root, env.admin, f"{group} kind", [env.person["id"]], (group,)
+        )
     knows = await env.rel_type("Knows")
     works = await env.rel_type("Works")
     navigation = await env.rel_type("Present on map")

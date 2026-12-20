@@ -124,6 +124,9 @@ class GroupProposal(_Model):
     ref: Ref
     name: Label
     orientation: Literal["vertical", "horizontal"] = "vertical"
+    # The group category the value goes into: a spreadsheet column's header (e.g. "Region"),
+    # or None for the default "Company" category.
+    category: Annotated[str, StringConstraints(max_length=80)] | None = None
     include: bool = True
     exists: bool = False
     mentions: int = 0

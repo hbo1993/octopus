@@ -68,6 +68,8 @@ node_type = Table(
     Column("is_event", Boolean, nullable=False),
     Column("is_milestone", Boolean, nullable=False),
     Column("has_notes", Boolean, nullable=False),
+    Column("can_have_events", Boolean, nullable=False),
+    Column("can_have_milestones", Boolean, nullable=False),
     UniqueConstraint("workspace_id", "key"),
 )
 

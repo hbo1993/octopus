@@ -93,6 +93,23 @@ class Plan:
     notes: list[str] = field(default_factory=lambda: list[str]())
 
 
+def one_per_category(
+    labels: list[str], categories: dict[str, UUID], held: tuple[str, ...] | list[str] = ()
+) -> list[str]:
+    """At most one value per group category: the first wins, and a category the record already
+    has a value in gets no new one (never overwrite)."""
+    taken = {categories[key(g)] for g in held if key(g) in categories}
+    out: list[str] = []
+    for label in labels:
+        category = categories.get(key(label))
+        if category is not None:
+            if category in taken:
+                continue
+            taken.add(category)
+        out.append(label)
+    return out
+
+
 def item_id(run_id: UUID, item_key: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"octopus/bootstrap/{run_id}/{item_key}")
 
@@ -151,7 +168,9 @@ def build_plan(
     skipped: set[str],
     client_entries: list[ClientEntryCandidate] | None = None,
     entry_titles: set[str] | None = None,
+    group_categories: dict[str, UUID] | None = None,
 ) -> Plan:
+    categories = group_categories or {}
     types_by_key = {t.key: t for t in node_types}
     type_keys = {
         n.ref: n.existing_key
@@ -357,7 +376,9 @@ def build_plan(
                         "mode": "active" if complete else "draft",
                         "properties": properties,
                         "aliases": cluster.aliases,
-                        "groups": [groups[g][:80] for g in cluster.groups if g in groups][:20],
+                        "groups": one_per_category(
+                            [groups[g][:80] for g in cluster.groups if g in groups], categories
+                        )[:20],
                         "claim": claim.model_dump(),
                         **_dated(node_type, cluster),
                     }
@@ -422,7 +443,11 @@ def build_plan(
             continue
         properties = values_for(cluster, found.filled)
         wanted_groups = [groups[g] for g in cluster.groups if g in groups]
-        new_groups = [g for g in wanted_groups if key(g) not in {key(x) for x in found.groups}]
+        new_groups = one_per_category(
+            [g for g in wanted_groups if key(g) not in {key(x) for x in found.groups}],
+            categories,
+            held=found.groups,
+        )
         if not properties and not new_groups:
             continue
         progress.values_to_fill += len(properties)

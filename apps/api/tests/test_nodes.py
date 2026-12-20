@@ -8,7 +8,7 @@ from httpx import AsyncClient
 
 from octopus.modules.commands import bus
 from tests.conftest import SignedInUser, create_test_session
-from tests.helpers import OwnerDB
+from tests.helpers import OwnerDB, group_category
 from tests.test_workspaces import create_ws
 
 
@@ -163,8 +163,9 @@ async def test_node_groups_are_ordered_versioned_and_returned_on_the_graph(
     node = (await env.create(stake["key"], "Grouped Synthetic")).json()
     assert node["groups"] == []
     for name in ("Delivery Partner A", "Demo Client"):
-        created = await env.admin_post("/groups", {"name": name})
-        assert created.status_code == 201, created.text
+        await group_category(
+            env.client, env.root, env.admin, f"{name} kind", [stake["id"]], (name,)
+        )
     invalid = await env.patch(node["id"], {"groups": ["Unknown group"]}, node["version"])
     assert invalid.status_code == 422
     response = await env.patch(
@@ -188,8 +189,11 @@ async def test_node_groups_are_ordered_versioned_and_returned_on_the_graph(
 async def test_group_rename_updates_every_membership_and_preserves_order(
     env: Env, stake: dict[str, Any]
 ) -> None:
-    original = (await env.admin_post("/groups", {"name": "Partner A"})).json()
-    await env.admin_post("/groups", {"name": "Training"})
+    partners = await group_category(env.client, env.root, env.admin, "Partner", [stake["id"]])
+    await group_category(env.client, env.root, env.admin, "Course", [stake["id"]], ("Training",))
+    original = (
+        await env.admin_post("/groups", {"name": "Partner A", "category_id": partners["id"]})
+    ).json()
     first = (await env.create(stake["key"], "First Member")).json()
     second = (await env.create(stake["key"], "Second Member")).json()
     outsider = (await env.create(stake["key"], "Non Member")).json()

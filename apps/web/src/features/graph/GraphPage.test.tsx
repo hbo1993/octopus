@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useRouterState } from "@tanstack/react-router"
 import { useImperativeHandle } from "react"
@@ -39,8 +39,16 @@ const FDE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const NEW_PERSON = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 const OUTSIDER = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 const STRANGER = "99999999-9999-4999-8999-999999999999"
-const PERSON_T = { id: "66666666-6666-4666-8666-666666666661", key: "person", label: "Person", color: "#2a9d8f" }
-const PROJECT_T = { id: "66666666-6666-4666-8666-666666666662", key: "project", label: "Project", color: null }
+const PERSON_T = { id: "66666666-6666-4666-8666-666666666661", key: "person", label: "Person", color: "#2a9d8f", can_have_events: true }
+const PROJECT_T = { id: "66666666-6666-4666-8666-666666666662", key: "project", label: "Project", color: null, can_have_events: true }
+const COMPANY = {
+  id: "55555555-5555-4555-8555-555555555551", built_in: null, name: "Company", node_type_ids: [PERSON_T.id], version: 1,
+  values: [{ id: "partner", key: null, name: "Delivery Partner A", orientation: "horizontal", version: 1 }],
+}
+const TEAM = {
+  id: "55555555-5555-4555-8555-555555555552", built_in: null, name: "Team", node_type_ids: [PERSON_T.id], version: 1,
+  values: [{ id: "training", key: null, name: "Training", orientation: "vertical", version: 1 }],
+}
 
 const node = (id: string, name: string, type: NeighbourhoodNode["type"] = PERSON_T, depth = 1): NeighbourhoodNode => ({
   id, display_name: name, type, is_draft: false, depth, expandable: true,
@@ -129,6 +137,7 @@ function setup({
     }
     if (path.endsWith("/relationship-types")) return jsonResponse([peers])
     if (path.endsWith("/groups")) return jsonResponse([{ id: "partner", name: "Delivery Partner A", orientation: "horizontal" }])
+    if (path.endsWith("/group-categories")) return jsonResponse([COMPANY, TEAM])
     if (path.endsWith("/node-types")) return jsonResponse([PERSON_T, PROJECT_T])
     if (path.endsWith("/nodes") && request.method === "GET") return jsonResponse({ items: [], next_cursor: null })
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
@@ -261,7 +270,8 @@ describe("GraphPage", () => {
       await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
       await userEvent.click(await screen.findByRole("menuitemradio", { name: label }))
     }
-    await chooseLayout("By group")
+    await chooseLayout("By Company")
+    expect(screen.getByRole("button", { name: "Graph layout: By Company" })).toBeInTheDocument()
     const grouped = await screen.findByRole("region", { name: "Graph grouped by membership" })
     expect(within(grouped).getByText("Delivery Partner A")).toBeInTheDocument()
     expect(within(grouped).getByText("Ungrouped")).toBeInTheDocument()
@@ -272,6 +282,12 @@ describe("GraphPage", () => {
     expect(pm).toHaveAccessibleDescription(/influence score 3/i)
     await userEvent.click(within(grouped).getByRole("button", { name: /demo fde a/i }))
     expect(screen.getByRole("complementary", { name: "Demo FDE A" })).toBeInTheDocument()
+
+    // Another category: columns follow that category's values only.
+    await chooseLayout("By Team")
+    const byTeam = await screen.findByRole("region", { name: "Graph grouped by membership" })
+    expect(within(byTeam).getByText("Training")).toBeInTheDocument()
+    expect(within(byTeam).queryByText("Delivery Partner A")).not.toBeInTheDocument()
 
     await chooseLayout("By node type")
     expect(screen.getByRole("region", { name: "Graph grouped by node type" })).toBeInTheDocument()
@@ -1466,5 +1482,29 @@ describe("GraphPage events", () => {
     // Viewers read: no add-event button and no property edit buttons.
     expect(within(section).queryByRole("button", { name: "Event" })).not.toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument()
+  })
+
+  it("an editor can add an event only when the record's type can have events", async () => {
+    const render = async (canHaveEvents: boolean) => {
+      setup({ role: "editor", hood: eventHood, handler: (request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith("/node-types")) return jsonResponse([{ ...PERSON_T, can_have_events: canHaveEvents }, PROJECT_T, EVENT_T])
+        return withEvents(request)
+      } })
+      await mount(PM)
+      await canvasWidget()
+      act(() => {
+        canvas.props!.on.select([PM])
+        canvas.props!.on.activate(PM)
+      })
+      return screen.findByRole("complementary", { name: "Demo PM" })
+    }
+    const allowed = await render(true)
+    expect(await within(allowed).findByRole("button", { name: "Event" })).toBeInTheDocument()
+    cleanup()
+    const refused = await render(false)
+    await within(refused).findByRole("heading", { name: "Connected to" })
+    expect(within(refused).queryByRole("region", { name: /^Events/ })).not.toBeInTheDocument()
+    expect(within(refused).queryByRole("button", { name: "Event" })).not.toBeInTheDocument()
   })
 })

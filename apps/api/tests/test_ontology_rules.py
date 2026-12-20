@@ -418,6 +418,6 @@ async def test_non_admins_cannot_set_rule_fields(client: AsyncClient, env: Env, 
         assert r.json()["type"] == "forbidden_action"
     assert await env.rel_type_by_id(rt["id"]) == rt
     listed = {t["key"]: t for t in await env.get("/node-types")}
-    assert set(listed) == {"project"}
+    assert set(listed) == {"project", "event", "milestone"}  # Event and Milestone are built in
     assert listed["project"]["is_context_capable"] is True
     assert listed["project"]["properties"] == []

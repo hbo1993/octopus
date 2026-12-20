@@ -30,6 +30,14 @@ from tests.helpers import OwnerDB
 from tests.test_workspaces import create_ws
 
 
+async def _own_types(
+    client: httpx.AsyncClient, root: str, user: SignedInUser
+) -> list[dict[str, Any]]:
+    """Node types other than the built-in Event and Milestone that every workspace has."""
+    types = (await client.get(f"{root}/node-types", headers=user.cookies)).json()
+    return [t for t in types if t["key"] not in ("event", "milestone")]
+
+
 async def _apply(
     client: httpx.AsyncClient,
     root: str,
@@ -403,7 +411,10 @@ async def test_bootstrap_from_spreadsheet_end_to_end(
                 await conn.execute(
                     text(
                         "SELECT DISTINCT source FROM audit_event "
-                        "WHERE command LIKE 'ontology.%' OR command = 'graph.create_group'"
+                        "WHERE (command LIKE 'ontology.%' OR command = 'graph.create_group') "
+                        # The built-in Event and Milestone types come with the workspace.
+                        "AND occurred_at > (SELECT occurred_at FROM audit_event "
+                        "WHERE command = 'workspace.create')"
                     )
                 )
             )
@@ -435,7 +446,12 @@ async def test_bootstrap_from_spreadsheet_end_to_end(
     ).json()
     revenue = next(v for k, v in node["properties"].items() if k.startswith("annual_revenue"))
     assert revenue["value"] == {"amount": "4200000", "currency": "CHF"}
-    assert "EMEA" in node["groups"]
+    assert "EMEA" in node["groups"] and "Energy" in node["groups"]
+    # Each group column becomes a category applying to the imported type.
+    categories = (await client.get(f"{root}/group-categories", headers=admin.cookies)).json()
+    region = next(c for c in categories if c["name"] == "Region")
+    assert {v["name"] for v in region["values"]} == {"EMEA", "APAC"}
+    assert region["node_type_ids"] == [node["type"]["id"]]
 
     again = (await _start(client, root, admin, sales_workbook())).json()
     again = (
@@ -749,7 +765,7 @@ async def test_claude_bootstrap_scans_prose_grounds_records_and_keeps_internal_f
         ).json()
         assert calls[-2:] == ["extract", "extract again"] and run["phase"] == "schema_review"
         # Nothing is written before Create graph.
-        assert (await client.get(f"{root}/node-types", headers=admin.cookies)).json() == []
+        assert await _own_types(client, root, admin) == []
         assert "Left out 3 candidates" in run["review"][0]  # ghost, ungrounded value, unknown type
         assert {r["name"]: r["status"] for r in run["records"]} == {
             "Riley Chen": "new",
@@ -849,7 +865,13 @@ async def test_schema_apply_is_single_use_and_writes_need_the_current_role(
     )
     assert again.status_code == 409  # a double submit never creates the types twice
     types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
-    assert sorted(t["key"] for t in types) == ["account", "contact", "opportunity"]
+    assert sorted(t["key"] for t in types) == [
+        "account",
+        "contact",
+        "event",
+        "milestone",
+        "opportunity",
+    ]
 
     editor = await _member(client, root, admin, "editor")
     big = "Name,Team,Notes\n" + "".join(f"Person {i},Data,{'n' * 900}\n" for i in range(600))
@@ -1770,6 +1792,17 @@ async def test_create_graph_turns_missing_data_into_tasks_for_the_importer(
     assert {t["assignee_name"] for t in tasks} == {"Alice Martin"}
     nodes = (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"]
     assert sorted(n["display_name"] for n in nodes) == ["A. Martin", "Alice Martin"]
+    # The tasks are actionable: both records of the question, the missing property keys.
+    by_title = {t["title"]: t for t in tasks}
+    same = by_title["Check whether A. Martin and Alice Martin are the same person"]
+    assert (same["kind"], same["related_node_name"], same["other_node_name"]) == (
+        "same_records",
+        "A. Martin",
+        "Alice Martin",
+    )
+    complete = by_title["Complete A. Martin: add LinkedIn"]
+    assert complete["kind"] == "missing_fields" and complete["related_node_name"] == "A. Martin"
+    assert complete["missing_keys"] == [required.json()["key"]]
     # Creating again changes nothing.
     again = await client.post(
         f"{root}/bootstrap/{run['id']}/create",
@@ -1778,6 +1811,97 @@ async def test_create_graph_turns_missing_data_into_tasks_for_the_importer(
     )
     assert again.status_code == 200, again.text
     assert len((await client.get(f"{root}/tasks", headers=admin.cookies)).json()) == 3
+
+
+async def test_a_possible_duplicate_of_an_existing_record_names_both_records(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    root, admin = await _workspace(client)
+    person = (
+        await client.post(
+            f"{root}/node-types",
+            headers=admin.headers,
+            json={"label": "Person", "has_power_interest": True},
+        )
+    ).json()
+    existing = await client.post(
+        f"{root}/nodes",
+        headers=admin.headers,
+        json={"node_type_key": person["key"], "display_name": "A. Martin"},
+    )
+    assert existing.status_code == 201, existing.text
+    ALICE = "Alice Martin leads data at Acme."
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        system: str = json.loads(request.content)["system"]
+        result: dict[str, Any]
+        if "design the knowledge-graph schema" in system:
+            result = {
+                "node_types": [
+                    {
+                        "label": "Person",
+                        "is_person": True,
+                        "description": "",
+                        "properties": [],
+                        "quote": ALICE,
+                    }
+                ],
+                "relationship_types": [],
+                "groups": [],
+            }
+        elif "You review schema proposals" in system:
+            result = {"merges": []}
+        else:
+            result = {
+                "records": [
+                    {
+                        "name": "Alice Martin",
+                        "type": "Person",
+                        "aliases": [],
+                        "description": "",
+                        "values": [],
+                        "groups": [],
+                        "quote": ALICE,
+                    }
+                ],
+                "links": [],
+                "client_entries": [],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(result)}],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        provider = AnthropicProvider(
+            SecretStr("synthetic-test-key"), "claude-test", client=transport
+        )
+        app.state.llm_provider = PilotBudget(provider, bootstrap_extractor=provider)
+        app.state.llm_mode = "anthropic"
+        run = (await _start(client, root, admin, ALICE.encode(), "who.md", use_claude=True)).json()
+        while run["phase"] in ("scanning", "extracting"):
+            run = (
+                await client.post(
+                    f"{root}/bootstrap/{run['id']}/advance",
+                    headers=admin.headers,
+                    json={"version": run["version"]},
+                )
+            ).json()
+    assert run["phase"] == "schema_review"
+    created = await client.post(
+        f"{root}/bootstrap/{run['id']}/create",
+        headers=admin.headers,
+        json={"version": run["version"], "fingerprint": run["proposal_fingerprint"]},
+    )
+    assert created.status_code == 200, created.text
+    tasks = (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+    (same,) = [t for t in tasks if t["kind"] == "same_records"]
+    assert same["title"] == "Check whether Alice Martin and A. Martin are the same person"
+    assert same["related_node_name"] == "Alice Martin"  # the file's new record
+    assert same["other_node_id"] == existing.json()["id"]  # the record already in the graph
 
 
 async def test_a_spreadsheet_is_created_in_one_step_too(client: httpx.AsyncClient) -> None:
@@ -1866,7 +1990,7 @@ async def test_create_graph_is_for_the_importer_and_administrators_of_new_types(
         f"{root}/bootstrap/{run['id']}/create", headers=editor.headers, json=body
     )
     assert refused.status_code == 403, refused.text
-    assert (await client.get(f"{root}/node-types", headers=admin.cookies)).json() == []
+    assert await _own_types(client, root, admin) == []
     assert (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"] == []
     after = (await client.get(f"{root}/bootstrap/{run['id']}", headers=editor.cookies)).json()
     assert after["phase"] == "schema_review"

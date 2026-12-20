@@ -299,7 +299,8 @@ async def test_update_proposals_validate_current_labels_and_compensate(env: Env)
 async def test_an_undated_event_is_named_when_refused_and_the_reviewer_can_date_it(
     env: Env,
 ) -> None:
-    event = await env.admin_post("/node-types", {"label": "Meeting", "is_event": True})
+    listed = await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)
+    event = next(t for t in listed.json() if t["is_event"])  # built in
     item = _new_node(event["key"], "Steering review")
     draft = await _stage(env, [item])
     refused = await _apply(env, draft, item)

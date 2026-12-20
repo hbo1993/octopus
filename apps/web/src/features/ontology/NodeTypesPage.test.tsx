@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import { setCsrfToken } from "@/api/client"
 import type { NodeType, PropertyDef, RelationshipType, Workspace } from "@/api/types"
 import { entityKeys } from "@/features/entities/api"
+import type { GroupCategory } from "@/features/groups/api"
 import { workspaceKeys } from "@/features/workspaces/api"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
@@ -22,7 +23,7 @@ const nodeType: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
-  has_power_interest: false, is_event: false, is_milestone: false, has_notes: false,
+  has_power_interest: false, is_event: false, is_milestone: false, has_notes: false, can_have_events: true, can_have_milestones: true,
   color: "#1343F0",
   archived_at: null,
   version: 3,
@@ -46,6 +47,19 @@ const nodeType: NodeType = {
   participants: [],
 }
 
+const COMPANY_ID = "55555555-5555-4555-8555-555555555551"
+const categories: GroupCategory[] = [
+  { id: COMPANY_ID, built_in: null, name: "Company", node_type_ids: [], version: 2,
+    values: [{ id: "55555555-5555-4555-8555-555555555552", key: null, name: "Unit8", orientation: "vertical", version: 1 }] },
+  { id: null, built_in: "power_interest", name: "Power & interest", node_type_ids: [], version: 0, values: [] },
+]
+
+/** Stub fetch; GET group-categories is answered with the fixture so the dialog's Groups list stays stable. */
+function stubFetch(mock: (request: Request) => Promise<Response>) {
+  vi.stubGlobal("fetch", async (request: Request) =>
+    request.method === "GET" && request.url.includes("/group-categories") ? jsonResponse(categories) : mock(request))
+}
+
 function workspace(role: Workspace["role"]): Workspace {
   return { id: WS, name: "Synthetic Gamma", role, version: 1, team_group: "Unit8" }
 }
@@ -54,6 +68,7 @@ function seeded(role: Workspace["role"], types: NodeType[] = [nodeType]) {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(workspaceKeys.detail(WS), workspace(role))
   queryClient.setQueryData(["w", WS, "node-types"], types)
+  queryClient.setQueryData(["w", WS, "group-categories"], categories)
   return queryClient
 }
 
@@ -65,7 +80,7 @@ describe("NodeTypesPage", () => {
       if (request.method === "POST") return jsonResponse({ ...nodeType, id: "88888888-8888-4888-8888-888888888888", key: "customer_account", label: "Customer Account", properties: [], version: 1 }, 201)
       return jsonResponse([nodeType])
     })
-    vi.stubGlobal("fetch", fetchMock)
+    stubFetch(fetchMock)
     await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
 
     await user.click(await screen.findByRole("button", { name: /new node type/i }))
@@ -80,12 +95,27 @@ describe("NodeTypesPage", () => {
     expect(await post.clone().json()).toMatchObject({ label: "Customer  Account!" })
   })
 
+  it("lists the groups that apply to a type with its properties", async () => {
+    const user = userEvent.setup()
+    stubFetch(async () => jsonResponse([nodeType]))
+    const queryClient = seeded("viewer", [{ ...nodeType, has_power_interest: true }])
+    queryClient.setQueryData(["w", WS, "group-categories"], [
+      { ...categories[0], node_type_ids: [nodeType.id] },
+      { ...categories[1], node_type_ids: [nodeType.id] },
+    ])
+    await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient })
+
+    expect(await screen.findByText(/1 property · 2 groups/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: `Show properties of ${nodeType.label}` }))
+    const groups = within(screen.getByRole("list", { name: `Groups of ${nodeType.label}` }))
+    expect(groups.getByText("Company")).toBeInTheDocument()
+    expect(groups.getByText("Power & interest")).toBeInTheDocument()
+  })
+
   it("refetches entities after an ontology edit so stale draft flags are dropped", async () => {
     const user = userEvent.setup()
     setCsrfToken("csrf-synthetic-token")
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (request: Request) =>
+    stubFetch(vi.fn(async (request: Request) =>
         request.method === "POST" ? jsonResponse({ ...nodeType, id: "88888888-8888-4888-8888-888888888888", key: "other", label: "Other", properties: [], version: 1 }, 201) : jsonResponse([nodeType]),
       ),
     )
@@ -103,7 +133,7 @@ describe("NodeTypesPage", () => {
 
   it.each(["viewer", "editor"] as const)("viewer and editor see no ontology edit affordances (%s)", async (role) => {
     const user = userEvent.setup()
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ ...nodeType, icon: "user" }])))
+    stubFetch(vi.fn(async () => jsonResponse([{ ...nodeType, icon: "user" }])))
     await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded(role) })
 
     expect(await screen.findByText("Organisation")).toBeInTheDocument()
@@ -119,7 +149,7 @@ describe("NodeTypesPage", () => {
     const user = userEvent.setup()
     setCsrfToken("csrf-synthetic-token")
     const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async () => jsonResponse([nodeType]))
-    vi.stubGlobal("fetch", fetchMock)
+    stubFetch(fetchMock)
     await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
 
     await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
@@ -142,7 +172,7 @@ describe("NodeTypesPage", () => {
         return jsonResponse({ type: "version_conflict", title: "Version conflict", status: 409, current_version: 4 }, 409)
       return jsonResponse([nodeType])
     })
-    vi.stubGlobal("fetch", fetchMock)
+    stubFetch(fetchMock)
     await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
 
     await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
@@ -166,7 +196,7 @@ describe("NodeTypesPage", () => {
     }
 
     it("shows permission denied on 403", async () => {
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403 }, 403)))
+      stubFetch(vi.fn(async () => jsonResponse({ type: "forbidden_action", title: "Forbidden", status: 403 }, 403)))
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: fresh() })
       expect(await screen.findByRole("heading", { name: /can't view node types/i })).toBeInTheDocument()
     })
@@ -175,7 +205,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       let fail = true
       const fetchMock = vi.fn(async () => (fail ? jsonResponse({ type: "internal_error", title: "Boom", status: 500 }, 500) : jsonResponse([nodeType])))
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: fresh() })
       const retry = await screen.findByRole("button", { name: /retry/i })
       const before = fetchMock.mock.calls.length
@@ -186,7 +216,7 @@ describe("NodeTypesPage", () => {
     })
 
     it("shows a loading skeleton while fetching", async () => {
-      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})))
+      stubFetch(vi.fn(() => new Promise<Response>(() => {})))
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: fresh() })
       expect(await screen.findByRole("status", { name: /loading node types/i })).toBeInTheDocument()
     })
@@ -195,7 +225,7 @@ describe("NodeTypesPage", () => {
   describe("dialogs", () => {
     it("edit dialog keeps its title and has named, arrow-navigable color swatches", async () => {
       const user = userEvent.setup()
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      stubFetch(vi.fn(async () => jsonResponse([nodeType])))
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
       const dialog = await screen.findByRole("dialog")
@@ -211,7 +241,7 @@ describe("NodeTypesPage", () => {
 
     it("omits the personal-data checkbox", async () => {
       const user = userEvent.setup()
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      stubFetch(vi.fn(async () => jsonResponse([nodeType])))
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
       await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
@@ -247,7 +277,7 @@ describe("NodeTypesPage", () => {
 
     it("offers all twelve datatypes", async () => {
       const user = userEvent.setup()
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      stubFetch(vi.fn(async () => jsonResponse([nodeType])))
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
       await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
@@ -263,7 +293,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const fetchMock = mutatingFetch({ ...nodeType, icon: "user", version: 4 })
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
 
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
@@ -319,7 +349,7 @@ describe("NodeTypesPage", () => {
       const withIcon = { ...nodeType, icon: "briefcase" as const }
       const unsupported = { ...nodeType, id: "12121212-1212-4212-8212-121212121212", key: "legacy", label: "Legacy", icon: null, icon_unrecognised: true }
       const fetchMock = vi.fn(async (request: Request) => (request.method === "PATCH" ? jsonResponse(withIcon) : jsonResponse([withIcon, unsupported])))
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withIcon, unsupported]) })
 
       await user.click(await screen.findByRole("button", { name: /edit legacy/i }))
@@ -338,7 +368,7 @@ describe("NodeTypesPage", () => {
     })
 
     it("shows the type icon in the node types list", async () => {
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ ...nodeType, icon: "building-2" }])))
+      stubFetch(vi.fn(async () => jsonResponse([{ ...nodeType, icon: "building-2" }])))
       const { container } = await renderWithProviders(<NodeTypesPage workspaceId={WS} />, {
         queryClient: seeded("admin", [{ ...nodeType, icon: "building-2" }]),
       })
@@ -352,7 +382,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const fetchMock = mutatingFetch()
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       const dialog = await openAddProperty(user, "Money")
 
@@ -377,7 +407,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const fetchMock = mutatingFetch()
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       const dialog = await openAddProperty(user, "Number")
 
@@ -400,7 +430,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const fetchMock = mutatingFetch()
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       const dialog = await openAddProperty(user, "Number")
 
@@ -425,7 +455,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const fetchMock = mutatingFetch()
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       const dialog = await openAddProperty(user, "Money")
       const field = within(dialog).getByRole("group", { name: /default value/i })
@@ -440,7 +470,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const fetchMock = mutatingFetch()
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       const dialog = await openAddProperty(user, "Workspace user")
       const group = within(dialog).getByRole("radiogroup", { name: /default value/i })
@@ -479,7 +509,7 @@ describe("NodeTypesPage", () => {
             )
           : jsonResponse([withProp]),
       )
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withProp]) })
       await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
       await user.click(await screen.findByRole("button", { name: /edit property notes/i }))
@@ -498,7 +528,7 @@ describe("NodeTypesPage", () => {
     })
     it("Escape closes only the icon picker and keeps the dialog edits", async () => {
       const user = userEvent.setup()
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([nodeType])))
+      stubFetch(vi.fn(async () => jsonResponse([nodeType])))
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
       const dialog = await screen.findByRole("dialog")
@@ -536,7 +566,7 @@ describe("NodeTypesPage", () => {
             )
           : jsonResponse([nodeType]),
       )
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
       const dialog = await screen.findByRole("dialog")
@@ -573,7 +603,7 @@ describe("NodeTypesPage", () => {
             )
           : jsonResponse([nodeType]),
       )
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       const dialog = await openAddProperty(user, "Number")
       const field = within(dialog).getByRole("group", { name: /default value/i })
@@ -599,7 +629,7 @@ describe("NodeTypesPage", () => {
       const fetchMock = vi.fn(async (request: Request) =>
         request.method === "PATCH" ? jsonResponse({ ...nodeType, is_context_capable: true, version: 4 }) : jsonResponse([nodeType]),
       )
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
 
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
@@ -625,7 +655,7 @@ describe("NodeTypesPage", () => {
       const fetchMock = vi.fn(async (request: Request) =>
         request.method === "POST" ? jsonResponse({ ...nodeType, key: "assignment", is_association: true }, 201) : jsonResponse([nodeType]),
       )
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /new node type/i }))
       const dialog = await screen.findByRole("dialog")
@@ -643,13 +673,12 @@ describe("NodeTypesPage", () => {
       const fetchMock = vi.fn(async (request: Request) =>
         request.method === "PATCH" ? jsonResponse({ ...nodeType, has_power_interest: true, is_event: false, is_milestone: false, has_notes: false, version: 4 }) : jsonResponse([nodeType]),
       )
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
       const dialog = await screen.findByRole("dialog")
-      const flag = within(dialog).getByRole("checkbox", { name: "Power / interest" })
+      const flag = within(dialog).getByRole("checkbox", { name: "Power & interest" })
       expect(flag).not.toBeChecked() // off by default
-      expect(flag).toHaveAccessibleDescription(/hides existing values without deleting them/)
       await user.click(flag)
       await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
       await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
@@ -678,9 +707,7 @@ describe("NodeTypesPage", () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
       const flagged = { ...nodeType, is_context_capable: true }
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (request: Request) => {
+      stubFetch(vi.fn(async (request: Request) => {
           if (request.method === "PATCH") return jsonResponse(inUseError, 422)
           if (request.url.includes("/relationship-types")) return relationshipTypes()
           return jsonResponse([flagged])
@@ -729,7 +756,7 @@ describe("NodeTypesPage", () => {
       const fetchMock = vi.fn(async (request: Request) =>
         request.method === "POST" ? jsonResponse({ ...nodeType.properties[0], key: "title", is_temporal: true }, 201) : jsonResponse([nodeType]),
       )
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
       await user.click(await screen.findByRole("button", { name: /show properties of organisation/i }))
       await user.click(await screen.findByRole("button", { name: /add property to organisation/i }))
@@ -811,7 +838,7 @@ describe("NodeTypesPage", () => {
         if (request.url.includes("/relationship-types")) return jsonResponse([ASSIGNED_PERSON, ANY_SOURCE, PEER, REPORTS])
         return jsonResponse([assignment])
       })
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [assignment]) })
       await user.click(await screen.findByRole("button", { name: /show properties of assignment/i }))
       expect(screen.getByText("No participant roles yet.")).toBeInTheDocument()
@@ -857,7 +884,7 @@ describe("NodeTypesPage", () => {
         if (request.url.includes("/relationship-types")) return jsonResponse([ASSIGNED_PERSON])
         return jsonResponse([withRole])
       })
-      vi.stubGlobal("fetch", fetchMock)
+      stubFetch(fetchMock)
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [withRole]) })
       await user.click(await screen.findByRole("button", { name: /show properties of assignment/i }))
       const list = screen.getByRole("list", { name: "Participant roles of Assignment" })
@@ -877,7 +904,7 @@ describe("NodeTypesPage", () => {
     })
 
     it("viewers see roles read-only", async () => {
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([])))
+      stubFetch(vi.fn(async () => jsonResponse([])))
       const role = {
         id: "99999999-9999-4999-8999-999999999990",
         role_key: "assignee",
@@ -893,6 +920,72 @@ describe("NodeTypesPage", () => {
       expect(screen.getByRole("list", { name: "Participant roles of Assignment" })).toBeInTheDocument()
       expect(screen.queryByRole("button", { name: /add participant role/i })).not.toBeInTheDocument()
       expect(screen.queryByRole("button", { name: /edit role/i })).not.toBeInTheDocument()
+    })
+  })
+
+  describe("built-in types and Can have", () => {
+    const eventType: NodeType = { ...nodeType, id: "66666666-6666-4666-8666-666666666601", key: "event", label: "Event", is_event: true, properties: [] }
+    const milestoneType: NodeType = { ...nodeType, id: "66666666-6666-4666-8666-666666666602", key: "milestone", label: "Milestone", is_milestone: true, properties: [] }
+
+    it("lists Event, Milestone, Opportunity and Notes as built-in, apart from your own types", async () => {
+      stubFetch(async () => jsonResponse([eventType, milestoneType, nodeType]))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [nodeType, milestoneType, eventType]) })
+      const builtIn = await screen.findByRole("list", { name: "Built-in types" })
+      expect(within(builtIn).getByText("Event")).toBeInTheDocument()
+      expect(within(builtIn).getByText("Milestone")).toBeInTheDocument()
+      expect(within(builtIn).getByText("Opportunity")).toBeInTheDocument()
+      expect(within(builtIn).getByText("Created with your first opportunity")).toBeInTheDocument()
+      expect(within(builtIn).getByText("Notes")).toBeInTheDocument()
+      expect(within(builtIn).queryByText("Organisation")).not.toBeInTheDocument()
+      expect(within(screen.getByRole("list", { name: "Node types" })).getByText("Organisation")).toBeInTheDocument()
+    })
+
+    it("a new type has Can have checkboxes and no Event or Milestone flag", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const created = { ...nodeType, id: "88888888-8888-4888-8888-888888888888", key: "client", label: "Client", properties: [], version: 1 }
+      const fetchMock = vi.fn(async (request: Request) => {
+        if (request.method === "POST") return jsonResponse(created, 201)
+        if (request.method === "PATCH") return jsonResponse({ ...categories[0], node_type_ids: [created.id], version: 3 })
+        return jsonResponse([nodeType])
+      })
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /new node type/i }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).queryByRole("checkbox", { name: "Event" })).not.toBeInTheDocument()
+      expect(within(dialog).queryByRole("checkbox", { name: "Milestone" })).not.toBeInTheDocument()
+      const canHave = within(dialog).getByRole("group", { name: "Can have" })
+      expect(within(canHave).getByRole("checkbox", { name: "Events" })).toBeChecked()
+      expect(within(canHave).getByRole("checkbox", { name: "Milestones" })).toBeChecked()
+      expect(within(canHave).getByRole("checkbox", { name: "Notes" })).not.toBeChecked()
+      await user.click(within(canHave).getByRole("checkbox", { name: "Milestones" }))
+      await user.click(within(canHave).getByRole("checkbox", { name: "Notes" }))
+      const groups = within(dialog).getByRole("group", { name: "Groups" })
+      await user.click(within(groups).getByRole("checkbox", { name: "Company" }))
+      await user.type(within(dialog).getByLabelText(/^label/i), "Client")
+      await user.click(within(dialog).getByRole("button", { name: /create node type/i }))
+
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+      expect(await post.clone().json()).toMatchObject({
+        is_event: false, is_milestone: false, can_have_events: true, can_have_milestones: false, has_notes: true, has_power_interest: false,
+      })
+      const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+      expect(patch.url).toContain(`/group-categories/${COMPANY_ID}`)
+      expect(patch.headers.get("If-Match")).toBe('"2"')
+      expect(await patch.clone().json()).toEqual({ node_type_ids: [created.id] })
+    })
+
+    it("a built-in event type shows a read-only line instead of the Events and Milestones flags", async () => {
+      const user = userEvent.setup()
+      stubFetch(async () => jsonResponse([eventType]))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [eventType]) })
+      await user.click(await screen.findByRole("button", { name: /edit event/i }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByText("Built-in event type")).toBeInTheDocument()
+      expect(within(dialog).queryByRole("checkbox", { name: "Events" })).not.toBeInTheDocument()
+      expect(within(dialog).getByRole("checkbox", { name: "Notes" })).toBeInTheDocument()
     })
   })
 })

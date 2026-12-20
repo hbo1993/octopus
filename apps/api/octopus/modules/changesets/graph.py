@@ -109,7 +109,7 @@ from octopus.platform.errors import (
 
 def node_refs(item: ChangeItem) -> list[NodeRef]:
     if isinstance(item, AddTask):
-        return [ref for ref in (item.assignee, item.related) if ref is not None]
+        return [ref for ref in (item.assignee, item.related, item.other) if ref is not None]
     if isinstance(item, AddOpportunity):
         refs = [*item.champion, *item.economic_buyer]
         if item.suggestion:

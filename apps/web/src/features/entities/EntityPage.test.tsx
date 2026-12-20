@@ -45,7 +45,7 @@ const nodeType: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
-  has_power_interest: false, is_event: false, is_milestone: false, has_notes: false,
+  has_power_interest: false, is_event: false, is_milestone: false, has_notes: false, can_have_events: true, can_have_milestones: true,
   color: null,
   archived_at: null,
   version: 1,
@@ -108,6 +108,7 @@ function setup(role: Workspace["role"], handler?: (request: Request) => Response
     const path = new URL(request.url).pathname
     if (path.endsWith("/evidence") && request.method === "GET") return jsonResponse({ items: [], truncated: false })
     if (path.endsWith("/groups")) return jsonResponse([])
+    if (path.endsWith("/group-categories")) return jsonResponse([])
     if (path.endsWith("/node-types")) return jsonResponse([nodeType])
     if (path.endsWith("/relationships")) return jsonResponse([])
     if (path.endsWith("/members")) return jsonResponse(MEMBERS)
@@ -132,6 +133,27 @@ describe("EntityPage", () => {
     const sector = within(screen.getByRole("group", { name: "Sector" }))
     expect(sector.getByText("Legacy")).toBeInTheDocument()
     expect(sector.getByText(/deprecated/i)).toBeInTheDocument()
+  })
+
+  it("shows each group category and Power / interest as rows", async () => {
+    const company = {
+      id: "c0000000-0000-4000-8000-000000000001", built_in: null, name: "Company", node_type_ids: [TYPE_ID], version: 1,
+      values: [{ id: "c0000000-0000-4000-8000-000000000002", key: null, name: "Demo Client", orientation: "vertical", version: 1 }],
+    }
+    const withPi = { ...nodeType, has_power_interest: true }
+    setup("editor", (request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith("/group-categories")) return jsonResponse([company])
+      if (path.endsWith("/node-types")) return jsonResponse([withPi])
+      return undefined
+    }, { ...node(), groups: ["Demo Client"] })
+    await renderWithProviders(<EntityPage workspaceId={WS} nodeId={NODE_ID} />, { queryClient: createTestQueryClient() })
+
+    const rows = within(await screen.findByLabelText("Groups"))
+    expect(await rows.findByText("Company")).toBeInTheDocument()
+    expect(rows.getByText("Demo Client")).toBeInTheDocument()
+    expect(rows.getByText("Power / interest")).toBeInTheDocument()
+    expect(rows.getByText("Not set")).toBeInTheDocument()
   })
 
   it("opens evidence details per property value", async () => {

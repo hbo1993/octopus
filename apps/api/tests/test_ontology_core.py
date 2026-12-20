@@ -225,6 +225,7 @@ async def test_audit_has_no_default_values(env: Env, owner_db: OwnerDB) -> None:
         "SELECT * FROM audit_event WHERE command LIKE 'ontology.%'",
         workspace_id=uuid.UUID(env.ws),
     )
+    rows = [row for row in rows if uuid.UUID(nt["id"]) in row["target_ids"]]
     assert len(rows) == 3
     for row in rows:
         assert "ZebraDefault" not in str(row)
@@ -254,7 +255,8 @@ async def test_legacy_icon_value_kept(env: Env, owner_db: OwnerDB) -> None:
             text("UPDATE node_type SET icon = 'not-an-icon' WHERE workspace_id = :ws AND id = :id"),
             {"ws": ws, "id": nid},
         )
-    got = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()[0]
+    listed = (await env.client.get(f"{env.root}/node-types", headers=env.admin.cookies)).json()
+    got = next(t for t in listed if t["id"] == nt["id"])
     assert got["icon"] is None
     assert got["icon_unrecognised"] is True
     r = await env.admin_patch(f"/node-types/{nt['id']}", {"label": "Renamed"}, nt["version"])

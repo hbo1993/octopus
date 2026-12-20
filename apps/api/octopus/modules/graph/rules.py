@@ -64,6 +64,7 @@ class RelTypeRules:
     context_types: frozenset[UUID] | None  # None = context not allowed
     allow_self_loop: bool
     is_acyclic: bool
+    is_ownership: bool
     max_per_source: int | None  # None = unbounded
     max_per_target: int | None
     cardinality_scope: CardinalityScope
@@ -96,7 +97,8 @@ async def load_rules(
             await session.execute(
                 text(
                     "SELECT id, key, forward_label, is_symmetric, source_types, target_types, "
-                    "context_types, allow_self_loop, is_acyclic, max_per_source, max_per_target, "
+                    "context_types, allow_self_loop, is_acyclic, is_ownership, max_per_source, "
+                    "max_per_target, "
                     "cardinality_scope, duplicate_policy, archived_at IS NOT NULL AS archived "
                     "FROM relationship_type WHERE workspace_id = :ws "
                     "AND (key = CAST(:k AS text) OR id = CAST(:id AS uuid)) FOR SHARE"
@@ -119,6 +121,7 @@ async def load_rules(
         context_types=_ids(row["context_types"]),
         allow_self_loop=row["allow_self_loop"],
         is_acyclic=row["is_acyclic"],
+        is_ownership=row["is_ownership"],
         max_per_source=row["max_per_source"],
         max_per_target=row["max_per_target"],
         cardinality_scope=row["cardinality_scope"],
@@ -327,6 +330,46 @@ async def check_relationship_rules(
         duplicates = await overlapping_relationship_ids(session, ws, rt, c, exclude=exclude)
         if duplicates:
             raise duplicate_error(duplicates)
+
+
+async def check_new_link_kinds(
+    session: AsyncSession, ws: UUID, rt: RelTypeRules, c: Candidate
+) -> None:
+    """A new link (create, or endpoints changed) between an event or milestone and a record
+    whose type has "Can have events" / "Can have milestones" off is refused. Links between
+    events and milestones always pass, and so does a milestone's owner link. Existing links are
+    never re-checked (restore, validity or context corrections)."""
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT n.id, t.label, t.is_event, t.is_milestone, t.can_have_events, "
+                    "t.can_have_milestones FROM node n JOIN node_type t "
+                    "ON t.workspace_id = n.workspace_id AND t.id = n.node_type_id "
+                    "WHERE n.workspace_id = :ws AND n.id = ANY(:ids)"
+                ),
+                {"ws": ws, "ids": [c.source_id, c.target_id]},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    found = {r["id"]: r for r in rows}
+    if c.source_id not in found or c.target_id not in found:
+        raise NotFound()
+    a, b = found[c.source_id], found[c.target_id]
+    for one, other in ((a, b), (b, a)):
+        if other["is_event"] or other["is_milestone"]:
+            continue
+        if one["is_event"] and not other["can_have_events"]:
+            msg = f"{other['label']} can't have events linked. Turn on Can have events for it."
+            raise ValidationFailed(msg, code="events_not_allowed")
+        if one["is_milestone"] and not other["can_have_milestones"] and not rt.is_ownership:
+            msg = (
+                f"{other['label']} can't have milestones linked. "
+                "Turn on Can have milestones for it."
+            )
+            raise ValidationFailed(msg, code="milestones_not_allowed")
 
 
 # Is the candidate's source already reachable from its target through active links of the type?
