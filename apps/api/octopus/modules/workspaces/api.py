@@ -14,11 +14,13 @@ from octopus.modules.workspaces.commands import (
     AddMember,
     ChangeMemberRole,
     CreateWorkspace,
+    DeleteWorkspace,
     LinkSelfNode,
     RemoveMember,
     handle_add_member,
     handle_change_member_role,
     handle_create_workspace,
+    handle_delete_workspace,
     handle_link_self_node,
     handle_remove_member,
 )
@@ -27,12 +29,14 @@ from octopus.modules.workspaces.schemas import (
     AuditPage,
     ChangeRoleIn,
     CreateWorkspaceIn,
+    DeleteWorkspaceIn,
     LinkSelfNodeIn,
     MemberOut,
     WorkspaceOut,
     WorkspaceSummary,
 )
 from octopus.platform.errors import ForbiddenAction
+from octopus.platform.http import parse_if_match
 
 router = APIRouter(prefix="/api/v1/workspaces", tags=["workspaces"])
 
@@ -73,6 +77,15 @@ async def create_workspace(
 @router.get("/{workspace_id}")
 async def get_workspace(ctx: Member) -> WorkspaceOut:
     return await queries.get_workspace(ctx)
+
+
+@router.delete("/{workspace_id}", status_code=204, dependencies=[CsrfProtected])
+async def delete_workspace(body: DeleteWorkspaceIn, request: Request, ctx: Member) -> Response:
+    """Permanently delete the workspace for every member (``If-Match``: the workspace version).
+    Only an administrator who created it may do this; the body repeats the workspace name."""
+    cmd = DeleteWorkspace(expected_version=parse_if_match(request), confirm_name=body.confirm_name)
+    await dispatch(ctx, cmd, handle_delete_workspace)
+    return Response(status_code=204)
 
 
 @router.put("/{workspace_id}/me/node", dependencies=[CsrfProtected])

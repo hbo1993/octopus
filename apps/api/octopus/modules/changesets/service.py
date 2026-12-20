@@ -335,6 +335,10 @@ def _item_fingerprint(item: ChangeItem) -> str:
     if isinstance(item, AddNode) and item.node.starts_on is None:
         # Preserve evidence fingerprints stamped before the optional start date was added.
         data["node"].pop("starts_on", None)
+    if isinstance(item, AddNode):
+        # Creating anyway despite a possible duplicate doesn't change what was read: the
+        # importer's acknowledgement keeps the item's extracted origin.
+        data["node"]["acknowledge_duplicates"] = False
     return _hash(data)
 
 

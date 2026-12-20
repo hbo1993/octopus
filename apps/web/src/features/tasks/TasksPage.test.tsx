@@ -31,6 +31,16 @@ const SAME = task("c", {
   other_node_id: EXISTING, other_node_name: "Acme",
 })
 const LEGACY = task("d", { kind: "same_records", title: "Old duplicate", related_node_id: IMPORTED, related_node_name: "Acme Ltd" })
+const DATED = task("f", {
+  kind: "add_dated", title: "Add the event Security clearance approved with its date (not in who.pdf)",
+  draft: {
+    name: "Security clearance approved", node_type_id: TYPE_ID, record_kind: "event",
+    links: [
+      { node_id: IMPORTED, display_name: "Hani", relationship_type_key: "concerns", direction: "out" },
+      { node_id: EXISTING, display_name: "Jakub", relationship_type_key: "concerns", direction: "out" },
+    ],
+  },
+})
 const MISSING = task("e", { kind: "missing_fields", title: "Fill in Acme Ltd", related_node_id: IMPORTED, related_node_name: "Acme Ltd", missing_keys: ["sector", "city"] })
 
 function def(key: string, label: string) {
@@ -58,7 +68,7 @@ function node(id: string, name: string, version = 5): Node {
 }
 
 function workspace(role: Workspace["role"]): Workspace {
-  return { id: WS, name: "Synthetic Gamma", role, version: 1, team_group: "Unit8" }
+  return { id: WS, name: "Synthetic Gamma", role, version: 1, team_group: "Unit8", can_delete: false }
 }
 
 function setup(role: Workspace["role"], tasks: Task[], handler?: (request: Request) => Response | undefined) {
@@ -110,11 +120,48 @@ describe("TasksPage actions", () => {
   })
 
   it("lets viewers see status only", async () => {
-    setup("viewer", [GENERAL, SAME])
+    setup("viewer", [GENERAL, SAME, DATED])
     await renderWithProviders(<TasksPage workspaceId={WS} />)
     await screen.findByText("Call the sponsor")
     expect(screen.queryAllByRole("button")).toHaveLength(0)
-    expect(screen.getAllByText("Open")).toHaveLength(2)
+    expect(screen.getAllByText("Open")).toHaveLength(3)
+  })
+
+  it("Add event asks for the date, then adds it with the draft's links", async () => {
+    const fetchMock = setup("editor", [DATED])
+    await renderWithProviders(<TasksPage workspaceId={WS} />)
+    expect(await screen.findByRole("button", { name: `Mark "${DATED.title}" done` })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: 'Add the event "Security clearance approved"' }))
+    const dialog = await screen.findByRole("dialog", { name: "Add the event" })
+    expect(dialog).toHaveTextContent("Linked to: Hani, Jakub")
+    const name = within(dialog).getByRole("textbox", { name: "Name" })
+    expect(name).toHaveValue("Security clearance approved")
+    // The date is required: nothing is sent without it.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add event" }))
+    expect(dialog).toHaveTextContent("Give the date.")
+    expect(calls(fetchMock, "POST", "/resolve")).toHaveLength(0)
+    await userEvent.clear(name)
+    await userEvent.type(name, "Clearance granted")
+    await userEvent.type(within(dialog).getByLabelText("Date"), "2026-11-02")
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add event" }))
+    await waitFor(() => expect(calls(fetchMock, "POST", "/resolve")).toHaveLength(1))
+    const [request] = calls(fetchMock, "POST", "/resolve")
+    expect(request!.headers.get("If-Match")).toBe('"3"')
+    expect(await bodyOf(request!)).toEqual({ answer: "add", starts_on: "2026-11-02", title: "Clearance granted" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  })
+
+  it("explains when a record with the name already exists", async () => {
+    setup("editor", [DATED], (request) =>
+      new URL(request.url).pathname.endsWith("/resolve")
+        ? jsonResponse({ type: "confirmation_required", title: "Confirm", status: 409, code: "possible_duplicate" }, 409)
+        : undefined)
+    await renderWithProviders(<TasksPage workspaceId={WS} />)
+    await userEvent.click(await screen.findByRole("button", { name: 'Add the event "Security clearance approved"' }))
+    const dialog = await screen.findByRole("dialog", { name: "Add the event" })
+    await userEvent.type(within(dialog).getByLabelText("Date"), "2026-11-02")
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add event" }))
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("A record with this name already exists.")
   })
 
   it("Done resolves the task with its version", async () => {
@@ -209,5 +256,48 @@ describe("TasksPage actions", () => {
     await userEvent.type(await within(dialog).findByRole("textbox", { name: "Sector" }), "Energy")
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Still missing: City.")
+  })
+})
+
+describe("TasksPage sections", () => {
+  const FINISHED = task("9", { title: "Send the minutes", status: "done" })
+  const STARTED = task("8", { title: "Draft the proposal", status: "in_progress" })
+
+  it("keeps open tasks in To do on top and collapses Done by default", async () => {
+    setup("editor", [FINISHED, GENERAL, STARTED])
+    await renderWithProviders(<TasksPage workspaceId={WS} />)
+    await screen.findByText("Call the sponsor")
+
+    const todo = screen.getByRole("region", { name: /to do/i })
+    const titles = within(todo).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)
+    expect(titles).toEqual(["Call the sponsor", "Draft the proposal"])
+    expect(screen.queryByText("Send the minutes")).not.toBeInTheDocument()
+
+    const toggle = screen.getByRole("button", { name: "Done (1)" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).not.toBeNull()
+  })
+
+  it("shows done tasks below once Done is expanded, from the keyboard too", async () => {
+    setup("editor", [FINISHED, GENERAL])
+    await renderWithProviders(<TasksPage workspaceId={WS} />)
+    const toggle = await screen.findByRole("button", { name: "Done (1)" })
+    toggle.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    const finished = screen.getByText("Send the minutes")
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toContainElement(finished)
+    // Done tasks sit after the open ones.
+    const order = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)
+    expect(order).toEqual(["Call the sponsor", "Send the minutes"])
+    await userEvent.click(toggle)
+    expect(screen.queryByText("Send the minutes")).not.toBeInTheDocument()
+  })
+
+  it("shows a friendly note when everything is done", async () => {
+    setup("editor", [FINISHED])
+    await renderWithProviders(<TasksPage workspaceId={WS} />)
+    expect(await screen.findByText("Nothing left to do. Nice work!")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Done (1)" })).toBeInTheDocument()
   })
 })

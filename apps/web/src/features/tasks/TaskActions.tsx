@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { CalendarCheck, Check, GitMerge, Pencil, TextCursorInput, X } from "lucide-react"
-import { useState, type FormEvent } from "react"
+import { CalendarCheck, CalendarPlus, Check, Flag, GitMerge, Pencil, TextCursorInput, X } from "lucide-react"
+import { useId, useState, type FormEvent } from "react"
 
 import type { PropertyDef } from "@/api/types"
 import { errorMessage, isApiError } from "@/api/problem"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useMembers } from "@/features/admin/api"
 import { nodeQuery, useNode, useUpdateNode } from "@/features/entities/api"
@@ -18,11 +20,12 @@ import { isOpen, recordPair, resolveErrorMessage, taskKey, useResolveTask, type 
 
 /**
  * The answer that completes a task, by kind, for editors and admins: Done (general), Confirm event or Done
- * (confirm_event), Same or Different (same_records), Fill in (missing_fields). The pencil edits the task itself.
+ * (confirm_event), Same or Different (same_records), Fill in (missing_fields), Add event or milestone, or Done
+ * to close it without adding (add_dated). The pencil edits the task itself.
  */
 export function TaskActions({ workspaceId, task, onEdit }: { workspaceId: string; task: Task; onEdit: () => void }) {
   const resolve = useResolveTask(workspaceId)
-  const [dialog, setDialog] = useState<"merge" | "fill">()
+  const [dialog, setDialog] = useState<"merge" | "fill" | "add">()
   const pair = recordPair(task)
   const open = isOpen(task)
   const busy = resolve.isPending
@@ -43,6 +46,15 @@ export function TaskActions({ workspaceId, task, onEdit }: { workspaceId: string
           onClick={() => setDialog("merge")}><GitMerge aria-hidden /> Same</Button>
         <Button size="sm" variant="outline" disabled={busy} aria-label={`"${pair.related.name}" and "${pair.other.name}" are different`}
           onClick={() => resolve.mutate({ task, body: { answer: "different" } })}><X aria-hidden /> Different</Button>
+      </>
+    } else if (task.kind === "add_dated" && task.draft) {
+      const what = task.draft.record_kind
+      primary = <>
+        <Button size="sm" variant="outline" disabled={busy} aria-label={`Add the ${what} "${task.draft.name}"`}
+          onClick={() => setDialog("add")}>
+          {what === "milestone" ? <Flag aria-hidden /> : <CalendarPlus aria-hidden />} Add {what}
+        </Button>
+        {done}
       </>
     } else if (task.kind === "missing_fields" && task.related_node_id && task.missing_keys.length) {
       primary = <Button size="sm" variant="outline" aria-label={`Fill in the missing fields of "${task.related_node_name ?? "the record"}"`}
@@ -68,6 +80,9 @@ export function TaskActions({ workspaceId, task, onEdit }: { workspaceId: string
       {resolve.isError ? <p role="alert" className="max-w-xs text-right text-xs text-destructive">{resolveErrorMessage(resolve.error)}</p> : null}
       {dialog === "merge" && pair ? (
         <MergeDialog workspaceId={workspaceId} task={task} pair={pair} close={() => setDialog(undefined)} />
+      ) : null}
+      {dialog === "add" && task.draft ? (
+        <AddDatedDialog workspaceId={workspaceId} task={task} draft={task.draft} close={() => setDialog(undefined)} />
       ) : null}
       {dialog === "fill" && task.related_node_id ? (
         <FillFieldsDialog workspaceId={workspaceId} task={task} nodeId={task.related_node_id} close={() => setDialog(undefined)} />
@@ -156,6 +171,66 @@ function MergeDialog({ workspaceId, task, pair, close }: {
           <Button type="button" variant="outline" disabled={resolve.isPending} onClick={close}>Cancel</Button>
           <Button type="button" disabled={resolve.isPending || !ready} onClick={submit}>
             {resolve.isPending ? "Merging…" : "Merge"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The event or milestone the import couldn't add without a date: name and date, then added with its links. */
+function AddDatedDialog({ workspaceId, task, draft, close }: {
+  workspaceId: string
+  task: Task
+  draft: NonNullable<Task["draft"]>
+  close: () => void
+}) {
+  const id = useId()
+  const resolve = useResolveTask(workspaceId)
+  const [name, setName] = useState(draft.name)
+  const [day, setDay] = useState("")
+  const [submitted, setSubmitted] = useState(false)
+  const what = draft.record_kind
+  const label = what === "milestone" ? "Target date" : "Date"
+  const ready = Boolean(name.trim() && day)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (!ready || resolve.isPending) return
+    resolve.mutate({ task, body: { answer: "add", starts_on: day, title: name.trim() } }, { onSuccess: close })
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !resolve.isPending) close() }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add the {what}</DialogTitle>
+          <DialogDescription>
+            The file didn't give its date. Add it with the date and it is linked to the records below.
+          </DialogDescription>
+        </DialogHeader>
+        <form id={`${id}-form`} className="grid gap-3" onSubmit={submit}>
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-name`}>Name</Label>
+            <Input id={`${id}-name`} value={name} maxLength={200} aria-required onChange={(e) => setName(e.target.value)}
+              aria-invalid={submitted && !name.trim()} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-date`}>{label}</Label>
+            <Input id={`${id}-date`} type="date" className="w-44" value={day} aria-required onChange={(e) => setDay(e.target.value)}
+              aria-invalid={submitted && !day} />
+            {submitted && !day ? <p className="text-xs text-destructive">Give the {label.toLowerCase()}.</p> : null}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {draft.links.length ? <>Linked to: {draft.links.map((link) => link.display_name).join(", ")}</> : "Not linked to any record."}
+          </p>
+          {resolve.isError ? <p role="alert" className="text-sm text-destructive">{resolveErrorMessage(resolve.error)}</p> : null}
+        </form>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={resolve.isPending} onClick={close}>Cancel</Button>
+          <Button type="submit" form={`${id}-form`} disabled={resolve.isPending || !name.trim()}>
+            {resolve.isPending ? "Adding…" : `Add ${what}`}
           </Button>
         </DialogFooter>
       </DialogContent>

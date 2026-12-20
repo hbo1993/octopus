@@ -84,6 +84,27 @@ class Progress:
     skipped: int = 0
 
 
+@dataclass(frozen=True)
+class UndatedLink:
+    """A link of an undated event or milestone, to a record that exists in the workspace."""
+
+    node_id: UUID
+    relationship_type_key: str
+    direction: Literal["out", "in"]  # out: the event or milestone is the source
+
+
+@dataclass(frozen=True)
+class Undated:
+    """An event or milestone the file gives no date for: left out of the plan, and what's
+    needed to add it later from its task."""
+
+    name: str
+    type_key: str
+    node_type_id: UUID
+    record_kind: Literal["event", "milestone"]
+    links: tuple[UndatedLink, ...]
+
+
 @dataclass
 class Plan:
     items: list[ChangeItem]
@@ -91,6 +112,7 @@ class Plan:
     progress: Progress
     resolution: Resolution
     notes: list[str] = field(default_factory=lambda: list[str]())
+    undated: list[Undated] = field(default_factory=lambda: list[Undated]())
 
 
 def one_per_category(
@@ -484,6 +506,40 @@ def build_plan(
 
         add(fill_key, fill_item)
 
+    # Undated events and milestones, with their links to records that already exist.
+    def undated_type(cluster: Cluster) -> NodeTypeOut | None:
+        if cluster.existing is not None or cluster.key in resolution.blocked:
+            return None
+        node_type = types_by_key.get(type_keys.get(cluster.type_ref, ""))
+        if node_type is None or not (node_type.is_event or node_type.is_milestone):
+            return None
+        return node_type if cluster.starts_on is None else None
+
+    undated_links: dict[str, list[UndatedLink]] = defaultdict(list)
+    for _, rel, source, target, _ in planned_links:
+        ends: tuple[tuple[Cluster, Cluster, Literal["out", "in"]], ...] = (
+            (source, target, "out"),
+            (target, source, "in"),
+        )
+        for this, other, direction in ends:
+            if undated_type(this) is not None and other.existing is not None:
+                found = UndatedLink(other.existing.id, rel.key, direction)
+                if found not in undated_links[this.key]:
+                    undated_links[this.key].append(found)
+    undated: list[Undated] = []
+    for cluster in mapped:
+        node_type = undated_type(cluster)
+        if node_type is not None and cluster.name:
+            undated.append(
+                Undated(
+                    cluster.name,
+                    node_type.key,
+                    node_type.id,
+                    "event" if node_type.is_event else "milestone",
+                    tuple(undated_links.get(cluster.key, [])[:50]),
+                )
+            )
+
     # 4. Links whose endpoints exist or are created in this batch.
     for link_key, rel, source, target, link in planned_links:
         source_ref, target_ref = ref_for(source), ref_for(target)
@@ -572,7 +628,14 @@ def build_plan(
 
             add(f"note:{cluster.key}:{loose_key(note.text)[:80]}", note_item)
 
-    return Plan(items=items, keys=keys, progress=progress, resolution=resolution, notes=notes)
+    return Plan(
+        items=items,
+        keys=keys,
+        progress=progress,
+        resolution=resolution,
+        notes=notes,
+        undated=undated,
+    )
 
 
 def _dated(node_type: NodeTypeOut, cluster: Cluster) -> dict[str, Any]:

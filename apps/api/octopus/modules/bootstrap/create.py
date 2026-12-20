@@ -15,11 +15,16 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import text
 
 from octopus.modules.bootstrap.categories import widen_categories
 from octopus.modules.bootstrap.models import SchemaProposal, Span
-from octopus.modules.bootstrap.plan import _span, item_id  # pyright: ignore[reportPrivateUsage]
+from octopus.modules.bootstrap.plan import (
+    Plan,
+    _span,  # pyright: ignore[reportPrivateUsage]
+    item_id,
+)
 from octopus.modules.bootstrap.resolve import ExistingNode
 from octopus.modules.bootstrap.schema import fingerprint, pending_changes
 from octopus.modules.bootstrap.service import (
@@ -34,35 +39,47 @@ from octopus.modules.bootstrap.service import (
     _snapshot,  # pyright: ignore[reportPrivateUsage]
     _type_label,  # pyright: ignore[reportPrivateUsage]
     apply_schema,
+    date_task_title,
     get_run,
     missing_tasks,
     preview_resolution,
     question_need,
+    question_task_title,
 )
 from octopus.modules.bootstrap.values import loose_key
 from octopus.modules.changesets.schemas import (
+    AddNode,
     AddTask,
     ApplyIn,
     ChangeItem,
     ChangeSetOut,
+    EditIn,
     SourceSpan,
     StageIn,
 )
 from octopus.modules.changesets.schemas import ExistingNode as ExistingRef
 from octopus.modules.changesets.service import (
     Apply,
+    Edit,
     Stage,
     get_change_set,
     handle_apply,
+    handle_edit,
     handle_stage,
 )
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
 from octopus.modules.graph.commands import CreateNode, handle_create_node
-from octopus.modules.tasks.service import CreatedTaskKind
+from octopus.modules.tasks.service import (
+    CreatedTaskKind,
+    TaskDraft,
+    TaskDraftLink,
+    list_tasks,
+)
 from octopus.modules.workspaces.commands import LinkSelfNode, handle_link_self_node
 from octopus.modules.workspaces.queries import fetch_member, get_workspace
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import (
+    ConfirmationRequired,
     DomainError,
     ForbiddenAction,
     ValidationFailed,
@@ -87,7 +104,8 @@ class Task:
     """A task to add: its title, the passage it comes from, and the record it's about (by type
     key and name), once that record exists. ``same_records`` tasks also name the other record
     (an existing node by ID, or another record of the file by type key and name);
-    ``missing_fields`` tasks list the property keys."""
+    ``missing_fields`` tasks list the property keys; ``add_dated`` tasks carry the draft of the
+    event or milestone to add. ``related_id`` names the record by ID when it is known."""
 
     title: str
     span: SourceSpan | None
@@ -96,6 +114,8 @@ class Task:
     other: tuple[str, str] | None = None
     other_id: UUID | None = None
     missing_keys: tuple[str, ...] = ()
+    related_id: UUID | None = None
+    draft: TaskDraft | None = None
 
 
 async def create_graph(
@@ -140,6 +160,7 @@ async def create_graph(
     tasks: list[Task] = [_from_need(n, type_keys) for n in state["needs"]]
     tasks += [_task_from_json(t) for t in state["tasks"]]
 
+    plan: Plan | None = None
     for _ in range(MAX_BATCHES):
         row = await _row(ctx, run_id)
         # Every item already staged by this import is done, applied or refused: notes have no
@@ -172,6 +193,8 @@ async def create_graph(
     else:
         raise VersionConflict("Create graph stopped early. Click Create graph again to continue.")
 
+    if plan is not None:
+        tasks = _with_drafts(tasks, plan, row["filename"])
     await _link_me(ctx, proposal, state)
     if tasks:
         await _add_tasks(ctx, run_id, tasks)
@@ -193,8 +216,36 @@ def _need_json(need: TaskNeed) -> dict[str, Any]:
     }
 
 
+def _with_drafts(tasks: list[Task], plan: Plan, filename: str) -> list[Task]:
+    """The task to add each undated event or milestone becomes actionable: it carries the
+    record's name, type and the links to the records the import created or found."""
+    drafts: dict[str, TaskDraft] = {}
+    for u in plan.undated:
+        try:
+            drafts[date_task_title(u.record_kind, u.name, filename)] = TaskDraft(
+                name=u.name[:200],
+                node_type_id=u.node_type_id,
+                links=[
+                    TaskDraftLink(
+                        node_id=link.node_id,
+                        relationship_type_key=link.relationship_type_key,
+                        direction=link.direction,
+                    )
+                    for link in u.links
+                ],
+            )
+        except PydanticValidationError:
+            continue  # a name the record command would refuse: the task stays a plain one
+    return [
+        replace(t, kind="add_dated", draft=drafts[t.title], about=None)
+        if t.kind == "general" and t.title in drafts
+        else t
+        for t in tasks
+    ]
+
+
 def _kind(value: Any) -> CreatedTaskKind:
-    return value if value in ("same_records", "missing_fields") else "general"
+    return value if value in ("same_records", "missing_fields", "add_dated") else "general"
 
 
 def _pair(value: Any) -> tuple[str, str] | None:
@@ -203,7 +254,7 @@ def _pair(value: Any) -> tuple[str, str] | None:
 
 def _task_from_json(task: dict[str, Any]) -> Task:
     span = SourceSpan.model_validate(task["span"]) if task["span"] else None
-    other_id = task.get("other_id")
+    other_id, related_id, draft = task.get("other_id"), task.get("related_id"), task.get("draft")
     return Task(
         task["title"],
         span,
@@ -212,6 +263,8 @@ def _task_from_json(task: dict[str, Any]) -> Task:
         other=_pair(task.get("other")),
         other_id=UUID(other_id) if other_id else None,
         missing_keys=tuple(task.get("missing_keys", ())),
+        related_id=UUID(related_id) if related_id else None,
+        draft=TaskDraft.model_validate(draft) if draft else None,
     )
 
 
@@ -230,6 +283,8 @@ async def _remember(ctx: WorkspaceContext, run_id: UUID, found: list[Task]) -> N
             "other": list(t.other) if t.other else None,
             "other_id": str(t.other_id) if t.other_id else None,
             "missing_keys": list(t.missing_keys),
+            "related_id": str(t.related_id) if t.related_id else None,
+            "draft": t.draft.model_dump(mode="json") if t.draft else None,
         }
         for t in found
     ]
@@ -287,10 +342,15 @@ async def _stage(
 
 async def _apply_all(ctx: WorkspaceContext, change_set: ChangeSetOut) -> list[Task]:
     """Apply every item as the importer; an item the graph refuses is left out and becomes a
-    task, and the rest is applied."""
+    task, and the rest is applied.
+
+    A new record refused only because it may duplicate exactly one existing record is created
+    anyway (the item is acknowledged through ``change_set.edit``, as a reviewer would) and gets
+    a task to check whether the two are the same."""
     failed: list[Task] = []
     approve = [item.id for item in change_set.items]
-    for _ in range(len(approve) + 1):
+    duplicates: dict[UUID, UUID] = {}  # create_node item -> the existing record it may duplicate
+    for _ in range(2 * len(approve) + 1):
         current = await get_change_set(ctx, change_set.id)
         try:
             await dispatch(
@@ -303,6 +363,7 @@ async def _apply_all(ctx: WorkspaceContext, change_set: ChangeSetOut) -> list[Ta
             # Items that depended on a refused one (its links, notes) are not applied either.
             applied = await get_change_set(ctx, change_set.id)
             blocked = set(applied.application.blocked) if applied.application else set()
+            failed += await _duplicate_tasks(ctx, applied, duplicates)
             for item in applied.items:
                 if item.id in blocked:
                     title = (
@@ -315,11 +376,84 @@ async def _apply_all(ctx: WorkspaceContext, change_set: ChangeSetOut) -> list[Ta
             item = next((i for i in current.items if str(i.id) == refused), None)
             if item is None or item.id not in approve:
                 raise
+            other = _single_duplicate(exc, item)
+            if other is not None:
+                await _acknowledge(ctx, current, item.id)
+                duplicates[item.id] = other
+                continue
             reason = (exc.detail or "it was refused").rstrip(".")
             title = f"Add {_describe(item)} by hand: {reason}"[:200]
             failed.append(Task(title, item.source_span))
             approve = [i for i in approve if i != item.id]
     return failed
+
+
+def _single_duplicate(exc: DomainError, item: ChangeItem) -> UUID | None:
+    """The existing record a new record was refused for, when it is the only reason and names
+    exactly one record."""
+    if not (
+        isinstance(exc, ConfirmationRequired)
+        and exc.extra.get("code") == "possible_duplicate"
+        and isinstance(item, AddNode)
+        and not item.node.acknowledge_duplicates
+    ):
+        return None
+    ids = exc.extra.get("conflicting_ids") or []
+    return UUID(str(ids[0])) if len(ids) == 1 else None
+
+
+async def _acknowledge(ctx: WorkspaceContext, current: ChangeSetOut, item_id: UUID) -> None:
+    """Edit the staged item to create the record anyway (the same edit a reviewer makes)."""
+    items = [
+        i.model_copy(update={"node": i.node.model_copy(update={"acknowledge_duplicates": True})})
+        if isinstance(i, AddNode) and i.id == item_id
+        else i
+        for i in current.items
+    ]
+    await dispatch(
+        ctx,
+        Edit(id=current.id, body=EditIn(fingerprint=current.fingerprint, items=items)),
+        handle_edit,
+    )
+
+
+async def _duplicate_tasks(
+    ctx: WorkspaceContext, applied: ChangeSetOut, duplicates: dict[UUID, UUID]
+) -> list[Task]:
+    """A same_records task for each record created despite a possible duplicate: the new record
+    (related) and the existing one (other)."""
+    if not duplicates or applied.application is None or ctx.workspace_id is None:
+        return []
+    created = {
+        item_id: effect.id
+        for item_id, effect in zip(
+            applied.application.applied, applied.application.effects, strict=False
+        )
+        if effect.kind == "node"
+    }
+    pairs = {item: (created[item], other) for item, other in duplicates.items() if item in created}
+    if not pairs:
+        return []
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
+        rows = await session.execute(
+            text(
+                "SELECT n.id, n.display_name, t.label FROM node n JOIN node_type t "
+                "ON t.workspace_id = n.workspace_id AND t.id = n.node_type_id "
+                "WHERE n.workspace_id = :ws AND n.id = ANY(:ids) AND n.lifecycle = 'active'"
+            ),
+            {"ws": ctx.workspace_id, "ids": [i for pair in pairs.values() for i in pair]},
+        )
+        names = {r.id: (r.display_name, r.label) for r in rows}
+    spans = {item.id: item.source_span for item in applied.items}
+    tasks: list[Task] = []
+    for item, (new, other) in pairs.items():
+        if new not in names or other not in names:
+            continue
+        title = question_task_title(names[new][0], names[other][0], names[new][1])
+        tasks.append(
+            Task(title, spans.get(item), kind="same_records", other_id=other, related_id=new)
+        )
+    return tasks
 
 
 def _describe(item: ChangeItem) -> str:
@@ -444,19 +578,29 @@ async def _add_tasks(ctx: WorkspaceContext, run_id: UUID, tasks: list[Task]) -> 
     for task in tasks:
         if task.span is None:
             continue
-        if task.title not in best or best[task.title].kind == "general":
+        if (
+            task.title not in best
+            or best[task.title].kind == "general"
+            or (task.kind != "general" and best[task.title].related_id is None and task.related_id)
+        ):
             best[task.title] = task
     for task in best.values():
         title, span = task.title, task.span
         if span is None or title in seen or f"task:{title}" in done:
             continue
         seen.add(title)
-        related = named(task.about, task.other_id)
+        related = (
+            by_id.get(task.related_id) if task.related_id else named(task.about, task.other_id)
+        )
         other = by_id.get(task.other_id) if task.other_id else named(task.other)
         if task.kind == "same_records" and (related is None or other is None or other == related):
             task = replace(task, kind="general")
         if task.kind == "missing_fields" and related is None:
             task = replace(task, kind="general")
+        if task.kind == "add_dated" and task.draft is None:
+            task = replace(task, kind="general")
+        if task.kind == "add_dated":
+            related = None  # the event or milestone doesn't exist yet
         identifier = item_id(run_id, f"task:{title}")
         items.append(
             AddTask(
@@ -468,12 +612,37 @@ async def _add_tasks(ctx: WorkspaceContext, run_id: UUID, tasks: list[Task]) -> 
                 kind=task.kind,
                 other=node_ref(other) if task.kind == "same_records" else None,
                 missing_keys=list(task.missing_keys) if task.kind == "missing_fields" else [],
+                draft=task.draft if task.kind == "add_dated" else None,
                 source_span=span,
                 rationale="Missing from the imported file.",
             )
         )
         keys[identifier] = f"task:{title}"
     for start in range(0, len(items), 20):
+        batch = items[start : start + 20]
         row = await _row(ctx, run_id)
-        change_set = await _stage(ctx, row, items[start : start + 20], keys)
-        await _apply_all(ctx, change_set)
+        change_set = await _stage(ctx, row, batch, keys)
+        if not await _apply_all(ctx, change_set):
+            continue
+        # A task the graph refused (say its record was archived meanwhile) is never dropped: it is
+        # added again as a plain task with the same title.
+        made = {task.title for task in await list_tasks(ctx)}
+        plain: list[ChangeItem] = []
+        for item in batch:
+            if not isinstance(item, AddTask) or item.title in made:
+                continue
+            identifier = item_id(run_id, f"task-plain:{item.title}")
+            plain.append(
+                AddTask(
+                    id=identifier,
+                    action="create_task",
+                    title=item.title,
+                    assignee=item.assignee,
+                    source_span=item.source_span,
+                    rationale=item.rationale,
+                )
+            )
+            keys[identifier] = f"task-plain:{item.title}"
+        if plain:
+            row = await _row(ctx, run_id)
+            await _apply_all(ctx, await _stage(ctx, row, plain, keys))

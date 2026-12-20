@@ -44,6 +44,7 @@ async def test_create_workspace_makes_creator_admin_and_audits(
         "version": 1,
         "self_node": None,
         "team_group": "Unit8",
+        "can_delete": True,
     }
 
     members = await owner_db.fetch("SELECT user_id, role FROM membership", workspace_id=ws)
@@ -219,6 +220,16 @@ async def test_role_matrix_api_cells(
         )
     elif command == "workspace.seed_demo":
         r = await client.post(f"/api/v1/workspaces/{ws}/demo-seed", headers=actor.headers)
+    elif command == "workspace.delete":
+        # The admin cell is the creator (only the creating administrator may delete); a
+        # non-creator administrator is covered in test_workspace_delete.py.
+        who = admin if role == "admin" else actor
+        r = await client.request(
+            "DELETE",
+            f"/api/v1/workspaces/{ws}",
+            json={"confirm_name": "Synthetic WS"},
+            headers={**who.headers, "If-Match": '"1"'},
+        )
     elif command == "membership.add":
         r = await client.post(
             base,

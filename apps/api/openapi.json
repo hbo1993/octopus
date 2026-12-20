@@ -600,6 +600,16 @@
               }
             ]
           },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "due_on": {
             "anyOf": [
               {
@@ -3517,7 +3527,8 @@
         "enum": [
           "general",
           "same_records",
-          "missing_fields"
+          "missing_fields",
+          "add_dated"
         ],
         "type": "string"
       },
@@ -3579,6 +3590,22 @@
           }
         },
         "title": "DeleteRelationshipIn",
+        "type": "object"
+      },
+      "DeleteWorkspaceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_name": {
+            "description": "The exact workspace name, typed to confirm the permanent delete.",
+            "maxLength": 120,
+            "title": "Confirm Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm_name"
+        ],
+        "title": "DeleteWorkspaceIn",
         "type": "object"
       },
       "DeletedNodeOut": {
@@ -9633,6 +9660,157 @@
         "title": "Summary",
         "type": "object"
       },
+      "TaskDraft": {
+        "additionalProperties": false,
+        "description": "What an ``add_dated`` task adds once the person gives the date: an event or milestone\nrecord of ``node_type_id`` named ``name``, linked to ``links``.",
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDraftLink"
+            },
+            "maxItems": 50,
+            "title": "Links",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "node_type_id": {
+            "format": "uuid",
+            "title": "Node Type Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "node_type_id"
+        ],
+        "title": "TaskDraft",
+        "type": "object"
+      },
+      "TaskDraftLink": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "description": "out: the new record is the source of the link; in: it is the target.",
+            "enum": [
+              "out",
+              "in"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "relationship_type_key": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link's relationship type; none: the link is not added.",
+            "title": "Relationship Type Key"
+          }
+        },
+        "required": [
+          "node_id",
+          "direction"
+        ],
+        "title": "TaskDraftLink",
+        "type": "object"
+      },
+      "TaskDraftLinkOut": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "description": "out: the new record is the source of the link; in: it is the target.",
+            "enum": [
+              "out",
+              "in"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "relationship_type_key": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link's relationship type; none: the link is not added.",
+            "title": "Relationship Type Key"
+          }
+        },
+        "required": [
+          "node_id",
+          "direction",
+          "display_name"
+        ],
+        "title": "TaskDraftLinkOut",
+        "type": "object"
+      },
+      "TaskDraftOut": {
+        "properties": {
+          "links": {
+            "description": "Only links whose record is still an active record of this workspace.",
+            "items": {
+              "$ref": "#/components/schemas/TaskDraftLinkOut"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "node_type_id": {
+            "format": "uuid",
+            "title": "Node Type Id",
+            "type": "string"
+          },
+          "record_kind": {
+            "enum": [
+              "event",
+              "milestone"
+            ],
+            "title": "Record Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "node_type_id",
+          "record_kind",
+          "links"
+        ],
+        "title": "TaskDraftOut",
+        "type": "object"
+      },
       "TaskInput": {
         "additionalProperties": false,
         "properties": {
@@ -9691,7 +9869,8 @@
           "general",
           "confirm_event",
           "same_records",
-          "missing_fields"
+          "missing_fields",
+          "add_dated"
         ],
         "type": "string"
       },
@@ -9720,6 +9899,17 @@
               }
             ],
             "title": "Assignee Name"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDraftOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add_dated tasks only."
           },
           "due_on": {
             "anyOf": [
@@ -9753,7 +9943,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/TaskKind",
-            "description": "general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys)."
+            "description": "general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys); add_dated (an event or milestone to add with its date, described by draft)."
           },
           "missing_keys": {
             "description": "Property keys (missing_fields tasks only).",
@@ -9842,7 +10032,8 @@
             "enum": [
               "done",
               "different",
-              "same"
+              "same",
+              "add"
             ],
             "title": "Answer",
             "type": "string"
@@ -9868,6 +10059,33 @@
               }
             ],
             "description": "Required for same: the related record's reviewed version (409 if changed)."
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for add: the event's date or milestone's target.",
+            "title": "Starts On"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For add: the record's name (default: the task's draft name).",
+            "title": "Title"
           }
         },
         "required": [
@@ -11020,6 +11238,11 @@
       },
       "WorkspaceOut": {
         "properties": {
+          "can_delete": {
+            "description": "True only for an administrator who created this workspace: they alone may delete it.",
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -11064,7 +11287,8 @@
           "name",
           "role",
           "version",
-          "team_group"
+          "team_group",
+          "can_delete"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -11217,6 +11441,51 @@
       }
     },
     "/api/v1/workspaces/{workspace_id}": {
+      "delete": {
+        "description": "Permanently delete the workspace for every member (``If-Match``: the workspace version).\nOnly an administrator who created it may do this; the body repeats the workspace name.",
+        "operationId": "delete_workspace_api_v1_workspaces__workspace_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteWorkspaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Workspace",
+        "tags": [
+          "workspaces"
+        ]
+      },
       "get": {
         "operationId": "get_workspace_api_v1_workspaces__workspace_id__get",
         "parameters": [

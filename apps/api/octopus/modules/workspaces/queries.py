@@ -67,6 +67,7 @@ async def get_workspace(ctx: WorkspaceContext) -> WorkspaceOut:
                 await s.execute(
                     text(
                         "SELECT w.id, w.name, w.version, m.role, "
+                        "(m.role = 'admin' AND w.created_by = m.user_id) AS can_delete, "
                         "n.id AS self_id, n.display_name AS self_name FROM workspace w "
                         "JOIN membership m ON m.workspace_id = w.id AND m.user_id = :uid "
                         "LEFT JOIN member_node mn ON mn.workspace_id = w.id "

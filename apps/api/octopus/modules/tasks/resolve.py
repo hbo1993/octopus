@@ -7,10 +7,16 @@
 - ``same``: ``same_records`` only; the file's record (``related_node_id``) is merged into the
   other record through ``graph.merge_nodes`` (its own audit event) in the same transaction,
   then the task is done.
+- ``add``: ``add_dated`` only, with ``starts_on`` (and optionally another ``title``). In the same
+  transaction the event or milestone is created through ``graph.create_node`` (an event is
+  planned when the date is ahead, confirmed otherwise; a planned event gets its own "Confirm:"
+  task), each draft link whose record is still active is added through
+  ``graph.create_relationship`` (a link the rules refuse is skipped), then the task is done.
 """
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, ClassVar, Literal
 from uuid import UUID
 
@@ -19,9 +25,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext, dispatch_nested
+from octopus.modules.graph.commands import (
+    CreateNode,
+    CreateRelationship,
+    handle_create_node,
+    handle_create_relationship,
+)
 from octopus.modules.graph.merge import MergeNodes, cannot_merge, handle_merge_nodes
-from octopus.modules.tasks.service import fetch_task
-from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
+from octopus.modules.graph.schemas import DisplayName
+from octopus.modules.ontology.compiler import get_compiled
+from octopus.modules.tasks.service import TaskOut, fetch_task
+from octopus.platform.errors import DomainError, NotFound, ValidationFailed, VersionConflict
 
 type Version = Annotated[int, Field(ge=1)]
 
@@ -29,7 +43,7 @@ type Version = Annotated[int, Field(ge=1)]
 class TaskResolveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    answer: Literal["done", "different", "same"]
+    answer: Literal["done", "different", "same", "add"]
     related_version: Version | None = Field(
         default=None,
         description="Required for same: the related record's reviewed version (409 if changed).",
@@ -38,6 +52,12 @@ class TaskResolveIn(BaseModel):
         default=None,
         description="Required for same: the other record's reviewed version (409 if changed).",
     )
+    starts_on: date | None = Field(
+        default=None, description="Required for add: the event's date or milestone's target."
+    )
+    title: DisplayName | None = Field(
+        default=None, description="For add: the record's name (default: the task's draft name)."
+    )
 
 
 class ResolveTask(Command):
@@ -45,6 +65,10 @@ class ResolveTask(Command):
     task_id: UUID
     expected_version: int
     body: TaskResolveIn
+
+
+# The kind each answer applies to (done applies to every kind).
+_ANSWER_KIND = {"different": "same_records", "same": "same_records", "add": "add_dated"}
 
 
 def _not_for_kind() -> ValidationFailed:
@@ -96,7 +120,7 @@ async def handle_resolve_task(
         raise ValidationFailed("This task is already closed.", code="task_closed")
     answer = cmd.body.answer
     target_ids = [task.id]
-    if answer != "done" and task.kind != "same_records":
+    if answer in _ANSWER_KIND and task.kind != _ANSWER_KIND[answer]:
         raise _not_for_kind()
     if answer == "done" and task.kind == "missing_fields":
         labels = await _still_missing(session, ws, task.related_node_id, task.missing_keys)
@@ -123,6 +147,8 @@ async def handle_resolve_task(
             ),
             handle_merge_nodes,
         )
+    if answer == "add":
+        target_ids += await _add_dated(session, ctx, ws, task, cmd.body)
     await session.execute(
         text(
             "UPDATE task SET status = 'done', version = version + 1 "
@@ -135,3 +161,76 @@ async def handle_resolve_task(
         target_ids=target_ids,
         field_keys=["status"],
     )
+
+
+async def _add_dated(
+    session: AsyncSession, ctx: WorkspaceContext, ws: UUID, task: TaskOut, body: TaskResolveIn
+) -> list[UUID]:
+    """Create the draft's event or milestone and its links with the shared node and
+    relationship commands (each with its own validation and audit event)."""
+    draft = task.draft
+    if draft is None:
+        raise _not_for_kind()
+    if body.starts_on is None:
+        raise ValidationFailed(
+            "Give the date.",
+            code="date_required",
+            errors=[{"loc": ["starts_on"], "code": "required", "msg": "Give the date."}],
+        )
+    node_type = (
+        (
+            await session.execute(
+                text(
+                    "SELECT key, is_event FROM node_type WHERE workspace_id = :ws AND id = :id "
+                    "AND archived_at IS NULL AND (is_event OR is_milestone)"
+                ),
+                {"ws": ws, "id": draft.node_type_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if node_type is None:
+        raise ValidationFailed(
+            "The event or milestone type no longer exists.", code="type_unavailable"
+        )
+    compiled = await get_compiled(session, ws, draft.node_type_id)
+    status = None
+    if node_type["is_event"]:
+        status = "planned" if body.starts_on > date.today() else "confirmed"
+    created = await dispatch_nested(
+        session,
+        ctx,
+        CreateNode(
+            node_type_key=node_type["key"],
+            display_name=body.title or draft.name,
+            starts_on=body.starts_on,
+            event_status=status,
+            # Required fields of the type are still unknown: kept a draft until filled in.
+            mode="active" if compiled.is_complete({}) else "draft",
+        ),
+        handle_create_node,
+    )
+    node_id: UUID = created.value.id
+    added = [node_id]
+    for link in draft.links:  # already limited to active records of this workspace
+        if link.relationship_type_key is None:
+            continue
+        ends = (node_id, link.node_id)
+        source, target = ends if link.direction == "out" else ends[::-1]
+        try:
+            async with session.begin_nested():
+                result = await dispatch_nested(
+                    session,
+                    ctx,
+                    CreateRelationship(
+                        relationship_type_key=link.relationship_type_key,
+                        source_id=source,
+                        target_id=target,
+                    ),
+                    handle_create_relationship,
+                )
+        except DomainError:
+            continue  # refused by the relationship rules (or the type is gone): left out
+        added.extend(result.target_ids[:1])
+    return added

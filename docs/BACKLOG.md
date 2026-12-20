@@ -271,3 +271,27 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Closing a task through Edit (status Done) skips the resolve checks (missing fields, Same/Different).
 - One link that breaks a rule on the kept record (for example a single-valued link) blocks the whole merge; it rolls back fully but the message can be unclear.
 - The legacy backfill guesses that the newer of two same-named records is the imported one.
+
+### Actionable import tasks follow-ups (2026-12-20)
+- A record created despite a possible duplicate is created only when the server names exactly one existing record; with several, the import keeps today's "Add … by hand" task and doesn't create it.
+- A task change set item the graph refuses at the end of an import (for example an add_dated task whose type was archived meanwhile) is dropped silently, as for other import tasks.
+- "Add event" refuses a name already used by an event (possible duplicate, 409) with a message; there is no "create anyway" in the dialog. Links whose rule refuses them are skipped without being listed to the user. The event's status (planned/confirmed) uses the server's date, not the user's time zone.
+- Legacy "Add the event … with its date" tasks backfilled by 0044 have no links (the import's links were not kept), and a task whose title was cut at 200 characters stays general.
+- Editing an add_dated task's draft (name, type, links) isn't possible; only the dialog's name can change when adding.
+
+### Import task actions: security review follow-ups (2026-12-20)
+- The import acknowledges a single-match possible duplicate on the importer's behalf (PO design: a Same / Different task follows); the change_set.edit audit has no marker that it was automatic.
+- Add event: planned vs confirmed uses the server's date, not the user's time zone.
+- The 0044 backfill can turn a hand-written task titled "Add the event X with its date (not in F)" into an Add event task (same workspace only).
+- Items stamped before this change with acknowledge_duplicates show origin manual instead of ai_extracted.
+
+### Workspace deletion follow-ups (ADR-0025, 2026-12-20)
+- The delete is immediate and permanent: no grace period, soft delete or restore.
+- Retained audit partitions of deleted workspaces have no UI and no retention or archival policy; they keep actor user IDs.
+- Only the creating administrator can delete; there is no way to hand that right to another administrator, and a demoted or departed creator leaves the workspace undeletable.
+- Other members are not told; their notifications go with the workspace and open tabs show "not found" on their next request.
+- The delete runs in one transaction; a very large workspace may hold its locks for a while, and an import or Octopilot turn running at that moment fails.
+- The option lives on the Members page (no separate workspace settings page yet).
+- After a delete, the browser still keeps ID-only local/session storage for that workspace (recent focus, graph positions, the self-node "later" flag); no content, but not cleared.
+- The cascade test covers what the demo seed creates; change sets, Octopilot chats and import runs are covered only by the FK catalog check (all ON DELETE CASCADE).
+- Tasks: the Done section's open/closed state isn't remembered between visits.

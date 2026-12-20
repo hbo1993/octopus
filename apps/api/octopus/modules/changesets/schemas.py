@@ -37,6 +37,7 @@ from octopus.modules.tasks.service import (
     MAX_MISSING_KEYS,
     CreatedTaskKind,
     PropertyKey,
+    TaskDraft,
     TaskOut,
     TaskStatus,
     TaskTitle,
@@ -202,6 +203,8 @@ class AddTask(Item):
     missing_keys: list[PropertyKey] = Field(
         default_factory=lambda: list[str](), max_length=MAX_MISSING_KEYS
     )
+    # add_dated: the event or milestone to add once the person gives its date.
+    draft: TaskDraft | None = None
 
 
 class AddNodeNote(Item):

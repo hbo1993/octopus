@@ -61,6 +61,16 @@ class WorkspaceOut(WorkspaceSummary):
         ),
     )
     team_group: str = Field(description="Default group for the team's own people.")
+    can_delete: bool = Field(
+        description="True only for an administrator who created this workspace: they alone may "
+        "delete it."
+    )
+
+
+class DeleteWorkspaceIn(_In):
+    confirm_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = Field(
+        description="The exact workspace name, typed to confirm the permanent delete."
+    )
 
 
 class LinkSelfNodeIn(_In):
