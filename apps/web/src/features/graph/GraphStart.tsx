@@ -68,7 +68,7 @@ export function GraphStart({ workspaceId, onStart }: {
             </Button>
           </div>
         }>
-          Octopus AI can read a brief, an account plan or meeting notes and propose the graph and the
+          Octopilot can read a brief, an account plan or meeting notes and propose the graph and the
           client&apos;s general rules. You review everything before it&apos;s added.
         </EmptyState>
       ) : (
@@ -83,7 +83,7 @@ export function GraphStart({ workspaceId, onStart }: {
           </div>
         ) : null}>
           {canImport
-            ? "Add entities by hand, or let Octopus AI propose them from a document for you to review."
+            ? "Add entities by hand, or let Octopilot propose them from a document for you to review."
             : "Entities will appear here once they’re added to the workspace."}
         </EmptyState>
       )}

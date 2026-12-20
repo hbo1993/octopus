@@ -2168,6 +2168,10 @@
             ],
             "title": "History Generation"
           },
+          "model": {
+            "$ref": "#/components/schemas/ChatModel",
+            "default": "auto"
+          },
           "request": {
             "maxLength": 2000,
             "minLength": 1,
@@ -2219,6 +2223,15 @@
         ],
         "title": "ChatMessage",
         "type": "object"
+      },
+      "ChatModel": {
+        "enum": [
+          "auto",
+          "sonnet",
+          "opus",
+          "haiku"
+        ],
+        "type": "string"
       },
       "ChatOut": {
         "discriminator": {

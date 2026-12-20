@@ -43,11 +43,14 @@ export function DeleteEntityDialog({
   node,
   open,
   onOpenChange,
+  onDeleted,
 }: {
   workspaceId: string
   node: Pick<Node, "id" | "display_name">
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Where to go after deleting; the default opens the Entities list. */
+  onDeleted?: () => void
 }) {
   const impact = useNodeImpact(workspaceId, node.id, { enabled: open })
   const remove = useDeleteNode(workspaceId)
@@ -74,7 +77,8 @@ export function DeleteEntityDialog({
         onSuccess: async () => {
           toast.success(`${node.display_name} deleted`)
           onOpenChange(false)
-          await navigate({ to: "/w/$workspaceId/entities", params: { workspaceId } })
+          if (onDeleted) onDeleted()
+          else await navigate({ to: "/w/$workspaceId/entities", params: { workspaceId } })
           queryClient.removeQueries({ queryKey: entityKeys.detail(workspaceId, node.id), exact: true })
         },
         onError: (error) => {

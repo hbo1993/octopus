@@ -1,4 +1,4 @@
-"""Read tools for Octopus AI: typed, workspace-scoped graph reads that return cited findings."""
+"""Read tools for Octopilot: typed, workspace-scoped graph reads that return cited findings."""
 
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -36,7 +36,7 @@ type ResolvedNode = NodeOut | NodeSummary
 class AiUnavailable(DomainError):
     type_ = "ai_unavailable"
     status = 503
-    title = "Octopus AI is unavailable"
+    title = "Octopilot is unavailable"
 
 
 @dataclass

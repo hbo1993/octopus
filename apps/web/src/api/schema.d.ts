@@ -2284,6 +2284,8 @@ export interface components {
             focus_node_id?: string | null;
             /** History Generation */
             history_generation?: number | null;
+            /** @default auto */
+            model: components["schemas"]["ChatModel"];
             /** Request */
             request: string;
             /**
@@ -2304,6 +2306,8 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** @enum {string} */
+        ChatModel: "auto" | "sonnet" | "opus" | "haiku";
         ChatOut: components["schemas"]["ChatAnswer"] | components["schemas"]["ChatDraft"] | components["schemas"]["ChatMessage"];
         /** ChatTimeline */
         ChatTimeline: {

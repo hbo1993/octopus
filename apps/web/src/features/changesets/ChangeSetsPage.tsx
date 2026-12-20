@@ -578,7 +578,7 @@ export function ChangeSetsPage({ workspaceId, proposalId, select }: {
 
   return (
     <Page>
-      <PageHeader title="Change sets" description="A change set is a batch of proposed changes to the graph, from Octopus AI, an import or a colleague. Nothing changes until someone reviews it: approve the items you agree with and apply them. Applied change sets can be undone."
+      <PageHeader title="Change sets" description="A change set is a batch of proposed changes to the graph, from Octopilot, an import or a colleague. Nothing changes until someone reviews it: approve the items you agree with and apply them. Applied change sets can be undone."
         actions={canEdit ? <Button size="sm" variant="outline" onClick={() => setStaging((current) => !current)}>
           {staging ? "Close proposal form" : "Propose an entity"}
         </Button> : null} />

@@ -177,7 +177,7 @@ function Reading({ workspaceId, run }: { workspaceId: string; run: ImportRun }) 
   return (
     <section className="grid gap-3 rounded-lg border bg-card p-4" aria-labelledby="reading-title">
       <h2 id="reading-title" className="font-semibold">
-        {scanning ? "Octopus AI is designing your graph" : "Octopus AI is building your graph"}
+        {scanning ? "Octopilot is designing your graph" : "Octopilot is building your graph"}
       </h2>
       <p className="text-sm text-muted-foreground">
         {scanning

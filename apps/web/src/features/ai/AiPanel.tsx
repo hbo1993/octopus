@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowUpRight, FileUp, PanelRightClose, Send } from "lucide-react"
+import { ArrowUpRight, ChevronDown, LocateFixed, Mic, PanelRightClose, Paperclip, Send } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
 
 import { api, unwrap } from "@/api/client"
@@ -12,7 +12,9 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { type ChangeSet } from "@/features/changesets/api"
 import { useNodes, useNodesById } from "@/features/entities/api"
 import { useMe } from "@/features/session/api"
@@ -20,9 +22,10 @@ import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
 import { InlineChangeSet } from "./InlineChangeSet"
-import { OctopusAiIcon } from "./OctopusAiIcon"
 import { answerCitations, type AnswerEvidence } from "./answerEvidence"
 import { chatExamples } from "./examples"
+import { CHAT_MODELS, useChatModel, type ChatModel } from "./models"
+import { useDictation } from "./useDictation"
 
 type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
@@ -191,6 +194,9 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const ids = focus ? [focus] : []
   const focusNode = useNodesById(workspaceId, ids, { enabled: ids.length > 0 })
   const [input, setInput] = useState("")
+  const dictation = useDictation(input, setInput)
+  const [model, setModel] = useChatModel()
+  const modelLabel = CHAT_MODELS.find((choice) => choice.key === model)?.label ?? "Auto"
   const [followGraph, setFollowGraph] = useState(readFollowGraph)
   const followGraphRef = useRef(followGraph)
 
@@ -222,6 +228,11 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     observer.observe(container)
     return () => observer.disconnect()
   }, [])
+
+  // Other side panels (the graph inspector) match Octopilot's width.
+  useEffect(() => {
+    document.documentElement.style.setProperty("--octopilot-width", `${width}px`)
+  }, [width])
 
   useEffect(() => {
     try {
@@ -322,6 +333,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
 
   function send(message: string) {
     if (!ready || !message) return
+    dictation.stop()
     const previous = chat.variables
     // A retry after an error reuses the request id so the server can deduplicate it.
     const retryId = chat.isError && previous?.request === message &&
@@ -334,6 +346,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       focus_node_id: focus,
       history_generation: generation,
       selection_id: focus,
+      model,
     })
   }
 
@@ -348,7 +361,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
           onClose()
         }
       }}>
-      <div role="separator" tabIndex={0} aria-label="Resize Octopus AI panel" aria-orientation="vertical"
+      <div role="separator" tabIndex={0} aria-label="Resize Octopilot panel" aria-orientation="vertical"
         aria-valuemin={minWidth} aria-valuemax={availableWidth} aria-valuenow={width}
         className="group absolute inset-y-0 left-0 z-10 hidden w-3 -translate-x-1/2 cursor-col-resize touch-none items-center justify-center focus-visible:bg-accent focus-visible:outline-none lg:flex"
         onPointerDown={(event) => {
@@ -388,43 +401,22 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
         <span aria-hidden className="h-8 w-1 rounded-full bg-muted-foreground/40 group-hover:bg-primary group-focus-visible:bg-primary" />
       </div>
       <header className="grid shrink-0 gap-2 border-b px-3 py-2.5">
-        <div className="flex items-center gap-2">
-          <h2 id="octopus-ai-title" tabIndex={-1} className="mr-auto flex min-w-0 items-center gap-2 text-base font-semibold">
-            <OctopusAiIcon />
-            <span>Octopus AI</span>
-          </h2>
-          {provider === "anthropic" ? <Badge variant="outline">Claude</Badge> : null}
-          <Button size="icon-sm" variant="ghost" aria-label="Close Octopus AI" onClick={onClose}>
-            <PanelRightClose aria-hidden />
-          </Button>
-        </div>
-        {historical ? <p className="text-xs text-muted-foreground">Chat uses the live graph. Use the timeline to summarize recorded changes.</p> : null}
-        <button type="button" role="switch" aria-checked={followGraph && !historical} disabled={historical} onClick={toggleFollowGraph}
-          className="flex w-fit items-center gap-2 rounded-md text-left text-xs font-medium">
-          <span aria-hidden="true" className={cn("flex h-4 w-7 shrink-0 items-center rounded-full px-0.5", followGraph ? "bg-primary" : "bg-muted-foreground")}>
-            <span className={cn("size-3 rounded-full bg-white transition-transform motion-reduce:transition-none", followGraph && "translate-x-3")} />
-          </span>
-          Follow answers on graph
-        </button>
-        {available && (canDraft || turns.length > 0 || selection) ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            {canDraft ? (
-              <Button asChild size="sm" variant="ghost" className="h-7 justify-start px-1.5">
-                <Link to="/w/$workspaceId/import" params={{ workspaceId }}><FileUp aria-hidden /> Import a file</Link>
-              </Button>
-            ) : null}
-            {focus ? (
+        {/* The toolbar's "Ask Octopilot" button already names the panel: the heading is for screen readers. */}
+        <h2 id="octopus-ai-title" tabIndex={-1} className="sr-only">Octopilot</h2>
+        <div className="flex min-h-7 min-w-0 items-center gap-2 text-xs">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            {available && focus ? (
               <Badge variant="secondary" className="h-auto min-h-5 min-w-0 max-w-full whitespace-normal" aria-label="Focused entity">
                 {focusName ?? "Selected entity"}
               </Badge>
             ) : null}
-            {selection ? (
+            {available && selection ? (
               <button type="button" className="shrink-0 rounded underline underline-offset-2" disabled={pending}
                 onClick={() => setClearedFor(focus ? selection : undefined)}>
                 {focus ? "Clear selection" : "Use graph selection"}
               </button>
             ) : null}
-            {turns.length ? (
+            {available && turns.length ? (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <button type="button" className="ml-auto shrink-0 rounded underline underline-offset-2" disabled={pending}>
@@ -444,12 +436,16 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
               </AlertDialog>
             ) : null}
           </div>
-        ) : null}
+          <Button size="icon-sm" variant="ghost" className="shrink-0" aria-label="Close Octopilot" onClick={onClose}>
+            <PanelRightClose aria-hidden />
+          </Button>
+        </div>
+        {historical ? <p className="text-xs text-muted-foreground">Chat uses the live graph. Use the timeline to summarize recorded changes.</p> : null}
       </header>
 
       <div ref={messages} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {status.isPending ? (
-          <p role="status" className="text-sm text-muted-foreground">Loading Octopus AI…</p>
+          <p role="status" className="text-sm text-muted-foreground">Loading Octopilot…</p>
         ) : null}
         {status.isError ? (
           <div className="flex flex-wrap items-center gap-3">
@@ -459,7 +455,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
         ) : null}
         {available && provider === "fake" ? (
           <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            Claude is not configured for this deployment, so Octopus AI cannot answer yet. Ask an administrator to configure it.
+            Claude is not configured for this deployment, so Octopilot cannot answer yet. Ask an administrator to configure it.
           </p>
         ) : null}
         {available && history.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading chat…</p> : null}
@@ -471,10 +467,10 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
         ) : null}
         {clearHistory.error ? <p role="alert" className="text-sm text-destructive">{requestError(clearHistory.error)}</p> : null}
         {provider === "disabled" ? (
-          <p role="status" className="text-sm text-muted-foreground">Octopus AI is disabled for this deployment.</p>
+          <p role="status" className="text-sm text-muted-foreground">Octopilot is disabled for this deployment.</p>
         ) : null}
         {available && turns.length > 0 ? (
-          <div role="log" aria-label="Octopus AI conversation" className="grid gap-4">
+          <div role="log" aria-label="Octopilot conversation" className="grid gap-4">
             {turns.map(({ id, message, result }) => (
               <div key={id} className="grid gap-2">
                 <p className="max-w-[90%] justify-self-end whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{message}</p>
@@ -503,7 +499,6 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
         ) : null}
         {available && history.isSuccess && turns.length === 0 ? (
           <div className="grid gap-3">
-            <p className="text-sm text-muted-foreground">Ask about your graph{canDraft ? " or tell me what to change" : ""}.</p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((example) => (
                 <Button key={example} type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full justify-start py-1.5 text-left whitespace-normal"
@@ -516,9 +511,69 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
 
       {available ? (
         <form onSubmit={submit} className="grid shrink-0 gap-2 border-t bg-card p-3">
-          <label className="grid gap-1.5 text-sm font-medium">
-            Message
-            <Textarea value={input} onChange={(event) => setInput(event.target.value)}
+          <div className="flex flex-wrap items-center gap-1">
+            {canDraft ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button asChild size="icon-sm" variant="ghost" className="text-muted-foreground hover:text-foreground">
+                    <Link to="/w/$workspaceId/import" params={{ workspaceId }} aria-label="Import a file"><Paperclip aria-hidden /></Link>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Import a file to build the graph</TooltipContent>
+              </Tooltip>
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button type="button" size="icon-sm" variant="ghost" aria-label="Follow answers on graph"
+                  aria-pressed={followGraph && !historical} disabled={historical} onClick={toggleFollowGraph}
+                  className={cn(followGraph && !historical ? "bg-ink-soft text-ink-text hover:bg-ink-soft hover:text-ink-text" : "text-muted-foreground hover:text-foreground")}>
+                  <LocateFixed aria-hidden />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Follow answers on graph</TooltipContent>
+            </Tooltip>
+            {dictation.supported ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon-sm" variant={dictation.listening ? "default" : "ghost"}
+                    className={cn(!dictation.listening && "text-muted-foreground hover:text-foreground", dictation.listening && "animate-pulse motion-reduce:animate-none")}
+                    aria-label={dictation.listening ? "Stop dictating" : "Dictate"} aria-pressed={dictation.listening}
+                    disabled={pending} onClick={dictation.toggle}>
+                    <Mic aria-hidden />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-60">
+                  {dictation.listening ? "Listening… click to stop" : "Dictate. Your browser's speech service (Google in Chrome) hears the audio."}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
+            {provider === "anthropic" ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    aria-label={`Model: ${modelLabel}`}>
+                    {modelLabel}
+                    <ChevronDown aria-hidden className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuRadioGroup value={model} onValueChange={(value) => setModel(value as ChatModel)}>
+                    {CHAT_MODELS.map((choice) => (
+                      <DropdownMenuRadioItem key={choice.key} value={choice.key} className="items-start py-1.5">
+                        <span className="flex flex-col gap-0.5">
+                          <span className="text-sm font-medium">{choice.label}</span>
+                          <span className="text-xs whitespace-normal text-muted-foreground">{choice.hint}</span>
+                        </span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
+          <label className="grid text-sm font-medium">
+            <span className="sr-only">Message</span>
+            <Textarea value={input} placeholder={`Ask about your graph${canDraft ? " or tell me what to change" : ""}…`} onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault()
@@ -528,13 +583,14 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
               rows={3} maxLength={2000} required disabled={pending}
               className="max-h-[30svh] resize-y overflow-y-auto font-normal" />
           </label>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex items-center justify-end">
             <Button type="submit" size="sm" disabled={!canSubmit}>
               <Send aria-hidden /> Send
             </Button>
           </div>
           {focusNode.error ? <p role="alert" className="text-sm text-destructive">The selected entity is unavailable.</p> : null}
           {pending ? <p role="status" className="text-sm text-muted-foreground">Thinking…</p> : null}
+          {dictation.error ? <p role="alert" className="text-sm text-destructive">{dictation.error}</p> : null}
           {chat.error ? <p role="alert" className="text-sm text-destructive">{requestError(chat.error)}</p> : null}
         </form>
       ) : null}

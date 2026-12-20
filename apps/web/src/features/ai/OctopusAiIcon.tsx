@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils"
 
-/** The Octopus AI mark. Decorative: every use sits next to the "Octopus AI" text or label. */
+/** The Octopilot mark. Decorative: every use sits next to the "Octopilot" text or label. */
 export function OctopusAiIcon({ className }: { className?: string }) {
   return (
     <img src="/brand/octopus-ai-mark.svg" alt="" aria-hidden="true" draggable={false}

@@ -1,4 +1,4 @@
-"""Octopus AI is one scripted-Claude agent: cited reads, prepared (never applied) changes."""
+"""Octopilot is one scripted-Claude agent: cited reads, prepared (never applied) changes."""
 
 import copy
 import json
@@ -55,9 +55,11 @@ class Scripted:
         system: str,
         tools: Sequence[dict[str, object]],
         messages: Sequence[dict[str, object]],
+        model: str | None = None,
     ) -> AgentTurn:
         self.calls.append(
             {
+                "model": model,
                 "system": system,
                 "tools": [tool["name"] for tool in tools],
                 "messages": copy.deepcopy(list(messages)),
@@ -189,6 +191,24 @@ async def test_plain_text_ends_the_turn_without_citations(
     assert counted.json()["kind"] == "answer"
     assert counted.json()["answer"]["findings"] == []
     assert "active Person" in agent.tool_results(2)[0]["content"]
+
+
+async def test_chat_model_choice_is_limited_to_the_listed_models(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    agent.script(say("Auto."))
+    assert (await chat(client, root, admin, "hello")).status_code == 200
+    agent.script(say("Opus."))
+    assert (await chat(client, root, admin, "hello", model="opus")).status_code == 200
+    agent.script(say("Haiku."))
+    assert (await chat(client, root, admin, "hello", model="haiku")).status_code == 200
+    # Auto keeps the deployment's configured model; a choice maps to one fixed model id.
+    assert [call["model"] for call in agent.calls] == [None, "claude-opus-5-5", "claude-haiku-5-5"]
+    for other in ("claude-fable-5-2", "gpt-4", "claude-opus-5-5", ""):
+        refused = await chat(client, root, admin, "hello", model=other)
+        assert refused.status_code == 422, other
+    assert len(agent.calls) == 3
 
 
 async def test_other_read_tools_and_tool_errors_go_back_to_claude(

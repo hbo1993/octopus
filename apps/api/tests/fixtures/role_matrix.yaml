@@ -28,7 +28,7 @@
 # requires: org_creator    -> cells are decided by OCTOPUS_WORKSPACE_CREATORS, independent of any
 #                             workspace role; the cells state the outcome for an org creator who
 #                             holds that role elsewhere (a non-creator is denied in every cell).
-# ai: manual_only = never exposed to Octopus AI (spec §4.2: membership/role changes are manual only).
+# ai: manual_only = never exposed to Octopilot (spec §4.2: membership/role changes are manual only).
 commands:
   graph.update_group:
     requires: workspace_role

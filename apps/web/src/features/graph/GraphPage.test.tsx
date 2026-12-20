@@ -178,6 +178,26 @@ describe("GraphPage", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
   })
 
+  it("right-click offers Link to, Archive and Delete to editors only", async () => {
+    for (const role of ["editor", "viewer"] as const) {
+      setup({ role })
+      const view = await mount(PM)
+      await canvasWidget()
+      act(() => canvas.props!.on.nodeMenu?.(PM, { x: 40, y: 40 }))
+      await waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull())
+      const menu = screen.getByRole("menu")
+      const editor = role === "editor"
+      expect(within(menu).queryByRole("menuitem", { name: /Link to/ }) !== null).toBe(editor)
+      expect(within(menu).queryByRole("menuitem", { name: /Delete/ }) !== null).toBe(editor)
+      expect(within(menu).queryByRole("menuitem", { name: /Archive/ }) !== null).toBe(editor)
+      if (editor) {
+        await userEvent.click(within(menu).getByRole("menuitem", { name: /Link to/ }))
+        expect(await screen.findByRole("dialog")).toBeInTheDocument()
+      }
+      view.unmount()
+    }
+  })
+
   it("loads the neighbourhood without the list control", async () => {
     const fetchMock = setup()
     await mount(PM)

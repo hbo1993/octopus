@@ -125,8 +125,8 @@ function ReplayDayRecap({ workspaceId, demo, day, onOpen }: {
   })
 
   return (
-    <section aria-label="Octopus AI timeline summary" className="grid gap-1.5 rounded-md border bg-background p-2 text-xs wrap-anywhere">
-      <h2 className="font-semibold">Octopus AI summary · {formatDay.format(new Date(day))}</h2>
+    <section aria-label="Octopilot timeline summary" className="grid gap-1.5 rounded-md border bg-background p-2 text-xs wrap-anywhere">
+      <h2 className="font-semibold">Octopilot summary · {formatDay.format(new Date(day))}</h2>
       {result.isPending ? <p role="status">Reading the day’s recorded steps…</p> :
         result.isError ? <Button size="sm" variant="ghost" className="w-fit" onClick={() => void result.refetch()}>
           Retry loading recap
@@ -353,12 +353,12 @@ function ReplayPlayer({ workspaceId, demo, initialAt, initialItem, initialFilter
             <ReplayDayDetails workspaceId={workspaceId} demo={demo} inspect={inspected} />
           ) : undefined}
           actions={summaryTarget ? (
-            <Button size="sm" variant="outline" className="w-fit" aria-label="Octopus AI — summarize day"
+            <Button size="sm" variant="outline" className="w-fit" aria-label="Octopilot — summarize day"
               aria-expanded={summaryDay === summaryTarget} onClick={() => {
                 setPlaying(false)
                 setSummaryDay((prior) => prior === summaryTarget ? undefined : summaryTarget)
               }}>
-              <OctopusAiIcon className="size-4" /> Summarize with Octopus AI
+              <OctopusAiIcon className="size-4" /> Summarize with Octopilot
             </Button>
           ) : null} />
         {steps.length > 1 ? <input aria-label="Graph timeline" type="range" min={0} max={steps.length - 1}

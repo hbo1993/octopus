@@ -508,7 +508,7 @@ def build_plan(
                 action="create_client_entry",
                 title=entry.title,
                 # The passage stays with the entry after it is applied, so readers and
-                # Octopus AI can check what the document actually says.
+                # Octopilot can check what the document actually says.
                 body=f"{entry.text}\n\nSource: \u201c{span.quote}\u201d ({filename})"[:8000],
                 claim_type=entry.claim_type,
                 source_span=span,

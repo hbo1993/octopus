@@ -76,13 +76,15 @@ describe("AiPanel (single Claude agent)", () => {
     expect(await screen.findByRole("button", { name: "What is in this workspace so far?" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Jane Doe/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+    // Follow answers on graph is an icon toggle under the message box, on by default.
+    expect(screen.getByRole("button", { name: "Follow answers on graph" })).toHaveAttribute("aria-pressed", "true")
     expect(screen.queryByText(/local fake provider|since my last login|project/i)).not.toBeInTheDocument()
   })
 
-  it("labels the header Claude and sends only the reduced request fields", async () => {
+  it("shows the model picker (Auto by default) and sends only the reduced request fields", async () => {
     const { mount, bodies, onAnswerEvidence } = setup()
     await mount()
-    expect(await screen.findByText("Claude", { selector: "[data-slot=badge]" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Model: Auto" })).toBeInTheDocument()
     await ask("Who leads Education Ontology?")
     const reply = await screen.findByRole("region", { name: "Claude's answer" })
     // The source is a link on the words it supports, inside the sentence itself.
@@ -90,9 +92,24 @@ describe("AiPanel (single Claude agent)", () => {
     expect(link).toHaveAttribute("href", expect.stringContaining(`citation=${REL}`))
     expect(link.closest("p")).toHaveTextContent("Demo PM leads Education Ontology.")
     expect(within(reply).queryByRole("list", { name: "Sources" })).not.toBeInTheDocument()
-    expect(Object.keys(bodies[0]).sort()).toEqual(["history_generation", "request", "request_id"])
+    expect(Object.keys(bodies[0]).sort()).toEqual(["history_generation", "model", "request", "request_id"])
+    expect(bodies[0].model).toBe("auto")
     expect(bodies[0].history_generation).toBe(1)
     expect(onAnswerEvidence).toHaveBeenCalledWith(expect.objectContaining({ citations: [{ kind: "relationship", id: REL }] }))
+  })
+
+  it("sends the model picked in the dropdown, with each model explained", async () => {
+    const { mount, bodies } = setup()
+    await mount()
+    await userEvent.click(await screen.findByRole("button", { name: "Model: Auto" }))
+    const opus = await screen.findByRole("menuitemradio", { name: /Opus 5\.5/ })
+    expect(opus).toHaveTextContent("Most capable, for complex questions")
+    expect(screen.queryByRole("menuitemradio", { name: /Fable/ })).not.toBeInTheDocument()
+    await userEvent.click(opus)
+    expect(screen.getByRole("button", { name: "Model: Opus 5.5" })).toBeInTheDocument()
+    await ask("Who leads Education Ontology?")
+    await screen.findByRole("region", { name: "Claude's answer" })
+    expect(bodies[0].model).toBe("opus")
   })
 
   it("falls back to a Sources list when an answer has findings but no inline links", async () => {

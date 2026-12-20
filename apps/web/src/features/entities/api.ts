@@ -64,7 +64,7 @@ export function useNodes(workspaceId: string, filters: EntityFilters, options: {
   })
 }
 
-function nodeQuery(workspaceId: string, nodeId: string) {
+export function nodeQuery(workspaceId: string, nodeId: string) {
   return queryOptions({
     queryKey: entityKeys.detail(workspaceId, nodeId),
     queryFn: () =>

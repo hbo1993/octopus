@@ -1,4 +1,4 @@
-"""Octopus AI: one Claude agent that reads the graph and prepares (never applies) changes."""
+"""Octopilot: one Claude agent that reads the graph and prepares (never applies) changes."""
 
 import json
 import re
@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 from octopus.modules.ai.changes import PROPOSE_TOOL, stage_changes
 from octopus.modules.ai.provider import LLMProvider, ToolCall
 from octopus.modules.ai.schemas import (
+    CHAT_MODELS,
     AnswerScope,
     AskOut,
     ChatAnswer,
@@ -35,7 +36,7 @@ MAX_TOOL_CALLS = 12
 HISTORY_TURNS = 8
 
 _SYSTEM = """\
-You are Octopus AI, the assistant inside a consulting team's graph workspace. Understand the \
+You are Octopilot, the assistant inside a consulting team's graph workspace. Understand the \
 user's natural language (reply in the user's language) and either answer from the graph or \
 prepare changes.
 
@@ -240,7 +241,9 @@ async def run_agent(
     done = False
 
     for _ in range(MAX_ROUNDS):
-        turn = await provider.converse(system=system, tools=tools, messages=messages)
+        turn = await provider.converse(
+            system=system, tools=tools, messages=messages, model=CHAT_MODELS.get(body.model)
+        )
         if not turn.calls:
             text, done = turn.text, True
             break

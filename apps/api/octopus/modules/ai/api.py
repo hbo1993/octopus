@@ -1,4 +1,4 @@
-"""Octopus AI: one chat entry point, saved chat history and the replay recap."""
+"""Octopilot: one chat entry point, saved chat history and the replay recap."""
 
 from asyncio import timeout
 from datetime import date
@@ -34,7 +34,7 @@ from octopus.platform.errors import ValidationFailed
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/ai", tags=["ai"])
 _TURN_SECONDS = 50
 NOT_CONFIGURED = (
-    "Octopus AI needs Claude to be configured. Set OCTOPUS_LLM=anthropic together with an "
+    "Octopilot needs Claude to be configured. Set OCTOPUS_LLM=anthropic together with an "
     "Anthropic API key and model, then restart the API."
 )
 
@@ -107,9 +107,7 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
         raise AiUnavailable("Claude took too long to answer. Try a narrower request.") from None
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) == "57014":
-            raise AiUnavailable(
-                "Octopus AI could not finish searching the graph in time."
-            ) from None
+            raise AiUnavailable("Octopilot could not finish searching the graph in time.") from None
         raise
     if remember:
         await remember_turn(

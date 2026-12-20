@@ -69,6 +69,22 @@ async def test_converse_uses_auto_tool_choice_and_tolerates_caller_field() -> No
     ]
 
 
+async def test_converse_uses_the_requested_model_when_given() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(
+            200, json={"stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}]}
+        )
+
+    provider, client = _provider(respond)
+    async with client:
+        await provider.converse(system="s", tools=TOOLS, messages=MESSAGES, model="claude-opus-5-5")
+        await _converse(provider)
+    assert [body["model"] for body in seen] == ["claude-opus-5-5", MODEL]
+
+
 async def test_converse_returns_plain_text_final() -> None:
     def respond(_: httpx.Request) -> httpx.Response:
         return httpx.Response(
