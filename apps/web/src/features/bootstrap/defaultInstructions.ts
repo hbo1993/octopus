@@ -42,6 +42,6 @@ Notes
 
 Client and project information
 - The engagement or project as a whole is not a record. Do not create node types for projects, engagements or workstreams.
-- Everything about the engagement as a whole goes into client entries: overview, goals, scope, status, rules of engagement, sponsor priorities, constraints and ways of working. Give each entry a short title, such as "Project goals" or "Rules of engagement".`
+- Everything about the engagement as a whole goes into client entries, filed under four sections only: "Engagement overview" (context, scope, status), "Goals and priorities" (objectives, sponsor priorities, success), "Ways of working" (rules of engagement, governance, communication) and "Risks and constraints". Keep only the important points; details about a person or record belong to that record.`
 
 export const MAX_INSTRUCTIONS = 8000

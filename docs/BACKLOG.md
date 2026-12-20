@@ -295,3 +295,6 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - After a delete, the browser still keeps ID-only local/session storage for that workspace (recent focus, graph positions, the self-node "later" flag); no content, but not cleared.
 - The cascade test covers what the demo seed creates; change sets, Octopilot chats and import runs are covered only by the FK catalog check (all ON DELETE CASCADE).
 - Tasks: the Done section's open/closed state isn't remembered between visits.
+
+### Client sections from an import (2026-12-21)
+- A Client section the workspace already has (same title) is left as it is: a second import adds nothing to it. Appending new points to an existing section would need a merge of the texts.

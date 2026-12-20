@@ -293,12 +293,17 @@ context_quote for the nearby heading that names the other. Use null for context_
 otherwise. Never concatenate passages. Return at most 40 records and 40 links.
 
 Client entries: information about the client engagement as a whole that belongs to no single
-record, such as an engagement overview, rules of engagement, the sponsor's stated priorities,
-working agreements or constraints. Give each a short title (for example "Rules of
-engagement") and a text that restates only what the passage says. claim_type is fact for a
-stated, checkable fact, observation for something the author saw, assumption for something
-the document assumes and proposal for a suggested course of action. Quote the single line
-that states it. Return an empty list when the section has none, and at most 10.
+record. The Client tab has only four sections, so give every entry exactly one of these titles:
+"Engagement overview" (context, scope, status, who is involved at a high level), "Goals and
+priorities" (objectives, the sponsor's stated priorities, what success looks like), "Ways of
+working" (rules of engagement, governance, working agreements, communication) or "Risks and
+constraints" (risks, constraints, open issues, dependencies). Keep only the important points
+a consultant needs before a meeting, skip details that belong to a record. Each entry is one
+point: a short text that restates only what the passage says; points with the same title are
+grouped into one section. claim_type is fact for a stated, checkable fact, observation for
+something the author saw, assumption for something the document assumes and proposal for a
+suggested course of action. Quote the single line that states it. Return an empty list when
+the section has none, and at most 10.
 
 already_found, when present, lists what an earlier reading of this same section kept. Read the
 section again and return only what it is missing: records not in it, links not in it (including

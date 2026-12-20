@@ -1355,6 +1355,19 @@ async def handle_delete_node(
     )
     if not hmac.compare_digest(current, cmd.confirm_fingerprint):
         raise ConfirmationRequired("The entity changed since the preview", code="preview_stale")
+    # Deleting a planned event answers its confirmation task: there is nothing left to confirm.
+    closed = list(
+        (
+            await session.execute(
+                text(
+                    "UPDATE task SET status = 'done', version = version + 1 "
+                    "WHERE workspace_id = :ws AND event_id = :n "
+                    "AND status IN ('open', 'in_progress') RETURNING id"
+                ),
+                {"ws": ws, "n": cmd.node_id},
+            )
+        ).scalars()
+    )
     deleted: list[UUID] = (
         await session.execute(text("SELECT octopus_delete_node(:n)"), {"n": cmd.node_id})
     ).scalar_one()
@@ -1362,8 +1375,8 @@ async def handle_delete_node(
         raise RuntimeError("delete removed a different relationship set than was locked")
     return CommandResult(
         value=DeletedNodeOut(id=cmd.node_id, deleted_relationship_ids=deleted),
-        target_ids=[cmd.node_id, *deleted, *(n for n, _ in notes)],
-        field_keys=[],
+        target_ids=[cmd.node_id, *deleted, *(n for n, _ in notes), *closed],
+        field_keys=["task_status"] if closed else [],
     )
 
 

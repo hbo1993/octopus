@@ -916,7 +916,7 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
     existing = await client.post(
         f"{root}/client-entries",
         headers=admin.headers,
-        json={"title": "Sponsor priorities", "body": "Written by hand."},
+        json={"title": "Goals and priorities", "body": "Written by hand."},
     )
     assert existing.status_code == 201, existing.text
 
@@ -950,7 +950,7 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
                         "claim_type": "fact",
                         "quote": RULES,
                     },
-                    # Same title as an entry the team already wrote: not proposed again.
+                    # Filed under a section the team already wrote: not proposed again.
                     {
                         "title": "Sponsor priorities",
                         "text": "Alice Martin sponsors the work.",
@@ -990,25 +990,26 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
 
         async def review(run: dict[str, Any]) -> dict[str, Any]:
             # The Client tab previews what Claude found, before anything is written.
+            # Points are grouped into the Client tab's few sections.
             assert [(e["title"], e["quote"]) for e in run["client_entries"]] == [
-                ("Rules of engagement", RULES),
-                ("Sponsor priorities", "Alice Martin is the sponsor at Acme."),
+                ("Goals and priorities", "Alice Martin is the sponsor at Acme."),
+                ("Ways of working", RULES),
             ]
             before = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
-            assert [e["title"] for e in before] == ["Sponsor priorities"]  # not written yet
+            assert [e["title"] for e in before] == ["Goals and priorities"]  # not written yet
             return run
 
         run = await _read_and_create(client, root, admin, run, review=review)
     entries = (await _import_items(client, root, admin, run))["create_client_entry"]
-    assert [(e["title"], e["claim_type"]) for e in entries] == [("Rules of engagement", "fact")]
+    assert [(e["title"], e["claim_type"]) for e in entries] == [("Ways of working", "fact")]
     assert entries[0]["source_span"]["quote"] == RULES
     assert entries[0]["body"] == (
-        f"Client meetings go through Alice Martin.\n\nSource: \u201c{RULES}\u201d (brief.md)"
+        f"- Client meetings go through Alice Martin.\n  Source: \u201c{RULES}\u201d\n\n(brief.md)"
     )
     after = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
     assert [(e["title"], e["claim_type"]) for e in after] == [
-        ("Sponsor priorities", "observation"),
-        ("Rules of engagement", "fact"),
+        ("Goals and priorities", "observation"),
+        ("Ways of working", "fact"),
     ]
 
 
@@ -1994,3 +1995,37 @@ async def test_create_graph_is_for_the_importer_and_administrators_of_new_types(
     assert (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"] == []
     after = (await client.get(f"{root}/bootstrap/{run['id']}", headers=editor.cookies)).json()
     assert after["phase"] == "schema_review"
+
+
+def test_client_points_are_grouped_into_a_few_sections() -> None:
+    from octopus.modules.bootstrap.models import ClientEntryCandidate
+    from octopus.modules.bootstrap.plan import group_client_entries
+
+    def point(title: str, text: str, claim: str = "fact") -> ClientEntryCandidate:
+        return ClientEntryCandidate.model_validate(
+            {
+                "title": title,
+                "text": text,
+                "claim_type": claim,
+                "span": {"start": 0, "end": 1, "quote": text},
+            }
+        )
+
+    sections = group_client_entries(
+        [
+            point("Project goals", "Cut reporting time in half."),
+            point("Background", "DGE runs the national data platform."),
+            point("Rules of engagement", "Meetings go through the PMO."),
+            point("Key risks", "Security clearance takes months.", "observation"),
+            point("Sponsor priorities", "Data quality first.", "observation"),
+            point("Project goals", "Cut reporting time in half."),  # the same point once
+        ]
+    )
+    assert [(s.title, len(s.points)) for s in sections] == [
+        ("Engagement overview", 1),
+        ("Goals and priorities", 2),
+        ("Ways of working", 1),
+        ("Risks and constraints", 1),
+    ]
+    assert sections[1].claim_type == "observation"  # mixed points
+    assert sections[1].text == "- Cut reporting time in half.\n- Data quality first."

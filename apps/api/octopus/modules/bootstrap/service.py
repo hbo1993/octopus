@@ -38,7 +38,13 @@ from octopus.modules.bootstrap.models import (
     SchemaProposal,
     Span,
 )
-from octopus.modules.bootstrap.plan import ExistingEdge, Plan, build_plan, item_id
+from octopus.modules.bootstrap.plan import (
+    ExistingEdge,
+    Plan,
+    build_plan,
+    group_client_entries,
+    item_id,
+)
 from octopus.modules.bootstrap.provider import (
     BootstrapExtractor,
     ExtractedRecord,
@@ -789,9 +795,9 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
         link_previews = _link_previews(proposal, plan.resolution, [*local.links, *extracted.links])
         entry_previews = [
             BootstrapClientEntryPreview(
-                title=e.title, text=e.text, claim_type=e.claim_type, quote=e.span.quote
+                title=e.title, text=e.text, claim_type=e.claim_type, quote=e.points[0].span.quote
             )
-            for e in extracted.client_entries
+            for e in group_client_entries(extracted.client_entries)
         ]
         created = await created_counts(ctx, row["staged"])
     elif row["phase"] == "schema_review":
@@ -826,9 +832,9 @@ async def _out(ctx: WorkspaceContext, row: dict[str, Any]) -> BootstrapRunOut:
         link_previews = _link_previews(proposal, resolution, [*local.links, *extracted.links])
         entry_previews = [
             BootstrapClientEntryPreview(
-                title=e.title, text=e.text, claim_type=e.claim_type, quote=e.span.quote
+                title=e.title, text=e.text, claim_type=e.claim_type, quote=e.points[0].span.quote
             )
-            for e in extracted.client_entries
+            for e in group_client_entries(extracted.client_entries)
         ]
         tasks = task_titles(proposal, resolution, node_types, row["filename"])
         me = (await get_workspace(ctx)).self_node

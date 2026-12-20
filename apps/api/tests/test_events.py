@@ -183,6 +183,23 @@ async def test_planned_event_creates_one_task_that_follows_it(
     assert VISIT not in repr(audit) and "2027-01-10" not in repr(audit)  # keys, never values
 
 
+async def test_deleting_a_planned_event_closes_its_confirmation_task(client: AsyncClient) -> None:
+    root, admin = await _seed(client)
+    event = (await _event(client, root, admin)).json()
+    (task,) = await _tasks_for(client, root, admin, event["id"])
+    assert task["status"] == "open"
+    impact = (await client.get(f"{root}/nodes/{event['id']}/impact", headers=admin.cookies)).json()
+    deleted = await client.post(
+        f"{root}/nodes/{event['id']}/delete",
+        json={"confirm_fingerprint": impact["fingerprint"]},
+        headers={**admin.headers, "If-Match": f'"{impact["version"]}"'},
+    )
+    assert deleted.status_code in (200, 204), deleted.text
+    tasks = (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+    closed = next(t for t in tasks if t["id"] == task["id"])
+    assert closed["status"] == "done"
+
+
 async def test_event_rules(client: AsyncClient) -> None:
     root, admin = await _seed(client)
     undated = await _event(client, root, admin, starts_on=None)

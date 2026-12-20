@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { CalendarCheck, CalendarPlus, Check, Flag, GitMerge, Pencil, TextCursorInput, X } from "lucide-react"
+import { CalendarCheck, CalendarPlus, Check, Flag, GitMerge, Pencil, TextCursorInput, Trash2, X } from "lucide-react"
 import { useId, useState, type FormEvent } from "react"
 
 import type { PropertyDef } from "@/api/types"
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useMembers } from "@/features/admin/api"
+import { DeleteEntityDialog } from "@/features/entities/DeleteEntityDialog"
 import { nodeQuery, useNode, useUpdateNode } from "@/features/entities/api"
 import { sortDefs } from "@/features/entities/defs"
 import { draftFromServer, validateDraft, type Draft } from "@/features/entities/draft"
@@ -25,7 +26,9 @@ import { isOpen, recordPair, resolveErrorMessage, taskKey, useResolveTask, type 
  */
 export function TaskActions({ workspaceId, task, onEdit }: { workspaceId: string; task: Task; onEdit: () => void }) {
   const resolve = useResolveTask(workspaceId)
-  const [dialog, setDialog] = useState<"merge" | "fill" | "add">()
+  const [dialog, setDialog] = useState<"merge" | "fill" | "add" | "delete">()
+  const queryClient = useQueryClient()
+  const eventId = task.kind === "confirm_event" ? (task.event_id ?? task.related_node_id) : null
   const pair = recordPair(task)
   const open = isOpen(task)
   const busy = resolve.isPending
@@ -39,7 +42,17 @@ export function TaskActions({ workspaceId, task, onEdit }: { workspaceId: string
   let primary = null
   if (open) {
     if (task.kind === "confirm_event" && (task.event_id || task.related_node_id)) {
-      primary = <><ConfirmEventButton workspaceId={workspaceId} task={task} disabled={busy} />{done}</>
+      primary = <>
+        <ConfirmEventButton workspaceId={workspaceId} task={task} disabled={busy} />
+        {done}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button size="icon-sm" variant="ghost" disabled={busy} aria-label={`Delete the event "${task.related_node_name ?? task.title}"`}
+              onClick={() => setDialog("delete")}><Trash2 aria-hidden /></Button>
+          </TooltipTrigger>
+          <TooltipContent>Delete event (it won't happen)</TooltipContent>
+        </Tooltip>
+      </>
     } else if (pair) {
       primary = <>
         <Button size="sm" variant="outline" disabled={busy} aria-label={`"${pair.related.name}" and "${pair.other.name}" are the same`}
@@ -66,6 +79,12 @@ export function TaskActions({ workspaceId, task, onEdit }: { workspaceId: string
 
   return (
     <div className="flex flex-col items-end gap-1">
+      {dialog === "delete" && eventId ? (
+        <DeleteEntityDialog workspaceId={workspaceId}
+          node={{ id: eventId, display_name: task.related_node_name ?? task.title.replace(/^Confirm: /, "") }}
+          open onOpenChange={(next) => { if (!next) setDialog(undefined) }}
+          onDeleted={() => { setDialog(undefined); void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) }) }} />
+      ) : null}
       <div className="flex flex-wrap items-center justify-end gap-1">
         {primary}
         <Tooltip>
