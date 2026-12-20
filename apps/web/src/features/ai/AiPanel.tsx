@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { type ChangeSet } from "@/features/changesets/api"
-import { useNodesById } from "@/features/entities/api"
+import { useNodes, useNodesById } from "@/features/entities/api"
 import { useMe } from "@/features/session/api"
 import { useWorkspace, workspaceKeys } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils"
 import { InlineChangeSet } from "./InlineChangeSet"
 import { OctopusAiIcon } from "./OctopusAiIcon"
 import { answerCitations, type AnswerEvidence } from "./answerEvidence"
+import { chatExamples } from "./examples"
 
 type Answer = components["schemas"]["AskOut"]
 type Citation = components["schemas"]["Citation"]
@@ -54,8 +55,6 @@ function readFollowGraph() {
   }
 }
 
-const readExamples = ["Who leads Education Ontology?", "How many people are in this workspace?"]
-const editExamples = [...readExamples, "Add Jane Doe as a Person and link her to Education Ontology"]
 
 function requestError(error: unknown) {
   return isApiError(error) ? error.detail || errorMessage(error) : errorMessage(error)
@@ -150,7 +149,7 @@ function renderAnswerText({ workspaceId, answer }: { workspaceId: string; answer
   return { linked, node: <p className="whitespace-pre-wrap text-sm">{parts}</p> }
 }
 
-function AnswerCard({ workspaceId, answer }: { workspaceId: string; answer: Answer }) {
+export function AnswerCard({ workspaceId, answer }: { workspaceId: string; answer: Answer }) {
   const text = answer.summary ? renderAnswerText({ workspaceId, answer }) : null
   return (
     <section aria-label="Claude's answer" className="grid gap-3 rounded-lg border bg-background p-3">
@@ -312,7 +311,9 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const generation = history.data?.generation
   const ready = available && generation !== undefined && !history.isError && !pending
   const canSubmit = ready && Boolean(value)
-  const suggestions = canDraft ? editExamples : readExamples
+  const sampleRecords = useNodes(workspaceId, { type: null, q: "", includeArchived: false, excludeOpportunities: true, excludeBuiltIn: true },
+    { enabled: open && turns.length === 0 })
+  const suggestions = chatExamples(sampleRecords.data?.pages[0]?.items ?? [], focusName, canDraft)
 
   function submit(event: FormEvent) {
     event.preventDefault()

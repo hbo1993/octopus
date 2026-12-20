@@ -1,4 +1,4 @@
-import { Lock } from "lucide-react"
+import { Lock, Plus } from "lucide-react"
 import { useId, useState } from "react"
 
 import { errorMessage } from "@/api/problem"
@@ -125,22 +125,29 @@ export function NotesSection({ workspaceId, nodeId }: { workspaceId: string; nod
   const workspace = useWorkspace(workspaceId)
   const notes = useNotes(workspaceId, nodeId)
   const add = useAddNote(workspaceId, nodeId)
-  const [formKey, setFormKey] = useState(0)
+  const [adding, setAdding] = useState(false)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   if (!notes.data?.enabled) return null
   const { items, policy } = notes.data
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-1.5">
-      <h3 id={`${id}-title`} className="text-sm font-semibold">Notes</h3>
-      {items.length === 0 ? <p className="text-sm text-muted-foreground">No notes yet.</p> : (
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={`${id}-title`} className="text-sm font-semibold">Notes{items.length ? <span className="ml-1 font-normal text-muted-foreground">{items.length}</span> : null}</h3>
+        {canEdit && !adding ? (
+          <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => setAdding(true)}>
+            <Plus aria-hidden /> Note
+          </Button>
+        ) : null}
+      </div>
+      {items.length === 0 && !adding ? <p className="text-xs text-muted-foreground">No notes yet.</p> : (
         <ul className="flex flex-col gap-1.5">
           {items.map((note) => <NoteItem key={`${note.id}:${note.version}`} note={note} workspaceId={workspaceId} policy={policy} canEdit={canEdit} />)}
         </ul>
       )}
-      {canEdit ? (
-        <NoteForm key={formKey} initial={{ body: "", claim_type: "observation", personal: false }} policy={policy}
-          pending={add.isPending} error={add.error} submitLabel="Add note"
-          onSubmit={(draft) => add.mutate(draft, { onSuccess: () => setFormKey((k) => k + 1) })} />
+      {canEdit && adding ? (
+        <NoteForm initial={{ body: "", claim_type: "observation", personal: false }} policy={policy}
+          pending={add.isPending} error={add.error} submitLabel="Add note" onCancel={() => setAdding(false)}
+          onSubmit={(draft) => add.mutate(draft, { onSuccess: () => setAdding(false) })} />
       ) : null}
     </section>
   )

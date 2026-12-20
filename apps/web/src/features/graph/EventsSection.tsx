@@ -1,17 +1,20 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { CalendarCheck, CalendarClock } from "lucide-react"
+import { CalendarCheck, CalendarClock, Plus } from "lucide-react"
 import { useId, useState } from "react"
 
 import type { Node } from "@/api/types"
 import { errorMessage } from "@/api/problem"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useUpdateNode } from "@/features/entities/api"
+import { useCreateNode, useUpdateNode } from "@/features/entities/api"
+import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
+import { useCreateRelationship } from "@/features/relationships/api"
+import { relationshipChoices } from "@/features/relationships/relationshipChoices"
 import { formatDateValue } from "@/features/entities/dates"
 import { taskKey } from "@/features/tasks/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
-import { useLinkedEvents } from "./api"
+import { graphKeys, useLinkedEvents } from "./api"
 
 function eventDate(day: string | null | undefined): string {
   return day ? formatDateValue(day, "day") : "No date"
@@ -76,27 +79,101 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
   )
 }
 
-/** The latest events linked to this node: upcoming planned ones first, then the most recent. */
-export function LinkedEventsList({ workspaceId, nodeId }: { workspaceId: string; nodeId: string }) {
+/** The latest events linked to this node: upcoming planned ones first, then the most recent. Editors add one here. */
+export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspaceId: string; nodeId: string; nodeTypeId?: string }) {
   const id = useId()
   const events = useLinkedEvents(workspaceId, nodeId)
-  if (!events.data?.total) return null
-  const more = events.data.total - events.data.items.length
+  const workspace = useWorkspace(workspaceId)
+  const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
+  const [adding, setAdding] = useState(false)
+  const total = events.data?.total ?? 0
+  if (!total && !canEdit) return null
+  const more = total - (events.data?.items.length ?? 0)
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-1.5">
-      <h3 id={`${id}-title`} className="text-sm font-semibold">Events</h3>
-      <ul className="flex flex-col gap-1.5">
-        {events.data.items.map((event) => (
-          <li key={event.id} className="flex flex-col rounded-md border px-2 py-1.5 text-sm">
-            <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-              <span className="font-medium">{event.display_name}</span>
-              <span className="text-xs tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
-            </span>
-            <StatusText status={event.event_status} upcoming={event.upcoming} />
-          </li>
-        ))}
-      </ul>
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={`${id}-title`} className="text-sm font-semibold">Events{total ? <span className="ml-1 font-normal text-muted-foreground">{total}</span> : null}</h3>
+        {canEdit && nodeTypeId && !adding ? (
+          <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => setAdding(true)}>
+            <Plus aria-hidden /> Event
+          </Button>
+        ) : null}
+      </div>
+      {adding && nodeTypeId ? <AddEventForm workspaceId={workspaceId} nodeId={nodeId} nodeTypeId={nodeTypeId} onDone={() => setAdding(false)} /> : null}
+      {total === 0 && !adding ? <p className="text-xs text-muted-foreground">No events yet.</p> : null}
+      {total ? (
+        <ul className="flex flex-col gap-1">
+          {events.data!.items.map((event) => (
+            <li key={event.id} className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="min-w-0">
+                <span className="block truncate">{event.display_name}</span>
+                <StatusText status={event.event_status} upcoming={event.upcoming} />
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {more > 0 ? <p className="text-xs text-muted-foreground">{more} older {more === 1 ? "event" : "events"} not shown.</p> : null}
     </section>
+  )
+}
+
+/**
+ * A new planned event linked to this record: the event is created through the normal node create
+ * (which adds its Confirm task), then linked with the first relationship type that allows it.
+ */
+function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId: string; nodeId: string; nodeTypeId: string; onDone: () => void }) {
+  const id = useId()
+  const nodeTypes = useNodeTypes(workspaceId)
+  const relTypes = useRelationshipTypes(workspaceId)
+  const createNode = useCreateNode(workspaceId)
+  const createRelationship = useCreateRelationship(workspaceId)
+  const queryClient = useQueryClient()
+  const [title, setTitle] = useState("")
+  const [day, setDay] = useState("")
+  const eventType = nodeTypes.data?.find((type) => type.is_event && !type.archived_at)
+  const choice = eventType ? relationshipChoices({ nodeTypeId: eventType.id, id: "new" }, { nodeTypeId, id: nodeId }, relTypes.data ?? [])[0] : undefined
+  const pending = createNode.isPending || createRelationship.isPending
+  const error = createNode.error ?? createRelationship.error
+  const problem = !eventType ? "This workspace has no event type." :
+    relTypes.data && !choice ? "No relationship type can link an event to this record. Add one under Schema." : null
+
+  return (
+    <form className="flex flex-col gap-1.5 rounded-md border p-2" onSubmit={(event) => {
+      event.preventDefault()
+      if (!eventType || !choice || !title.trim() || pending) return
+      const hasRequired = eventType.properties.some((prop) => prop.required_for_complete)
+      createNode.mutate({
+        node_type_key: eventType.key, display_name: title.trim(), properties: {},
+        mode: hasRequired ? "draft" : "active", event_status: "planned", ...(day ? { starts_on: day } : {}),
+      }, {
+        onSuccess: (created) => {
+          const forward = choice.direction === "forward"
+          createRelationship.mutate({
+            relationship_type_key: choice.typeKey,
+            source_id: forward ? created.id : nodeId,
+            target_id: forward ? nodeId : created.id,
+          }, {
+            onSuccess: () => {
+              void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, nodeId) })
+              void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
+              onDone()
+            },
+          })
+        },
+      })
+    }}>
+      <label htmlFor={`${id}-title`} className="sr-only">Event title</label>
+      <Input id={`${id}-title`} autoFocus className="h-8" placeholder="What is planned?" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={`${id}-date`} className="sr-only">Date</label>
+        <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />
+        <Button type="submit" size="sm" disabled={pending || !title.trim() || Boolean(problem)}>Add event</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+      {problem ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
+      {error ? <p role="alert" className="text-xs text-destructive">{errorMessage(error)}</p> : null}
+    </form>
   )
 }
