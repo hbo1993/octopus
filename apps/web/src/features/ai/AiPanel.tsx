@@ -510,36 +510,26 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       </div>
 
       {available ? (
-        <form onSubmit={submit} className="grid shrink-0 gap-2 border-t bg-card p-3">
-          <div className="flex flex-wrap items-center gap-1">
+        <form onSubmit={submit} className="grid shrink-0 gap-1.5 border-t bg-card px-3 pt-1.5 pb-3">
+          <div className="-mx-1 flex flex-wrap items-center gap-0.5">
             {canDraft ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button asChild size="icon-sm" variant="ghost" className="text-muted-foreground hover:text-foreground">
-                    <Link to="/w/$workspaceId/import" params={{ workspaceId }} aria-label="Import a file"><Paperclip aria-hidden /></Link>
+                  <Button asChild size="icon-xs" variant="ghost" className="text-muted-foreground hover:text-foreground">
+                    <Link to="/w/$workspaceId/import" params={{ workspaceId }} aria-label="Attach file to update the graph"><Paperclip aria-hidden className="size-3.5" /></Link>
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Import a file to build the graph</TooltipContent>
+                <TooltipContent>Attach file to update the graph</TooltipContent>
               </Tooltip>
             ) : null}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button type="button" size="icon-sm" variant="ghost" aria-label="Follow answers on graph"
-                  aria-pressed={followGraph && !historical} disabled={historical} onClick={toggleFollowGraph}
-                  className={cn(followGraph && !historical ? "bg-ink-soft text-ink-text hover:bg-ink-soft hover:text-ink-text" : "text-muted-foreground hover:text-foreground")}>
-                  <LocateFixed aria-hidden />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Follow answers on graph</TooltipContent>
-            </Tooltip>
             {dictation.supported ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button type="button" size="icon-sm" variant={dictation.listening ? "default" : "ghost"}
+                  <Button type="button" size="icon-xs" variant={dictation.listening ? "default" : "ghost"}
                     className={cn(!dictation.listening && "text-muted-foreground hover:text-foreground", dictation.listening && "animate-pulse motion-reduce:animate-none")}
                     aria-label={dictation.listening ? "Stop dictating" : "Dictate"} aria-pressed={dictation.listening}
                     disabled={pending} onClick={dictation.toggle}>
-                    <Mic aria-hidden />
+                    <Mic aria-hidden className="size-3.5" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-60">
@@ -547,10 +537,20 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                 </TooltipContent>
               </Tooltip>
             ) : null}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button type="button" size="icon-xs" variant="ghost" aria-label="Follow answers on graph"
+                  aria-pressed={followGraph && !historical} disabled={historical} onClick={toggleFollowGraph}
+                  className={cn("ml-auto", followGraph && !historical ? "bg-ink-soft text-ink-text hover:bg-ink-soft hover:text-ink-text" : "text-muted-foreground hover:text-foreground")}>
+                  <LocateFixed aria-hidden className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Follow answers on graph</TooltipContent>
+            </Tooltip>
             {provider === "anthropic" ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  <Button type="button" size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
                     aria-label={`Model: ${modelLabel}`}>
                     {modelLabel}
                     <ChevronDown aria-hidden className="size-3.5" />
