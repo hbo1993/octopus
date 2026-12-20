@@ -26,6 +26,9 @@
 # (2026-12-20).
 # graph.resolve_task and graph.merge_nodes (editor, manual_only) answer actionable tasks; "same"
 # merges an import's duplicate record into the existing one. Never an AI tool. PO must review.
+# workspace.delete (admin, manual_only) permanently deletes a workspace; the product owner
+# (2026-12-20) restricts it to the administrator who created the workspace, which the handler
+# and the ws_delete_app RLS policy enforce on top of this cell.
 # graph.attach_evidence (editor, direct_eligible) is transcribed from §4.2 "Create/edit ...
 # evidence" (an add/fill action) in M1.6; M2 taint rules stage it whenever the turn read free
 # text. PO must review.
@@ -175,6 +178,12 @@ commands:
     editor: allow
     admin: allow
   bootstrap.apply_schema:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  workspace.delete:  # admin cell: additionally only the workspace's creator (handler + RLS)
     requires: workspace_role
     ai: manual_only
     viewer: deny

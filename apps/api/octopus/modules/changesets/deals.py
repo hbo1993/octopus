@@ -151,6 +151,7 @@ async def apply_deal_item(
                 kind=item.kind,
                 other_node_id=_id(item.other, temporary) if item.other else None,
                 missing_keys=item.missing_keys,
+                draft=item.draft,
             ),
             handle_create_task,
             source=source,

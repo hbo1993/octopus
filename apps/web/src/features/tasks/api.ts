@@ -68,6 +68,10 @@ export function resolveErrorMessage(error: unknown): string {
     if (error.code === "task_closed") return "This task is already closed. Reload to see the latest list."
     if (error.code === "versions_required") return "Reload both records and try again."
     if (error.code === "answer_not_allowed") return "This answer doesn't apply to this task."
+    if (error.code === "date_required") return "Give the date."
+    if (error.code === "type_unavailable") return "The event or milestone type no longer exists. Add it from the graph instead."
+    if (error.code === "possible_duplicate") return "A record with this name already exists. Change the name, or close this task with Done."
+    if (error.code === "milestone_date_required" || error.code === "event_date_required") return "Give the date."
     if (error.code === "cannot_merge")
       return `These records can't be merged${error.detail ? `: ${error.detail.replace(/\.$/, "")}` : ""}.`
     if (error.type === "version_conflict") return "This task or one of its records changed meanwhile. Reload and try again."

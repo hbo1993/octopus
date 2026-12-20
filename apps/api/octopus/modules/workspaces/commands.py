@@ -30,9 +30,10 @@ from octopus.modules.workspaces.models import (
 )
 from octopus.modules.workspaces.queries import fetch_member
 from octopus.modules.workspaces.schemas import Email, Reason, WorkspaceName, WorkspaceOut
+from octopus.platform.audit import append_audit
 from octopus.platform.config import get_settings
 from octopus.platform.db import set_workspace_context
-from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed
+from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed, VersionConflict
 
 
 class CreateWorkspace(Command):
@@ -59,6 +60,14 @@ class ChangeMemberRole(Command):
 class RemoveMember(Command):
     name: ClassVar[str] = "membership.remove"
     user_id: UUID
+
+
+class DeleteWorkspace(Command):
+    """Permanently delete the workspace and everything in it (manual only, never an AI tool)."""
+
+    name: ClassVar[str] = "workspace.delete"
+    expected_version: int
+    confirm_name: str
 
 
 class LinkSelfNode(Command):
@@ -114,8 +123,49 @@ async def handle_create_workspace(
         role="admin",
         version=1,
         team_group=team_group,
+        can_delete=True,
     )
     return CommandResult(value=out, target_ids=[workspace_id], field_keys=["name"])
+
+
+async def handle_delete_workspace(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: DeleteWorkspace
+) -> CommandResult:
+    """Only an administrator who created the workspace may delete it (the bus checked admin and
+    holds the workspace row FOR UPDATE). The ``ws_delete_app`` RLS policy enforces the same rule.
+
+    Every tenant table cascades from ``workspace``. The audit partition has no foreign key and is
+    append-only, so its rows stay; the delete's own event is written first, while the caller is
+    still a member (IDs only, never the name).
+    """
+    ws = _ws(ctx)
+    if ctx.origin != "manual":  # manual only (ADR-0006): never an AI action
+        raise ForbiddenAction()
+    row = (
+        (
+            await session.execute(
+                text("SELECT name, version, created_by FROM workspace WHERE id = :ws"),
+                {"ws": ws},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    if ctx.role != "admin" or row["created_by"] != ctx.user_id:
+        raise ForbiddenAction("Only the administrator who created this workspace can delete it")
+    if row["version"] != cmd.expected_version:
+        raise VersionConflict()
+    if cmd.confirm_name != row["name"]:
+        raise ValidationFailed("Type the exact workspace name to confirm.", code="name_mismatch")
+    await append_audit(session, ctx, cmd.name, [ws], [])
+    deleted = await session.execute(text("DELETE FROM workspace WHERE id = :ws"), {"ws": ws})
+    if getattr(deleted, "rowcount", 0) != 1:  # refused by RLS: never report success
+        raise ForbiddenAction()
+    # The event above is this command's audit; the bus must not append another one (the caller
+    # is no longer a member of a workspace that no longer exists).
+    return CommandResult(value=None, target_ids=[ws], audit=False)
 
 
 async def _lock_workspace(session: AsyncSession, workspace_id: UUID) -> None:

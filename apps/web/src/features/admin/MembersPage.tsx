@@ -31,6 +31,7 @@ import { formatDate } from "@/lib/format"
 
 import { AdminOnlyState } from "./AdminsNotice"
 import { AddMemberDialog } from "./AddMemberDialog"
+import { DeleteWorkspaceSection } from "./DeleteWorkspaceSection"
 import { useChangeMemberRole, useMembers, useRemoveMember } from "./api"
 
 const LAST_ADMIN_REASON = "A workspace needs at least one administrator"
@@ -172,6 +173,8 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
         </Button></>} />
 
       {body}
+
+      {workspace.data ? <DeleteWorkspaceSection workspace={workspace.data} /> : null}
 
       <AddMemberDialog workspaceId={workspaceId} open={addOpen} onOpenChange={setAddOpen} />
 

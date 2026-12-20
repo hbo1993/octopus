@@ -61,7 +61,7 @@ function stubFetch(mock: (request: Request) => Promise<Response>) {
 }
 
 function workspace(role: Workspace["role"]): Workspace {
-  return { id: WS, name: "Synthetic Gamma", role, version: 1, team_group: "Unit8" }
+  return { id: WS, name: "Synthetic Gamma", role, version: 1, team_group: "Unit8", can_delete: false }
 }
 
 function seeded(role: Workspace["role"], types: NodeType[] = [nodeType]) {

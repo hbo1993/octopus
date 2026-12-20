@@ -37,6 +37,9 @@ POLICY: Final[dict[str, Policy]] = {
     "change_set.apply": Policy(required_role="editor", ai_exposure="manual_only", lock="update"),
     "change_set.undo": Policy(required_role="editor", ai_exposure="manual_only", lock="update"),
     "workspace.create": Policy(required_role="org_creator", ai_exposure="manual_only"),
+    # Permanent delete of the whole workspace: admin here, and the handler (plus the
+    # ws_delete_app RLS policy) further requires the workspace's creator. Never an AI tool.
+    "workspace.delete": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "workspace.seed_demo": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "membership.add": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     "membership.change_role": Policy(

@@ -67,7 +67,12 @@ export interface paths {
         get: operations["get_workspace_api_v1_workspaces__workspace_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Workspace
+         * @description Permanently delete the workspace for every member (``If-Match``: the workspace version).
+         *     Only an administrator who created it may do this; the body repeats the workspace name.
+         */
+        delete: operations["delete_workspace_api_v1_workspaces__workspace_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1768,6 +1773,7 @@ export interface components {
              */
             action: "create_task";
             assignee?: components["schemas"]["NodeRef"] | null;
+            draft?: components["schemas"]["TaskDraft"] | null;
             /** Due On */
             due_on?: string | null;
             /**
@@ -2875,7 +2881,7 @@ export interface components {
             name: string;
         };
         /** @enum {string} */
-        CreatedTaskKind: "general" | "same_records" | "missing_fields";
+        CreatedTaskKind: "general" | "same_records" | "missing_fields" | "add_dated";
         /**
          * DateBound
          * @description A known bound: the first day of its period and the period's precision.
@@ -2908,6 +2914,14 @@ export interface components {
              * @default false
              */
             confirm: boolean;
+        };
+        /** DeleteWorkspaceIn */
+        DeleteWorkspaceIn: {
+            /**
+             * Confirm Name
+             * @description The exact workspace name, typed to confirm the permanent delete.
+             */
+            confirm_name: string;
         };
         /** DeletedNodeOut */
         DeletedNodeOut: {
@@ -5236,6 +5250,82 @@ export interface components {
             status: "draft" | "applied" | "rejected" | "undone";
             title: components["schemas"]["Title"];
         };
+        /**
+         * TaskDraft
+         * @description What an ``add_dated`` task adds once the person gives the date: an event or milestone
+         *     record of ``node_type_id`` named ``name``, linked to ``links``.
+         */
+        TaskDraft: {
+            /** Links */
+            links?: components["schemas"]["TaskDraftLink"][];
+            /** Name */
+            name: string;
+            /**
+             * Node Type Id
+             * Format: uuid
+             */
+            node_type_id: string;
+        };
+        /** TaskDraftLink */
+        TaskDraftLink: {
+            /**
+             * Direction
+             * @description out: the new record is the source of the link; in: it is the target.
+             * @enum {string}
+             */
+            direction: "out" | "in";
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /**
+             * Relationship Type Key
+             * @description The link's relationship type; none: the link is not added.
+             */
+            relationship_type_key?: string | null;
+        };
+        /** TaskDraftLinkOut */
+        TaskDraftLinkOut: {
+            /**
+             * Direction
+             * @description out: the new record is the source of the link; in: it is the target.
+             * @enum {string}
+             */
+            direction: "out" | "in";
+            /** Display Name */
+            display_name: string;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /**
+             * Relationship Type Key
+             * @description The link's relationship type; none: the link is not added.
+             */
+            relationship_type_key?: string | null;
+        };
+        /** TaskDraftOut */
+        TaskDraftOut: {
+            /**
+             * Links
+             * @description Only links whose record is still an active record of this workspace.
+             */
+            links: components["schemas"]["TaskDraftLinkOut"][];
+            /** Name */
+            name: string;
+            /**
+             * Node Type Id
+             * Format: uuid
+             */
+            node_type_id: string;
+            /**
+             * Record Kind
+             * @enum {string}
+             */
+            record_kind: "event" | "milestone";
+        };
         /** TaskInput */
         TaskInput: {
             /** Assignee Id */
@@ -5249,13 +5339,15 @@ export interface components {
             title: components["schemas"]["TaskTitle"];
         };
         /** @enum {string} */
-        TaskKind: "general" | "confirm_event" | "same_records" | "missing_fields";
+        TaskKind: "general" | "confirm_event" | "same_records" | "missing_fields" | "add_dated";
         /** TaskOut */
         TaskOut: {
             /** Assignee Id */
             assignee_id?: string | null;
             /** Assignee Name */
             assignee_name: string | null;
+            /** @description add_dated tasks only. */
+            draft?: components["schemas"]["TaskDraftOut"] | null;
             /** Due On */
             due_on?: string | null;
             /**
@@ -5268,7 +5360,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** @description general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys). */
+            /** @description general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys); add_dated (an event or milestone to add with its date, described by draft). */
             kind: components["schemas"]["TaskKind"];
             /**
              * Missing Keys
@@ -5295,11 +5387,21 @@ export interface components {
              * Answer
              * @enum {string}
              */
-            answer: "done" | "different" | "same";
+            answer: "done" | "different" | "same" | "add";
             /** @description Required for same: the other record's reviewed version (409 if changed). */
             other_version?: components["schemas"]["Version"] | null;
             /** @description Required for same: the related record's reviewed version (409 if changed). */
             related_version?: components["schemas"]["Version"] | null;
+            /**
+             * Starts On
+             * @description Required for add: the event's date or milestone's target.
+             */
+            starts_on?: string | null;
+            /**
+             * Title
+             * @description For add: the record's name (default: the task's draft name).
+             */
+            title?: string | null;
         };
         /** @enum {string} */
         TaskStatus: "open" | "in_progress" | "done" | "archived";
@@ -5638,6 +5740,11 @@ export interface components {
         /** WorkspaceOut */
         WorkspaceOut: {
             /**
+             * Can Delete
+             * @description True only for an administrator who created this workspace: they alone may delete it.
+             */
+            can_delete: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -5797,6 +5904,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkspaceOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_workspace_api_v1_workspaces__workspace_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteWorkspaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

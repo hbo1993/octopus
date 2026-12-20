@@ -60,6 +60,32 @@ export function useCreateWorkspace() {
 }
 
 /**
+ * Permanently delete a workspace (only the administrator who created it; `If-Match` is the
+ * workspace version and the body repeats its exact name). On success the caller navigates away
+ * first, then calls `forgetWorkspace` so no cached data of the deleted workspace stays in memory.
+ */
+export function useDeleteWorkspace(workspaceId: string) {
+  return useMutation({
+    mutationFn: ({ version, confirmName }: { version: number; confirmName: string }) =>
+      unwrap(
+        api.DELETE("/api/v1/workspaces/{workspace_id}", {
+          params: { path: { workspace_id: workspaceId } },
+          headers: { "If-Match": `"${version}"` },
+          body: { confirm_name: confirmName },
+        }),
+      ),
+  })
+}
+
+/** Remove every trace of a deleted workspace from the client: cached queries and the last-workspace pointer. */
+export function forgetWorkspace(queryClient: QueryClient, workspaceId: string) {
+  queryClient.removeQueries({ queryKey: workspaceKeys.all(workspaceId) })
+  queryClient.setQueryData<WorkspaceSummary[]>(["workspaces"], (old) => old?.filter((w) => w.id !== workspaceId))
+  void queryClient.invalidateQueries({ queryKey: ["workspaces"] })
+  if (lastWorkspace.get() === workspaceId) lastWorkspace.clear()
+}
+
+/**
  * Drop cached data for every workspace other than `keepWorkspaceId`
  * (SEC03 / A06: switching workspace must not leave other tenants' data in memory).
  */

@@ -1,25 +1,27 @@
 """Tasks share workspace authorization and link to existing graph entities."""
 
 from datetime import date, timedelta
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.queries import fetch_node
+from octopus.modules.graph.schemas import DisplayName, RelationshipTypeKeyStr
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 from octopus.platform.text import NoControl
 
 type TaskStatus = Literal["open", "in_progress", "done", "archived"]
-type TaskKind = Literal["general", "confirm_event", "same_records", "missing_fields"]
+type TaskKind = Literal["general", "confirm_event", "same_records", "missing_fields", "add_dated"]
 # Kinds a creator may set; confirm_event belongs to the event commands only.
-type CreatedTaskKind = Literal["general", "same_records", "missing_fields"]
+type CreatedTaskKind = Literal["general", "same_records", "missing_fields", "add_dated"]
 type PropertyKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 MAX_MISSING_KEYS = 50
+MAX_DRAFT_LINKS = 50
 type TaskTitle = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoControl
 ]
@@ -39,6 +41,44 @@ class TaskUpdateIn(TaskInput):
     expected_version: Annotated[int, Field(ge=1)]
 
 
+class TaskDraftLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: UUID
+    relationship_type_key: RelationshipTypeKeyStr | None = Field(
+        default=None, description="The link's relationship type; none: the link is not added."
+    )
+    direction: Literal["out", "in"] = Field(
+        description="out: the new record is the source of the link; in: it is the target."
+    )
+
+
+class TaskDraft(BaseModel):
+    """What an ``add_dated`` task adds once the person gives the date: an event or milestone
+    record of ``node_type_id`` named ``name``, linked to ``links``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: DisplayName
+    node_type_id: UUID
+    links: list[TaskDraftLink] = Field(
+        default_factory=lambda: list[TaskDraftLink](), max_length=MAX_DRAFT_LINKS
+    )
+
+
+class TaskDraftLinkOut(TaskDraftLink):
+    display_name: str
+
+
+class TaskDraftOut(BaseModel):
+    name: str
+    node_type_id: UUID
+    record_kind: Literal["event", "milestone"]
+    links: list[TaskDraftLinkOut] = Field(
+        description="Only links whose record is still an active record of this workspace."
+    )
+
+
 class TaskOut(TaskInput):
     id: UUID
     version: int
@@ -55,12 +95,14 @@ class TaskOut(TaskInput):
         description=(
             "general; confirm_event (a planned event's task); same_records (an import's possible "
             "duplicate: related_node_id is the file's record, other_node_id the record it may be "
-            "the same as); missing_fields (related_node_id lacks the properties in missing_keys)."
+            "the same as); missing_fields (related_node_id lacks the properties in missing_keys); "
+            "add_dated (an event or milestone to add with its date, described by draft)."
         )
     )
     other_node_id: UUID | None
     other_node_name: str | None
     missing_keys: list[str] = Field(description="Property keys (missing_fields tasks only).")
+    draft: TaskDraftOut | None = Field(default=None, description="add_dated tasks only.")
 
 
 class CreateTask(Command):
@@ -74,6 +116,7 @@ class CreateTask(Command):
     missing_keys: list[PropertyKey] = Field(
         default_factory=lambda: list[str](), max_length=MAX_MISSING_KEYS
     )
+    draft: TaskDraft | None = None
 
 
 class UpdateTask(Command):
@@ -84,7 +127,7 @@ class UpdateTask(Command):
 
 _SELECT = """
     SELECT t.id, t.title, t.status, t.due_on, t.assignee_id, t.related_node_id, t.version,
-           t.event_id, t.kind, t.other_node_id, t.missing_keys,
+           t.event_id, t.kind, t.other_node_id, t.missing_keys, t.draft,
            assignee.display_name AS assignee_name, related.display_name AS related_node_name,
            other.display_name AS other_node_name
     FROM task t
@@ -104,6 +147,8 @@ async def list_tasks(
     related_node_id: UUID | None = None,
     limit: int | None = None,
 ) -> list[TaskOut]:
+    if ctx.workspace_id is None:
+        raise NotFound()
     async with workspace_session(ctx.workspace_id, ctx.user_id) as session:
         rows = (
             await session.execute(
@@ -119,7 +164,60 @@ async def list_tasks(
                 {"ws": ctx.workspace_id, "related": related_node_id, "limit": limit},
             )
         ).mappings()
-        return [TaskOut.model_validate(dict(row)) for row in rows]
+        return await _outs(session, ctx.workspace_id, [dict(row) for row in rows])
+
+
+async def _outs(session: AsyncSession, ws: UUID, rows: list[dict[str, Any]]) -> list[TaskOut]:
+    """Tasks with their drafts: a draft's links are kept only while their node is an active node
+    of this workspace (an ID from elsewhere is never named or used)."""
+    drafts: dict[UUID, TaskDraft] = {}
+    for row in rows:
+        if row["draft"]:
+            try:
+                drafts[row["id"]] = TaskDraft.model_validate(row["draft"])
+            except ValidationError:
+                continue  # an unreadable draft shows the task without it, never breaks the list
+    names: dict[UUID, str] = {}
+    milestone_types: set[UUID] = set()
+    if drafts:
+        link_ids = list({link.node_id for d in drafts.values() for link in d.links})
+        if link_ids:
+            found = await session.execute(
+                text(
+                    "SELECT id, display_name FROM node WHERE workspace_id = :ws "
+                    "AND id = ANY(:ids) AND lifecycle = 'active'"
+                ),
+                {"ws": ws, "ids": link_ids},
+            )
+            names = {r.id: r.display_name for r in found}
+        milestone_types = set(
+            (
+                await session.execute(
+                    text(
+                        "SELECT id FROM node_type WHERE workspace_id = :ws AND id = ANY(:ids) "
+                        "AND is_milestone"
+                    ),
+                    {"ws": ws, "ids": list({d.node_type_id for d in drafts.values()})},
+                )
+            ).scalars()
+        )
+    out: list[TaskOut] = []
+    for row in rows:
+        draft = drafts.get(row["id"])
+        draft_out = None
+        if draft is not None:
+            draft_out = TaskDraftOut(
+                name=draft.name,
+                node_type_id=draft.node_type_id,
+                record_kind="milestone" if draft.node_type_id in milestone_types else "event",
+                links=[
+                    TaskDraftLinkOut(**link.model_dump(), display_name=names[link.node_id])
+                    for link in draft.links
+                    if link.node_id in names
+                ],
+            )
+        out.append(TaskOut.model_validate({**row, "draft": draft_out}))
+    return out
 
 
 async def fetch_task(session: AsyncSession, ws: UUID, task_id: UUID) -> TaskOut:
@@ -130,7 +228,7 @@ async def fetch_task(session: AsyncSession, ws: UUID, task_id: UUID) -> TaskOut:
     )
     if found is None:
         raise NotFound()
-    return TaskOut.model_validate(dict(found))
+    return (await _outs(session, ws, [dict(found)]))[0]
 
 
 async def _validate_links(
@@ -152,9 +250,14 @@ async def _validate_kind(session: AsyncSession, ws: UUID, cmd: CreateTask) -> No
     """A same_records task names two distinct active records of one type; a missing_fields task
     names its record's property keys. A general task carries neither."""
     related = cmd.body.related_node_id
+    if cmd.kind != "add_dated" and cmd.draft is not None:
+        raise ValidationFailed("Only a task to add an event or milestone has a draft.")
     if cmd.kind == "general":
         if cmd.other_node_id is not None or cmd.missing_keys:
             raise ValidationFailed("A general task has no second record or missing fields.")
+        return
+    if cmd.kind == "add_dated":
+        await _validate_draft(session, ws, cmd)
         return
     if related is None:
         raise ValidationFailed("This task needs a related record.")
@@ -183,6 +286,43 @@ async def _validate_kind(session: AsyncSession, ws: UUID, cmd: CreateTask) -> No
         raise ValidationFailed("A missing field is not a property of the related record.")
 
 
+async def _validate_draft(session: AsyncSession, ws: UUID, cmd: CreateTask) -> None:
+    """An add_dated task names an active event or milestone type and active records of this
+    workspace to link to, and no other record."""
+    draft = cmd.draft
+    if draft is None or cmd.other_node_id is not None or cmd.missing_keys:
+        raise ValidationFailed("Describe the event or milestone to add.")
+    if cmd.body.related_node_id is not None:
+        raise ValidationFailed("The event or milestone doesn't exist yet: no related record.")
+    dated = (
+        await session.execute(
+            text(
+                "SELECT 1 FROM node_type WHERE workspace_id = :ws AND id = :id "
+                "AND archived_at IS NULL AND (is_event OR is_milestone)"
+            ),
+            {"ws": ws, "id": draft.node_type_id},
+        )
+    ).first()
+    if dated is None:
+        raise ValidationFailed("Choose an active event or milestone type.")
+    ids = {link.node_id for link in draft.links}
+    distinct = {(lk.node_id, lk.relationship_type_key, lk.direction) for lk in draft.links}
+    if len(distinct) != len(draft.links):
+        raise ValidationFailed("A link is listed twice.")
+    if ids:
+        found = (
+            await session.execute(
+                text(
+                    "SELECT count(*) FROM node WHERE workspace_id = :ws AND id = ANY(:ids) "
+                    "AND lifecycle = 'active'"
+                ),
+                {"ws": ws, "ids": list(ids)},
+            )
+        ).scalar_one()
+        if found != len(ids):
+            raise ValidationFailed("Link the event or milestone to active records only.")
+
+
 async def handle_create_task(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateTask
 ) -> CommandResult:
@@ -196,9 +336,9 @@ async def handle_create_task(
         await session.execute(
             text("""
         INSERT INTO task (workspace_id, title, status, due_on, assignee_id, related_node_id,
-                          kind, other_node_id, missing_keys)
+                          kind, other_node_id, missing_keys, draft)
         VALUES (:ws, :title, :status, :due_on, :assignee_id, :related_node_id,
-                :kind, :other_node_id, CAST(:missing_keys AS text[]))
+                :kind, :other_node_id, CAST(:missing_keys AS text[]), CAST(:draft AS jsonb))
         RETURNING id
     """),
             {
@@ -207,13 +347,14 @@ async def handle_create_task(
                 "kind": cmd.kind,
                 "other_node_id": cmd.other_node_id,
                 "missing_keys": sorted(set(cmd.missing_keys)),
+                "draft": cmd.draft.model_dump_json() if cmd.draft else None,
             },
         )
     ).scalar_one()
     return CommandResult(
         value=await fetch_task(session, ws, task_id),
         target_ids=[task_id, *([cmd.other_node_id] if cmd.other_node_id else [])],
-        field_keys=["kind"] if cmd.kind != "general" else [],
+        field_keys=(["kind"] if cmd.kind != "general" else []) + (["draft"] if cmd.draft else []),
     )
 
 
