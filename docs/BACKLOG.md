@@ -245,3 +245,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
   - **+ Event** links the new event with the first relationship type that allows event → record. If several fit, there is no picker yet. The event is created first and then linked, in two requests: if the link fails, the event exists unlinked and the error is shown.
   - Hidden columns and the grouped-graph zoom are kept for the open page only, not saved with views or across reloads.
   - **Summarize with Octopus AI** appears only when Claude is configured; it asks the chat agent each time and is not cached.
+
+- **Octopilot dictation (2026-12-20, PO decision).** The microphone uses the browser's built-in speech recognition, so in Chrome and Edge the audio goes to Google's or Microsoft's speech service, which is not an approved processor for client data; the tooltip says so. Replace it with an approved speech service, or on-device recognition only, before real client use if that is required. The paperclip opens the Import page; attaching a file inside the chat conversation itself is not built.
+
+- **Octopilot model picker (2026-12-20).** Auto uses the deployment's configured model (Sonnet 5.5 on Azure). Opus 5.5 and Haiku 5.5 are sent as-is: if the Anthropic account can't use one, the chat shows Claude's error (for example HTTP 404) rather than falling back. Opus costs about twice Sonnet per token and the pilot limits count calls, not cost. The inspector's summary always uses Auto. Auto does not yet route requests to different models by difficulty.

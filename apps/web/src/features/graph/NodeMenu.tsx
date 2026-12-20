@@ -1,18 +1,23 @@
-import { Expand, EyeOff, Scan } from "lucide-react"
+import { Archive, Expand, EyeOff, Link2, Scan, Trash2 } from "lucide-react"
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
-export function NodeMenu({ x, y, count, onExpand, onIsolate, onHide, onClose, onRestoreFocus }: {
+export function NodeMenu({ x, y, count, onExpand, onIsolate, onHide, onConnect, onArchive, onDelete, onClose, onRestoreFocus }: {
   x: number
   y: number
   count: number
   onExpand: () => void
   onIsolate: () => void
   onHide: () => void
+  /** Editors, one node: link it to another record. */
+  onConnect?: () => void
+  /** Editors, one node: archive it (hidden everywhere, history kept, can be restored). */
+  onArchive?: () => void
+  /** Editors, one node: delete it (after the usual impact preview). */
+  onDelete?: () => void
   onClose: () => void
   onRestoreFocus: () => void
-}) {
-  return (
+}) {  return (
     <DropdownMenu open modal={false} onOpenChange={(open) => { if (!open) onClose() }}>
       <DropdownMenuTrigger
         tabIndex={-1}
@@ -32,6 +37,14 @@ export function NodeMenu({ x, y, count, onExpand, onIsolate, onHide, onClose, on
         <DropdownMenuItem onSelect={onExpand}><Expand aria-hidden /> Expand</DropdownMenuItem>
         <DropdownMenuItem onSelect={onIsolate}><Scan aria-hidden /> Isolate</DropdownMenuItem>
         <DropdownMenuItem onSelect={onHide}><EyeOff aria-hidden /> Hide</DropdownMenuItem>
+        {onConnect ? <DropdownMenuItem onSelect={onConnect}><Link2 aria-hidden /> Link to…</DropdownMenuItem> : null}
+        {onArchive || onDelete ? <DropdownMenuSeparator /> : null}
+        {onArchive ? <DropdownMenuItem onSelect={onArchive}><Archive aria-hidden /> Archive</DropdownMenuItem> : null}
+        {onDelete ? (
+          <>
+            <DropdownMenuItem variant="destructive" onSelect={onDelete}><Trash2 aria-hidden /> Delete…</DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )

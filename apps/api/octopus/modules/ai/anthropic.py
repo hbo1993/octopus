@@ -75,11 +75,13 @@ class AnthropicProvider:
         system: str,
         tools: Sequence[dict[str, object]],
         messages: Sequence[dict[str, object]],
+        model: str | None = None,
     ) -> AgentTurn:
         # This model rejects tool_choice types "any" and "tool" (HTTP 400); only "auto" works.
         reply = await self._call(
             {
-                "model": self._model,
+                # A chat may ask for another model from the fixed list in schemas.CHAT_MODELS.
+                "model": model or self._model,
                 "max_tokens": _MAX_TOKENS,
                 "system": system,
                 "messages": list(messages),

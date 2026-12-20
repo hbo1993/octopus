@@ -36,4 +36,5 @@ class LLMProvider(Protocol):
         system: str,
         tools: Sequence[dict[str, object]],
         messages: Sequence[dict[str, object]],
+        model: str | None = None,
     ) -> AgentTurn: ...

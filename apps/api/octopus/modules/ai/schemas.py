@@ -1,4 +1,4 @@
-"""Octopus AI chat contract: one agent turn returns an answer, a prepared draft or a message."""
+"""Octopilot chat contract: one agent turn returns an answer, a prepared draft or a message."""
 
 from datetime import date, datetime
 from typing import Annotated, Literal
@@ -63,6 +63,16 @@ class ProposalReceipt(BaseModel):
     title: str = ""
 
 
+# The models a person may pick for a chat. "auto" keeps the deployment's configured model.
+# Only these ids are ever sent to Anthropic; the client cannot name any other model.
+CHAT_MODELS: dict[str, str] = {
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
+    "haiku": "claude-haiku-5-5",
+}
+type ChatModel = Literal["auto", "sonnet", "opus", "haiku"]
+
+
 class ChatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,6 +81,7 @@ class ChatIn(BaseModel):
     focus_node_id: UUID | None = None
     history_generation: Annotated[int, Field(ge=0, le=2147483647)] | None = None
     selection_id: UUID | None = None
+    model: ChatModel = "auto"
 
 
 class ChatAnswer(BaseModel):

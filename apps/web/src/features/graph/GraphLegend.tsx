@@ -20,8 +20,8 @@ export function LegendPill({ label, shown, onClick, children, title }: {
   return (
     <button type="button" aria-pressed={shown} title={title} onClick={onClick}
       className={cn(
-        "inline-flex min-h-6 items-center gap-1.5 rounded-full border bg-card px-2.5 py-0.5 text-left text-xs leading-tight transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        !shown && "border-dashed bg-muted text-muted-foreground",
+        "inline-flex min-h-6 items-center gap-1.5 rounded-full border bg-card px-2.5 dark:border-white/25 dark:bg-white/10 py-0.5 text-left text-xs leading-tight transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        !shown && "border-dashed bg-muted text-muted-foreground dark:bg-transparent",
       )}>
       {children}
       <span className={cn(!shown && "line-through")}>{label}</span>

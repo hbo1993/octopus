@@ -92,7 +92,7 @@ describe("Import results in three tabs", () => {
     const me = screen.getByLabelText("Which of these people is you?")
     expect(me).toHaveValue("b")
     await userEvent.selectOptions(me, "a")
-    // The schema can still be edited, with Octopus AI's icon pick.
+    // The schema can still be edited, with Octopilot's icon pick.
     await userEvent.click(screen.getByRole("tab", { name: "Schema" }))
     expect(screen.getByRole("heading", { name: "The kinds of records and links" })).toBeInTheDocument()
     expect(screen.getByLabelText("Icon: User")).toBeInTheDocument()
@@ -188,7 +188,7 @@ describe("Reading the file section by section", () => {
       queryClient: createTestQueryClient(), initialPath: `/w/${WS}/import`,
     })
     await userEvent.click(await screen.findByRole("button", { name: "Open" }))
-    expect(await screen.findByRole("heading", { name: "Octopus AI is designing your graph" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Octopilot is designing your graph" })).toBeInTheDocument()
     expect(screen.getByRole("status")).toHaveTextContent("Section 1 of 2")
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(advances).toBe(1)
@@ -206,7 +206,7 @@ describe("When Claude cannot read a section", () => {
       }
       if (path.endsWith("/ai/status")) return jsonResponse({ provider: "anthropic" })
       if (path.endsWith("/advance")) {
-        return jsonResponse({ type: "ai_unavailable", title: "Octopus AI is unavailable", status: 503,
+        return jsonResponse({ type: "ai_unavailable", title: "Octopilot is unavailable", status: 503,
           detail: "This section took too long. Try again." }, 503)
       }
       if (path.endsWith(`/bootstrap/${RUN}`)) return jsonResponse(reading)

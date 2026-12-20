@@ -1,4 +1,4 @@
-"""Milestones (ADR-0020): the Milestones tab and the progress Octopus AI cites.
+"""Milestones (ADR-0020): the Milestones tab and the progress Octopilot cites.
 
 A milestone is a node of a type with ``is_milestone``. Its target date is ``starts_on``; its status
 is set by people only. Progress is read, never stored: the active event nodes linked to it by a

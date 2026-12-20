@@ -57,9 +57,12 @@ class PilotBudget:
         system: str,
         tools: Sequence[dict[str, object]],
         messages: Sequence[dict[str, object]],
+        model: str | None = None,
     ) -> AgentTurn:
         with self._slot():
-            return await self._provider.converse(system=system, tools=tools, messages=messages)
+            return await self._provider.converse(
+                system=system, tools=tools, messages=messages, model=model
+            )
 
     def _bootstrap(self) -> BootstrapExtractor:
         if self.bootstrap_extractor is None:

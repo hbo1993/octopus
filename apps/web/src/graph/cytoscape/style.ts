@@ -30,7 +30,7 @@ const EDGE_FONT_SIZE = 11
 const FALLBACK: CanvasTheme = {
   fg: "#0a0a0a",
   fgMuted: "#606266",
-  surface: "#ffffff",
+  surface: "#f3f3f3",
   border: "#b5b5b5",
   accent: "#1343f0",
   focus: "#1343f0",
@@ -51,7 +51,8 @@ export function readCanvasTheme(root: HTMLElement = document.documentElement): C
   return {
     fg: token("--fg", FALLBACK.fg),
     fgMuted: token("--fg-muted", FALLBACK.fgMuted),
-    surface: token("--surface-1", FALLBACK.surface),
+    // The canvas colour itself, so label backdrops and node rings blend into the graph in both modes.
+    surface: token("--bg", FALLBACK.surface),
     border: token("--border-strong", FALLBACK.border),
     accent: token("--ink", FALLBACK.accent),
     focus: token("--focus-ring", FALLBACK.focus),

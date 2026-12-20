@@ -12,5 +12,6 @@ class FakeProvider:
         system: str,
         tools: Sequence[dict[str, object]],
         messages: Sequence[dict[str, object]],
+        model: str | None = None,
     ) -> AgentTurn:
-        raise ProviderUnavailable("Octopus AI needs Claude to be configured.")
+        raise ProviderUnavailable("Octopilot needs Claude to be configured.")

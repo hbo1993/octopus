@@ -1,19 +1,22 @@
 import { Link } from "@tanstack/react-router"
 import { ExternalLink, Pencil, X } from "lucide-react"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 
 import type { Member, Node, PropertyDef } from "@/api/types"
 import { errorMessage, isApiError } from "@/api/problem"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
-import { EntitySummary } from "@/features/ai/EntitySummary"
+import { EntitySummary, SummarizeButton } from "@/features/ai/EntitySummary"
+import { useEntitySummary } from "@/features/ai/summary"
 import { useNode, useUpdateNode } from "@/features/entities/api"
 import { sortDefs } from "@/features/entities/defs"
 import { draftFromServer, normalise, validateDraft, type Draft } from "@/features/entities/draft"
 import { incompleteParticipantsText } from "@/features/entities/participants"
 import { PropertyField } from "@/features/entities/PropertyField"
+import { propertyText } from "@/features/entities/propertyText"
 import { PropertyValueView } from "@/features/entities/PropertyValueView"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useNodeTypes } from "@/features/ontology/api"
 import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { MedpiccTagsEditor } from "@/features/opportunities/OpportunityControls"
@@ -62,6 +65,10 @@ export function GraphInspector({
   const members = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
   const workspace = useWorkspace(workspaceId)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
+  const summary = useEntitySummary(workspaceId, nodeId, record.data?.display_name ?? node?.display_name ?? "")
+  // A summary belongs to one record: clear it when the inspector moves to another.
+  const resetSummary = summary.summary.reset
+  useEffect(() => resetSummary(), [nodeId, resetSummary])
   if (!node) return null
   const groups = groupByLabel(incidentEdges(view, nodeId))
   const data = record.data
@@ -69,51 +76,68 @@ export function GraphInspector({
   const color = opportunity ? OPPORTUNITY_COLOR : node.type.color
   const icon = opportunity ? OPPORTUNITY_ICON : nodeType?.icon
   const openLabel = opportunity ? "Open opportunity" : "Open in entity editor"
+  // The line under the name, as on the graph: the type's secondary property (such as Role), else the type.
+  const secondaryDef = (nodeType?.properties ?? []).find((prop) => prop.id === nodeType?.secondary_display_property_id)
+  const secondaryStored = secondaryDef ? data?.properties[secondaryDef.key] : undefined
+  const secondaryValue = secondaryStored ? (secondaryStored.state === "value" ? secondaryStored.value : undefined)
+    : node.secondary_display?.value
+  const subtitle = (secondaryDef && secondaryValue !== undefined && secondaryValue !== null
+    ? propertyText(secondaryDef, secondaryValue).replace(/\s+/g, " ").trim() : "") || node.type.label
 
   return (
-    <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-full flex-col gap-4 overflow-y-auto border-b bg-card p-4">
-      <div className="flex items-start gap-3">
-        <TypeIcon color={color} icon={icon} className="size-9" iconClassName="size-5" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="min-w-0 break-words text-lg leading-tight font-semibold tracking-tight outline-none">
+    <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-full flex-col gap-4 overflow-y-auto border-b bg-card p-4 [&>*+*]:border-t [&>*+*]:pt-4">
+      <div className="flex flex-col gap-2">
+        <div className="flex items-start gap-3">
+          <TypeIcon color={color} icon={icon} className="size-10" iconClassName="size-5" />
+          <div className="min-w-0 flex-1 pt-0.5">
+            <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="line-clamp-2 break-words text-[15px] leading-snug font-semibold tracking-tight outline-none" title={node.display_name}>
               {node.display_name}
             </h2>
+            <p className="truncate text-[13px] text-muted-foreground" title={subtitle !== node.type.label ? `${node.type.label}: ${subtitle}` : undefined}>{subtitle}</p>
+          </div>
+          <div className="-mt-1 -mr-2 flex shrink-0 items-center">
+            <Tooltip>
+              <TooltipTrigger asChild>
             <Button asChild size="icon-sm" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground">
               {opportunity ? (
-                <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: nodeId }} aria-label={openLabel} title={openLabel}>
+                <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: nodeId }} aria-label={openLabel}>
                   <ExternalLink aria-hidden />
                 </Link>
               ) : (
-                <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }} aria-label={openLabel} title={openLabel}>
+                <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }} aria-label={openLabel}>
                   <ExternalLink aria-hidden />
                 </Link>
               )}
             </Button>
+              </TooltipTrigger>
+              <TooltipContent>{openLabel}</TooltipContent>
+            </Tooltip>
+            <SummarizeButton state={summary} />
+            <Button size="icon-sm" variant="ghost" className="text-muted-foreground hover:text-foreground" aria-label="Close inspector" onClick={onClose}>
+              <X aria-hidden />
+            </Button>
           </div>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-            {node.type.label}
+        </div>
+        {node.is_draft || data?.groups?.length ? (
+          <div className="flex flex-wrap items-center gap-1.5 pl-13">
             {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
             {data?.groups?.map((group) => <Badge key={group} variant="secondary" className="font-normal">{group}</Badge>)}
-          </p>
-          {data && data.missing_participants.length > 0 ? (
-            <p className="mt-2 text-sm">{incompleteParticipantsText(data, nodeType?.participants ?? [])}</p>
-          ) : null}
-        </div>
-        <Button size="icon-sm" variant="ghost" aria-label="Close inspector" onClick={onClose}>
-          <X aria-hidden />
-        </Button>
+          </div>
+        ) : null}
+        {data && data.missing_participants.length > 0 ? (
+          <p className="text-sm">{incompleteParticipantsText(data, nodeType?.participants ?? [])}</p>
+        ) : null}
       </div>
 
-      {data ? <EntitySummary key={data.id} workspaceId={workspaceId} nodeId={data.id} name={data.display_name} /> : null}
+      {data ? <EntitySummary state={summary} workspaceId={workspaceId} name={data.display_name} /> : null}
 
       {opportunityId ? <MedpiccTagsEditor key={`${opportunityId}:${nodeId}`} workspaceId={workspaceId} opportunityId={opportunityId} nodeId={nodeId} /> : null}
 
-      {data && nodeType?.has_power_interest ? <PowerInterestField workspaceId={workspaceId} node={data} /> : null}
       {data && nodeType?.is_event ? <EventDetails key={`${data.id}:${data.version}`} workspaceId={workspaceId} node={data} /> : null}
       {data && nodeType?.is_milestone ? <MilestoneDetails key={`${data.id}:${data.version}`} workspaceId={workspaceId} node={data} /> : null}
 
       <PropertiesBlock
+        leading={data && nodeType?.has_power_interest ? <PowerInterestField workspaceId={workspaceId} node={data} /> : null}
         defs={defs}
         node={data}
         workspaceId={workspaceId}
@@ -129,10 +153,10 @@ export function GraphInspector({
 
       <section aria-labelledby="graph-inspector-rels" className="flex flex-col gap-2">
         <h3 id="graph-inspector-rels" className="text-sm font-semibold">
-          Relationships in view
+          Connected to
         </h3>
         {groups.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No relationships shown in this view. Expand to load more.</p>
+          <p className="text-xs text-muted-foreground">Nothing connected in this view.</p>
         ) : (
           groups.map(([label, rows]) => (
             <div key={label} role="group" aria-label={label} className="flex flex-col gap-1">
@@ -172,6 +196,7 @@ function TypeIcon({ color, icon, className, iconClassName }: { color: string | n
 
 /** Properties: values as on the entity page (Unknown, Empty and Not applicable stay distinct); editors change one in place. */
 function PropertiesBlock({
+  leading,
   defs,
   node,
   workspaceId,
@@ -181,6 +206,7 @@ function PropertiesBlock({
   error,
   retry,
 }: {
+  leading?: ReactNode
   defs: PropertyDef[]
   node: Node | undefined
   workspaceId: string
@@ -205,10 +231,11 @@ function PropertiesBlock({
         </div>
       ) : loading ? (
         <p className="text-sm text-muted-foreground">Loading properties…</p>
-      ) : defs.length === 0 ? (
+      ) : defs.length === 0 && !leading ? (
         <p className="text-xs text-muted-foreground">This type has no properties.</p>
       ) : (
         <div className="flex flex-col gap-1">
+          {leading ? <div className="-mx-1.5 px-1.5 py-1">{leading}</div> : null}
           {defs.map((def) => (
             <PropertyRow key={`${def.key}:${node?.version ?? 0}`} def={def} node={node} workspaceId={workspaceId} canEdit={canEdit && Boolean(node)} members={members} />
           ))}

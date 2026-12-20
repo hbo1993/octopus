@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Network, Route, Scan, Undo2 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -16,7 +17,9 @@ import { AiPanel } from "@/features/ai/AiPanel"
 import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvidence"
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
-import { useNodesById } from "@/features/entities/api"
+import { nodeQuery, useNodesById, useSetNodeArchived } from "@/features/entities/api"
+import { DeleteEntityDialog } from "@/features/entities/DeleteEntityDialog"
+import { ConnectDialog } from "@/features/relationships/ConnectDialog"
 import { OpportunityPicker } from "@/features/opportunities/OpportunityControls"
 import { GraphCanvas, type GraphCanvasHandle, type KeyCommand } from "@/graph/GraphCanvas"
 import { clearOtherWorkspacePositions, loadPositions, savePositions, type Positions } from "@/graph/positions"
@@ -26,6 +29,7 @@ import { cn } from "@/lib/utils"
 
 import {
   classifyGraphError,
+  graphKeys,
   recentFocus,
   useExpansions,
   useGraphEdges,
@@ -194,7 +198,7 @@ export function GraphPage({
         {!replay ? <Button type="button" size="sm" variant="outline" className="shrink-0"
           onClick={() => setReplayWorkspace(workspaceId)}><History aria-hidden /> Time travel</Button> : null}
         <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
-          aria-label="Octopus AI" aria-controls="octopus-ai" aria-expanded={showAi}
+          aria-label="Ask Octopilot" aria-controls="octopus-ai" aria-expanded={showAi}
           onClick={() => {
             if (showAi) closeAi()
             else {
@@ -203,7 +207,7 @@ export function GraphPage({
             }
           }}>
           <OctopusAiIcon className="size-[1.375rem]" />
-          <span><span className="hidden sm:inline">Octopus </span>AI</span>
+          <span>Ask Octopilot</span>
         </Button>
       </header>
       <div className="relative flex min-h-0 flex-1">
@@ -274,6 +278,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const [visibilityRevision, setVisibilityRevision] = useState(0)
   const [nodeMenu, setNodeMenu] = useState<{ ids: string[]; x: number; y: number } | null>(null)
+  /** "Link to…" or "Delete…" chosen from the node menu. */
+  const [menuAction, setMenuAction] = useState<{ kind: "connect" | "delete"; id: string } | null>(null)
+  const queryClient = useQueryClient()
   const [fitGrouped, setFitGrouped] = useState(true)
   const expansions = useExpansions(workspaceId, expanded)
   const expandedView = expanded.filter((_, index) => expansions[index]?.isSuccess).join(",")
@@ -311,6 +318,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks the expansion results
   }, [isolated, hidden, dataKey])
   const view = useMemo(() => filterView(fullView, filters, visibility), [fullView, filters, visibility])
+  const menuNode = menuAction ? fullView.nodes.get(menuAction.id) : undefined
+  const setArchived = useSetNodeArchived(workspaceId)
   const workspace = useWorkspace(workspaceId)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const move = useMoveNode(workspaceId)
@@ -609,6 +618,39 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     const ids = selectedNodes.includes(id) ? selectedNodes : [id]
     if (ids.length === 1 && selectedNodes[0] !== id) select(ids)
     setNodeMenu({ ids, ...client })
+  }
+
+  /** After a record is deleted or archived from the graph: drop it from the panel, selection and focus. */
+  const leaveRemoved = (removed: string) => {
+    if (inspecting?.id === removed) closeInspector()
+    setSelection((current) => current.filter((id) => id !== removed))
+    void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+    // The focus itself is gone: move the view to another record still on screen.
+    if (removed === focus) {
+      const next = [...view.nodes.keys()].find((id) => id !== removed)
+      go(next ? { focus: next } : {})
+    }
+  }
+
+  /** Archive from the node menu: reversible, so no confirmation, with Undo in the message. */
+  const archiveNode = (id: string) => {
+    const name = view.nodes.get(id)?.display_name ?? "Record"
+    void queryClient.fetchQuery({ ...nodeQuery(workspaceId, id), staleTime: 0 }).then((node) =>
+      setArchived.mutate({ node, archive: true }, {
+        onSuccess: (archived) => {
+          leaveRemoved(id)
+          toast.success(`${name} archived`, {
+            description: "Hidden from the graph and lists. Its history is kept.",
+            action: { label: "Undo", onClick: () => setArchived.mutate({ node: archived, archive: false }, {
+              onSuccess: () => toast.success(`${name} restored`),
+              onError: (error) => toast.error(`Couldn't restore ${name}: ${errorMessage(error)}`),
+            }) },
+          })
+        },
+        onError: (error) => toast.error(`Couldn't archive ${name}: ${errorMessage(error)}`),
+      }),
+      (error) => toast.error(`Couldn't archive ${name}: ${errorMessage(error)}`),
+    )
   }
 
   const expandNodes = (ids: string[]) => {
@@ -1084,7 +1126,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         </div>
 
         {path || inspecting ? (
-          <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-72 flex-col border-l bg-card shadow-md @min-[54rem]:static @min-[54rem]:shrink-0 @min-[54rem]:shadow-none [&>*]:min-h-0 [&>*]:flex-1">
+          <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-[var(--octopilot-width,22rem)] flex-col border-l bg-card shadow-md @min-[54rem]:static @min-[54rem]:shrink-0 @min-[54rem]:shadow-none [&>*]:min-h-0 [&>*]:flex-1">
             {path ? (
               <PathPanel
                 paths={{ from: path[0], to: path[1], data: paths.data }}
@@ -1140,9 +1182,29 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           onExpand={() => expandNodes(nodeMenu.ids)}
           onIsolate={() => restrictNodes(nodeMenu.ids, "isolate")}
           onHide={() => restrictNodes(nodeMenu.ids, "hide")}
+          {...(canEdit && !asOf && nodeMenu.ids.length === 1 && view.nodes.has(nodeMenu.ids[0]) ? {
+            onConnect: () => setMenuAction({ kind: "connect", id: nodeMenu.ids[0] }),
+            onArchive: () => archiveNode(nodeMenu.ids[0]),
+            onDelete: () => setMenuAction({ kind: "delete", id: nodeMenu.ids[0] }),
+          } : {})}
           onClose={() => setNodeMenu(null)}
           onRestoreFocus={() => setCanvasRefocus((n) => n + 1)}
         />
+      ) : null}
+
+      {menuNode && menuAction?.kind === "connect" ? (
+        <ConnectDialog workspaceId={workspaceId} open
+          from={{ id: menuNode.id, display_name: menuNode.display_name, type: { id: menuNode.type.id, label: menuNode.type.label } }}
+          onOpenChange={(open) => { if (!open) setMenuAction(null) }}
+          onCreated={() => void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })} />
+      ) : null}
+      {menuNode && menuAction?.kind === "delete" ? (
+        <DeleteEntityDialog workspaceId={workspaceId} node={menuNode} open
+          onOpenChange={(open) => { if (!open) setMenuAction(null) }}
+          onDeleted={() => {
+            setMenuAction(null)
+            leaveRemoved(menuNode.id)
+          }} />
       ) : null}
 
       {pathFrom && view.nodes.has(pathFrom) ? (

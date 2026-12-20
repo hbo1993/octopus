@@ -86,7 +86,7 @@ function EntryItem({ entry, index, count, workspaceId, canEdit }: {
 
 /**
  * Client entries (ADR-0022): workspace-level information about the client, in order. Everyone in
- * the workspace reads them; editors add, edit, move and remove them. Octopus AI cites them.
+ * the workspace reads them; editors add, edit, move and remove them. Octopilot cites them.
  */
 export function ClientPage({ workspaceId }: { workspaceId: string }) {
   const workspace = useWorkspace(workspaceId)
@@ -118,7 +118,7 @@ export function ClientPage({ workspaceId }: { workspaceId: string }) {
       <PageHeader
         title="Client"
         count={entries.data.length || undefined}
-        description="What applies to the whole engagement: overview, rules of engagement, the sponsor's priorities. Octopus AI uses these entries as context."
+        description="What applies to the whole engagement: overview, rules of engagement, the sponsor's priorities. Octopilot uses these entries as context."
         actions={entries.data.length ? addButton : null}
       />
       {form}
@@ -139,7 +139,7 @@ export function ClientPage({ workspaceId }: { workspaceId: string }) {
           </div>
         ) : null}>
           {canEdit
-            ? "Add what everyone on the engagement should know, or let Octopus AI find it in a document for you to review."
+            ? "Add what everyone on the engagement should know, or let Octopilot find it in a document for you to review."
             : "An editor can add what everyone on the engagement should know."}
         </EmptyState>
       ) : null}

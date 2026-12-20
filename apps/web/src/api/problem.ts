@@ -131,8 +131,8 @@ export const PROBLEM_COPY: Record<ApiError["type"], string> = {
   not_found: "We couldn't find that.",
   confirmation_required: "This action needs an explicit confirmation.",
   unauthenticated: "Your session has ended. Redirecting to sign in…",
-  ai_unavailable: "Octopus AI is unavailable right now. Try again in a moment.",
-  ai_rate_limited: "Octopus AI has reached its usage limit for now. Wait a minute and try again.",
+  ai_unavailable: "Octopilot is unavailable right now. Try again in a moment.",
+  ai_rate_limited: "Octopilot has reached its usage limit for now. Wait a minute and try again.",
   network_error: "Octopus can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong on our side. Try again in a moment.",
 }

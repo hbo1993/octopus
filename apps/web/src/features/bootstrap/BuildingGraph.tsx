@@ -2,7 +2,7 @@ import type { CSSProperties } from "react"
 
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 
-// A small graph that keeps assembling itself around the Octopus AI mark while Claude reads the
+// A small graph that keeps assembling itself around the Octopilot mark while Claude reads the
 // file. Purely decorative: progress is announced by the text next to it. Positions are fixed,
 // so the picture is calm and the layout never shifts.
 const NODES: [number, number, number][] = [

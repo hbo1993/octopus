@@ -1,1 +1,1 @@
-"""Workspace-scoped Octopus AI."""
+"""Workspace-scoped Octopilot."""
