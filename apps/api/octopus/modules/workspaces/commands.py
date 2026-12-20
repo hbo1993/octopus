@@ -16,7 +16,13 @@ from octopus.modules.client.service import (
     handle_add_client_entry,
 )
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext, dispatch_nested
-from octopus.modules.graph.groups import GroupDefinitionIn, insert_group
+from octopus.modules.graph.groups import (
+    DEFAULT_CATEGORY,
+    GroupDefinitionIn,
+    insert_category,
+    insert_group,
+)
+from octopus.modules.ontology.commands import CreateNodeType, handle_create_node_type
 from octopus.modules.workspaces.models import (
     NOTIFICATION_MEMBER_ADDED,
     MembershipChangeKind,
@@ -86,9 +92,18 @@ async def handle_create_workspace(
         {"ws": workspace_id, "uid": ctx.user_id},
     )
     team_group = get_settings().team_group_name
-    await insert_group(session, workspace_id, GroupDefinitionIn(name=team_group))
-    # Client entries given at creation: the same command as later edits, each with its own audit.
+    # The default "Company" category holds the team group; the type of the members' own nodes
+    # is added to it when that node is first created (import) or by an administrator.
+    company = await insert_category(session, workspace_id, DEFAULT_CATEGORY, [])
+    await insert_group(session, workspace_id, GroupDefinitionIn(name=team_group), company)
     entry_ctx = ctx.model_copy(update={"workspace_id": workspace_id})
+    # Event and Milestone are built in: one type each, through the ordinary command.
+    for built_in in (
+        CreateNodeType(key="event", label="Event", icon="calendar", is_event=True),
+        CreateNodeType(key="milestone", label="Milestone", icon="flag", is_milestone=True),
+    ):
+        await dispatch_nested(session, entry_ctx, built_in, handle_create_node_type)
+    # Client entries given at creation: the same command as later edits, each with its own audit.
     for entry in cmd.client_entries:
         await dispatch_nested(
             session, entry_ctx, AddClientEntry(body=entry), handle_add_client_entry

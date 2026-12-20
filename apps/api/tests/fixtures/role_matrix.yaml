@@ -20,6 +20,12 @@
 # manual_only) is added for workspace bootstrap (ADR-0015): groups proposed from an imported
 # file are created only when an administrator confirms the reviewed schema. Accepted by the
 # product owner (2026-12-14).
+# graph.create_group_category (admin, confirmation: the reviewed import adds the default
+# "Company" category) and graph.update_group_category (admin, manual_only) join for group
+# categories; categories are schema, so never an AI tool. Approved by the product owner
+# (2026-12-20).
+# graph.resolve_task and graph.merge_nodes (editor, manual_only) answer actionable tasks; "same"
+# merges an import's duplicate record into the existing one. Never an AI tool. PO must review.
 # graph.attach_evidence (editor, direct_eligible) is transcribed from §4.2 "Create/edit ...
 # evidence" (an add/fill action) in M1.6; M2 taint rules stage it whenever the turn read free
 # text. PO must review.
@@ -39,6 +45,18 @@ commands:
   graph.create_group:
     requires: workspace_role
     ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  graph.create_group_category:
+    requires: workspace_role
+    ai: confirmation
+    viewer: deny
+    editor: deny
+    admin: allow
+  graph.update_group_category:
+    requires: workspace_role
+    ai: manual_only
     viewer: deny
     editor: deny
     admin: allow
@@ -69,6 +87,18 @@ commands:
   graph.update_task:
     requires: workspace_role
     ai: confirmation
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.resolve_task:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.merge_nodes:
+    requires: workspace_role
+    ai: manual_only
     viewer: deny
     editor: allow
     admin: allow

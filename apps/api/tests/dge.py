@@ -46,9 +46,26 @@ async def load_dge_ontology(client: AsyncClient, ws: str, admin: SignedInUser) -
         assert key not in ids, f"duplicate fixture key {key!r}"
         ids[key] = value
 
+    existing = {
+        t["key"]: t for t in (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
+    }
     for node_type in data["node_types"]:
         body = {k: v for k, v in node_type.items() if k not in ("properties", "participants")}
-        created = await _post(client, f"{root}/node-types", body, admin)
+        built_in = existing.get(node_type["key"])
+        if built_in is not None and (body.get("is_event") or body.get("is_milestone")):
+            # Event and Milestone are built in (seeded with the workspace): dress them instead.
+            changes = {
+                k: v for k, v in body.items() if k not in ("key", "is_event", "is_milestone")
+            }
+            r = await client.patch(
+                f"{root}/node-types/{built_in['id']}",
+                json=changes,
+                headers={**admin.headers, "If-Match": f'"{built_in["version"]}"'},
+            )
+            assert r.status_code == 200, r.text
+            created = r.json()
+        else:
+            created = await _post(client, f"{root}/node-types", body, admin)
         assert created["key"] == node_type["key"]
         remember(node_type["key"], str(created["id"]))
         for prop in node_type.get("properties", []):

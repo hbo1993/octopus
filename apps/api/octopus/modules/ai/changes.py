@@ -31,7 +31,7 @@ from octopus.modules.changesets.schemas import (
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
 from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
-from octopus.modules.graph.groups import list_groups
+from octopus.modules.graph.groups import list_group_categories, list_groups
 from octopus.modules.graph.opportunity_details import get_opportunity
 from octopus.modules.graph.queries import get_node, list_nodes
 from octopus.modules.graph.schemas import (
@@ -121,9 +121,23 @@ class SetPowerInterest(_Action):
 
 
 class AddToGroup(_Action):
+    """Give an entity a group value. Groups are values in categories such as Company; a record
+    has at most one value per category, so this replaces the entity's other value in the same
+    category. Power & interest is not a group: use set_power_interest."""
+
     kind: Literal["add_to_group"]
     name: Text
-    group: Text
+    group: Annotated[
+        Text,
+        Field(
+            description=(
+                "An existing group value in this workspace, e.g. a company. Values belong to "
+                "categories such as Company; a record holds at most one value per category, so "
+                "this replaces its other value in that category. The category must apply to the "
+                "entity's type. Power & interest is set with set_power_interest, not here."
+            ),
+        ),
+    ]
 
 
 class CreateTask(_Action):
@@ -488,17 +502,38 @@ async def _edit_fields(
         )
         type_key = existing.type.key
     if group is not None:
-        matches = [
-            row.name for row in await list_groups(ctx) if _key(row.name) == _key(_trim(group))
-        ]
+        all_groups = await list_groups(ctx)
+        matches = [row for row in all_groups if _key(row.name) == _key(_trim(group))]
         if len(matches) != 1:
             raise ValidationFailed(
                 f"“{group}” is not an existing group in this workspace.", code="unknown_group"
             )
+        chosen = matches[0]
+        category = next(
+            (c for c in await list_group_categories(ctx) if c.id == chosen.category_id), None
+        )
+        node_type = next(
+            (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
+        )
         current = (
             groups if groups is not None else (existing.groups if existing is not None else [])
         )
-        groups = list(dict.fromkeys([*current, matches[0]]))
+        held = {_key(g) for g in (existing.groups if existing is not None else [])}
+        if (
+            category is not None
+            and _key(chosen.name) not in held
+            and (node_type is None or node_type.id not in category.node_type_ids)
+        ):
+            label = node_type.label if node_type is not None else "this type"
+            raise ValidationFailed(
+                f"{category.name} doesn't apply to {label}.", code="group_not_for_type"
+            )
+        # One value per category: the new value replaces the entity's other one in it.
+        same_category = {
+            _key(row.name) for row in all_groups if row.category_id == chosen.category_id
+        }
+        kept = [g for g in current if _key(g) not in same_category]
+        groups = list(dict.fromkeys([*kept, chosen.name]))
     if power_interest is not None:
         node_type = next(
             (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None

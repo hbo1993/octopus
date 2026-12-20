@@ -33,7 +33,15 @@ from octopus.modules.graph.schemas import (
 )
 from octopus.modules.notes.service import NoteBody, NoteClaimType
 from octopus.modules.ontology.compiler import PropertyInput, PropertyPatches
-from octopus.modules.tasks.service import TaskOut, TaskStatus, TaskTitle, TaskUpdateIn
+from octopus.modules.tasks.service import (
+    MAX_MISSING_KEYS,
+    CreatedTaskKind,
+    PropertyKey,
+    TaskOut,
+    TaskStatus,
+    TaskTitle,
+    TaskUpdateIn,
+)
 from octopus.platform.text import NoControl
 
 type Version = Annotated[int, Field(ge=1)]
@@ -187,6 +195,13 @@ class AddTask(Item):
     due_on: date | None = None
     assignee: NodeRef | None = None
     related: NodeRef | None = None
+    # Actionable kinds (set by the import): same_records compares ``related`` (the file's
+    # record) with ``other``; missing_fields lists ``related``'s property keys to fill in.
+    kind: CreatedTaskKind = "general"
+    other: NodeRef | None = None
+    missing_keys: list[PropertyKey] = Field(
+        default_factory=lambda: list[str](), max_length=MAX_MISSING_KEYS
+    )
 
 
 class AddNodeNote(Item):

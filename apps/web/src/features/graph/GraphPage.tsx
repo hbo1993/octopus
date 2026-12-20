@@ -11,8 +11,8 @@ import type { MedpiccTag } from "@/features/opportunities/medpicc"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { useGroups } from "@/features/groups/api"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { useGroupCategories } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
 import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvidence"
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
@@ -132,6 +132,8 @@ export function GraphPage({
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
   const [filters, setFilters] = useState<GraphFilters>(() => ({ nodeTypes: new Set(), relationshipTypes: new Set() }))
   const [layoutChoice, setLayoutChoice] = useState<{ opportunityId?: string; layout?: ColumnLayout }>()
+  // The group category "By group" shows (a view setting only); unset = the first category.
+  const [groupCategoryId, setGroupCategoryId] = useState<string>()
   const columnLayout = layoutChoice && layoutChoice.opportunityId === opportunityId
     ? layoutChoice.layout : opportunityId ? "medpicc" : undefined
   const previousFocus = useRef<string | undefined>(undefined)
@@ -222,7 +224,7 @@ export function GraphPage({
           {graphFocus ? (
             <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
               citation={citation} answerEvidence={evidence?.answer} active={active && !replay} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
-              opportunityPicker={opportunityPicker}
+              opportunityPicker={opportunityPicker} groupCategoryId={groupCategoryId} setGroupCategoryId={setGroupCategoryId}
               setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
           ) : (
             <GraphStart workspaceId={workspaceId} onStart={start} />
@@ -241,7 +243,7 @@ export function GraphPage({
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answerEvidence, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker }: {
+function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answerEvidence, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker, groupCategoryId, setGroupCategoryId }: {
   workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
   active: boolean
   answerEvidence?: AnswerEvidence
@@ -249,6 +251,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   opportunityPicker: (quiet?: boolean) => ReactNode
   columnLayout?: ColumnLayout
   setColumnLayout: (layout?: ColumnLayout) => void
+  groupCategoryId?: string
+  setGroupCategoryId: (id: string) => void
   filters: GraphFilters
   setFilters: (filters: GraphFilters) => void
   onSelectForAi: (id?: string) => void
@@ -264,7 +268,11 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     if (eventTypeIds.length) setFilters({ ...filters, nodeTypes: new Set([...filters.nodeTypes, ...eventTypeIds]) })
   }, [nodeTypes.data, filters, setFilters])
   const answerRecords = useAnswerEvidence(workspaceId, answerEvidence, nodeTypes.data)
-  const groups = useGroups(workspaceId, columnLayout === "group")
+  const categories = useGroupCategories(workspaceId)
+  const groupCategories = useMemo(() => (categories.data ?? []).filter((category) => category.id !== null), [categories.data])
+  const shownCategory = columnLayout === "group"
+    ? groupCategories.find((category) => category.id === groupCategoryId) ?? groupCategories[0]
+    : undefined
   const relationshipTypes = useRelationshipTypes(workspaceId, { includeArchived: true })
   const relationshipColor = useMemo(() => relationshipColorFor(relationshipTypes.data ?? []), [relationshipTypes.data])
   const medpiccOverview = !opportunityId && columnLayout === "medpicc"
@@ -329,7 +337,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const moveNode = (nodeId: string, from: LaneRef, to: LaneRef) => {
     const name = view.nodes.get(nodeId)?.display_name ?? "Record"
     const request: NodeMove =
-      columnLayout === "group" ? { kind: "group", nodeId, from: from.key ? from.label : "", to: to.key ? to.label : "" } :
+      columnLayout === "group" ? { kind: "group", nodeId, category: shownCategory?.values.map((value) => value.name) ?? [], to: to.key ? to.label : "" } :
       columnLayout === "power_interest" ? { kind: "power_interest", nodeId, to: to.key as PowerInterest | "" } :
       { kind: "medpicc", nodeId, opportunityId: opportunityId!, from: from.key as MedpiccTag | "", to: to.key as MedpiccTag | "" }
     move.mutate(request, {
@@ -369,6 +377,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   // View preference only (this browser, per workspace): never written to the graph or the audit log.
   const [powerInterestShown, setPowerInterestShown] = usePowerInterestShown(workspaceId)
   const powerInterestEnabled = (nodeTypes.data ?? []).some((t) => t.has_power_interest && !t.archived_at)
+  const layoutLabel = columnLayout === "group" && shownCategory ? `By ${shownCategory.name}` : layoutLabels[columnLayout ?? "free"]
   const elements = useMemo(
     () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown }),
     [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown],
@@ -383,7 +392,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const laneMedpicc = opportunityId || columnLayout === "medpicc" ? base.data?.medpicc : undefined
   const laneEntries = useMemo(() => {
     if (!columnLayout) return []
-    const definitions = new Map((groups.data ?? []).map((item) => [item.name.toLowerCase(), item]))
+    const definitions = shownCategory ? new Map(shownCategory.values.map((item) => [item.name.toLowerCase(), item])) : undefined
     const counts = new Map<string, { key: string; label: string; count: number }>()
     for (const node of columnElements.nodes) {
       const record = view.nodes.get(node.id)
@@ -394,7 +403,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
       counts.set(place.key, entry)
     }
     return [...counts.values()].sort((a, b) => a.key === "" ? 1 : b.key === "" ? -1 : a.label.localeCompare(b.label))
-  }, [columnLayout, columnElements, view, laneMedpicc, groups.data])
+  }, [columnLayout, columnElements, view, laneMedpicc, shownCategory])
   const toggleLane = (key: string) => {
     if (!columnLayout) return
     setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: toggleSet(previous[columnLayout] ?? new Set<string>(), key) }))
@@ -926,26 +935,35 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" size="sm" variant="ghost" className={toolbarButton}
-                aria-label={`Graph layout: ${layoutLabels[columnLayout ?? "free"]}`}>
+                aria-label={`Graph layout: ${layoutLabel}`}>
                 <LayoutGrid aria-hidden />
-                {layoutLabels[columnLayout ?? "free"]}
+                {layoutLabel}
                 <ChevronDown aria-hidden className="size-3" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuRadioGroup value={columnLayout ?? "free"} onValueChange={(value) => {
-                const next = value === "group" || value === "type" || value === "medpicc" || value === "power_interest" ? value : undefined
-                if (next === columnLayout) return
+              <DropdownMenuRadioGroup value={columnLayout === "group" && shownCategory?.id ? `group:${shownCategory.id}` : columnLayout ?? "free"} onValueChange={(value) => {
+                const category = value.startsWith("group:") ? value.slice("group:".length) : undefined
+                const next = category ? "group" : value === "type" || value === "medpicc" || value === "power_interest" ? value : undefined
+                if (next === columnLayout && (!category || category === shownCategory?.id)) return
+                if (category) setGroupCategoryId(category)
                 rememberView("changing the layout")
                 if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
                 setFitGrouped(true)
                 setColumnLayout(next)
               }}>
                 <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="group">By group</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
-                {powerInterestEnabled ? <DropdownMenuRadioItem value="power_interest">By power / interest</DropdownMenuRadioItem> : null}
+                {groupCategories.length || powerInterestEnabled ? <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">By group</DropdownMenuLabel>
+                  {groupCategories.map((category) => (
+                    <DropdownMenuRadioItem key={category.id} value={`group:${category.id}`}>By {category.name}</DropdownMenuRadioItem>
+                  ))}
+                  {/* The built-in Power & interest category keeps its own column layout. */}
+                  {powerInterestEnabled ? <DropdownMenuRadioItem value="power_interest">By power / interest</DropdownMenuRadioItem> : null}
+                </> : null}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -1058,10 +1076,10 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
 
       <div className="relative flex min-h-0 flex-1">
         <div ref={canvasArea} className="relative flex min-w-0 flex-1 flex-col">
-          {columnLayout === "group" && groups.isPending ? <PageSkeleton /> :
-          columnLayout === "group" && groups.isError ? <ErrorState error={groups.error} onRetry={() => void groups.refetch()} /> :
+          {columnLayout === "group" && categories.isPending ? <PageSkeleton /> :
+          columnLayout === "group" && categories.isError ? <ErrorState error={categories.error} onRetry={() => void categories.refetch()} /> :
           columnLayout ? (
-            <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
+            <GroupedGraph groups={shownCategory?.values ?? (columnLayout === "group" ? [] : undefined)} layout={columnLayout} view={view} elements={columnElements}
               medpicc={laneMedpicc}
               hiddenLanes={hiddenLanes}
               expandedView={fitRevision}

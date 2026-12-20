@@ -16,6 +16,8 @@ import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { POWER_INTEREST, type PowerInterest } from "@/features/graph/powerInterest"
+import { categoriesFor, useGroupCategories } from "@/features/groups/api"
+import { GroupPicker } from "@/features/groups/GroupPicker"
 import { MILESTONE_STATUSES, type MilestoneStatus } from "@/features/milestones/status"
 
 import { AliasesField } from "./AliasesField"
@@ -64,6 +66,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const startErrorId = useId()
   const powerInterestId = useId()
   const [aliases, setAliases] = useState<string[]>([])
+  const [groups, setGroups] = useState<string[]>([])
+  const categories = useGroupCategories(workspaceId)
   /** null = the type's default (re-applied when the type changes). */
   /** The save mode of the last submit; "Create anyway" rebuilds the body from the current form with it. */
   const [lastMode, setLastMode] = useState<SaveMode>("active")
@@ -145,6 +149,9 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       }
     }
     const chosen = nodeType.is_association ? participantsBody(nodeType, participants) : []
+    // Only values of categories that apply to the chosen type (the type may have changed since picking).
+    const allowed = new Set(categoriesFor(categories.data, nodeType.id).flatMap((c) => c.values.map((v) => v.name.toLowerCase())))
+    const chosenGroups = groups.filter((name) => allowed.has(name.toLowerCase()))
     const body: NodeCreateBody = {
       node_type_key: nodeType.key,
       ...(startsOn ? { starts_on: startsOn } : {}),
@@ -157,6 +164,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       mode,
       ...(chosen.length ? { participants: chosen } : {}),
       ...(aliases.length ? { aliases } : {}),
+      ...(chosenGroups.length ? { groups: chosenGroups } : {}),
       ...(Object.keys(dates).length ? { property_validity: dates } : {}),
       // Omitted = the type default, decided by the server; only a stricter choice is sent.
     }
@@ -327,6 +335,10 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                 ))}
               </select>
             </div>
+          ) : null}
+
+          {nodeType && categoriesFor(categories.data, nodeType.id).some((c) => c.id !== null) ? (
+            <GroupPicker workspaceId={workspaceId} nodeTypeId={nodeType.id} value={groups} onChange={setGroups} />
           ) : null}
 
           {nodeType?.is_association ? (

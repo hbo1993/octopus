@@ -63,7 +63,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
 from octopus.modules.graph.claims import check_claim_type, record_history
 from octopus.modules.graph.evidence import evidence_counts, node_evidence
-from octopus.modules.graph.groups import resolve_groups
+from octopus.modules.graph.groups import validate_groups
 from octopus.modules.graph.history import change_kind, validity_json
 from octopus.modules.graph.queries import (
     context_uses,
@@ -77,6 +77,7 @@ from octopus.modules.graph.rules import (
     Candidate,
     RelTypeRules,
     canonical,
+    check_new_link_kinds,
     check_relationship_rules,
     load_rules,
     lock_nodes,
@@ -462,7 +463,7 @@ async def handle_create_node(
             "starts_on": cmd.starts_on,
             "power_interest": cmd.power_interest,
             "event_status": event_status,
-            "groups": await resolve_groups(session, ws, cmd.groups),
+            "groups": await validate_groups(session, ws, nt["id"], cmd.groups),
             "ws": ws,
             "id": node_id,
             "nt": nt["id"],
@@ -723,6 +724,7 @@ async def _create_participants(
     for i, rt, c in items:
         try:
             await check_relationship_rules(session, ws, rt, c)
+            await check_new_link_kinds(session, ws, rt, c)
         except ValidationFailed as exc:
             raise _at_participant(exc, i) from None
         rel_ids.append(await _insert_relationship(session, ctx, rt, c))
@@ -976,7 +978,13 @@ async def handle_update_node(
     draft = saved or not compiled.is_complete(active)
     redrafted = draft != node["is_draft"]
     intent = saved != node["saved_as_draft"]
-    groups = node["groups"] if cmd.groups is None else await resolve_groups(session, ws, cmd.groups)
+    groups = (
+        node["groups"]
+        if cmd.groups is None
+        else await validate_groups(
+            session, ws, node["node_type_id"], cmd.groups, previous=node["groups"]
+        )
+    )
     groups_changed = groups != node["groups"]
     power_interest = node["power_interest"]
     if cmd.power_interest is not None:
@@ -1467,6 +1475,7 @@ async def handle_create_relationship(
     candidate = Candidate(source, target, cmd.context_node_id, to_columns(cmd.validity))
     await lock_relationship_anchors(session, ws, [(rt, candidate)])
     await check_relationship_rules(session, ws, rt, candidate)
+    await check_new_link_kinds(session, ws, rt, candidate)
     rel_id = await _insert_relationship(session, ctx, rt, candidate, claim)
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),

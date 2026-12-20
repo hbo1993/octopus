@@ -144,7 +144,16 @@ async def apply_deal_item(
             related_node_id=_id(item.related, temporary) if item.related else None,
         )
         result = await dispatch_reviewed(
-            session, ctx, CreateTask(body=body), handle_create_task, source=source
+            session,
+            ctx,
+            CreateTask(
+                body=body,
+                kind=item.kind,
+                other_node_id=_id(item.other, temporary) if item.other else None,
+                missing_keys=item.missing_keys,
+            ),
+            handle_create_task,
+            source=source,
         )
         task = result.value
         undo = TaskUpdateIn(

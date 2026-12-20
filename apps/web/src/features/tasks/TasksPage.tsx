@@ -12,7 +12,8 @@ import { Page, PageHeader } from "@/components/layout/Page"
 import { useNodes } from "@/features/entities/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
-import { taskStatuses, useSaveTask, useTasks, type Task, type TaskInput } from "./api"
+import { isOpen, recordPair, taskStatuses, useSaveTask, useTasks, type Task, type TaskInput } from "./api"
+import { TaskActions } from "./TaskActions"
 
 type Entity = { id: string; name: string }
 const entity = (id?: string | null, name?: string | null): Entity | undefined => id ? { id, name: name ?? "Entity" } : undefined
@@ -114,6 +115,30 @@ function TaskForm({ workspaceId, task, close }: { workspaceId: string; task?: Ta
   )
 }
 
+const linkClass = "underline underline-offset-2"
+
+/** The records a task is about: both records of a possible duplicate, the event to confirm, or the related record. */
+function TaskRecords({ workspaceId, task }: { workspaceId: string; task: Task }) {
+  const pair = recordPair(task)
+  if (pair) return <>
+    <span><Link className={linkClass} to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId: pair.related.id }}>
+      {pair.related.name}</Link> (from the import)</span>
+    <span><Link className={linkClass} to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId: pair.other.id }}>
+      {pair.other.name}</Link> (existing)</span>
+  </>
+  if (!task.related_node_id) return null
+  if (task.kind === "missing_fields") return (
+    <Link className={linkClass} to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId: task.related_node_id }}>
+      {task.related_node_name ?? "Record"}</Link>
+  )
+  return (
+    <span>{task.kind === "confirm_event" ? "Event: " : null}
+      <Link className={linkClass} to="/w/$workspaceId/graph" params={{ workspaceId }}
+        search={{ focus: task.related_node_id }}>{task.related_node_name ?? "Record"}</Link>
+    </span>
+  )
+}
+
 export function TasksPage({ workspaceId }: { workspaceId: string }) {
   const tasks = useTasks(workspaceId)
   const workspace = useWorkspace(workspaceId)
@@ -130,7 +155,7 @@ export function TasksPage({ workspaceId }: { workspaceId: string }) {
       {tasks.data.length ? (
         <ul className="grid gap-2">
           {tasks.data.map((task) => (
-            <li key={task.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-card p-3">
+            <li key={task.id} className={`flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-card p-3${isOpen(task) ? "" : " opacity-70"}`}>
               <div className="min-w-0 space-y-2 wrap-anywhere">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-semibold">{task.title}</h2>
@@ -139,13 +164,13 @@ export function TasksPage({ workspaceId }: { workspaceId: string }) {
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                   {task.due_on ? <time dateTime={task.due_on}>{task.due_on}</time> : null}
                   <span>{task.assignee_name ?? "Unassigned"}</span>
-                  {task.related_node_id ? (
-                    <Link className="underline underline-offset-2" to="/w/$workspaceId/graph" params={{ workspaceId }}
-                      search={{ focus: task.related_node_id }}>{task.related_node_name}</Link>
-                  ) : null}
+                  <TaskRecords workspaceId={workspaceId} task={task} />
                 </div>
+                {task.kind === "same_records" && !recordPair(task) && isOpen(task) ? (
+                  <p className="text-xs text-muted-foreground">Open both records to compare.</p>
+                ) : null}
               </div>
-              {canEdit ? <Button variant="outline" size="sm" onClick={() => setEditing(task)} aria-label={`Edit ${task.title}`}>Edit</Button> : null}
+              {canEdit ? <TaskActions workspaceId={workspaceId} task={task} onEdit={() => setEditing(task)} /> : null}
             </li>
           ))}
         </ul>

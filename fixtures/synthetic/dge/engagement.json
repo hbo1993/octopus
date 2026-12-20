@@ -4,7 +4,7 @@
     {"name": "Demo Client", "orientation": "vertical"},
     {"name": "Delivery Partner A", "orientation": "vertical"},
     {"name": "Delivery Partner B", "orientation": "vertical"},
-    {"name": "Demo Initiatives", "orientation": "horizontal"}
+    {"name": "Demo Initiatives", "orientation": "horizontal", "category": "Initiative"}
   ],
   "entities": [
     {"key": "education_extension", "node_type_key": "opportunity", "display_name": "Education Ontology Extension"},

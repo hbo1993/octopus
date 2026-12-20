@@ -14,6 +14,7 @@ import type {
 } from "@/api/types"
 import { entityKeys } from "@/features/entities/api"
 import { graphKeys } from "@/features/graph/keys"
+import { groupKeys } from "@/features/groups/keys"
 import { relationshipKeys } from "@/features/relationships/keys"
 import { workspaceKeys } from "@/features/workspaces/api"
 
@@ -65,6 +66,8 @@ function useInvalidateOntology(workspaceId: string) {
     // Type labels, colours and archive state show in relationship lists and graph views.
     void queryClient.invalidateQueries({ queryKey: relationshipKeys.all(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+    // Power & interest lists the types that have it; category type lists name node types.
+    void queryClient.invalidateQueries({ queryKey: groupKeys.categories(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.audit(workspaceId) })
   }
 }

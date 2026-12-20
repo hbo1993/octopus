@@ -617,6 +617,28 @@
             "title": "Id",
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/CreatedTaskKind",
+            "default": "general"
+          },
+          "missing_keys": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyKey"
+            },
+            "maxItems": 50,
+            "title": "Missing Keys",
+            "type": "array"
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rationale": {
             "anyOf": [
               {
@@ -3063,6 +3085,16 @@
       "CreateNodeTypeIn": {
         "additionalProperties": false,
         "properties": {
+          "can_have_events": {
+            "default": true,
+            "title": "Can Have Events",
+            "type": "boolean"
+          },
+          "can_have_milestones": {
+            "default": true,
+            "title": "Can Have Milestones",
+            "type": "boolean"
+          },
           "color": {
             "anyOf": [
               {
@@ -3480,6 +3512,14 @@
         ],
         "title": "CreateWorkspaceIn",
         "type": "object"
+      },
+      "CreatedTaskKind": {
+        "enum": [
+          "general",
+          "same_records",
+          "missing_fields"
+        ],
+        "type": "string"
       },
       "DateBound": {
         "additionalProperties": false,
@@ -4601,8 +4641,136 @@
         "title": "GraphSecondaryValue",
         "type": "object"
       },
-      "GroupDefinitionIn": {
+      "GroupCategoryIn": {
         "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "node_type_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Node Type Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupCategoryIn",
+        "type": "object"
+      },
+      "GroupCategoryOut": {
+        "properties": {
+          "built_in": {
+            "anyOf": [
+              {
+                "const": "power_interest",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built In"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the built-in Power & interest category.",
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "node_type_ids": {
+            "description": "The node types the category applies to.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Node Type Ids",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/GroupValueOut"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "built_in",
+          "name",
+          "node_type_ids",
+          "version",
+          "values"
+        ],
+        "title": "GroupCategoryOut",
+        "type": "object"
+      },
+      "GroupCategoryUpdateIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "node_type_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Type Ids"
+          }
+        },
+        "title": "GroupCategoryUpdateIn",
+        "type": "object"
+      },
+      "GroupCreateIn": {
+        "properties": {
+          "category_id": {
+            "description": "The category this value belongs to.",
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
           "name": {
             "maxLength": 80,
             "minLength": 1,
@@ -4620,13 +4788,19 @@
           }
         },
         "required": [
-          "name"
+          "name",
+          "category_id"
         ],
-        "title": "GroupDefinitionIn",
+        "title": "GroupCreateIn",
         "type": "object"
       },
       "GroupDefinitionOut": {
         "properties": {
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4655,7 +4829,8 @@
         "required": [
           "name",
           "id",
-          "version"
+          "version",
+          "category_id"
         ],
         "title": "GroupDefinitionOut",
         "type": "object"
@@ -4663,6 +4838,18 @@
       "GroupProposal": {
         "additionalProperties": false,
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/Span"
@@ -4712,6 +4899,103 @@
           "name"
         ],
         "title": "GroupProposal",
+        "type": "object"
+      },
+      "GroupUpdateIn": {
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Move the value to another category (administrators).",
+            "title": "Category Id"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "orientation": {
+            "default": "vertical",
+            "enum": [
+              "vertical",
+              "horizontal"
+            ],
+            "title": "Orientation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupUpdateIn",
+        "type": "object"
+      },
+      "GroupValueOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The group's ID; null for built-in values.",
+            "title": "Id"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manage_closely",
+                  "keep_satisfied",
+                  "keep_informed",
+                  "monitor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored key of a built-in value (Power & interest); null otherwise.",
+            "title": "Key"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "orientation": {
+            "enum": [
+              "vertical",
+              "horizontal"
+            ],
+            "title": "Orientation",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "orientation",
+          "version"
+        ],
+        "title": "GroupValueOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -6410,6 +6694,18 @@
             ],
             "title": "Archived At"
           },
+          "can_have_events": {
+            "default": true,
+            "description": "Events can be linked to records of this type. When off, new links from an event are refused; existing links stay.",
+            "title": "Can Have Events",
+            "type": "boolean"
+          },
+          "can_have_milestones": {
+            "default": true,
+            "description": "Milestones can be linked to records of this type (an owner link is always allowed). When off, new links from a milestone are refused; existing links stay.",
+            "title": "Can Have Milestones",
+            "type": "boolean"
+          },
           "color": {
             "anyOf": [
               {
@@ -7512,6 +7808,10 @@
         ],
         "title": "PropertyDefOut",
         "type": "object"
+      },
+      "PropertyKey": {
+        "pattern": "^[a-z][a-z0-9_]{0,62}$",
+        "type": "string"
       },
       "PropertyProposal": {
         "additionalProperties": false,
@@ -9386,6 +9686,15 @@
         "title": "TaskInput",
         "type": "object"
       },
+      "TaskKind": {
+        "enum": [
+          "general",
+          "confirm_event",
+          "same_records",
+          "missing_fields"
+        ],
+        "type": "string"
+      },
       "TaskOut": {
         "additionalProperties": false,
         "properties": {
@@ -9442,6 +9751,41 @@
             "title": "Id",
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/TaskKind",
+            "description": "general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys)."
+          },
+          "missing_keys": {
+            "description": "Property keys (missing_fields tasks only).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Keys",
+            "type": "array"
+          },
+          "other_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Node Id"
+          },
+          "other_node_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Node Name"
+          },
           "related_node_id": {
             "anyOf": [
               {
@@ -9482,9 +9826,54 @@
           "id",
           "version",
           "assignee_name",
-          "related_node_name"
+          "related_node_name",
+          "kind",
+          "other_node_id",
+          "other_node_name",
+          "missing_keys"
         ],
         "title": "TaskOut",
+        "type": "object"
+      },
+      "TaskResolveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "enum": [
+              "done",
+              "different",
+              "same"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "other_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Version"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for same: the other record's reviewed version (409 if changed)."
+          },
+          "related_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Version"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for same: the related record's reviewed version (409 if changed)."
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "TaskResolveIn",
         "type": "object"
       },
       "TaskStatus": {
@@ -9938,6 +10327,28 @@
       "UpdateNodeTypeIn": {
         "additionalProperties": false,
         "properties": {
+          "can_have_events": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Have Events"
+          },
+          "can_have_milestones": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Have Milestones"
+          },
           "color": {
             "anyOf": [
               {
@@ -12960,6 +13371,168 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/group-categories": {
+      "get": {
+        "description": "Group categories with their values; the built-in Power & interest comes last.",
+        "operationId": "get_group_categories_api_v1_workspaces__workspace_id__group_categories_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GroupCategoryOut"
+                  },
+                  "title": "Response Get Group Categories Api V1 Workspaces  Workspace Id  Group Categories Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Group Categories",
+        "tags": [
+          "graph"
+        ]
+      },
+      "post": {
+        "operationId": "post_group_category_api_v1_workspaces__workspace_id__group_categories_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupCategoryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupCategoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Group Category",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/group-categories/{category_id}": {
+      "patch": {
+        "operationId": "patch_group_category_api_v1_workspaces__workspace_id__group_categories__category_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Category Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupCategoryUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupCategoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Group Category",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/groups": {
       "get": {
         "operationId": "get_groups_api_v1_workspaces__workspace_id__groups_get",
@@ -13024,7 +13597,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GroupDefinitionIn"
+                "$ref": "#/components/schemas/GroupCreateIn"
               }
             }
           },
@@ -13087,7 +13660,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GroupDefinitionIn"
+                "$ref": "#/components/schemas/GroupUpdateIn"
               }
             }
           },
@@ -16418,6 +16991,70 @@
           }
         },
         "summary": "Update Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}/resolve": {
+      "post": {
+        "description": "Answer an actionable task (``If-Match``: the task version). ``same`` merges the\nduplicate record into the other one; nothing is permanently deleted.",
+        "operationId": "resolve_task_api_v1_workspaces__workspace_id__tasks__task_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskResolveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Task",
         "tags": [
           "tasks"
         ]

@@ -155,7 +155,12 @@ def test_lock_modes_in_policy() -> None:
     for name, policy in POLICY.items():
         if name == "graph.create_group":
             assert policy.lock == "key_share", name
-        elif name in ("graph.create_opportunity", "graph.update_opportunity", "graph.update_group"):
+        elif name in (
+            "graph.create_opportunity",
+            "graph.update_opportunity",
+            "graph.update_group",
+            "graph.update_group_category",
+        ):
             assert policy.lock == "update", name
         elif name.startswith("graph.") or name in (
             "change_set.stage",

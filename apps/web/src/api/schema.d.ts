@@ -612,6 +612,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/group-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Group Categories
+         * @description Group categories with their values; the built-in Power & interest comes last.
+         */
+        get: operations["get_group_categories_api_v1_workspaces__workspace_id__group_categories_get"];
+        put?: never;
+        /** Post Group Category */
+        post: operations["post_group_category_api_v1_workspaces__workspace_id__group_categories_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/group-categories/{category_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Group Category */
+        patch: operations["patch_group_category_api_v1_workspaces__workspace_id__group_categories__category_id__patch"];
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/groups": {
         parameters: {
             query?: never;
@@ -1441,6 +1479,27 @@ export interface paths {
         patch: operations["update_task_api_v1_workspaces__workspace_id__tasks__task_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Task
+         * @description Answer an actionable task (``If-Match``: the task version). ``same`` merges the
+         *     duplicate record into the other one; nothing is permanently deleted.
+         */
+        post: operations["resolve_task_api_v1_workspaces__workspace_id__tasks__task_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/callback": {
         parameters: {
             query?: never;
@@ -1716,6 +1775,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** @default general */
+            kind: components["schemas"]["CreatedTaskKind"];
+            /** Missing Keys */
+            missing_keys?: components["schemas"]["PropertyKey"][];
+            other?: components["schemas"]["NodeRef"] | null;
             rationale?: components["schemas"]["Rationale"] | null;
             related?: components["schemas"]["NodeRef"] | null;
             source_span?: components["schemas"]["SourceSpan"] | null;
@@ -2666,6 +2730,16 @@ export interface components {
         };
         /** CreateNodeTypeIn */
         CreateNodeTypeIn: {
+            /**
+             * Can Have Events
+             * @default true
+             */
+            can_have_events: boolean;
+            /**
+             * Can Have Milestones
+             * @default true
+             */
+            can_have_milestones: boolean;
             /** Color */
             color?: string | null;
             /** Description */
@@ -2800,6 +2874,8 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** @enum {string} */
+        CreatedTaskKind: "general" | "same_records" | "missing_fields";
         /**
          * DateBound
          * @description A known bound: the first day of its period and the period's precision.
@@ -3246,8 +3322,49 @@ export interface components {
             /** Value */
             value: unknown;
         };
-        /** GroupDefinitionIn */
-        GroupDefinitionIn: {
+        /** GroupCategoryIn */
+        GroupCategoryIn: {
+            /** Name */
+            name: string;
+            /** Node Type Ids */
+            node_type_ids?: string[];
+        };
+        /** GroupCategoryOut */
+        GroupCategoryOut: {
+            /** Built In */
+            built_in: "power_interest" | null;
+            /**
+             * Id
+             * @description Null for the built-in Power & interest category.
+             */
+            id: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Node Type Ids
+             * @description The node types the category applies to.
+             */
+            node_type_ids: string[];
+            /** Values */
+            values: components["schemas"]["GroupValueOut"][];
+            /** Version */
+            version: number;
+        };
+        /** GroupCategoryUpdateIn */
+        GroupCategoryUpdateIn: {
+            /** Name */
+            name?: string | null;
+            /** Node Type Ids */
+            node_type_ids?: string[] | null;
+        };
+        /** GroupCreateIn */
+        GroupCreateIn: {
+            /**
+             * Category Id
+             * Format: uuid
+             * @description The category this value belongs to.
+             */
+            category_id: string;
             /** Name */
             name: string;
             /**
@@ -3259,6 +3376,11 @@ export interface components {
         };
         /** GroupDefinitionOut */
         GroupDefinitionOut: {
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
             /**
              * Id
              * Format: uuid
@@ -3277,6 +3399,8 @@ export interface components {
         };
         /** GroupProposal */
         GroupProposal: {
+            /** Category */
+            category?: string | null;
             /** Evidence */
             evidence?: components["schemas"]["Span"][];
             /**
@@ -3304,6 +3428,44 @@ export interface components {
             orientation: "vertical" | "horizontal";
             /** Ref */
             ref: string;
+        };
+        /** GroupUpdateIn */
+        GroupUpdateIn: {
+            /**
+             * Category Id
+             * @description Move the value to another category (administrators).
+             */
+            category_id?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Orientation
+             * @default vertical
+             * @enum {string}
+             */
+            orientation: "vertical" | "horizontal";
+        };
+        /** GroupValueOut */
+        GroupValueOut: {
+            /**
+             * Id
+             * @description The group's ID; null for built-in values.
+             */
+            id: string | null;
+            /**
+             * Key
+             * @description The stored key of a built-in value (Power & interest); null otherwise.
+             */
+            key: ("manage_closely" | "keep_satisfied" | "keep_informed" | "monitor") | null;
+            /** Name */
+            name: string;
+            /**
+             * Orientation
+             * @enum {string}
+             */
+            orientation: "vertical" | "horizontal";
+            /** Version */
+            version: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3977,6 +4139,18 @@ export interface components {
         NodeTypeOut: {
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Can Have Events
+             * @description Events can be linked to records of this type. When off, new links from an event are refused; existing links stay.
+             * @default true
+             */
+            can_have_events: boolean;
+            /**
+             * Can Have Milestones
+             * @description Milestones can be linked to records of this type (an owner link is always allowed). When off, new links from a milestone are refused; existing links stay.
+             * @default true
+             */
+            can_have_milestones: boolean;
             /** Color */
             color: string | null;
             /** Description */
@@ -4405,6 +4579,7 @@ export interface components {
             /** Version */
             version: number;
         };
+        PropertyKey: string;
         /** PropertyProposal */
         PropertyProposal: {
             /** Currency */
@@ -5073,6 +5248,8 @@ export interface components {
             status: components["schemas"]["TaskStatus"];
             title: components["schemas"]["TaskTitle"];
         };
+        /** @enum {string} */
+        TaskKind: "general" | "confirm_event" | "same_records" | "missing_fields";
         /** TaskOut */
         TaskOut: {
             /** Assignee Id */
@@ -5091,6 +5268,17 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** @description general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys). */
+            kind: components["schemas"]["TaskKind"];
+            /**
+             * Missing Keys
+             * @description Property keys (missing_fields tasks only).
+             */
+            missing_keys: string[];
+            /** Other Node Id */
+            other_node_id: string | null;
+            /** Other Node Name */
+            other_node_name: string | null;
             /** Related Node Id */
             related_node_id?: string | null;
             /** Related Node Name */
@@ -5100,6 +5288,18 @@ export interface components {
             title: components["schemas"]["TaskTitle"];
             /** Version */
             version: number;
+        };
+        /** TaskResolveIn */
+        TaskResolveIn: {
+            /**
+             * Answer
+             * @enum {string}
+             */
+            answer: "done" | "different" | "same";
+            /** @description Required for same: the other record's reviewed version (409 if changed). */
+            other_version?: components["schemas"]["Version"] | null;
+            /** @description Required for same: the related record's reviewed version (409 if changed). */
+            related_version?: components["schemas"]["Version"] | null;
         };
         /** @enum {string} */
         TaskStatus: "open" | "in_progress" | "done" | "archived";
@@ -5268,6 +5468,10 @@ export interface components {
         };
         /** UpdateNodeTypeIn */
         UpdateNodeTypeIn: {
+            /** Can Have Events */
+            can_have_events?: boolean | null;
+            /** Can Have Milestones */
+            can_have_milestones?: boolean | null;
             /** Color */
             color?: string | null;
             /** Description */
@@ -6801,6 +7005,108 @@ export interface operations {
             };
         };
     };
+    get_group_categories_api_v1_workspaces__workspace_id__group_categories_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupCategoryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_group_category_api_v1_workspaces__workspace_id__group_categories_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupCategoryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupCategoryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_group_category_api_v1_workspaces__workspace_id__group_categories__category_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupCategoryUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupCategoryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_groups_api_v1_workspaces__workspace_id__groups_get: {
         parameters: {
             query?: never;
@@ -6843,7 +7149,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GroupDefinitionIn"];
+                "application/json": components["schemas"]["GroupCreateIn"];
             };
         };
         responses: {
@@ -6879,7 +7185,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GroupDefinitionIn"];
+                "application/json": components["schemas"]["GroupUpdateIn"];
             };
         };
         responses: {
@@ -8730,6 +9036,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_task_api_v1_workspaces__workspace_id__tasks__task_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskResolveIn"];
             };
         };
         responses: {

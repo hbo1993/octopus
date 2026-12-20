@@ -44,12 +44,22 @@ from octopus.modules.graph.commands import (
 from octopus.modules.graph.evidence import AttachEvidence, handle_attach_evidence, list_evidence
 from octopus.modules.graph.groups import (
     CreateGroup,
+    CreateGroupCategory,
+    GroupCategoryIn,
+    GroupCategoryOut,
+    GroupCategoryUpdateIn,
+    GroupCreateIn,
     GroupDefinitionIn,
     GroupDefinitionOut,
+    GroupUpdateIn,
     UpdateGroup,
+    UpdateGroupCategory,
     create_group,
+    create_group_category,
+    list_group_categories,
     list_groups,
     update_group,
+    update_group_category,
 )
 from octopus.modules.graph.history import claim_history
 from octopus.modules.graph.milestones import MilestoneList, list_milestones
@@ -205,19 +215,48 @@ async def get_groups(ctx: Member) -> list[GroupDefinitionOut]:
 
 
 @router.post("/groups", status_code=201, dependencies=[CsrfProtected])
-async def post_group(body: GroupDefinitionIn, ctx: Member) -> GroupDefinitionOut:
-    out: GroupDefinitionOut = (
-        await dispatch(ctx, CreateGroup(definition=body), create_group)
-    ).value
+async def post_group(body: GroupCreateIn, ctx: Member) -> GroupDefinitionOut:
+    definition = GroupDefinitionIn(name=body.name, orientation=body.orientation)
+    cmd = CreateGroup(definition=definition, category_id=body.category_id)
+    out: GroupDefinitionOut = (await dispatch(ctx, cmd, create_group)).value
     return out
 
 
 @router.patch("/groups/{group_id}", dependencies=[CsrfProtected])
 async def patch_group(
-    group_id: UUID, body: GroupDefinitionIn, request: Request, ctx: Member
+    group_id: UUID, body: GroupUpdateIn, request: Request, ctx: Member
 ) -> GroupDefinitionOut:
-    cmd = UpdateGroup(group_id=group_id, expected_version=parse_if_match(request), definition=body)
+    cmd = UpdateGroup(
+        group_id=group_id,
+        expected_version=parse_if_match(request),
+        definition=GroupDefinitionIn(name=body.name, orientation=body.orientation),
+        category_id=body.category_id,
+    )
     out: GroupDefinitionOut = (await dispatch(ctx, cmd, update_group)).value
+    return out
+
+
+@router.get("/group-categories")
+async def get_group_categories(ctx: Member) -> list[GroupCategoryOut]:
+    """Group categories with their values; the built-in Power & interest comes last."""
+    return await list_group_categories(ctx)
+
+
+@router.post("/group-categories", status_code=201, dependencies=[CsrfProtected])
+async def post_group_category(body: GroupCategoryIn, ctx: Member) -> GroupCategoryOut:
+    cmd = CreateGroupCategory(body=body)
+    out: GroupCategoryOut = (await dispatch(ctx, cmd, create_group_category)).value
+    return out
+
+
+@router.patch("/group-categories/{category_id}", dependencies=[CsrfProtected])
+async def patch_group_category(
+    category_id: UUID, body: GroupCategoryUpdateIn, request: Request, ctx: Member
+) -> GroupCategoryOut:
+    cmd = UpdateGroupCategory(
+        category_id=category_id, expected_version=parse_if_match(request), body=body
+    )
+    out: GroupCategoryOut = (await dispatch(ctx, cmd, update_group_category)).value
     return out
 
 

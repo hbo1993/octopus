@@ -7,6 +7,7 @@ import { setCsrfToken } from "@/api/client"
 import type { RelationshipType } from "@/api/types"
 import { useSetNodeArchived, useUpdateNode } from "@/features/entities/api"
 import { graphKeys } from "@/features/graph/keys"
+import { groupKeys, useCreateGroup, useUpdateGroup, useUpdateGroupCategory } from "@/features/groups/api"
 import { useSetRelationshipTypeArchived, useUpdateRelationshipType } from "@/features/ontology/api"
 import { useCreateRelationship, useSetRelationshipArchived } from "@/features/relationships/api"
 import { relationshipKeys } from "@/features/relationships/keys"
@@ -56,5 +57,16 @@ describe("cross-feature cache invalidation", () => {
     const keys = await invalidatedBy(hook as never, vars)
     expect(keys).toContain(relationships)
     expect(keys).toContain(graph)
+  })
+
+  it.each([
+    ["add a group value", () => useCreateGroup(WS), { name: "DGE", orientation: "vertical", category_id: A }, false],
+    ["rename a group value", () => useUpdateGroup(WS), { group: node, body: { name: "DGE", orientation: "vertical" } }, true],
+    ["change a category's types", () => useUpdateGroupCategory(WS), { category: node, body: { node_type_ids: [B] } }, true],
+  ] as const)("%s refreshes group categories", async (_name, hook, vars, refreshesGraph) => {
+    const keys = await invalidatedBy(hook as never, vars)
+    expect(keys).toContain(JSON.stringify(groupKeys.categories(WS)))
+    expect(keys).toContain(JSON.stringify(groupKeys.values(WS)))
+    expect(keys.includes(graph)).toBe(refreshesGraph)
   })
 })

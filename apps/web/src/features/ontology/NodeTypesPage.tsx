@@ -1,4 +1,5 @@
 import { Archive, ChevronRight, Pencil, Plus, RotateCcw, Shapes } from "lucide-react"
+import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -27,6 +28,8 @@ import { isKnownIcon } from "@/lib/iconLabels"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Page, PageHeader } from "@/components/layout/Page"
+import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
+import { categoriesFor, useGroupCategories, type GroupCategory } from "@/features/groups/api"
 import { useWorkspace } from "@/features/workspaces/api"
 import { iconInk } from "@/graph/reactflow/icons"
 
@@ -73,7 +76,27 @@ function PropertyRow({ property, onEdit, label }: { property: PropertyDef; onEdi
   )
 }
 
+/** A group that applies to the type, listed with its properties: one value per record, shown as a tag. */
+function GroupRow({ category, workspaceId }: { category: GroupCategory; workspaceId: string }) {
+  const values = category.values.map((v) => v.name)
+  return (
+    <li className="flex items-center gap-3 px-3 py-2 text-sm">
+      <div className="min-w-0 flex-1">
+        <span className="font-medium">{category.name}</span>{" "}
+        {category.built_in ? <Badge variant="outline" className="ml-1">Built-in</Badge> : null}
+      </div>
+      <span className="truncate text-muted-foreground" title={values.join(", ")}>
+        Group · {values.length} value{values.length === 1 ? "" : "s"}
+      </span>
+      <Link to="/w/$workspaceId/admin/groups" params={{ workspaceId }} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+        Groups
+      </Link>
+    </li>
+  )
+}
+
 export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
+  const categories = useGroupCategories(workspaceId)
   const workspace = useWorkspace(workspaceId)
   const [showArchived, setShowArchived] = useState(false)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: showArchived })
@@ -133,14 +156,19 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
           : "An administrator hasn't defined any node types yet."}
       </EmptyState>
     )
-  else
-    body = (
-      <ul className="flex flex-col gap-2" aria-label="Node types">
-        {nodeTypes.data.map((nt) => {
+  else {
+    const isBuiltIn = (nt: NodeType) => nt.is_event || nt.is_milestone || nt.key === OPPORTUNITY_KEY
+    const builtIns = nodeTypes.data.filter(isBuiltIn)
+    const own = nodeTypes.data.filter((nt) => !isBuiltIn(nt))
+    const kindOf = (nt: NodeType) => nt.is_event ? 0 : nt.is_milestone ? 1 : 2
+    builtIns.sort((a, b) => kindOf(a) - kindOf(b) || a.label.localeCompare(b.label))
+    const hasOpportunity = nodeTypes.data.some((nt) => nt.key === OPPORTUNITY_KEY)
+    const row = (nt: NodeType) => {
           const isOpen = expanded.has(nt.id)
           const archived = nt.archived_at !== null
           const panelId = `props-${nt.id}`
           const count = nt.properties.length
+          const groups = categoriesFor(categories.data, nt.id)
           return (
             <li key={nt.id} className="overflow-hidden rounded-xl border bg-card">
               <div className="flex items-center gap-3 px-3 py-2.5">
@@ -164,6 +192,7 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                 </div>
                 <span className="tabular text-sm text-muted-foreground">
                   {count} {count === 1 ? "property" : "properties"}
+                  {groups.length ? ` · ${groups.length} group${groups.length === 1 ? "" : "s"}` : ""}
                 </span>
                 {canEdit ? (
                   <div className="flex gap-0.5">
@@ -184,6 +213,13 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
               {isOpen ? (
                 <div id={panelId} className="border-t bg-surface-1">
                   {nt.description ? <p className="px-3 pt-2 text-sm text-muted-foreground">{nt.description}</p> : null}
+                  {groups.length ? (
+                    <ul className="divide-y border-b" aria-label={`Groups of ${nt.label}`}>
+                      {groups.map((category) => (
+                        <GroupRow key={category.id ?? "power_interest"} category={category} workspaceId={workspaceId} />
+                      ))}
+                    </ul>
+                  ) : null}
                   {count === 0 ? (
                     <p className="px-3 py-3 text-sm text-muted-foreground">No properties yet.</p>
                   ) : (
@@ -212,9 +248,36 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
               ) : null}
             </li>
           )
-        })}
-      </ul>
+    }
+    body = (
+      <>
+        <section aria-labelledby="built-in-types" className="flex flex-col gap-2">
+          <h2 id="built-in-types" className="text-sm font-medium text-muted-foreground">Built-in</h2>
+          <ul className="flex flex-col gap-2" aria-label="Built-in types">
+            {builtIns.map(row)}
+            {hasOpportunity ? null : (
+              <li className="flex items-center gap-3 rounded-xl border border-dashed bg-card px-3 py-2.5">
+                <span className="font-medium">Opportunity</span>
+                <span className="text-sm text-muted-foreground">Created with your first opportunity</span>
+              </li>
+            )}
+            <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border border-dashed bg-card px-3 py-2.5">
+              <span className="font-medium">Notes</span>
+              <span className="text-sm text-muted-foreground">
+                Not a type: notes are entries attached to records. Turn them on per type with Can have Notes.
+              </span>
+            </li>
+          </ul>
+        </section>
+        <section aria-labelledby="own-types" className="flex flex-col gap-2">
+          <h2 id="own-types" className="text-sm font-medium text-muted-foreground">Your types</h2>
+          {own.length ? (
+            <ul className="flex flex-col gap-2" aria-label="Node types">{own.map(row)}</ul>
+          ) : <p className="text-sm text-muted-foreground">No types of your own yet.</p>}
+        </section>
+      </>
     )
+  }
 
   return (
     <Page width="narrow">

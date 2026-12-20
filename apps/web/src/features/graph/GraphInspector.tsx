@@ -10,6 +10,8 @@ import { useMembers } from "@/features/admin/api"
 import { EntitySummary, SummarizeButton } from "@/features/ai/EntitySummary"
 import { useEntitySummary } from "@/features/ai/summary"
 import { useNode, useUpdateNode } from "@/features/entities/api"
+import { categoriesFor, useGroupCategories } from "@/features/groups/api"
+import { CategoryField } from "@/features/groups/CategoryField"
 import { sortDefs } from "@/features/entities/defs"
 import { draftFromServer, normalise, validateDraft, type Draft } from "@/features/entities/draft"
 import { incompleteParticipantsText } from "@/features/entities/participants"
@@ -32,6 +34,12 @@ import { NotesSection } from "@/features/notes/NotesSection"
 import { EventDetails, LinkedEventsList } from "./EventsSection"
 import { PowerInterestField } from "./PowerInterestField"
 import { groupByLabel, incidentEdges, type GraphView } from "./view"
+
+/** The group category rows of the Properties block (Company, …, Power & interest), or null when there are none. */
+function categoryRows(rows: ReactNode[], powerInterest: ReactNode): ReactNode {
+  const all = powerInterest ? [...rows, powerInterest] : rows
+  return all.length ? <div className="flex flex-col gap-2">{all}</div> : null
+}
 
 /** Node summary panel opened with Enter / double-click / "Details". */
 export function GraphInspector({
@@ -64,6 +72,7 @@ export function GraphInspector({
   const defs = sortDefs(nodeType?.properties ?? [])
   const members = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
   const workspace = useWorkspace(workspaceId)
+  const categories = useGroupCategories(workspaceId)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const summary = useEntitySummary(workspaceId, nodeId, record.data?.display_name ?? node?.display_name ?? "")
   // A summary belongs to one record: clear it when the inspector moves to another.
@@ -137,7 +146,11 @@ export function GraphInspector({
       {data && nodeType?.is_milestone ? <MilestoneDetails key={`${data.id}:${data.version}`} workspaceId={workspaceId} node={data} /> : null}
 
       <PropertiesBlock
-        leading={data && nodeType?.has_power_interest ? <PowerInterestField workspaceId={workspaceId} node={data} /> : null}
+        leading={data && nodeType ? categoryRows(
+          categoriesFor(categories.data, nodeType.id).filter((category) => category.id !== null)
+            .map((category) => <CategoryField key={category.id} workspaceId={workspaceId} node={data} category={category} />),
+          // The built-in Power & interest category comes last and keeps its own field (power_interest).
+          nodeType.has_power_interest ? <PowerInterestField key="power_interest" workspaceId={workspaceId} node={data} /> : null) : null}
         defs={defs}
         node={data}
         workspaceId={workspaceId}
@@ -148,7 +161,7 @@ export function GraphInspector({
         retry={() => void record.refetch()}
       />
 
-      {data && !nodeType?.is_event ? <LinkedEventsList workspaceId={workspaceId} nodeId={data.id} nodeTypeId={nodeType?.id} /> : null}
+      {data && nodeType && !nodeType.is_event && nodeType.can_have_events ? <LinkedEventsList workspaceId={workspaceId} nodeId={data.id} nodeTypeId={nodeType?.id} /> : null}
       {data && nodeType?.has_notes ? <NotesSection workspaceId={workspaceId} nodeId={data.id} /> : null}
 
       <section aria-labelledby="graph-inspector-rels" className="flex flex-col gap-2">

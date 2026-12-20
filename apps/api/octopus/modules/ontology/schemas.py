@@ -109,6 +109,8 @@ class CreateNodeTypeIn(_In):
     is_event: bool = False
     is_milestone: bool = False
     has_notes: bool = False
+    can_have_events: bool = True
+    can_have_milestones: bool = True
 
 
 class UpdateNodeTypeIn(_In):
@@ -123,6 +125,8 @@ class UpdateNodeTypeIn(_In):
     is_event: bool | None = None
     is_milestone: bool | None = None
     has_notes: bool | None = None
+    can_have_events: bool | None = None
+    can_have_milestones: bool | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
@@ -136,6 +140,8 @@ class UpdateNodeTypeIn(_In):
                 "is_event",
                 "is_milestone",
                 "has_notes",
+                "can_have_events",
+                "can_have_milestones",
             ),
         )
         return self
@@ -217,6 +223,20 @@ class NodeTypeOut(BaseModel):
         description=(
             "Records of this type can hold notes: text with an author, a date, a claim type and "
             "an optional personal-data marker. Turning it off hides notes without deleting them."
+        ),
+    )
+    can_have_events: bool = Field(
+        default=True,
+        description=(
+            "Events can be linked to records of this type. When off, new links from an event "
+            "are refused; existing links stay."
+        ),
+    )
+    can_have_milestones: bool = Field(
+        default=True,
+        description=(
+            "Milestones can be linked to records of this type (an owner link is always "
+            "allowed). When off, new links from a milestone are refused; existing links stay."
         ),
     )
     is_milestone: bool = Field(

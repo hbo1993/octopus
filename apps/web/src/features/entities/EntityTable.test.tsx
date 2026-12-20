@@ -18,7 +18,7 @@ const project: NodeType = {
   icon_unrecognised: false,
   is_association: false,
   is_context_capable: false,
-  has_power_interest: false, is_event: false, is_milestone: false, has_notes: false,
+  has_power_interest: false, is_event: false, is_milestone: false, has_notes: false, can_have_events: true, can_have_milestones: true,
   color: null,
   archived_at: null,
   version: 1,

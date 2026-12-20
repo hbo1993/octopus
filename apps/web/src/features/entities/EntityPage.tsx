@@ -32,7 +32,10 @@ import { ClaimHistorySection } from "@/features/claims/HistoryList"
 import { EvidenceList } from "@/features/claims/EvidenceList"
 import { ClaimMarks } from "@/features/claims/ClaimMarks"
 import { useDisclosure } from "@/features/claims/useDisclosure"
+import { categoriesFor, useGroupCategories } from "@/features/groups/api"
+import { CategoryField } from "@/features/groups/CategoryField"
 import { GroupPicker } from "@/features/groups/GroupPicker"
+import { PowerInterestField } from "@/features/graph/PowerInterestField"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
@@ -74,6 +77,7 @@ export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeI
       defs={sortDefs(nodeType?.properties ?? [])}
       iconKey={nodeType?.icon ?? null}
       roles={nodeType?.participants ?? []}
+      hasPowerInterest={nodeType?.has_power_interest ?? false}
       canEdit={workspace.data?.role === "editor" || workspace.data?.role === "admin"}
       reload={() => void node.refetch()}
     />
@@ -86,6 +90,7 @@ function EntityView({
   defs,
   iconKey,
   roles,
+  hasPowerInterest,
   canEdit,
   reload: refetch,
 }: {
@@ -95,9 +100,13 @@ function EntityView({
   iconKey: string | null
   /** Participant roles of an association type (empty otherwise). */
   roles: ParticipantDef[]
+  /** Its type has the built-in Power & interest category. */
+  hasPowerInterest: boolean
   canEdit: boolean
   reload: () => void
 }) {
+  const categories = useGroupCategories(workspaceId)
+  const nodeCategories = categoriesFor(categories.data, node.type.id).filter((category) => category.id !== null)
   const update = useUpdateNode(workspaceId)
   const archive = useSetNodeArchived(workspaceId)
   const [editing, setEditing] = useState(false)
@@ -252,9 +261,6 @@ function EntityView({
             <ClaimDetailToggle label={node.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
             <span className="text-xs text-muted-foreground">Updated {formatDateTime(node.updated_at)}</span>
           </div>
-          {groups.length > 0 ? (
-            <p className="mt-1.5 text-sm text-muted-foreground"><span className="font-medium text-foreground">Groups</span> {groups.join(", ")}</p>
-          ) : null}
           {node.aliases.length > 0 ? (
             <p className="mt-1.5 text-sm text-muted-foreground">
               <span className="font-medium text-foreground">Also known as</span> <span>{node.aliases.join(", ")}</span>
@@ -371,7 +377,8 @@ function EntityView({
             errors={server.aliases}
           />
 
-          <GroupPicker workspaceId={workspaceId} value={groupEdit ?? groups} onChange={setGroupEdit} />
+          <GroupPicker workspaceId={workspaceId} nodeTypeId={node.type.id} value={groupEdit ?? groups} onChange={setGroupEdit} />
+          {hasPowerInterest ? <PowerInterestField workspaceId={workspaceId} node={node} /> : null}
 
           <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
             {defs.map((def) => {
@@ -443,6 +450,13 @@ function EntityView({
           This type has no properties yet. An administrator can add them under Node types.
         </EmptyState>
       ) : (
+        <>
+        {nodeCategories.length > 0 || hasPowerInterest ? (
+          <div className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3" aria-label="Groups">
+            {nodeCategories.map((category) => <CategoryField key={category.id} workspaceId={workspaceId} node={node} category={category} />)}
+            {hasPowerInterest ? <PowerInterestField workspaceId={workspaceId} node={node} /> : null}
+          </div>
+        ) : null}
         <div className="divide-y rounded-xl border bg-card" aria-label="Properties">
           {defs.map((def) => (
             <ReadRow
@@ -457,6 +471,7 @@ function EntityView({
             />
           ))}
         </div>
+        </>
       )}
 
       {roles.length > 0 || node.participants.length > 0 ? <ParticipantsBlock workspaceId={workspaceId} node={node} roles={roles} /> : null}

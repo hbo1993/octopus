@@ -1,0 +1,116 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+
+import { setCsrfToken } from "@/api/client"
+import type { Workspace } from "@/api/types"
+import { workspaceKeys } from "@/features/workspaces/api"
+import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
+
+import type { GroupCategory } from "./api"
+import { GroupPicker } from "./GroupPicker"
+import { GroupsPage } from "./GroupsPage"
+
+const WS = "33333333-3333-4333-8333-333333333333"
+const PERSON = "66666666-6666-4666-8666-666666666661"
+const COMPANY_ID = "55555555-5555-4555-8555-555555555551"
+const value = (id: string, name: string) => ({ id, key: null, name, orientation: "vertical" as const, version: 1 })
+const company: GroupCategory = {
+  id: COMPANY_ID, built_in: null, name: "Company", node_type_ids: [PERSON], version: 1,
+  values: [value("55555555-5555-4555-8555-555555555552", "Unit8"), value("55555555-5555-4555-8555-555555555553", "DGE")],
+}
+const team: GroupCategory = {
+  id: "55555555-5555-4555-8555-555555555561", built_in: null, name: "Team", node_type_ids: [PERSON], version: 1,
+  values: [value("55555555-5555-4555-8555-555555555562", "Steering")],
+}
+const powerInterest: GroupCategory = {
+  id: null, built_in: "power_interest", name: "Power & interest", node_type_ids: [PERSON], version: 0,
+  values: [
+    { id: null, key: "manage_closely", name: "Manage closely", orientation: "vertical", version: 0 },
+    { id: null, key: "monitor", name: "Monitor", orientation: "vertical", version: 0 },
+  ],
+}
+const categories = [company, team, powerInterest]
+
+function seeded(role: Workspace["role"]) {
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(workspaceKeys.detail(WS), { id: WS, name: "Synthetic Gamma", role, version: 1, team_group: "Unit8" })
+  queryClient.setQueryData(["w", WS, "group-categories"], categories)
+  queryClient.setQueryData(["w", WS, "node-types"], [])
+  return queryClient
+}
+
+describe("GroupsPage", () => {
+  it("an administrator adds a value to a category; the request names the category", async () => {
+    const user = userEvent.setup()
+    setCsrfToken("csrf-synthetic-token")
+    const fetchMock = vi.fn(async (request: Request) => {
+      if (request.method === "POST") return jsonResponse({ ...value("55555555-5555-4555-8555-555555555554", "Capgemini"), category_id: COMPANY_ID }, 201)
+      return jsonResponse(request.url.includes("group-categories") ? categories : [])
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    await renderWithProviders(<GroupsPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+    const card = await screen.findByRole("listitem", { name: "Company" })
+    await user.click(within(card).getByRole("button", { name: /add value/i }))
+    await user.type(within(card).getByLabelText(/value name/i), "Capgemini")
+    await user.click(within(card).getByRole("button", { name: "Add" }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+    const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+    expect(post.url).toMatch(/\/groups$/)
+    expect(await post.clone().json()).toEqual({ name: "Capgemini", orientation: "vertical", category_id: COMPANY_ID })
+  })
+
+  it("shows Power & interest as built-in with fixed values", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(categories)))
+    await renderWithProviders(<GroupsPage workspaceId={WS} />, { queryClient: seeded("admin") })
+    const card = await screen.findByRole("listitem", { name: "Power & interest" })
+    expect(within(card).getByText("Built-in")).toBeInTheDocument()
+    expect(within(card).getByText("Manage closely")).toBeInTheDocument()
+    expect(within(card).queryByRole("button", { name: /add value/i })).not.toBeInTheDocument()
+    expect(within(card).queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument()
+    expect(within(card).getByRole("link", { name: "Node types" })).toBeInTheDocument()
+  })
+
+  it.each(["viewer", "editor"] as const)("a %s sees the categories read-only", async (role) => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(categories)))
+    await renderWithProviders(<GroupsPage workspaceId={WS} />, { queryClient: seeded(role) })
+    const card = await screen.findByRole("listitem", { name: "Company" })
+    expect(within(card).getByText("Unit8")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /new category/i })).not.toBeInTheDocument()
+    expect(within(card).queryByRole("button", { name: /add value|edit/i })).not.toBeInTheDocument()
+  })
+})
+
+describe("GroupPicker", () => {
+  it("offers one choice per category and replaces only that category's value", async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(categories)))
+    const onChange = vi.fn()
+    await renderWithProviders(<GroupPicker workspaceId={WS} nodeTypeId={PERSON} value={["Unit8", "Steering"]} onChange={onChange} />,
+      { queryClient: seeded("editor") })
+
+    // Power & interest has its own field, so only Company and Team are offered here.
+    expect(screen.queryByRole("combobox", { name: "Power & interest" })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole("combobox", { name: "Company" }))
+    await user.click(await screen.findByRole("option", { name: "DGE" }))
+    expect(onChange).toHaveBeenLastCalledWith(["Steering", "DGE"])
+
+    await user.click(screen.getByRole("combobox", { name: "Team" }))
+    await user.click(await screen.findByRole("option", { name: "None" }))
+    expect(onChange).toHaveBeenLastCalledWith(["Unit8"])
+  })
+
+  it("warns about a legacy record holding several values in one category until one is picked", async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(categories)))
+    const onChange = vi.fn()
+    await renderWithProviders(<GroupPicker workspaceId={WS} nodeTypeId={PERSON} value={["Unit8", "DGE"]} onChange={onChange} />,
+      { queryClient: seeded("editor") })
+    expect(await screen.findByText("Pick one Company")).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Company" }))
+    await user.click(await screen.findByRole("option", { name: "Unit8" }))
+    expect(onChange).toHaveBeenLastCalledWith(["Unit8"])
+  })
+})

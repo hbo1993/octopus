@@ -15,6 +15,11 @@ from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 from octopus.platform.text import NoControl
 
 type TaskStatus = Literal["open", "in_progress", "done", "archived"]
+type TaskKind = Literal["general", "confirm_event", "same_records", "missing_fields"]
+# Kinds a creator may set; confirm_event belongs to the event commands only.
+type CreatedTaskKind = Literal["general", "same_records", "missing_fields"]
+type PropertyKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+MAX_MISSING_KEYS = 50
 type TaskTitle = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoControl
 ]
@@ -46,11 +51,29 @@ class TaskOut(TaskInput):
             "moving the event moves its due date. Marking it done does not confirm the event."
         ),
     )
+    kind: TaskKind = Field(
+        description=(
+            "general; confirm_event (a planned event's task); same_records (an import's possible "
+            "duplicate: related_node_id is the file's record, other_node_id the record it may be "
+            "the same as); missing_fields (related_node_id lacks the properties in missing_keys)."
+        )
+    )
+    other_node_id: UUID | None
+    other_node_name: str | None
+    missing_keys: list[str] = Field(description="Property keys (missing_fields tasks only).")
 
 
 class CreateTask(Command):
+    """``kind``, ``other_node_id`` and ``missing_keys`` are set by internal creators only (the
+    import's Change Set items); the HTTP body is a plain ``TaskInput`` (always ``general``)."""
+
     name: ClassVar[str] = "graph.create_task"
     body: TaskInput
+    kind: CreatedTaskKind = "general"
+    other_node_id: UUID | None = None
+    missing_keys: list[PropertyKey] = Field(
+        default_factory=lambda: list[str](), max_length=MAX_MISSING_KEYS
+    )
 
 
 class UpdateTask(Command):
@@ -61,13 +84,16 @@ class UpdateTask(Command):
 
 _SELECT = """
     SELECT t.id, t.title, t.status, t.due_on, t.assignee_id, t.related_node_id, t.version,
-           t.event_id,
-           assignee.display_name AS assignee_name, related.display_name AS related_node_name
+           t.event_id, t.kind, t.other_node_id, t.missing_keys,
+           assignee.display_name AS assignee_name, related.display_name AS related_node_name,
+           other.display_name AS other_node_name
     FROM task t
     LEFT JOIN node assignee
         ON assignee.workspace_id = t.workspace_id AND assignee.id = t.assignee_id
     LEFT JOIN node related
         ON related.workspace_id = t.workspace_id AND related.id = t.related_node_id
+    LEFT JOIN node other
+        ON other.workspace_id = t.workspace_id AND other.id = t.other_node_id
     WHERE t.workspace_id = :ws
 """
 
@@ -122,6 +148,41 @@ async def _validate_links(
             raise ValidationFailed("Choose an active related entity.")
 
 
+async def _validate_kind(session: AsyncSession, ws: UUID, cmd: CreateTask) -> None:
+    """A same_records task names two distinct active records of one type; a missing_fields task
+    names its record's property keys. A general task carries neither."""
+    related = cmd.body.related_node_id
+    if cmd.kind == "general":
+        if cmd.other_node_id is not None or cmd.missing_keys:
+            raise ValidationFailed("A general task has no second record or missing fields.")
+        return
+    if related is None:
+        raise ValidationFailed("This task needs a related record.")
+    first = await fetch_node(session, ws, related)
+    if cmd.kind == "same_records":
+        if cmd.other_node_id is None or cmd.other_node_id == related or cmd.missing_keys:
+            raise ValidationFailed("Name two different records to compare.")
+        second = await fetch_node(session, ws, cmd.other_node_id)
+        if second.lifecycle != "active" or second.type.id != first.type.id:
+            raise ValidationFailed("Compare two active records of the same type.")
+        return
+    if cmd.other_node_id is not None or not cmd.missing_keys:
+        raise ValidationFailed("Name the missing fields of the related record.")
+    known = set(
+        (
+            await session.execute(
+                text(
+                    "SELECT key FROM property_def WHERE workspace_id = :ws AND node_type_id = :nt "
+                    "AND deprecated_at IS NULL"
+                ),
+                {"ws": ws, "nt": first.type.id},
+            )
+        ).scalars()
+    )
+    if not set(cmd.missing_keys) <= known:
+        raise ValidationFailed("A missing field is not a property of the related record.")
+
+
 async def handle_create_task(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateTask
 ) -> CommandResult:
@@ -130,17 +191,30 @@ async def handle_create_task(
     if cmd.body.status == "archived":
         raise ValidationFailed("Choose an active status for a new task.")
     await _validate_links(session, ws, cmd.body)
+    await _validate_kind(session, ws, cmd)
     task_id = (
         await session.execute(
             text("""
-        INSERT INTO task (workspace_id, title, status, due_on, assignee_id, related_node_id)
-        VALUES (:ws, :title, :status, :due_on, :assignee_id, :related_node_id)
+        INSERT INTO task (workspace_id, title, status, due_on, assignee_id, related_node_id,
+                          kind, other_node_id, missing_keys)
+        VALUES (:ws, :title, :status, :due_on, :assignee_id, :related_node_id,
+                :kind, :other_node_id, CAST(:missing_keys AS text[]))
         RETURNING id
     """),
-            {"ws": ws, **cmd.body.model_dump()},
+            {
+                "ws": ws,
+                **cmd.body.model_dump(),
+                "kind": cmd.kind,
+                "other_node_id": cmd.other_node_id,
+                "missing_keys": sorted(set(cmd.missing_keys)),
+            },
         )
     ).scalar_one()
-    return CommandResult(value=await fetch_task(session, ws, task_id), target_ids=[task_id])
+    return CommandResult(
+        value=await fetch_task(session, ws, task_id),
+        target_ids=[task_id, *([cmd.other_node_id] if cmd.other_node_id else [])],
+        field_keys=["kind"] if cmd.kind != "general" else [],
+    )
 
 
 async def handle_update_task(
@@ -151,6 +225,12 @@ async def handle_update_task(
     current = await fetch_task(session, ws, cmd.task_id)
     if current.version != cmd.body.expected_version:
         raise VersionConflict("This task changed. Reload before editing.")
+    if current.kind != "general" and cmd.body.related_node_id != current.related_node_id:
+        # The task's answer acts on these records (a merge for same_records): keep them fixed.
+        raise ValidationFailed(
+            "This task is about a specific record and can't be moved to another one.",
+            code="task_record_fixed",
+        )
     await _validate_links(session, ws, cmd.body, current)
     values = cmd.body.model_dump(exclude={"expected_version"})
     if values == current.model_dump(include=set(values)):
@@ -193,8 +273,9 @@ async def create_event_task(
         await session.execute(
             text("""
         INSERT INTO task (workspace_id, title, status, due_on, assignee_id, related_node_id,
-                          event_id)
-        VALUES (:ws, :title, 'open', :due_on, :assignee_id, :event_id, :event_id)
+                          event_id, kind)
+        VALUES (:ws, :title, 'open', :due_on, :assignee_id, :event_id, :event_id,
+                'confirm_event')
         RETURNING id
     """),
             {

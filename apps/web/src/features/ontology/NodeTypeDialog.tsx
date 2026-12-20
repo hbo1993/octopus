@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
-import { isApiError } from "@/api/problem"
+import { errorMessage, isApiError } from "@/api/problem"
 import type { NodeType, NodeTypeUpdate } from "@/api/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useGroupCategories, useUpdateGroupCategory } from "@/features/groups/api"
 import { cn } from "@/lib/utils"
 
 import {
@@ -87,10 +88,16 @@ function NodeTypeForm({
   const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? (suggestedLabel?.trim().toLowerCase() === "project"))
   const [association, setAssociation] = useState(nodeType?.is_association ?? false)
   const [powerInterest, setPowerInterest] = useState(nodeType?.has_power_interest ?? false)
-  const [isEvent, setIsEvent] = useState(nodeType?.is_event ?? false)
-  const [isMilestone, setIsMilestone] = useState(nodeType?.is_milestone ?? false)
+  const [canHaveEvents, setCanHaveEvents] = useState(nodeType?.can_have_events ?? true)
+  const [canHaveMilestones, setCanHaveMilestones] = useState(nodeType?.can_have_milestones ?? true)
   const [hasNotes, setHasNotes] = useState(nodeType?.has_notes ?? false)
   const [secondaryProperty, setSecondaryProperty] = useState(nodeType?.secondary_display_property_id ?? "")
+  const categories = useGroupCategories(workspaceId)
+  const updateCategory = useUpdateGroupCategory(workspaceId)
+  // Category ids (null = the built-in Power & interest) the admin ticked or unticked in this dialog.
+  const [categoryChoice, setCategoryChoice] = useState<Record<string, boolean>>({})
+  const [saving, setSaving] = useState(false)
+  const builtIn = nodeType?.is_event ? "Built-in event type" : nodeType?.is_milestone ? "Built-in milestone type" : null
   const [errors, setErrors] = useState<{ label?: string }>({})
   const ids = {
     label: useId(),
@@ -105,8 +112,6 @@ function NodeTypeForm({
     contextError: useId(),
     associationHint: useId(),
     associationError: useId(),
-    powerInterestHint: useId(),
-    powerInterestError: useId(),
     eventHint: useId(),
     eventError: useId(),
     milestoneHint: useId(),
@@ -142,8 +147,25 @@ function NodeTypeForm({
       document.getElementById(target)?.focus()
       return
     }
-    const done = (saved: NodeType) => {
-      toast.success(editing ? `Saved ${saved.label}` : `Created ${saved.label}`)
+    const done = async (saved: NodeType) => {
+      // Categories other than Power & interest keep their own type list: update each one that changed.
+      setSaving(true)
+      const failed: string[] = []
+      for (const category of categories.data ?? []) {
+        if (!category.id) continue
+        const wanted = categoryChoice[category.id]
+        const has = category.node_type_ids.includes(saved.id)
+        if (wanted === undefined || wanted === has) continue
+        const nodeTypeIds = wanted ? [...category.node_type_ids, saved.id] : category.node_type_ids.filter((id) => id !== saved.id)
+        try {
+          await updateCategory.mutateAsync({ category: { id: category.id, version: category.version }, body: { node_type_ids: nodeTypeIds } })
+        } catch (error) {
+          failed.push(`${category.name}: ${errorMessage(error)}`)
+        }
+      }
+      setSaving(false)
+      if (failed.length) toast.error(`Saved ${saved.label}, but couldn't update ${failed.join("; ")}`)
+      else toast.success(editing ? `Saved ${saved.label}` : `Created ${saved.label}`)
       close()
     }
     if (nodeType) {
@@ -153,12 +175,12 @@ function NodeTypeForm({
       if (contextCapable !== nodeType.is_context_capable) body.is_context_capable = contextCapable
       if (association !== nodeType.is_association) body.is_association = association
       if (powerInterest !== nodeType.has_power_interest) body.has_power_interest = powerInterest
-      if (isEvent !== nodeType.is_event) body.is_event = isEvent
-      if (isMilestone !== nodeType.is_milestone) body.is_milestone = isMilestone
+      if (canHaveEvents !== nodeType.can_have_events) body.can_have_events = canHaveEvents
+      if (canHaveMilestones !== nodeType.can_have_milestones) body.can_have_milestones = canHaveMilestones
       if (hasNotes !== nodeType.has_notes) body.has_notes = hasNotes
       if (secondaryProperty !== (nodeType.secondary_display_property_id ?? ""))
         body.secondary_display_property_id = secondaryProperty || null
-      update.mutate({ nodeType, body }, { onSuccess: done })
+      update.mutate({ nodeType, body }, { onSuccess: (saved) => void done(saved) })
     } else {
       create.mutate(
         {
@@ -166,14 +188,17 @@ function NodeTypeForm({
           is_context_capable: contextCapable,
           is_association: association,
           has_power_interest: powerInterest,
-          is_event: isEvent,
-          is_milestone: isMilestone,
+          // Event and Milestone are built in: new types are ordinary types.
+          is_event: false,
+          is_milestone: false,
+          can_have_events: canHaveEvents,
+          can_have_milestones: canHaveMilestones,
           has_notes: hasNotes,
           ...(icon ? { icon: icon as IconKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),
         },
-        { onSuccess: done },
+        { onSuccess: (saved) => void done(saved) },
       )
     }
   }
@@ -329,38 +354,68 @@ function NodeTypeForm({
           errorId={ids.associationError}
           error={server.rules.is_association}
         />
-        <FlagCheckbox
-          label="Power / interest"
-          hint="For people who take part in the work: employees, contractors, client contacts, stakeholders. Not for projects, organizations or other things. Each one can be marked Manage closely, Keep satisfied, Keep informed or Monitor. Turning it off hides existing values without deleting them"
-          checked={powerInterest}
-          onChange={setPowerInterest}
-          hintId={ids.powerInterestHint}
-          errorId={ids.powerInterestError}
-        />
-        <FlagCheckbox
-          label="Event"
-          hint="Each item is a meeting, visit or other dated event, planned or confirmed. A planned event gets a Confirm task, and its links are dotted until it is confirmed. Hidden on the graph until you show the type in the legend"
-          checked={isEvent}
-          onChange={setIsEvent}
-          hintId={ids.eventHint}
-          errorId={ids.eventError}
-        />
-        <FlagCheckbox
-          label="Milestone"
-          hint="Each item is a goal with a target date, an owner and a status that people set. Listed on the Milestones tab, with progress from linked events. A type can't be both an event and a milestone"
-          checked={isMilestone}
-          onChange={setIsMilestone}
-          hintId={ids.milestoneHint}
-          errorId={ids.milestoneError}
-        />
+      </fieldset>
+
+      {builtIn ? <p className="text-sm text-muted-foreground">{builtIn}</p> : null}
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Can have</legend>
+        {builtIn ? null : <>
+          <FlagCheckbox
+            label="Events"
+            hint="Meetings, visits and other dated events can be linked to these records"
+            checked={canHaveEvents}
+            onChange={setCanHaveEvents}
+            hintId={ids.eventHint}
+            errorId={ids.eventError}
+          />
+          <FlagCheckbox
+            label="Milestones"
+            hint="Goals with a target date can be linked to these records"
+            checked={canHaveMilestones}
+            onChange={setCanHaveMilestones}
+            hintId={ids.milestoneHint}
+            errorId={ids.milestoneError}
+          />
+        </>}
         <FlagCheckbox
           label="Notes"
-          hint="Each item can hold notes: useful information with an author, a date and a claim type. Turning it off hides notes without deleting them"
+          hint="Entries with an author, a date and a claim type. Turning it off hides notes without deleting them"
           checked={hasNotes}
           onChange={setHasNotes}
           hintId={ids.notesHint}
           errorId={ids.notesError}
         />
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Groups</legend>
+        {categories.isPending ? <p role="status" className="text-xs text-muted-foreground">Loading groups…</p> : null}
+        {categories.isError ? <p role="alert" className="text-xs text-destructive">{errorMessage(categories.error)}</p> : null}
+        {categories.data?.map((category) => {
+          const key = category.id ?? "power_interest"
+          const checked = category.id === null
+            ? powerInterest
+            : categoryChoice[category.id] ?? (nodeType ? category.node_type_ids.includes(nodeType.id) : false)
+          return (
+            <label key={key} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={checked}
+                onChange={(e) => {
+                  const next = e.target.checked
+                  if (category.id === null) setPowerInterest(next)
+                  else setCategoryChoice((previous) => ({ ...previous, [category.id as string]: next }))
+                }}
+              />
+              {category.name}
+            </label>
+          )
+        })}
+        <p className="text-xs text-muted-foreground">
+          Each record of this type can take one value in each ticked group, shown as a tag.
+        </p>
       </fieldset>
 
       <MutationAlert error={mutation.error} onReload={reload} onFields={hasFieldErrors(server)} />
@@ -369,8 +424,8 @@ function NodeTypeForm({
         <Button type="button" variant="outline" onClick={close}>
           Cancel
         </Button>
-        <Button type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? "Saving…" : editing ? "Save changes" : "Create node type"}
+        <Button type="submit" disabled={mutation.isPending || saving}>
+          {mutation.isPending || saving ? "Saving…" : editing ? "Save changes" : "Create node type"}
         </Button>
       </DialogFooter>
     </form>
