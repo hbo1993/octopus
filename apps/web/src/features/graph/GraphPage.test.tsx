@@ -226,7 +226,7 @@ describe("GraphPage", () => {
     expect(canvas.props!.selection).toEqual([FDE])
     fireEvent.keyDown(widget, { key: "Enter" })
     const inspector = await screen.findByRole("complementary", { name: "Demo FDE A" })
-    expect(within(inspector).getByRole("link", { name: /open entity page/i })).toHaveAttribute("href", `/w/${WS}/entities/${FDE}`)
+    expect(within(inspector).getByRole("link", { name: /open in entity editor/i })).toHaveAttribute("href", `/w/${WS}/entities/${FDE}`)
   })
 
   it("stacks entities by group or type and opens details from the grouped graph", async () => {
@@ -1437,11 +1437,14 @@ describe("GraphPage events", () => {
       canvas.props!.on.activate(PM)
     })
     const panel = await screen.findByRole("complementary", { name: "Demo PM" })
-    const section = await within(panel).findByRole("region", { name: "Events" })
+    const section = await within(panel).findByRole("region", { name: /^Events/ })
     const items = within(section).getAllByRole("listitem")
     expect(items).toHaveLength(2)
-    expect(items[0]).toHaveTextContent(/Visit DGE.*4 Jan 2027.*Planned/)
-    expect(items[1]).toHaveTextContent(/Kick-off.*2 Nov 2026.*Confirmed/)
+    expect(items[0]).toHaveTextContent(/Visit DGE.*Planned.*4 Jan 2027/)
+    expect(items[1]).toHaveTextContent(/Kick-off.*Confirmed.*2 Nov 2026/)
     expect(section).toHaveTextContent("5 older events not shown.")
+    // Viewers read: no add-event button and no property edit buttons.
+    expect(within(section).queryByRole("button", { name: "Event" })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument()
   })
 })

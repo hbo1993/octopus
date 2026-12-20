@@ -1,8 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState, type DragEvent } from "react"
+import { Minus, Plus } from "lucide-react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } from "react"
+
+import { Button } from "@/components/ui/button"
 
 import { Badge } from "@/components/ui/badge"
 import type { GroupDefinition } from "@/features/groups/api"
-import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "@/features/opportunities/medpicc"
 import { iconUrl } from "@/graph/cytoscape/elements"
 import { parallelIndex } from "@/graph/reactflow/elements"
@@ -10,12 +12,14 @@ import type { GraphElements, GraphOverlays } from "@/graph/types"
 import { cn } from "@/lib/utils"
 
 import type { NeighbourhoodNode } from "./api"
+import { laneOf } from "./lanes"
 import type { GraphView } from "./view"
 import { POWER_INTEREST, powerInterestBadgeUrl, powerInterestLabel } from "./powerInterest"
 
 const POWER_INTEREST_ORDER: readonly string[] = POWER_INTEREST.map((entry) => entry.key)
 
-export type ColumnLayout = "group" | "type" | "medpicc" | "power_interest"
+import type { ColumnLayout } from "./lanes"
+export type { ColumnLayout }
 const laneWidth = 248
 const laneGap = 88
 const headerHeight = 48
@@ -35,10 +39,14 @@ function influence(node: NeighbourhoodNode | undefined) {
   return (node?.neighbour_count ?? 0) + (node?.cross_group_neighbour_count ?? 0)
 }
 
+const ZOOM_MIN = 0.3
+const ZOOM_MAX = 2.5
+const clampZoom = (value: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value))
+
 /** One end of a drag between columns: the column's key ("" for Ungrouped, Not set or Untagged) and label. */
 export type LaneRef = { key: string; label: string }
 
-export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, onNode, onNodeMenu, onEdge, onMove }: {
+export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, hiddenLanes, onNode, onNodeMenu, onEdge, onMove }: {
   elements: GraphElements
   view: GraphView
   layout: ColumnLayout
@@ -48,6 +56,8 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   overlays?: GraphOverlays
   expandedView: string
   fit: boolean
+  /** Column keys the filter hides, with their cards and links. */
+  hiddenLanes?: ReadonlySet<string>
   onNode: (id: string, extend: boolean) => void
   onNodeMenu: (id: string, client: Point) => void
   onEdge: (id: string) => void
@@ -80,21 +90,16 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   for (const node of elements.nodes) {
     const record = view.nodes.get(node.id)
     if (!record) continue
-    const firstGroup = record.groups?.[0]
-    const primaryTag = medpicc?.[node.id]?.tags[0]
-    const isOpportunity = record.type.key === OPPORTUNITY_KEY
-    const powerInterest = record.power_interest ?? undefined
-    const key = layout === "medpicc" ? isOpportunity ? "opportunities" : primaryTag ?? "" :
-      layout === "power_interest" ? powerInterest ?? "" :
-      layout === "type" ? record.type.id : firstGroup?.toLowerCase() ?? ""
+    const place = laneOf(record, layout, medpicc, definitions)
+    if (hiddenLanes?.has(place.key)) continue
+    const key = place.key
     const definition = layout === "group" ? definitions.get(key) : undefined
+    const powerInterest = layout === "power_interest" ? record.power_interest ?? undefined : undefined
     const lane = byGroup.get(key) ?? {
       key,
-      label: layout === "medpicc" ? isOpportunity ? "Opportunities" : primaryTag ? MEDPICC[primaryTag] : "Untagged" :
-        layout === "power_interest" ? powerInterest ? powerInterestLabel(powerInterest) : "Not set" :
-        layout === "type" ? record.type.label : definition?.name ?? firstGroup ?? "Ungrouped",
+      label: place.label,
       orientation: definition?.orientation ?? "vertical",
-      ...(layout === "power_interest" && powerInterest ? { badgeUrl: powerInterestBadgeUrl(powerInterest) } : {}),
+      ...(powerInterest ? { badgeUrl: powerInterestBadgeUrl(powerInterest) } : {}),
       nodes: [],
     }
     lane.nodes.push(node)
@@ -108,7 +113,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
       (groups ?? []).map((group) => [group.name.toLowerCase(), group.name])
     const blank = layout === "power_interest" ? "Not set" : layout === "medpicc" ? "Untagged" : "Ungrouped"
     for (const [key, label, badgeUrl] of [...targets, ["", blank] as [string, string]]) {
-      if (byGroup.has(key)) continue
+      if (byGroup.has(key) || hiddenLanes?.has(key)) continue
       const definition = layout === "group" ? definitions.get(key) : undefined
       byGroup.set(key, { key, label, orientation: definition?.orientation ?? "vertical", nodes: [], ...(badgeUrl ? { badgeUrl } : {}) })
     }
@@ -143,9 +148,23 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   )
   const rowSpace = headerHeight + rowHeight + 31
   const height = inset * 2 + verticalHeight + rows.length * rowSpace
-  const scale = fit && frameSize.width && frameSize.height
+  const fitScale = fit && frameSize.width && frameSize.height
     ? Math.min(1, frameSize.width / width, frameSize.height / height)
     : 1
+  // The user's own zoom on top of the fit: pinch or Ctrl/⌘ + wheel zooms the columns, not the page.
+  const [zoom, setZoom] = useState(1)
+  const scale = fitScale * zoom
+  useEffect(() => {
+    const viewport = frame.current
+    if (!viewport) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      setZoom((current) => clampZoom(current * Math.exp(-event.deltaY * 0.002)))
+    }
+    viewport.addEventListener("wheel", onWheel, { passive: false })
+    return () => viewport.removeEventListener("wheel", onWheel)
+  }, [])
   useLayoutEffect(() => {
     const viewport = frame.current
     if (!viewport) return
@@ -190,6 +209,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   const parallel = parallelIndex(elements.edges)
 
   return (
+    <div className="relative flex min-h-0 flex-1">
     <section ref={frame} aria-label={layout === "medpicc" ? "Graph grouped by MEDPICC" :
       layout === "power_interest" ? "Graph grouped by power / interest" :
       layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
@@ -300,5 +320,14 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
         }))}
       </div>
     </section>
+    <div role="group" aria-label="Zoom" className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-lg border bg-card/95 p-0.5 shadow-sm">
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN}
+        onClick={() => setZoom((current) => clampZoom(current / 1.25))}><Minus aria-hidden /></Button>
+      <button type="button" className="min-w-11 rounded px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
+        aria-label="Reset zoom" title="Reset zoom" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="Zoom in" disabled={zoom >= ZOOM_MAX}
+        onClick={() => setZoom((current) => clampZoom(current * 1.25))}><Plus aria-hidden /></Button>
+    </div>
+    </div>
   )
 }

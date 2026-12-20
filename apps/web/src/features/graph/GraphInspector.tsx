@@ -1,25 +1,26 @@
 import { Link } from "@tanstack/react-router"
-import { Crosshair, ExternalLink, Expand, X } from "lucide-react"
-import { useEffect, useId, useRef } from "react"
+import { ExternalLink, Pencil, X } from "lucide-react"
+import { useEffect, useId, useRef, useState } from "react"
 
-import type { Member, PropertyDef, PropertyValue } from "@/api/types"
+import type { Member, Node, PropertyDef } from "@/api/types"
 import { errorMessage, isApiError } from "@/api/problem"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
-import { ClaimDetail, ClaimDetailToggle } from "@/features/claims/ClaimDetail"
-import { ClaimEvidence } from "@/features/claims/ClaimEvidence"
-import { ClaimMarks } from "@/features/claims/ClaimMarks"
-import { useDisclosure } from "@/features/claims/useDisclosure"
-import { useNode } from "@/features/entities/api"
+import { EntitySummary } from "@/features/ai/EntitySummary"
+import { useNode, useUpdateNode } from "@/features/entities/api"
 import { sortDefs } from "@/features/entities/defs"
+import { draftFromServer, normalise, validateDraft, type Draft } from "@/features/entities/draft"
 import { incompleteParticipantsText } from "@/features/entities/participants"
+import { PropertyField } from "@/features/entities/PropertyField"
 import { PropertyValueView } from "@/features/entities/PropertyValueView"
 import { useNodeTypes } from "@/features/ontology/api"
-import { OPPORTUNITY_COLOR, OPPORTUNITY_KEY } from "@/features/opportunities/style"
+import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { MedpiccTagsEditor } from "@/features/opportunities/OpportunityControls"
-import { TypeChip } from "@/features/relationships/TypeChip"
 import { ValidityText } from "@/features/relationships/ValidityText"
+import { useWorkspace } from "@/features/workspaces/api"
+import { iconUrl } from "@/graph/cytoscape/elements"
+import { isKnownIcon } from "@/lib/iconLabels"
 
 import { closeOnEscape } from "./panelKeys"
 import { MilestoneDetails } from "@/features/milestones/MilestoneDetails"
@@ -36,11 +37,8 @@ export function GraphInspector({
   nodeId,
   opportunityId,
   focusToken,
-  isFocus,
   onClose,
   onSelect,
-  onExpand,
-  onFocus,
 }: {
   workspaceId: string
   view: GraphView
@@ -48,11 +46,8 @@ export function GraphInspector({
   opportunityId?: string
   /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
   focusToken: number
-  isFocus: boolean
   onClose: () => void
   onSelect: (id: string) => void
-  onExpand: (id: string) => void
-  onFocus: (id: string) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -65,30 +60,42 @@ export function GraphInspector({
   const nodeType = nodeTypes.data?.find((t) => t.id === node?.type.id)
   const defs = sortDefs(nodeType?.properties ?? [])
   const members = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
-  const claimDetail = useDisclosure()
+  const workspace = useWorkspace(workspaceId)
+  const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   if (!node) return null
   const groups = groupByLabel(incidentEdges(view, nodeId))
   const data = record.data
+  const opportunity = node.type.key === OPPORTUNITY_KEY
+  const color = opportunity ? OPPORTUNITY_COLOR : node.type.color
+  const icon = opportunity ? OPPORTUNITY_ICON : nodeType?.icon
+  const openLabel = opportunity ? "Open opportunity" : "Open in entity editor"
 
   return (
     <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-full flex-col gap-4 overflow-y-auto border-b bg-card p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="flex items-center gap-2 break-words text-lg font-semibold tracking-tight outline-none">
-            <TypeChip label={node.type.label} color={node.type.key === OPPORTUNITY_KEY ? OPPORTUNITY_COLOR : node.type.color} />
-            {node.display_name}
-          </h2>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <Badge variant="secondary">{node.type.label}</Badge>
-            {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
-            {isFocus ? <Badge variant="outline">Focus</Badge> : null}
-            {data ? (
-              <>
-                <ClaimMarks claim={data.claim} />
-                <ClaimDetailToggle label={data.display_name} expanded={claimDetail.open} controls={claimDetail.id} onToggle={claimDetail.toggle} />
-              </>
-            ) : null}
+      <div className="flex items-start gap-3">
+        <TypeIcon color={color} icon={icon} className="size-9" iconClassName="size-5" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1">
+            <h2 id="graph-inspector-title" ref={heading} tabIndex={-1} className="min-w-0 break-words text-lg leading-tight font-semibold tracking-tight outline-none">
+              {node.display_name}
+            </h2>
+            <Button asChild size="icon-sm" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground">
+              {opportunity ? (
+                <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: nodeId }} aria-label={openLabel} title={openLabel}>
+                  <ExternalLink aria-hidden />
+                </Link>
+              ) : (
+                <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }} aria-label={openLabel} title={openLabel}>
+                  <ExternalLink aria-hidden />
+                </Link>
+              )}
+            </Button>
           </div>
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+            {node.type.label}
+            {node.is_draft ? <Badge variant="outline">Incomplete</Badge> : null}
+            {data?.groups?.map((group) => <Badge key={group} variant="secondary" className="font-normal">{group}</Badge>)}
+          </p>
           {data && data.missing_participants.length > 0 ? (
             <p className="mt-2 text-sm">{incompleteParticipantsText(data, nodeType?.participants ?? [])}</p>
           ) : null}
@@ -98,67 +105,27 @@ export function GraphInspector({
         </Button>
       </div>
 
+      {data ? <EntitySummary key={data.id} workspaceId={workspaceId} nodeId={data.id} name={data.display_name} /> : null}
+
       {opportunityId ? <MedpiccTagsEditor key={`${opportunityId}:${nodeId}`} workspaceId={workspaceId} opportunityId={opportunityId} nodeId={nodeId} /> : null}
 
-      {data && claimDetail.open ? (
-        <ClaimDetail
-          id={claimDetail.id}
-          claim={data.claim}
-          label={data.display_name}
-        >
-          <ClaimEvidence
-            workspaceId={workspaceId}
-            owner={{ kind: "node", id: data.id }}
-            claimRef={{ kind: "node", id: data.id }}
-            claim={data.claim}
-            label={data.display_name}
-            canAttach={false}
-          />
-        </ClaimDetail>
-      ) : null}
-
-      <div className="-mx-2 -my-1 flex flex-wrap gap-0.5">
-        <Button asChild size="sm" variant="ghost" className="px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground">
-          {node.type.key === OPPORTUNITY_KEY ? (
-            <Link to="/w/$workspaceId/opportunities/$opportunityId" params={{ workspaceId, opportunityId: nodeId }}>
-              <ExternalLink aria-hidden /> Open opportunity
-            </Link>
-          ) : (
-            <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId }}>
-              <ExternalLink aria-hidden /> Open entity page
-            </Link>
-          )}
-        </Button>
-        <Button size="sm" variant="ghost" className="px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground" onClick={() => onExpand(nodeId)}>
-          <Expand aria-hidden /> Expand
-        </Button>
-        {!isFocus ? (
-          <Button size="sm" variant="ghost" className="px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground" onClick={() => onFocus(nodeId)}>
-            <Crosshair aria-hidden /> Focus
-          </Button>
-        ) : null}
-      </div>
-
-      {data?.groups?.length ? (
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Groups">
-          {data.groups.map((group) => <Badge key={group} variant="outline">{group}</Badge>)}
-        </div>
-      ) : null}
-
+      {data && nodeType?.has_power_interest ? <PowerInterestField workspaceId={workspaceId} node={data} /> : null}
       {data && nodeType?.is_event ? <EventDetails key={`${data.id}:${data.version}`} workspaceId={workspaceId} node={data} /> : null}
       {data && nodeType?.is_milestone ? <MilestoneDetails key={`${data.id}:${data.version}`} workspaceId={workspaceId} node={data} /> : null}
-      {data && nodeType?.has_power_interest ? <PowerInterestField workspaceId={workspaceId} node={data} /> : null}
-      {data ? <LinkedEventsList workspaceId={workspaceId} nodeId={data.id} /> : null}
-      {data && nodeType?.has_notes ? <NotesSection workspaceId={workspaceId} nodeId={data.id} /> : null}
 
       <PropertiesBlock
         defs={defs}
-        values={data?.properties}
+        node={data}
+        workspaceId={workspaceId}
+        canEdit={canEdit}
         members={members.data}
         loading={record.isPending || nodeTypes.isPending}
         error={record.isError && !isApiError(record.error, "unauthenticated") ? record.error : null}
         retry={() => void record.refetch()}
       />
+
+      {data && !nodeType?.is_event ? <LinkedEventsList workspaceId={workspaceId} nodeId={data.id} nodeTypeId={nodeType?.id} /> : null}
+      {data && nodeType?.has_notes ? <NotesSection workspaceId={workspaceId} nodeId={data.id} /> : null}
 
       <section aria-labelledby="graph-inspector-rels" className="flex flex-col gap-2">
         <h3 id="graph-inspector-rels" className="text-sm font-semibold">
@@ -178,7 +145,9 @@ export function GraphInspector({
                       className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                       onClick={() => onSelect(r.other.id)}
                     >
-                      <TypeChip label={r.other.type.label} color={r.other.type.color} />
+                      <TypeIcon color={r.other.type.key === OPPORTUNITY_KEY ? OPPORTUNITY_COLOR : r.other.type.color}
+                        icon={r.other.type.key === OPPORTUNITY_KEY ? OPPORTUNITY_ICON : nodeTypes.data?.find((t) => t.id === r.other.type.id)?.icon}
+                        className="size-5" iconClassName="size-3" />
                       <span className="truncate">{r.other.display_name}</span>
                     </button>
                   </li>
@@ -192,17 +161,30 @@ export function GraphInspector({
   )
 }
 
-/** Read-only properties (Unknown, Empty and Not applicable stay distinct, as on the entity page). */
+/** A node type's icon on its colour, as on the graph. Decorative: the type is named next to it. */
+function TypeIcon({ color, icon, className, iconClassName }: { color: string | null | undefined; icon: string | null | undefined; className: string; iconClassName: string }) {
+  return (
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-full ${className}`} style={{ backgroundColor: color ?? "var(--ink)" }}>
+      {isKnownIcon(icon) ? <img src={iconUrl(icon, color ?? null)} alt="" className={iconClassName} /> : null}
+    </span>
+  )
+}
+
+/** Properties: values as on the entity page (Unknown, Empty and Not applicable stay distinct); editors change one in place. */
 function PropertiesBlock({
   defs,
-  values,
+  node,
+  workspaceId,
+  canEdit,
   members,
   loading,
   error,
   retry,
 }: {
   defs: PropertyDef[]
-  values: Record<string, PropertyValue> | undefined
+  node: Node | undefined
+  workspaceId: string
+  canEdit: boolean
   members: readonly Member[] | undefined
   loading: boolean
   error: unknown
@@ -224,11 +206,11 @@ function PropertiesBlock({
       ) : loading ? (
         <p className="text-sm text-muted-foreground">Loading properties…</p>
       ) : defs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">This type has no properties.</p>
+        <p className="text-xs text-muted-foreground">This type has no properties.</p>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1">
           {defs.map((def) => (
-            <PropertyRow key={def.key} def={def} value={values?.[def.key]} members={members} />
+            <PropertyRow key={`${def.key}:${node?.version ?? 0}`} def={def} node={node} workspaceId={workspaceId} canEdit={canEdit && Boolean(node)} members={members} />
           ))}
         </div>
       )}
@@ -236,15 +218,56 @@ function PropertiesBlock({
   )
 }
 
-function PropertyRow({ def, value, members }: { def: PropertyDef; value: PropertyValue | undefined; members: readonly Member[] | undefined }) {
+function PropertyRow({ def, node, workspaceId, canEdit, members }: {
+  def: PropertyDef
+  node: Node | undefined
+  workspaceId: string
+  canEdit: boolean
+  members: readonly Member[] | undefined
+}) {
   const labelId = useId()
+  const value = node?.properties[def.key]
+  const [draft, setDraft] = useState<Draft | undefined>(undefined)
+  const update = useUpdateNode(workspaceId)
+  const editing = draft !== undefined
+  if (editing && node) {
+    const next = normalise(draft)
+    const problem = validateDraft(def, next, value, members?.map((m) => m.user_id))
+    const save = () => {
+      if (problem) return
+      update.mutate(
+        { node, body: { properties: { [def.key]: next }, mode: node.saved_as_draft ? "draft" : "active" } },
+        { onSuccess: () => setDraft(undefined) },
+      )
+    }
+    return (
+      <form className="-mx-4 flex flex-col rounded-md bg-muted/40" onSubmit={(e) => { e.preventDefault(); save() }}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setDraft(undefined) } }}>
+        <PropertyField def={def} draft={draft} stored={value} onChange={setDraft} error={problem ?? (update.isError ? errorMessage(update.error) : undefined)}
+          showError members={{ data: members, error: false }} />
+        <div className="flex gap-2 px-4 pb-3">
+          <Button type="submit" size="sm" disabled={update.isPending || Boolean(problem)}>Save</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(undefined)}>Cancel</Button>
+        </div>
+      </form>
+    )
+  }
   return (
-    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-0.5 text-sm">
-      <span id={labelId} className="text-xs font-medium text-muted-foreground">
-        {def.label}
-      </span>
-      <PropertyValueView def={def} value={value} members={members} />
-      {def.is_temporal && value?.validity ? <ValidityText validity={value.validity} /> : null}
+    <div role="group" aria-labelledby={labelId} className="group/prop -mx-1.5 flex items-start gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted/50">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span id={labelId} className="text-xs font-medium text-muted-foreground">
+          {def.label}
+        </span>
+        <PropertyValueView def={def} value={value} members={members} />
+        {def.is_temporal && value?.validity ? <ValidityText validity={value.validity} /> : null}
+      </div>
+      {canEdit ? (
+        <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit ${def.label}`} title={`Edit ${def.label}`}
+          className="shrink-0 text-muted-foreground opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100"
+          onClick={() => setDraft(draftFromServer(value))}>
+          <Pencil aria-hidden />
+        </Button>
+      ) : null}
     </div>
   )
 }

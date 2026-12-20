@@ -239,3 +239,9 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - The graph relationship inspector has no history panel.
 
 - **Drag between columns: keyboard and touch.** Moving a card between grouped-graph columns uses native drag and drop, so it works with a mouse only. Keyboard and touch users change the same group, power / interest or MEDPICC tag from the inspector. Add a "Move to…" item in the node menu if pilots ask. Dragging by type is not offered, since changing a record's type is a schema-level change.
+
+- **Inspector simplification follow-ups (2026-12-20).**
+  - Evidence and history for a record are no longer in the graph inspector; they stay on the entity page. Bring a compact version back if pilots miss it.
+  - **+ Event** links the new event with the first relationship type that allows event → record. If several fit, there is no picker yet. The event is created first and then linked, in two requests: if the link fails, the event exists unlinked and the error is shown.
+  - Hidden columns and the grouped-graph zoom are kept for the open page only, not saved with views or across reloads.
+  - **Summarize with Octopus AI** appears only when Claude is configured; it asks the chat agent each time and is not cached.

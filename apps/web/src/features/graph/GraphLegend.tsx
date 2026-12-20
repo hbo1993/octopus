@@ -10,7 +10,7 @@ import { toggleSet, type GraphFilters } from "./view"
 
 type RelationshipEntry = { key: string; label: string; symmetric: boolean; color: string }
 
-function LegendPill({ label, shown, onClick, children, title }: {
+export function LegendPill({ label, shown, onClick, children, title }: {
   label: string
   shown: boolean
   onClick: () => void
@@ -29,12 +29,19 @@ function LegendPill({ label, shown, onClick, children, title }: {
   )
 }
 
-export function GraphLegend({ nodes, relationships, icons, filters, onChange, children }: {
+export type LaneEntry = { key: string; label: string; count: number }
+
+export function GraphLegend({ nodes, relationships, icons, filters, onChange, lanes, hiddenLanes, onToggleLane, onShowAllLanes, children }: {
   nodes: NeighbourhoodNode["type"][]
   relationships: RelationshipEntry[]
   icons: ReadonlyMap<string, string | null>
   filters: GraphFilters
   onChange: (filters: GraphFilters) => void
+  /** Columns of the current column layout, which the user can hide whole. */
+  lanes?: LaneEntry[]
+  hiddenLanes?: ReadonlySet<string>
+  onToggleLane?: (key: string) => void
+  onShowAllLanes?: () => void
   children?: ReactNode
 }) {
   return (
@@ -61,6 +68,19 @@ export function GraphLegend({ nodes, relationships, icons, filters, onChange, ch
             onClick={() => onChange({ nodeTypes: new Set(), relationshipTypes: new Set() })}>Clear filters</button>
         ) : null}
       </div>
+      {lanes && lanes.length > 0 && onToggleLane ? (
+        <div aria-label="Columns" role="group" className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-semibold text-muted-foreground">Columns</span>
+          {lanes.map((lane) => (
+            <LegendPill key={lane.key || "(blank)"} label={`${lane.label} (${lane.count})`} shown={!hiddenLanes?.has(lane.key)}
+              title={hiddenLanes?.has(lane.key) ? `Show ${lane.label}` : `Hide ${lane.label}`}
+              onClick={() => onToggleLane(lane.key)}>{null}</LegendPill>
+          ))}
+          {hiddenLanes?.size && onShowAllLanes ? (
+            <button type="button" className="ml-1 rounded px-1 text-xs underline underline-offset-2" onClick={onShowAllLanes}>Show all columns</button>
+          ) : null}
+        </div>
+      ) : null}
       {relationships.length > 0 ? (
         <div aria-label="Relationship types" role="group" className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-xs font-semibold text-muted-foreground">Relationships</span>

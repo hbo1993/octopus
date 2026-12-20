@@ -72,8 +72,9 @@ describe("AiPanel (single Claude agent)", () => {
   it("shows a not-configured notice, examples, and no opt-in controls", async () => {
     await setup({ provider: "fake" }).mount()
     expect(await screen.findByText(/Claude is not configured/)).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: "Who leads Education Ontology?" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Add Jane Doe as a Person/ })).toBeInTheDocument()
+    // Examples come from the workspace's own records; with none loaded, generic starters.
+    expect(await screen.findByRole("button", { name: "What is in this workspace so far?" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Jane Doe/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
     expect(screen.queryByText(/local fake provider|since my last login|project/i)).not.toBeInTheDocument()
   })

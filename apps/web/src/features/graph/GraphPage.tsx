@@ -37,6 +37,7 @@ import { GraphLegend } from "./GraphLegend"
 import { GraphInspector } from "./GraphInspector"
 import { KeyboardShortcuts } from "./KeyboardShortcuts"
 import { GroupedGraph, type ColumnLayout, type LaneRef } from "./GroupedGraph"
+import { laneOf } from "./lanes"
 import { useMoveNode, type NodeMove } from "./moveNode"
 import { GraphReplay } from "./GraphReplay"
 import { GraphStart } from "./GraphStart"
@@ -45,7 +46,7 @@ import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
-import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters } from "./view"
+import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters, toggleSet } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
 import { POWER_INTEREST, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
@@ -367,6 +368,28 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown }) : elements,
     [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties, powerInterestShown])
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
+  // Hidden columns, per column layout: a view setting only, never written to the graph.
+  const [hiddenLanesByLayout, setHiddenLanesByLayout] = useState<Partial<Record<ColumnLayout, ReadonlySet<string>>>>({})
+  const hiddenLanes = columnLayout ? hiddenLanesByLayout[columnLayout] : undefined
+  const laneMedpicc = opportunityId || columnLayout === "medpicc" ? base.data?.medpicc : undefined
+  const laneEntries = useMemo(() => {
+    if (!columnLayout) return []
+    const definitions = new Map((groups.data ?? []).map((item) => [item.name.toLowerCase(), item]))
+    const counts = new Map<string, { key: string; label: string; count: number }>()
+    for (const node of columnElements.nodes) {
+      const record = view.nodes.get(node.id)
+      if (!record) continue
+      const place = laneOf(record, columnLayout, laneMedpicc, definitions)
+      const entry = counts.get(place.key) ?? { ...place, count: 0 }
+      entry.count += 1
+      counts.set(place.key, entry)
+    }
+    return [...counts.values()].sort((a, b) => a.key === "" ? 1 : b.key === "" ? -1 : a.label.localeCompare(b.label))
+  }, [columnLayout, columnElements, view, laneMedpicc, groups.data])
+  const toggleLane = (key: string) => {
+    if (!columnLayout) return
+    setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: toggleSet(previous[columnLayout] ?? new Set<string>(), key) }))
+  }
 
   const [positions, setPositions] = useState<Positions>(() => loadPositions(workspaceId, focus))
   const [undoHistory, setUndoHistory] = useState<GraphUndoEntry[]>([])
@@ -965,7 +988,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         </Alert>
       ) : null}
 
-      <GraphLegend nodes={legend} relationships={relLegend} icons={iconByTypeId} filters={filters} onChange={applyFilters}>
+      <GraphLegend nodes={legend} relationships={relLegend} icons={iconByTypeId} filters={filters} onChange={applyFilters}
+        lanes={laneEntries} hiddenLanes={hiddenLanes} onToggleLane={toggleLane}
+        onShowAllLanes={() => columnLayout && setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: new Set<string>() }))}>
         {!columnLayout && anyCollapsed ? <span>⬡ association drawn as an edge</span> : null}
         {powerInterestShown && [...view.nodes.values()].some((n) => n.power_interest) ? (
           <span role="group" aria-label="Power / interest badges" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -995,7 +1020,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           columnLayout === "group" && groups.isError ? <ErrorState error={groups.error} onRetry={() => void groups.refetch()} /> :
           columnLayout ? (
             <GroupedGraph groups={groups.data} layout={columnLayout} view={view} elements={columnElements}
-              medpicc={opportunityId || columnLayout === "medpicc" ? base.data?.medpicc : undefined}
+              medpicc={laneMedpicc}
+              hiddenLanes={hiddenLanes}
               expandedView={fitRevision}
               fit={fitGrouped}
               selection={selection} overlays={overlays}
@@ -1093,14 +1119,11 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 nodeId={inspecting.id}
                 opportunityId={opportunityId !== inspecting.id ? opportunityId : undefined}
                 focusToken={inspecting.focusToken}
-                isFocus={inspecting.id === focus}
                 onClose={closeInspector}
                 onSelect={(id) => {
                   select([id])
                   openInspector("node", id)
                 }}
-                onExpand={expand}
-                onFocus={refocus}
               />
             ) : null}
           </div>

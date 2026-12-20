@@ -46,6 +46,8 @@ describe("NotesSection", () => {
     const item = screen.getByRole("listitem")
     expect(within(item).getByText("Observation")).toBeInTheDocument()
     expect(within(item).getByText("Personal")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "Note" })).not.toBeInTheDocument()  // the form opens on demand
+    await userEvent.click(screen.getByRole("button", { name: "Note" }))
     expect(screen.getByText(POLICY)).toBeInTheDocument()  // the one-line policy on the form
 
     await userEvent.type(screen.getByRole("textbox", { name: "Note" }), "Coaches youth football.")
