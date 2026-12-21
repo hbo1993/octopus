@@ -171,6 +171,11 @@
             "title": "Id",
             "type": "string"
           },
+          "important": {
+            "default": false,
+            "title": "Important",
+            "type": "boolean"
+          },
           "node": {
             "$ref": "#/components/schemas/NodeRef"
           },
@@ -2977,6 +2982,12 @@
             "title": "Groups",
             "type": "array"
           },
+          "is_important": {
+            "default": false,
+            "description": "Event types only: an important event is marked on the replay timeline. Defaults to false.",
+            "title": "Is Important",
+            "type": "boolean"
+          },
           "milestone_status": {
             "anyOf": [
               {
@@ -3579,6 +3590,26 @@
         "title": "DeleteNodeIn",
         "type": "object"
       },
+      "DeletePropertyDefIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_fingerprint": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `fingerprint` of the impact preview the user confirmed.",
+            "title": "Confirm Fingerprint"
+          }
+        },
+        "title": "DeletePropertyDefIn",
+        "type": "object"
+      },
       "DeleteRelationshipIn": {
         "additionalProperties": false,
         "properties": {
@@ -3629,6 +3660,32 @@
           "deleted_relationship_ids"
         ],
         "title": "DeletedNodeOut",
+        "type": "object"
+      },
+      "DeletedPropertyDefOut": {
+        "properties": {
+          "deleted_value_count": {
+            "description": "Value rows removed, history included.",
+            "title": "Deleted Value Count",
+            "type": "integer"
+          },
+          "node_type_id": {
+            "format": "uuid",
+            "title": "Node Type Id",
+            "type": "string"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_type_id",
+          "property_id",
+          "deleted_value_count"
+        ],
+        "title": "DeletedPropertyDefOut",
         "type": "object"
       },
       "DeletedRelationshipOut": {
@@ -3879,6 +3936,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_important": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Important"
           },
           "milestone_status": {
             "anyOf": [
@@ -5151,6 +5219,75 @@
         "title": "HistoryTarget",
         "type": "object"
       },
+      "ImportantItem": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "note"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "record_id": {
+            "description": "The event itself, or the record the note is on.",
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_name": {
+            "title": "Record Name",
+            "type": "string"
+          },
+          "title": {
+            "description": "The event's name, or the note's first line (shortened).",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "date",
+          "title",
+          "record_id",
+          "record_name"
+        ],
+        "title": "ImportantItem",
+        "type": "object"
+      },
+      "ImportantList": {
+        "properties": {
+          "items": {
+            "description": "Oldest first; at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/ImportantItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "ImportantList",
+        "type": "object"
+      },
       "Instructions": {
         "maxLength": 8000,
         "type": "string"
@@ -5204,6 +5341,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_important": {
+            "default": false,
+            "title": "Is Important",
+            "type": "boolean"
           },
           "starts_on": {
             "anyOf": [
@@ -5361,6 +5503,19 @@
           "email": {
             "title": "Email",
             "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The graph node that represents this member, if linked. Every member can see who represents whom.",
+            "title": "Node Id"
           },
           "role": {
             "enum": [
@@ -5892,6 +6047,12 @@
             "title": "Groups",
             "type": "array"
           },
+          "is_important": {
+            "default": false,
+            "description": "Event types only: an important event is marked on the replay timeline. Defaults to false.",
+            "title": "Is Important",
+            "type": "boolean"
+          },
           "milestone_status": {
             "anyOf": [
               {
@@ -6054,6 +6215,17 @@
               }
             ],
             "title": "Groups"
+          },
+          "is_important": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Important"
           },
           "milestone_status": {
             "anyOf": [
@@ -6268,6 +6440,12 @@
           },
           "is_draft": {
             "title": "Is Draft",
+            "type": "boolean"
+          },
+          "is_important": {
+            "default": false,
+            "description": "Event types only: an important event is marked on the replay timeline. Defaults to false.",
+            "title": "Is Important",
             "type": "boolean"
           },
           "lifecycle": {
@@ -6606,6 +6784,12 @@
           },
           "is_draft": {
             "title": "Is Draft",
+            "type": "boolean"
+          },
+          "is_important": {
+            "default": false,
+            "description": "Event types only: an important event is marked on the replay timeline. Defaults to false.",
+            "title": "Is Important",
             "type": "boolean"
           },
           "lifecycle": {
@@ -7076,6 +7260,12 @@
             "$ref": "#/components/schemas/NoteClaimType",
             "default": "observation"
           },
+          "important": {
+            "default": false,
+            "description": "An important note is marked on the replay timeline.",
+            "title": "Important",
+            "type": "boolean"
+          },
           "personal": {
             "default": false,
             "description": "Marks the note as personal information in the interface only.",
@@ -7153,6 +7343,10 @@
             "title": "Id",
             "type": "string"
           },
+          "important": {
+            "title": "Important",
+            "type": "boolean"
+          },
           "node_id": {
             "format": "uuid",
             "title": "Node Id",
@@ -7178,6 +7372,7 @@
           "body",
           "claim_type",
           "personal",
+          "important",
           "author",
           "created_at",
           "updated_at",
@@ -7214,6 +7409,17 @@
             "minimum": 1.0,
             "title": "Expected Version",
             "type": "integer"
+          },
+          "important": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Important"
           },
           "personal": {
             "anyOf": [
@@ -7836,9 +8042,68 @@
         "title": "PropertyDefOut",
         "type": "object"
       },
+      "PropertyDeleteImpactOut": {
+        "description": "What deleting a property removes: a count only, never values.",
+        "properties": {
+          "entity_count": {
+            "description": "Entities of the type that have a value for it now.",
+            "title": "Entity Count",
+            "type": "integer"
+          },
+          "fingerprint": {
+            "description": "Send it back as `confirm_fingerprint`; it changes when any value changes.",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "node_type_id": {
+            "format": "uuid",
+            "title": "Node Type Id",
+            "type": "string"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_type_id",
+          "property_id",
+          "entity_count",
+          "fingerprint"
+        ],
+        "title": "PropertyDeleteImpactOut",
+        "type": "object"
+      },
       "PropertyKey": {
         "pattern": "^[a-z][a-z0-9_]{0,62}$",
         "type": "string"
+      },
+      "PropertyOrderIn": {
+        "additionalProperties": false,
+        "description": "The node type's active properties, each exactly once, in the wanted order.",
+        "properties": {
+          "expected_version": {
+            "description": "The node type's current version.",
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "property_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Property Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "property_ids",
+          "expected_version"
+        ],
+        "title": "PropertyOrderIn",
+        "type": "object"
       },
       "PropertyProposal": {
         "additionalProperties": false,
@@ -8967,6 +9232,17 @@
             "title": "Id",
             "type": "string"
           },
+          "is_important": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Important"
+          },
           "kind": {
             "enum": [
               "node",
@@ -9290,6 +9566,57 @@
           "validity"
         ],
         "title": "RestoreValidity",
+        "type": "object"
+      },
+      "RewriteIn": {
+        "additionalProperties": false,
+        "description": "A draft note or event text to rewrite; nothing is saved.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "note",
+              "event"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "record_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Name"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "RewriteIn",
+        "type": "object"
+      },
+      "RewriteOut": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "RewriteOut",
         "type": "object"
       },
       "SchemaProposal": {
@@ -10432,6 +10759,18 @@
               }
             ],
             "title": "Groups"
+          },
+          "is_important": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event types only: an important event is marked on the replay timeline. Defaults to false. Omitted keeps it.",
+            "title": "Is Important"
           },
           "milestone_status": {
             "anyOf": [
@@ -11660,6 +11999,60 @@
           }
         },
         "summary": "Chat History",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/rewrite": {
+      "post": {
+        "description": "Rewrite a draft note or event text, factual and concise. Returns text only: nothing is\nwritten to the graph, and the user saves (or undoes) it through the usual commands. Writing\nis an editor action, so viewers are refused. Not audited: no record changes, and the text\nis never logged.",
+        "operationId": "rewrite_api_v1_workspaces__workspace_id__ai_rewrite_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewriteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewriteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rewrite",
         "tags": [
           "ai"
         ]
@@ -14761,6 +15154,215 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties/{property_id}/delete": {
+      "post": {
+        "description": "Permanently delete a property and all its values (admin). `If-Match` is the property's\nversion. Without `confirm_fingerprint`: 409 `confirmation_required`, code\n`preview_required`; with a fingerprint that no longer matches: code `preview_stale`.",
+        "operationId": "delete_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DeletePropertyDefIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedPropertyDefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Property Def",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties/{property_id}/impact": {
+      "get": {
+        "description": "Delete preview: how many entities have a value for the property (a count, never values)\nand the confirmation fingerprint.",
+        "operationId": "get_property_impact_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyDeleteImpactOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Property Impact",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/property-order": {
+      "put": {
+        "description": "Set the order of the type's active properties (admin), as shown in properties panels.",
+        "operationId": "reorder_property_defs_api_v1_workspaces__workspace_id__node_types__node_type_id__property_order_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PropertyOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reorder Property Defs",
+        "tags": [
+          "ontology"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/restore": {
       "post": {
         "operationId": "restore_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__restore_post",
@@ -17326,6 +17928,84 @@
         "summary": "Resolve Task",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/timeline/important": {
+      "get": {
+        "description": "Important events (at their date) and important notes (at the day written), oldest first,\nfor the replay timeline. Viewers can read it.",
+        "operationId": "get_important_api_v1_workspaces__workspace_id__timeline_important_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportantList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Important",
+        "tags": [
+          "graph"
         ]
       }
     },

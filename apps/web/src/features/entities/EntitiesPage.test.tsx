@@ -54,6 +54,7 @@ function summary(i: number, overrides: Partial<NodeSummary> = {}): NodeSummary {
     type: { id: organisation.id, key: "organisation", label: "Organisation" },
     display_name: `Synthetic Org ${i}`,
     is_draft: false,
+    is_important: false,
     saved_as_draft: false,
     lifecycle: "active",
     version: 1,
@@ -560,7 +561,7 @@ describe("EntitiesPage", () => {
       expect(screen.queryByRole("combobox", { name })).not.toBeInTheDocument()
     }
     await user.click(screen.getByRole("combobox", { name: "Origin" }))
-    await user.click(await screen.findByRole("option", { name: "AI extracted" }))
+    await user.click(await screen.findByRole("option", { name: "From an imported file" }))
     await waitFor(() => expect(nodeCalls(fetchMock).at(-1)?.searchParams.get("origin")).toBe("ai_extracted"))
   })
 

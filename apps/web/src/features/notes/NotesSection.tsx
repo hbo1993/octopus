@@ -1,10 +1,11 @@
-import { Lock, Plus } from "lucide-react"
+import { Lock, Pencil, Plus, Star, Trash2 } from "lucide-react"
 import { useId, useState } from "react"
 
 import { errorMessage } from "@/api/problem"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { RewriteButton } from "@/features/ai/RewriteButton"
 import { useWorkspace } from "@/features/workspaces/api"
 import { formatDate } from "@/lib/format"
 
@@ -17,9 +18,10 @@ const CLAIM_TYPES: { key: NoteClaimType; label: string }[] = [
 ]
 const claimLabel = (key: NoteClaimType) => CLAIM_TYPES.find((c) => c.key === key)?.label ?? key
 
-type Draft = { body: string; claim_type: NoteClaimType; personal: boolean }
+type Draft = { body: string; claim_type: NoteClaimType; personal: boolean; important: boolean }
 
 function NoteForm({
+  workspaceId,
   initial,
   policy,
   pending,
@@ -28,6 +30,7 @@ function NoteForm({
   onSubmit,
   onCancel,
 }: {
+  workspaceId: string
   initial: Draft
   policy: string
   pending: boolean
@@ -51,7 +54,10 @@ function NoteForm({
       <Textarea id={`${id}-body`} rows={3} maxLength={4000} value={draft.body} aria-describedby={`${id}-policy`}
         placeholder="Anything useful about this record"
         onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
-      <p id={`${id}-policy`} className="text-xs text-muted-foreground">{policy}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p id={`${id}-policy`} className="text-xs text-muted-foreground">{policy}</p>
+        <RewriteButton workspaceId={workspaceId} kind="note" value={draft.body} onChange={(body) => setDraft((d) => ({ ...d, body }))} />
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor={`${id}-type`} className="text-xs text-muted-foreground">Claim type</label>
         <select id={`${id}-type`} className="h-8 rounded-md border bg-background px-2 text-sm" value={draft.claim_type}
@@ -61,6 +67,11 @@ function NoteForm({
         <label className="flex items-center gap-1.5 text-xs">
           <input type="checkbox" checked={draft.personal} onChange={(e) => setDraft({ ...draft, personal: e.target.checked })} />
           Personal information
+        </label>
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={draft.important} onChange={(e) => setDraft({ ...draft, important: e.target.checked })} />
+          <Star aria-hidden className="size-3.5" />
+          Important
         </label>
       </div>
       <div className="flex gap-2">
@@ -79,7 +90,7 @@ function NoteItem({ note, workspaceId, policy, canEdit }: { note: Note; workspac
   if (editing) {
     return (
       <li>
-        <NoteForm initial={{ body: note.body, claim_type: note.claim_type, personal: note.personal }} policy={policy}
+        <NoteForm workspaceId={workspaceId} initial={{ body: note.body, claim_type: note.claim_type, personal: note.personal, important: note.important }} policy={policy}
           pending={update.isPending} error={update.error} submitLabel="Save note"
           onCancel={() => setEditing(false)}
           onSubmit={(draft) => update.mutate({ note, body: draft }, { onSuccess: () => setEditing(false) })} />
@@ -88,7 +99,10 @@ function NoteItem({ note, workspaceId, policy, canEdit }: { note: Note; workspac
   }
   return (
     <li className="flex flex-col gap-1 rounded-md border p-2">
-      <p className="whitespace-pre-wrap text-sm">{note.body}</p>
+      <p className="whitespace-pre-wrap text-sm">
+        {note.important ? <Star role="img" aria-label="Important" className="mr-1 inline size-3.5 fill-amber-400 align-[-2px] text-amber-500" /> : null}
+        {note.body}
+      </p>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <Badge variant="outline">{claimLabel(note.claim_type)}</Badge>
         {note.personal ? (
@@ -99,15 +113,15 @@ function NoteItem({ note, workspaceId, policy, canEdit }: { note: Note; workspac
           {note.edited ? " (edited)" : ""}
         </span>
         {canEdit ? (
-          <Button type="button" size="sm" variant="ghost" className="ml-auto h-6 px-2" onClick={() => setEditing(true)}
-            aria-label={`Edit note from ${formatDate(note.created_at)}`}>
-            Edit
+          <Button type="button" size="icon-sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={() => setEditing(true)}
+            aria-label={`Edit note from ${formatDate(note.created_at)}`} title="Edit note">
+            <Pencil aria-hidden />
           </Button>
         ) : null}
         {canEdit ? (
-          <Button type="button" size="sm" variant="ghost" className="h-6 px-2" disabled={archive.isPending}
-            onClick={() => archive.mutate(note)} aria-label={`Remove note from ${formatDate(note.created_at)}`}>
-            Remove
+          <Button type="button" size="icon-sm" variant="ghost" className="text-muted-foreground" disabled={archive.isPending}
+            onClick={() => archive.mutate(note)} aria-label={`Remove note from ${formatDate(note.created_at)}`} title="Remove note">
+            <Trash2 aria-hidden />
           </Button>
         ) : null}
       </div>
@@ -145,7 +159,7 @@ export function NotesSection({ workspaceId, nodeId }: { workspaceId: string; nod
         </ul>
       )}
       {canEdit && adding ? (
-        <NoteForm initial={{ body: "", claim_type: "observation", personal: false }} policy={policy}
+        <NoteForm workspaceId={workspaceId} initial={{ body: "", claim_type: "observation", personal: false, important: false }} policy={policy}
           pending={add.isPending} error={add.error} submitLabel="Add note" onCancel={() => setAdding(false)}
           onSubmit={(draft) => add.mutate(draft, { onSuccess: () => setAdding(false) })} />
       ) : null}

@@ -298,3 +298,28 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 
 ### Client sections from an import (2026-12-21)
 - A Client section the workspace already has (same title) is left as it is: a second import adds nothing to it. Appending new points to an existing section would need a merge of the texts.
+
+### Property delete, reorder and team power / interest (2026-12-21)
+- Deleting a property is permanent: no undo, no restore, and its values also leave time travel. The confirm dialog does not ask to type the property's name (kept simple; the count warning and a red button only).
+- Open Change Sets or task drafts that name a deleted property key fail validation when applied (unknown property); they are not rewritten.
+- Edit forms already open on another tab with the deleted property get a validation error on save until reloaded; node versions are not bumped by the delete.
+- Deprecated properties are not listed in the reorder (they keep their old order) and have no delete button, since the page doesn't show them; the API accepts deleting them.
+- The `import` origin is reserved (nothing records it); it is labelled "Imported" and is not offered in the Origin filter.
+- Power / interest is hidden for the team's own people by display only: a value can still be set through the API or a drag in the "By power / interest" layout before the client knows the record joined the team group. The Groups page and Change Set previews still show any stored value.
+- The team check uses the members list (now carrying each member's node); a large workspace fetches it on the graph and entity pages.
+
+### Important flags, rewrite and event link dates (2026-12-21)
+- Notes imported before this change keep their "Source: …" line; no migration rewrites existing texts.
+- A link to an event dated in the future keeps an unknown start: a start in the future would hide the link from today's graph and Octopilot's "what's coming up". It is not moved to the event's date when the event happens. Only a request with no validity gets the event's date; an explicit unknown start is kept.
+- Rewrite with Octopilot covers the note form and the + Event title; renaming an existing event (entity editor / inspector name) and other free-text fields have no rewrite button. In local (fake) mode the rewrite is a simple filler-word cleanup, not a model.
+- Rewrite calls are not audited (an assist that writes nothing) and share the pilot AI budget with chat and import.
+- Important markers are drawn only within the replay histogram's date range; items outside it (for example future events) only appear in "Around this date" when the current day is near them. The timeline endpoint returns at most 200 items; no paging. Important items are not yet on the Milestones page or a dedicated Timeline view.
+- Changing only a note's Important flag bumps its version but keeps no text revision; the replay capture does not record the event flag (it is not part of the graph snapshot).
+- Octopilot can mark a proposed note or event important only when the user says so; Change Set previews don't yet show the flag.
+
+### Rewrite, important flags, event link dates: security review follow-ups (2026-12-21)
+- Rewrite with Octopilot shares the process-wide AI budget (3 concurrent, 30/min, 240/day) with chat and import: heavy use in one workspace can make Octopilot return 429 for every workspace. Limit per user or workspace, or give rewrite its own allowance.
+- Change Set and Octopilot proposal previews don't show the Important flag on proposed notes and events.
+- A link staged without a start date (e.g. Octopilot create_event with involves) gets the event's date when applied; the review shows it as unknown.
+- Missing negative tests: the important timeline excludes archived events/notes/records and types with notes off; Octopilot's important stays staged until applied; rewrite returns 429 when the budget is used up.
+- GET /timeline/important doesn't set Cache-Control: no-store (the recap endpoint does).

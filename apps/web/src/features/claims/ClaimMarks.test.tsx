@@ -11,9 +11,9 @@ describe("ClaimMarks", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it("shows AI origin and superseded lifecycle", () => {
+  it("shows the origin in plain words and superseded lifecycle", () => {
     render(<ClaimMarks claim={claim({ origin: "ai_inferred", lifecycle: "superseded" })} />)
-    expect(screen.getByRole("img", { name: "Origin: AI inferred" })).toHaveTextContent("✦ AI")
+    expect(screen.getByRole("img", { name: "Origin: Suggested by Octopilot" })).toHaveTextContent("Suggested by Octopilot")
     expect(screen.getByRole("img", { name: "Lifecycle: Superseded" })).toHaveTextContent("Superseded")
   })
 })

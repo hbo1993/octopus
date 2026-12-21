@@ -25,8 +25,9 @@ from octopus.platform.db import workspace_session
 from octopus.platform.errors import NotFound, ValidationFailed
 
 _MEMBER_SQL = (
-    "SELECT m.user_id, u.email, u.display_name, m.role, m.added_at "
+    "SELECT m.user_id, u.email, u.display_name, m.role, m.added_at, mn.node_id "
     "FROM membership m JOIN user_account u ON u.id = m.user_id "
+    "LEFT JOIN member_node mn ON mn.workspace_id = m.workspace_id AND mn.user_id = m.user_id "
     "WHERE m.workspace_id = :ws"
 )
 

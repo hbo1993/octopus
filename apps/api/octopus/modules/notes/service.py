@@ -41,6 +41,9 @@ class NoteIn(BaseModel):
     personal: bool = Field(
         default=False, description="Marks the note as personal information in the interface only."
     )
+    important: bool = Field(
+        default=False, description="An important note is marked on the replay timeline."
+    )
 
 
 class NoteUpdateIn(BaseModel):
@@ -49,6 +52,7 @@ class NoteUpdateIn(BaseModel):
     body: NoteBody | None = None
     claim_type: NoteClaimType | None = None
     personal: bool | None = None
+    important: bool | None = None
     expected_version: Annotated[int, Field(ge=1)]
 
 
@@ -64,6 +68,7 @@ class NoteOut(BaseModel):
     body: str
     claim_type: NoteClaimType
     personal: bool
+    important: bool
     author: UserRef | None = Field(description="Who wrote the note; null if the account is gone.")
     created_at: datetime
     updated_at: datetime
@@ -98,8 +103,10 @@ class ArchiveNote(Command):
 
 
 _SELECT = """
-    SELECT nn.id, nn.node_id, nn.body, nn.claim_type, nn.personal, nn.created_by,
-        u.display_name AS author_name, nn.created_at, nn.updated_at, nn.version, nn.lifecycle
+    SELECT nn.id, nn.node_id, nn.body, nn.claim_type, nn.personal, nn.important, nn.created_by,
+        u.display_name AS author_name, nn.created_at, nn.updated_at, nn.version, nn.lifecycle,
+        EXISTS (SELECT 1 FROM node_note_revision r WHERE r.workspace_id = nn.workspace_id
+            AND r.note_id = nn.id) AS edited
     FROM node_note nn
     LEFT JOIN user_account u ON u.id = nn.created_by
     WHERE nn.workspace_id = :ws
@@ -118,10 +125,11 @@ def _out(row: Any) -> NoteOut:
         body=row["body"],
         claim_type=row["claim_type"],
         personal=row["personal"],
+        important=row["important"],
         author=author,
         created_at=row["created_at"],
         updated_at=row["updated_at"],
-        edited=row["version"] > 1,
+        edited=row["edited"],
         version=row["version"],
     )
 
@@ -217,8 +225,8 @@ async def handle_add_note(
         await session.execute(
             text(
                 "INSERT INTO node_note (workspace_id, node_id, body, claim_type, personal, "
-                "created_by, updated_by) VALUES (:ws, :node, :body, :claim_type, :personal, "
-                ":uid, :uid) RETURNING id"
+                "important, created_by, updated_by) VALUES (:ws, :node, :body, :claim_type, "
+                ":personal, :important, :uid, :uid) RETURNING id"
             ),
             {"ws": ws, "node": cmd.node_id, "uid": ctx.user_id, **cmd.body.model_dump()},
         )
@@ -226,7 +234,8 @@ async def handle_add_note(
     return CommandResult(
         value=await fetch_note(session, ws, note_id),
         target_ids=[note_id, cmd.node_id],
-        field_keys=["body", "claim_type", "personal"],
+        field_keys=["body", "claim_type", "personal"]
+        + (["important"] if cmd.body.important else []),
     )
 
 
@@ -235,7 +244,7 @@ async def _locked(session: AsyncSession, ws: UUID, note_id: UUID, expected: int)
         (
             await session.execute(
                 text(
-                    "SELECT id, node_id, body, claim_type, personal, lifecycle, version "
+                    "SELECT id, node_id, body, claim_type, personal, important, lifecycle, version "
                     "FROM node_note WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": note_id},
@@ -249,6 +258,25 @@ async def _locked(session: AsyncSession, ws: UUID, note_id: UUID, expected: int)
     if row["version"] != expected:
         raise VersionConflict("This note changed. Reload before editing.")
     return row
+
+
+async def _keep_revision(session: AsyncSession, ws: UUID, row: Any, uid: UUID) -> None:
+    await session.execute(
+        text(
+            "INSERT INTO node_note_revision (workspace_id, note_id, body, claim_type, personal, "
+            "note_version, replaced_by) VALUES (:ws, :id, :body, :claim_type, :personal, "
+            ":version, :uid)"
+        ),
+        {
+            "ws": ws,
+            "id": row["id"],
+            "body": row["body"],
+            "claim_type": row["claim_type"],
+            "personal": row["personal"],
+            "version": row["version"],
+            "uid": uid,
+        },
+    )
 
 
 async def handle_update_note(
@@ -273,6 +301,7 @@ async def handle_update_note(
         "body": row["body"] if cmd.body.body is None else cmd.body.body,
         "claim_type": row["claim_type"] if cmd.body.claim_type is None else cmd.body.claim_type,
         "personal": row["personal"] if cmd.body.personal is None else cmd.body.personal,
+        "important": row["important"] if cmd.body.important is None else cmd.body.important,
     }
     changed = [key for key, value in new.items() if value != row[key]]
     if not changed:
@@ -280,26 +309,13 @@ async def handle_update_note(
             value=await fetch_note(session, ws, cmd.note_id), target_ids=[cmd.note_id], audit=False
         )
     # The previous text and fields are kept here; the audit event records only the field keys.
-    await session.execute(
-        text(
-            "INSERT INTO node_note_revision (workspace_id, note_id, body, claim_type, personal, "
-            "note_version, replaced_by) VALUES (:ws, :id, :body, :claim_type, :personal, "
-            ":version, :uid)"
-        ),
-        {
-            "ws": ws,
-            "id": cmd.note_id,
-            "body": row["body"],
-            "claim_type": row["claim_type"],
-            "personal": row["personal"],
-            "version": row["version"],
-            "uid": ctx.user_id,
-        },
-    )
+    # Flagging a note important alone keeps no revision (its text did not change).
+    if set(changed) - {"important"}:
+        await _keep_revision(session, ws, row, ctx.user_id)
     await session.execute(
         text(
             "UPDATE node_note SET body = :body, claim_type = :claim_type, personal = :personal, "
-            "version = version + 1, updated_at = now(), updated_by = :uid "
+            "important = :important, version = version + 1, updated_at = now(), updated_by = :uid "
             "WHERE workspace_id = :ws AND id = :id"
         ),
         {"ws": ws, "id": cmd.note_id, "uid": ctx.user_id, **new},

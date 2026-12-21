@@ -259,6 +259,29 @@ describe("RelationshipsSection", () => {
     expect(await bodyOf(posts[0])).toEqual({ relationship_type_key: "leads", source_id: PM_ID, target_id: PROJECT_ID })
   })
 
+  it("a link to a past event starts on the event's date", async () => {
+    const posts: Request[] = []
+    const meeting = { ...project, starts_on: "2026-01-04" }
+    setup([], (request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith("/node-types")) return jsonResponse([{ id: PROJECT.id, key: PROJECT.key, label: PROJECT.label, is_event: true, color: null }])
+      if (path.endsWith("/nodes") && request.method === "GET") return jsonResponse({ items: [meeting], next_cursor: null })
+      if (request.method === "POST" && path.endsWith("/relationships")) {
+        posts.push(request)
+        return jsonResponse({ id: REL_ID }, 201)
+      }
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "Edu")
+    await user.click(await screen.findByRole("button", { name: /Education Ontology/ }))
+    await user.click(await screen.findByRole("radio", { name: /Demo PM leads Education Ontology/ }))
+    await user.click(screen.getByRole("button", { name: "Connect" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect((await bodyOf(posts[0])).validity).toEqual({ from: { date: "2026-01-04", precision: "day" }, to: { status: "open" } })
+  })
+
   it("connect flow from the other end posts the inverse direction", async () => {
     const posts: Request[] = []
     setup([], (request) => {

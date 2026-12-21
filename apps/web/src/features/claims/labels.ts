@@ -1,11 +1,15 @@
 import type { Claim, SourceType } from "@/api/types"
 
+/** Where a record came from, in plain words (shown in filters, marks and claim details). */
 export const ORIGIN_LABEL: Record<Claim["origin"], string> = {
-  manual: "Manual",
-  import: "Import",
-  ai_extracted: "AI extracted",
-  ai_inferred: "AI inferred",
+  manual: "Added by hand",
+  import: "Imported",
+  ai_extracted: "From an imported file",
+  ai_inferred: "Suggested by Octopilot",
 }
+
+/** The origins a user can filter by. `import` is reserved: nothing records it today. */
+export const ORIGIN_FILTERS: Claim["origin"][] = ["manual", "ai_extracted", "ai_inferred"]
 
 export const LIFECYCLE_LABEL: Record<Claim["lifecycle"], string> = {
   active: "Active",

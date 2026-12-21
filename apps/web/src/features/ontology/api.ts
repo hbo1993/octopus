@@ -349,3 +349,58 @@ export function hasFieldErrors(errors: OntologyFieldErrors): boolean {
       Object.keys(errors.rules).length,
   )
 }
+
+/** Delete preview: how many entities hold a value for the property, plus the confirmation fingerprint. */
+export function usePropertyImpact(workspaceId: string, nodeTypeId: string, propertyId: string | null) {
+  return useQuery({
+    queryKey: [...ontologyKeys.nodeTypes(workspaceId), "property-impact", nodeTypeId, propertyId] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties/{property_id}/impact", {
+          params: { path: { workspace_id: workspaceId, node_type_id: nodeTypeId, property_id: propertyId ?? "" } },
+        }),
+      ),
+    enabled: propertyId !== null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+/** Permanently delete a property and all its values (administrators). */
+export function useDeletePropertyDef(workspaceId: string) {
+  const invalidate = useInvalidateOntology(workspaceId)
+  return useMutation({
+    mutationFn: ({
+      nodeTypeId,
+      property,
+      fingerprint,
+    }: {
+      nodeTypeId: string
+      property: { id: string; version: number }
+      fingerprint: string
+    }) =>
+      unwrap(
+        api.POST("/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties/{property_id}/delete", {
+          params: { path: { workspace_id: workspaceId, node_type_id: nodeTypeId, property_id: property.id } },
+          headers: ifMatch(property.version),
+          body: { confirm_fingerprint: fingerprint },
+        }),
+      ),
+    onSettled: invalidate,
+  })
+}
+
+/** Save the order of a type's properties in one step (administrators). */
+export function useReorderProperties(workspaceId: string) {
+  const invalidate = useInvalidateOntology(workspaceId)
+  return useMutation({
+    mutationFn: ({ nodeType, propertyIds }: { nodeType: NodeType; propertyIds: string[] }) =>
+      unwrap(
+        api.PUT("/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/property-order", {
+          params: { path: { workspace_id: workspaceId, node_type_id: nodeType.id } },
+          body: { property_ids: propertyIds, expected_version: nodeType.version },
+        }),
+      ),
+    onSettled: invalidate,
+  })
+}

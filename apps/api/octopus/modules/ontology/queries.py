@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from octopus.modules.ontology.schemas import (
     OptionOut,
     ParticipantDefOut,
     PropertyDefOut,
+    PropertyDeleteImpactOut,
     RelationshipTypeOut,
 )
 from octopus.platform.db import workspace_session
@@ -179,6 +181,49 @@ async def fetch_node_type(
     if not found:
         raise NotFound()
     return found[0]
+
+
+async def property_impact(
+    session: AsyncSession, workspace_id: UUID, node_type_id: UUID, property_def_id: UUID
+) -> PropertyDeleteImpactOut:
+    """Count of entities with an active value, and a fingerprint over the property's version
+    and every value row (any lifecycle) that a delete would remove. 404 for a missing or
+    foreign property. Never returns values."""
+    version = (
+        await session.execute(
+            text(
+                "SELECT version FROM property_def "
+                "WHERE workspace_id = :ws AND node_type_id = :nt AND id = :id"
+            ),
+            {"ws": workspace_id, "nt": node_type_id, "id": property_def_id},
+        )
+    ).scalar_one_or_none()
+    if version is None:
+        raise NotFound()
+    rows = (
+        await session.execute(
+            text(
+                "SELECT id, node_id, lifecycle, version FROM property_value "
+                "WHERE workspace_id = :ws AND property_def_id = :id ORDER BY id"
+            ),
+            {"ws": workspace_id, "id": property_def_id},
+        )
+    ).all()
+    lines = [f"{property_def_id}:{version}", *(f"{r.id}:{r.lifecycle}:{r.version}" for r in rows)]
+    return PropertyDeleteImpactOut(
+        node_type_id=node_type_id,
+        property_id=property_def_id,
+        entity_count=len({r.node_id for r in rows if r.lifecycle == "active"}),
+        fingerprint=hashlib.sha256("\n".join(lines).encode()).hexdigest(),
+    )
+
+
+async def get_property_impact(
+    ctx: WorkspaceContext, node_type_id: UUID, property_def_id: UUID
+) -> PropertyDeleteImpactOut:
+    async with workspace_session(ctx.workspace_id, ctx.user_id) as s:
+        assert ctx.workspace_id is not None
+        return await property_impact(s, ctx.workspace_id, node_type_id, property_def_id)
 
 
 async def list_node_types(ctx: WorkspaceContext, include_archived: bool) -> list[NodeTypeOut]:

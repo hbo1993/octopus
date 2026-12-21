@@ -143,6 +143,8 @@ describe("NodeTypesPage", () => {
     expect(screen.queryByRole("button", { name: /edit/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /add property/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /delete property/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /move .* (up|down)/i })).not.toBeInTheDocument()
   })
 
   it("select property requires at least one option", async () => {
@@ -986,6 +988,61 @@ describe("NodeTypesPage", () => {
       expect(within(dialog).getByText("Built-in event type")).toBeInTheDocument()
       expect(within(dialog).queryByRole("checkbox", { name: "Events" })).not.toBeInTheDocument()
       expect(within(dialog).getByRole("checkbox", { name: "Notes" })).toBeInTheDocument()
+    })
+  })
+
+  describe("delete and reorder properties", () => {
+    const second: PropertyDef = { ...nodeType.properties[0]!, id: "77777777-7777-4777-8777-777777777778", key: "size", label: "Size", datatype: "number", options: [], display_order: 2, version: 4 }
+    const two: NodeType = { ...nodeType, properties: [second, nodeType.properties[0]!] } // unsorted on purpose
+    const FINGERPRINT = "a".repeat(64)
+
+    it("shows properties in their saved order and moves one with one request", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PUT" ? jsonResponse({ ...two, version: 4 }) : jsonResponse([two]))
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [two]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      const list = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` }))
+      expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Sector"), expect.stringContaining("Size")])
+      expect(list.getByRole("button", { name: "Move Sector up" })).toBeDisabled()
+      expect(list.getByRole("button", { name: "Move Size down" })).toBeDisabled()
+
+      await user.click(list.getByRole("button", { name: "Move Sector down" }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PUT")).toHaveLength(1))
+      const [put] = fetchMock.mock.calls.find(([r]) => r.method === "PUT")!
+      expect(new URL(put.url).pathname).toBe(`/api/v1/workspaces/${WS}/node-types/${nodeType.id}/property-order`)
+      expect(await put.clone().json()).toEqual({ property_ids: [second.id, nodeType.properties[0]!.id], expected_version: 3 })
+    })
+
+    it("warns how many entities lose the value, then deletes with the preview's fingerprint", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith("/impact")) return jsonResponse({ node_type_id: nodeType.id, property_id: second.id, entity_count: 7, fingerprint: FINGERPRINT })
+        if (request.method === "POST") return jsonResponse({ node_type_id: nodeType.id, property_id: second.id, deleted_value_count: 9 })
+        return jsonResponse([two])
+      })
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [two]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      await user.click(screen.getByRole("button", { name: `Delete property Size of ${nodeType.label}` }))
+
+      const dialog = await screen.findByRole("alertdialog")
+      expect(within(dialog).getByRole("heading", { name: "Delete property Size?" })).toBeInTheDocument()
+      expect(await within(dialog).findByText(
+        "This permanently deletes the Size value from all 7 entities of type Organisation, including its history. This can't be undone.",
+      )).toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: "Delete property" }))
+
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1))
+      const [post] = fetchMock.mock.calls.find(([r]) => r.method === "POST")!
+      expect(new URL(post.url).pathname).toBe(`/api/v1/workspaces/${WS}/node-types/${nodeType.id}/properties/${second.id}/delete`)
+      expect(post.headers.get("If-Match")).toBe('"4"')
+      expect(await post.clone().json()).toEqual({ confirm_fingerprint: FINGERPRINT })
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
     })
   })
 })

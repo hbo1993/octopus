@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { useEffect, useId, useMemo, useState, type FormEvent } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -16,7 +16,7 @@ import { conflictLink, relationshipErrorCopy, useCreateRelationship, type Relati
 import { ContextNodePicker, type ContextChoice } from "./ContextNodePicker"
 import { relationshipChoices, type Choice } from "./relationshipChoices"
 import { TypeChip } from "./TypeChip"
-import { draftOf, sameValidity, toValidity, validityProblem, type ValidityDraft } from "./validity"
+import { draftOf, sameValidity, todayIso, toValidity, validityProblem, type ValidityDraft } from "./validity"
 import { ValidityField } from "./ValidityField"
 
 const SEARCH_DEBOUNCE_MS = 250
@@ -43,6 +43,8 @@ export interface ConnectEndpoint {
   id: string
   display_name: string
   type: Pick<NodeSummary["type"], "id" | "label">
+  /** An event's date: a new link to or from it starts on that day. */
+  starts_on?: string | null
 }
 
 export function ConnectDialog({
@@ -116,6 +118,21 @@ function ConnectForm({
   // Only types that list context types take a context node (the server rejects others: `context_not_allowed`).
   const contextTypeIds = (selected && relTypes.data?.find((t) => t.key === selected.typeKey)?.context_types?.map((t) => t.id)) || []
   const contextAllowed = contextTypeIds.length > 0
+  // A link to or from an event starts on the event's date (the source's when both are events),
+  // as the server does when no validity is sent. Future events keep an unknown start.
+  const isEvent = (e: ConnectEndpoint | null) => !!e && !!nodeTypes.data?.find((t) => t.id === e.type.id)?.is_event && !!e.starts_on
+  const ends = selected && target ? (selected.sourceId === from.id ? [from, target] : [target, from]) : []
+  const eventDay = ends.find(isEvent)?.starts_on ?? null
+  const prefillDay = eventDay && eventDay <= todayIso() ? eventDay : null
+  const prefilled = useRef<ValidityDraft | null>(null)
+  useEffect(() => {
+    setValidity((current) => {
+      const untouched = sameValidity(current, draftOf(null)) || (prefilled.current !== null && sameValidity(current, prefilled.current))
+      if (!untouched) return current
+      prefilled.current = prefillDay ? { from: { date: prefillDay, precision: "day" }, to: { status: "open" } } : null
+      return prefilled.current ?? draftOf(null)
+    })
+  }, [prefillDay])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()

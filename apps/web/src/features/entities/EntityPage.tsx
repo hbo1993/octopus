@@ -36,6 +36,7 @@ import { categoriesFor, useGroupCategories } from "@/features/groups/api"
 import { CategoryField } from "@/features/groups/CategoryField"
 import { GroupPicker } from "@/features/groups/GroupPicker"
 import { PowerInterestField } from "@/features/graph/PowerInterestField"
+import { useIsTeamMember } from "@/features/graph/teamMember"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
@@ -59,6 +60,7 @@ export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeI
   const workspace = useWorkspace(workspaceId)
   const node = useNode(workspaceId, nodeId)
   const types = useNodeTypes(workspaceId, { includeArchived: true })
+  const isTeam = useIsTeamMember(workspaceId)
 
   const error = node.error ?? types.error
   if (isApiError(error, "unauthenticated")) return <RedirectingState />
@@ -77,7 +79,8 @@ export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeI
       defs={sortDefs(nodeType?.properties ?? [])}
       iconKey={nodeType?.icon ?? null}
       roles={nodeType?.participants ?? []}
-      hasPowerInterest={nodeType?.has_power_interest ?? false}
+      // The team's own people (team group or members' own nodes) never show power / interest.
+      hasPowerInterest={(nodeType?.has_power_interest ?? false) && !isTeam(node.data)}
       canEdit={workspace.data?.role === "editor" || workspace.data?.role === "admin"}
       reload={() => void node.refetch()}
     />

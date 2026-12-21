@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Page, PageHeader } from "@/components/layout/Page"
 import type { Claim } from "@/api/types"
-import { ORIGIN_LABEL } from "@/features/claims/labels"
+import { ORIGIN_FILTERS, ORIGIN_LABEL } from "@/features/claims/labels"
 import { useNodeTypes } from "@/features/ontology/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
@@ -133,13 +133,13 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="entity-filter-origin">Origin</Label>
           <Select value={origin ?? ANY} onValueChange={(v) => setOrigin(v === ANY ? null : v as Claim["origin"])}>
-            <SelectTrigger id="entity-filter-origin" className="w-40">
+            <SelectTrigger id="entity-filter-origin" className="w-52">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ANY}>Any origin</SelectItem>
-              {Object.entries(ORIGIN_LABEL).map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
+              {ORIGIN_FILTERS.map((value) => (
+                <SelectItem key={value} value={value}>{ORIGIN_LABEL[value]}</SelectItem>
               ))}
             </SelectContent>
           </Select>

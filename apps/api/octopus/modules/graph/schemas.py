@@ -213,6 +213,11 @@ class ClaimIn(_In):
 CLAIM_IN_DOC = "Claim dimensions; omitted = `fact` / `unverified`."
 
 
+IMPORTANT_DOC = (
+    "Event types only: an important event is marked on the replay timeline. Defaults to false."
+)
+
+
 class CreateNodeIn(_In):
     starts_on: date | None = Field(
         default=None,
@@ -221,6 +226,7 @@ class CreateNodeIn(_In):
     groups: GroupLabels = Field(default_factory=list)
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
+    is_important: bool = Field(default=False, description=IMPORTANT_DOC)
     milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
@@ -249,6 +255,9 @@ class UpdateNodeIn(_In):
     power_interest: PowerInterestPatch = None
     event_status: EventStatus | None = Field(
         default=None, description=f"{EVENT_STATUS_DOC} Omitted keeps it."
+    )
+    is_important: bool | None = Field(
+        default=None, description=f"{IMPORTANT_DOC} Omitted keeps it."
     )
     milestone_status: MilestoneStatus | None = Field(
         default=None, description=f"{MILESTONE_STATUS_DOC} Omitted keeps it."
@@ -481,6 +490,7 @@ class _NodeFields(BaseModel):
     groups: list[str] = Field(default_factory=list)
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
+    is_important: bool = Field(default=False, description=IMPORTANT_DOC)
     milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     type: TypeRef
     display_name: str
@@ -946,6 +956,7 @@ class LinkedEvent(BaseModel):
     display_name: str
     starts_on: date | None
     event_status: EventStatus
+    is_important: bool = False
     upcoming: bool = Field(description="Planned and dated today or later.")
 
 

@@ -675,18 +675,13 @@ def build_plan(
             spans = [s for s in (_span(p.span) for p in section.points) if s is not None]
             if not spans:  # every imported item carries its source quote
                 return None
-            # Each point keeps the passage it comes from, so readers and Octopilot can check
-            # what the document actually says.
-            lines = [
-                f"- {p.text}\n  Source: \u201c{p.span.quote}\u201d"
-                for p in section.points
-                if _span(p.span) is not None
-            ]
+            # Read at a glance: the points only. The passage each comes from stays on the
+            # change set item (source_span), not in the text people read.
             return AddClientEntryItem(
                 id=identifier,
                 action="create_client_entry",
                 title=section.title,
-                body=("\n".join(lines) + f"\n\n({filename})")[:8000],
+                body=section.text[:8000],
                 claim_type=section.claim_type,
                 source_span=spans[0],
                 rationale=rationale,
@@ -715,7 +710,9 @@ def build_plan(
                     id=identifier,
                     action="create_note",
                     node=node_ref,
-                    body=f"{note.text}\n\nSource: \u201c{span.quote}\u201d ({filename})"[:4000],
+                    # The quote stays on the change set item (source_span), not in the text
+                    # people read.
+                    body=note.text[:4000],
                     claim_type=note.claim_type,
                     personal=note.personal,
                     source_span=span,

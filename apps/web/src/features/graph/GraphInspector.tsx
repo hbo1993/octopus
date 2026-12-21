@@ -33,12 +33,13 @@ import { NotesSection } from "@/features/notes/NotesSection"
 
 import { EventDetails, LinkedEventsList } from "./EventsSection"
 import { PowerInterestField } from "./PowerInterestField"
+import { useIsTeamMember } from "./teamMember"
 import { groupByLabel, incidentEdges, type GraphView } from "./view"
 
 /** The group category rows of the Properties block (Company, …, Power & interest), or null when there are none. */
 function categoryRows(rows: ReactNode[], powerInterest: ReactNode): ReactNode {
   const all = powerInterest ? [...rows, powerInterest] : rows
-  return all.length ? <div className="flex flex-col gap-2">{all}</div> : null
+  return all.length ? <>{all}</> : null
 }
 
 /** Node summary panel opened with Enter / double-click / "Details". */
@@ -73,6 +74,7 @@ export function GraphInspector({
   const members = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
   const workspace = useWorkspace(workspaceId)
   const categories = useGroupCategories(workspaceId)
+  const isTeam = useIsTeamMember(workspaceId)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const summary = useEntitySummary(workspaceId, nodeId, record.data?.display_name ?? node?.display_name ?? "")
   // A summary belongs to one record: clear it when the inspector moves to another.
@@ -150,7 +152,8 @@ export function GraphInspector({
           categoriesFor(categories.data, nodeType.id).filter((category) => category.id !== null)
             .map((category) => <CategoryField key={category.id} workspaceId={workspaceId} node={data} category={category} />),
           // The built-in Power & interest category comes last and keeps its own field (power_interest).
-          nodeType.has_power_interest ? <PowerInterestField key="power_interest" workspaceId={workspaceId} node={data} /> : null) : null}
+          // The team's own people (team group or members' own nodes) never show it.
+          nodeType.has_power_interest && !isTeam(data) ? <PowerInterestField key="power_interest" workspaceId={workspaceId} node={data} /> : null) : null}
         defs={defs}
         node={data}
         workspaceId={workspaceId}
@@ -248,7 +251,7 @@ function PropertiesBlock({
         <p className="text-xs text-muted-foreground">This type has no properties.</p>
       ) : (
         <div className="flex flex-col gap-1">
-          {leading ? <div className="-mx-1.5 px-1.5 py-1">{leading}</div> : null}
+          {leading}
           {defs.map((def) => (
             <PropertyRow key={`${def.key}:${node?.version ?? 0}`} def={def} node={node} workspaceId={workspaceId} canEdit={canEdit && Boolean(node)} members={members} />
           ))}

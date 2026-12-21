@@ -140,6 +140,7 @@ class NodeFields(Input):
     groups: GroupLabels | None = None
     power_interest: PowerInterestPatch = None
     event_status: EventStatus | None = None  # event types only; None keeps
+    is_important: bool | None = None  # event types only; None keeps
     milestone_status: MilestoneStatus | None = None  # milestone types only; None keeps
     starts_on: date | None = None  # None keeps
     properties: PropertyPatches = Field(default_factory=dict)
@@ -156,6 +157,7 @@ class EditNodeFields(Item, NodeFields):
             and self.groups is None
             and self.power_interest is None
             and self.event_status is None
+            and self.is_important is None
             and self.milestone_status is None
             and self.starts_on is None
             and not self.properties
@@ -215,6 +217,7 @@ class AddNodeNote(Item):
     body: NoteBody
     claim_type: NoteClaimType = "observation"
     personal: bool = False
+    important: bool = False
 
 
 class AddClientEntryItem(Item):

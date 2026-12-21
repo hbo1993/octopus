@@ -93,6 +93,11 @@ class MemberOut(BaseModel):
     display_name: str
     role: Role
     added_at: datetime
+    node_id: UUID | None = Field(
+        default=None,
+        description="The graph node that represents this member, if linked. Every member can see "
+        "who represents whom.",
+    )
 
 
 class AuditItem(BaseModel):

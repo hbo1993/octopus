@@ -118,7 +118,7 @@ function useAfterWrite(workspaceId: string, { related = false }: { related?: boo
  * `acknowledge_duplicates` defaults to false on the server (not required in the OpenAPI schema); it is sent
  * only for "Create anyway". The generated type marks defaulted fields as required, hence the cast below.
  */
-export type NodeCreateBody = Omit<NodeCreate, "acknowledge_duplicates"> & { acknowledge_duplicates?: boolean }
+export type NodeCreateBody = Omit<NodeCreate, "acknowledge_duplicates" | "is_important"> & { acknowledge_duplicates?: boolean; is_important?: boolean }
 
 export function useCreateNode(workspaceId: string) {
   const after = useAfterWrite(workspaceId)

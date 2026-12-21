@@ -170,6 +170,20 @@ async def test_ontology_role_matrix_api_cells(
             json={"label": "Another", "datatype": "boolean"},
             headers=actor.headers,
         )
+    elif command == "ontology.delete_property_def":
+        url = f"{base}/{nt['id']}/properties/{prop['id']}"
+        impact = (await client.get(f"{url}/impact", headers=actor.cookies)).json()
+        r = await client.post(
+            f"{url}/delete",
+            json={"confirm_fingerprint": impact["fingerprint"]},
+            headers={**actor.headers, "If-Match": f'"{prop["version"]}"'},
+        )
+    elif command == "ontology.reorder_property_defs":
+        r = await client.put(
+            f"{base}/{nt['id']}/property-order",
+            json={"property_ids": [prop["id"]], "expected_version": nt["version"]},
+            headers=actor.headers,
+        )
     else:
         assert command == "ontology.update_property_def"
         r = await client.patch(
