@@ -28,6 +28,7 @@ Hierarchy
 Events
 - Name each event after what happened. Set its date when stated. Mark it confirmed if the text says it happened, planned if it is upcoming. Link it to the people involved with "involves".
 - A meeting, call, email, chat or workshop on a given day is an event with that channel, linked to everyone who took part; do not create an Interaction type.
+- An ongoing collaboration with no date ("works closely with", "works with every day") is not an event: link the people with a "collaborates with" relationship (symmetric).
 - Do not create a relationship type per action ("sends contract", "signs contract", "proposes changes"); record those actions as events.
 
 Milestones

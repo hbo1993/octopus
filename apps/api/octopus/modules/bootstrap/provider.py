@@ -323,6 +323,8 @@ for milestones to not_started, in_progress, at_risk or achieved only when the te
 otherwise null. For events, set channel to how it happened when the text says so (meeting, call,
 email, chat, workshop), otherwise null. A meeting, call, email, chat or workshop on a given day is
 an event with that channel, linked to everyone who took part; never propose an Interaction type.
+An ongoing collaboration with no date ("works closely with", "works with every day") is not an
+event: link the people with a symmetric "collaborates with" relationship type.
 
 Notes: for records of a type with notes, add up to 5 notes with useful information the text
 states about the record that fits no property (how to approach a person, what they care about,
