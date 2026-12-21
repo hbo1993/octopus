@@ -77,3 +77,28 @@ export function useEdgeLabelsShown(workspaceId: string): [boolean, (shown: boole
   )
   return [shown, update]
 }
+
+/** The toolbar's Merge events: events between the same records with the same channel show as one. On by default. */
+export function useMergeEvents(workspaceId: string): [boolean, (on: boolean) => void] {
+  const storageKey = `octopus.graph.mergeEvents:${workspaceId}`
+  const [on, setOn] = useState(() => {
+    try {
+      return window.localStorage.getItem(storageKey) !== "off"
+    } catch {
+      return true
+    }
+  })
+  const update = useCallback(
+    (next: boolean) => {
+      setOn(next)
+      try {
+        if (next) window.localStorage.removeItem(storageKey)
+        else window.localStorage.setItem(storageKey, "off")
+      } catch {
+        // Storage can be unavailable; the toggle still works for this visit.
+      }
+    },
+    [storageKey],
+  )
+  return [on, update]
+}

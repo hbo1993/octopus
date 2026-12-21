@@ -269,6 +269,19 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
  * (which adds its Confirm task), then linked with the first relationship type that allows it.
  */
 function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId: string; nodeId: string; nodeTypeId: string; onDone: () => void }) {
+  return <EventCreateForm workspaceId={workspaceId} targets={[{ id: nodeId, nodeTypeId }]} onDone={onDone} className="rounded-md border p-2" />
+}
+
+/**
+ * Create one event and link it to each target record ("involves"-like relationship the schema allows).
+ * Used by a record's + Event (one target) and the graph's right-click Add event… (every selected record).
+ */
+export function EventCreateForm({ workspaceId, targets, onDone, className = "" }: {
+  workspaceId: string
+  targets: { id: string; nodeTypeId: string; name?: string }[]
+  onDone: () => void
+  className?: string
+}) {
   const id = useId()
   const nodeTypes = useNodeTypes(workspaceId)
   const relTypes = useRelationshipTypes(workspaceId)
@@ -279,43 +292,60 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
   const [day, setDay] = useState(localTodayIso)
   const [important, setImportant] = useState(false)
   const [channel, setChannel] = useState("")
+  const [linkError, setLinkError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const eventType = nodeTypes.data?.find((type) => type.is_event && !type.archived_at)
-  const choice = eventType ? relationshipChoices({ nodeTypeId: eventType.id, id: "new" }, { nodeTypeId, id: nodeId }, relTypes.data ?? [])[0] : undefined
-  const pending = createNode.isPending || createRelationship.isPending
-  const error = createNode.error ?? createRelationship.error
+  const choices = targets.map((target) => ({
+    target,
+    choice: eventType ? relationshipChoices({ nodeTypeId: eventType.id, id: "new" }, { nodeTypeId: target.nodeTypeId, id: target.id }, relTypes.data ?? [])[0] : undefined,
+  }))
+  const unlinkable = choices.filter((c) => !c.choice)
+  const pending = saving || createNode.isPending
+  const error = createNode.error
   const problem = !eventType ? "This workspace has no event type." :
-    relTypes.data && !choice ? "No relationship type can link an event to this record. Add one under Schema." : null
+    relTypes.data && unlinkable.length === targets.length ? "No relationship type can link an event to these records. Add one under Schema." : null
+  // A date in the past or today is something that happened; a later date is planned (and gets a Confirm task).
+  const status = day && day > localTodayIso() ? "planned" : "confirmed"
 
   return (
-    <form className="flex flex-col gap-1.5 rounded-md border p-2" onSubmit={(event) => {
+    <form className={`flex flex-col gap-1.5 ${className}`} onSubmit={(event) => {
       event.preventDefault()
-      if (!eventType || !choice || !title.trim() || pending) return
+      if (!eventType || !title.trim() || pending || problem) return
       const hasRequired = eventType.properties.some((prop) => prop.required_for_complete)
+      setLinkError(null)
       createNode.mutate({
         node_type_key: eventType.key, display_name: title.trim(), properties: {},
-        mode: hasRequired ? "draft" : "active", event_status: "planned", ...(day ? { starts_on: day } : {}),
+        mode: hasRequired ? "draft" : "active", event_status: targets.length > 1 ? status : "planned", ...(day ? { starts_on: day } : {}),
         ...(important ? { is_important: true } : {}),
         ...(channel ? { event_channel_id: channel } : {}),
       }, {
-        onSuccess: (created) => {
-          const forward = choice.direction === "forward"
-          createRelationship.mutate({
-            relationship_type_key: choice.typeKey,
-            source_id: forward ? created.id : nodeId,
-            target_id: forward ? nodeId : created.id,
-          }, {
-            onSuccess: () => {
-              void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, nodeId) })
-              void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
-              onDone()
-            },
-          })
+        onSuccess: async (created) => {
+          setSaving(true)
+          const failed: string[] = []
+          for (const { target, choice } of choices) {
+            if (!choice) continue
+            const forward = choice.direction === "forward"
+            try {
+              await createRelationship.mutateAsync({
+                relationship_type_key: choice.typeKey,
+                source_id: forward ? created.id : target.id,
+                target_id: forward ? target.id : created.id,
+              })
+            } catch {
+              failed.push(target.name ?? target.id)
+            }
+            void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, target.id) })
+          }
+          void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
+          setSaving(false)
+          if (failed.length) setLinkError(`The event was created but couldn't be linked to ${failed.join(", ")}.`)
+          else onDone()
         },
       })
     }}>
       <label htmlFor={`${id}-title`} className="sr-only">Event title</label>
       <div className="flex items-center gap-1">
-        <Input id={`${id}-title`} autoFocus className="h-8" placeholder="What is planned?" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+        <Input id={`${id}-title`} autoFocus className="h-8" placeholder={targets.length > 1 ? "What happened, or what is planned?" : "What is planned?"} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -327,8 +357,15 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
         <Button type="submit" size="sm" disabled={pending || !title.trim() || Boolean(problem)}>Add event</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
       </div>
+      {targets.length > 1 && day ? (
+        <p className="text-xs text-muted-foreground">{status === "planned" ? "Planned: a task to confirm it is created." : "Recorded as happened."}</p>
+      ) : null}
+      {unlinkable.length && unlinkable.length < targets.length ? (
+        <p className="text-xs text-muted-foreground">Not linked (no relationship type allows it): {unlinkable.map((c) => c.target.name ?? c.target.id).join(", ")}</p>
+      ) : null}
       {problem ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{errorMessage(error)}</p> : null}
+      {linkError ? <p role="alert" className="text-xs text-destructive">{linkError}</p> : null}
     </form>
   )
 }

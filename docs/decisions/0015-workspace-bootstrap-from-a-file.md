@@ -52,3 +52,6 @@ The old endpoints (`/schema`, `/decisions`, `/stage`) remain for API compatibili
 - **−** The schema apply is not undoable as a unit; an administrator archives unwanted types in the ontology pages.
 - **−** Processing is driven by the browser, one section per request; there is no server background job yet.
 - **−** Inference heuristics (name column, grouping columns, select detection) will need tuning on real pilot files.
+
+## Amendments
+- **Amended 2026-12-21:** The "synthetic only" limits above (staging and bootstrap available in synthetic workspaces only) no longer apply: every workspace is treated the same way ([ADR-0023](0023-one-data-mode.md)). Missing information now becomes typed tasks with direct actions: confirm an event (Done / Delete event), possible duplicate (Same / Different, merge), add an event or milestone with its date (Add event), and fill in missing values (migrations 0043, 0044). The default import instructions are editable, and imported events take a channel when the file names one ([ADR-0026](0026-events-as-interactions.md)).

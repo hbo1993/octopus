@@ -198,6 +198,46 @@ export interface CanvasOptions {
   powerInterest?: boolean
   /** Event channels by id: channel events draw with the channel icon, as an edge (2 participants) or a hub. */
   channels?: ReadonlyMap<string, ChannelRef>
+  /** Merge events between the same records with the same channel into one marker with a count. */
+  mergeEvents?: boolean
+}
+
+/**
+ * Events that merge into one marker: same channel (or both none) and the same records linked in view.
+ * Returns the latest event's id → every id of its group, latest first (by date, then name). Groups of one
+ * are left out, as are the focus and kept-visible events (they stay on their own).
+ */
+export function eventGroups(view: GraphView, options: { focusId?: string; keepVisible?: ReadonlySet<string> } = {}): Map<string, string[]> {
+  const byKey = new Map<string, NeighbourhoodNode[]>()
+  for (const n of view.nodes.values()) {
+    if (!n.event_status || n.id === options.focusId || options.keepVisible?.has(n.id)) continue
+    const partners = new Set<string>()
+    for (const e of view.edges.values()) {
+      if (e.source_id === n.id && e.target_id !== n.id) partners.add(e.target_id)
+      else if (e.target_id === n.id && e.source_id !== n.id) partners.add(e.source_id)
+    }
+    if (!partners.size) continue
+    const key = `${n.event_channel_id ?? "-"}|${[...partners].sort().join(",")}`
+    byKey.set(key, [...(byKey.get(key) ?? []), n])
+  }
+  const out = new Map<string, string[]>()
+  for (const group of byKey.values()) {
+    if (group.length < 2) continue
+    group.sort((a, b) => (b.starts_on ?? "").localeCompare(a.starts_on ?? "") || a.display_name.localeCompare(b.display_name))
+    out.set(group[0]!.id, group.map((n) => n.id))
+  }
+  return out
+}
+
+/** The view without the events merged into another one (and their links). */
+function withoutMerged(view: GraphView, groups: ReadonlyMap<string, string[]>): GraphView {
+  const merged = new Set([...groups.values()].flatMap((ids) => ids.slice(1)))
+  if (!merged.size) return view
+  return {
+    ...view,
+    nodes: new Map([...view.nodes].filter(([id]) => !merged.has(id))),
+    edges: new Map([...view.edges].filter(([, e]) => !merged.has(e.source_id) && !merged.has(e.target_id))),
+  }
 }
 
 /** "Call · Kickoff · 3 Mar 2026": a channel event's hover text and accessible name. */
@@ -215,13 +255,25 @@ export function collapsible(view: GraphView, focusId?: string): Map<string, NonN
   const out = new Map<string, NonNullable<NeighbourhoodNode["collapse"]>>()
   for (const n of view.nodes.values()) {
     if (n.id === focusId) continue
-    const c = n.collapse
+    const c = n.collapse ?? eventCollapse(view, n)
     if (!c || !view.nodes.has(c.source_id) || !view.nodes.has(c.target_id)) continue
     const own = new Set(c.edge_ids)
     const shown = [...view.edges.values()].filter((e) => e.source_id === n.id || e.target_id === n.id)
     if (shown.every((e) => own.has(e.id))) out.set(n.id, c)
   }
   return out
+}
+
+/**
+ * An event is a dated association: when its links in view join exactly two records (both shown), it can
+ * be drawn as one line between them, like an association. event_status is set only on events.
+ */
+function eventCollapse(view: GraphView, n: NeighbourhoodNode): NonNullable<NeighbourhoodNode["collapse"]> | null {
+  if (!n.event_status) return null
+  const links = [...view.edges.values()].filter((e) => e.source_id === n.id || e.target_id === n.id)
+  const partners = [...new Set(links.map((e) => (e.source_id === n.id ? e.target_id : e.source_id)))]
+  if (partners.length !== 2 || partners.some((id) => id === n.id || !view.nodes.has(id))) return null
+  return { source_id: partners[0]!, target_id: partners[1]!, edge_ids: links.map((e) => e.id) }
 }
 
 /**
@@ -234,6 +286,8 @@ export function toCanvasElements(
   iconByTypeId: ReadonlyMap<string, string | null> = new Map(),
   options: CanvasOptions = {},
 ): GraphElements {
+  const groups = options.mergeEvents ? eventGroups(view, { focusId: options.focusId, keepVisible: options.keepVisible }) : new Map<string, string[]>()
+  view = withoutMerged(view, groups)
   const collapsed = options.collapseAssociations === false ? new Map<string, NonNullable<NeighbourhoodNode["collapse"]>>() : collapsible(view, options.focusId)
   const keepVisible = options.keepVisible
   if (keepVisible?.size) {
@@ -250,18 +304,30 @@ export function toCanvasElements(
       const icon = opportunity ? OPPORTUNITY_ICON : iconByTypeId.get(n.type.id)
       const c = collapsed.get(n.id)
       const channel = n.event_channel_id ? options.channels?.get(n.event_channel_id) : undefined
-      if (channel) {
+      if (n.event_status) {
+        // An event is a dated association: one line with ○ and its icon between two participants, otherwise
+        // a small node showing its icon. Its title and date show on hover or selection.
+        const eventIcon = channel && isKnownIcon(channel.icon_key) ? channel.icon_key : isKnownIcon(icon) ? icon : undefined
+        const count = groups.get(n.id)?.length
+        const title = [
+          ...(count ? [`${count} ${channel ? channel.name.toLowerCase() : "event"}s, latest`] : channel ? [channel.name] : []),
+          n.display_name, ...(n.starts_on ? [formatDateValue(n.starts_on, "day")] : []),
+        ].join(" · ")
         return {
           id: n.id,
           label: n.display_name,
-          secondaryLabel: [channel.name, ...(n.starts_on ? [formatDateValue(n.starts_on, "day")] : [])].join(" · "),
+          secondaryLabel: [...(channel ? [channel.name] : []), ...(n.starts_on ? [formatDateValue(n.starts_on, "day")] : [])].join(" · ") || n.type.label,
           typeKey: n.type.key,
           color: n.type.color ?? null,
           isDraft: n.is_draft,
-          ...(isKnownIcon(channel.icon_key) ? { iconKey: channel.icon_key } : {}),
-          // Always a small icon node: with two participants it sits on the line between them; its text
-          // shows on hover, selection or keyboard focus.
-          hub: true,
+          ...(eventIcon ? { iconKey: eventIcon } : {}),
+          ...(count ? { mergedCount: count } : {}),
+          ...(c ? {
+            association: {
+              sourceId: c.source_id, targetId: c.target_id, title,
+              ...(n.event_status === "planned" ? { planned: true } : {}),
+            },
+          } : { hub: true }),
         }
       }
       const secondary = n.secondary_display

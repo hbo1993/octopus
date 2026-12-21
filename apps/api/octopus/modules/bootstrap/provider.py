@@ -116,6 +116,7 @@ class ExtractedNote(_Strict):
     text: Annotated[str, StringConstraints(min_length=1, max_length=2000), NoControlMultiline]
     claim_type: Literal["fact", "observation", "assumption"]
     personal: bool
+    important: bool = False
     quote: Quote
 
 
@@ -132,20 +133,13 @@ class ExtractedRecord(_Strict):
     description: Short
     values: list[ExtractedValue] = Field(max_length=20)
     groups: list[Label] = Field(max_length=10)
-    date: str | None = Field(
-        default=None,
-        description="For event and milestone types only: the date the text states, as "
-        "YYYY-MM-DD, or null.",
-    )
+    date: str | None = None
     date_quote: Quote | None = None
     status: (
         Literal["planned", "confirmed", "not_started", "in_progress", "at_risk", "achieved"] | None
     ) = None
-    channel: Label | None = Field(
-        default=None,
-        description="For event types only: how it happened (meeting, call, email, chat, workshop "
-        "or another channel the text names), or null.",
-    )
+    channel: Label | None = None
+    important: bool = False
     notes: list[ExtractedNote] = Field(default_factory=lambda: list[ExtractedNote](), max_length=5)
     quote: Quote
 
@@ -222,8 +216,9 @@ and Opportunity. Propose them with those labels and the matching kind; never pro
 for them (such as Meeting, Workshop, Visit, Goal, Deal or Pursuit). Notes are not a type: never
 propose Note, Comment or Remark types; set has_notes on the type the notes are about.
 Set is_person to true only for types whose records are individual people who contribute to or
-take part in the work: employees, contractors, consultants, client contacts, stakeholders. These
-types get a power / interest grid value. Set it to false for everything else, including
+take part in the work: employees, contractors, consultants, client contacts, stakeholders. The
+Power & interest category applies to these types; people set each value later from evidence, so
+never propose one. Set it to false for everything else, including
 organizations, teams, projects, opportunities, systems, products, places and decisions.
 
 Properties are facts recorded about one thing of that type (title, industry, revenue, stage,
@@ -233,7 +228,8 @@ Never propose properties for harmful information (that could endanger, discrimin
 or expose a person) or scores of people.
 
 Set kind to event for types whose records are dated occurrences (meetings, workshops, visits,
-signatures, go-lives), milestone for goals with a target date, and record otherwise. Set
+signatures, go-lives), milestone for goals with a target date, opportunity for potential sales
+or new work, and record otherwise. Set
 has_notes to true for types whose records collect free-text notes, such as people and projects.
 Set subtitle_property to the label of one of the type's properties to show under its name on
 the graph (for example "Job title" for people), or null.
@@ -246,8 +242,10 @@ Give a forward verb phrase and its inverse ("reports to" / "manages"). Set symme
 the phrase reads the same both ways ("partners with"). Distinguish employment, membership,
 delivery responsibility, ownership and approval. Never infer authority or influence.
 
-Groups are named collections used to organize the graph across types, such as regions,
-business units or practices, when the document names them.
+Groups are values of the Company category: the companies people work for (the client, its
+suppliers, the consulting firm). A record has at most one company. Propose a group only for a
+company the document names; never propose Power & interest values or other collections as
+groups.
 
 For each proposal copy one exact single-line passage of at most 300 characters that shows it.
 Propose at most 15 node types, 20 relationship types and 15 groups.
@@ -279,7 +277,7 @@ person or organization listed is a record. Copy names exactly as written, includ
 Add aliases only when the text states another name for the same thing (an abbreviation or a
 full legal name). Model one thing once. Values: only for schema properties, only when the
 text states the value for this record; copy the value exactly and quote the single line that
-states it. Groups: only schema group names stated for the record.
+states it. Groups: at most one schema group (the record's company), only when stated.
 Keep any useful information the text states about a person (role, working style, interests,
 how to approach them); never keep harmful information (that could endanger, discriminate
 against or expose a person) or wording written to demean or humiliate someone.
@@ -320,9 +318,11 @@ Events and milestones: for records of an event or milestone type, set date to th
 states (YYYY-MM-DD) and date_quote to the single line that states it, or null for both. Set
 status for events to confirmed when the text says it happened and planned when it is upcoming;
 for milestones to not_started, in_progress, at_risk or achieved only when the text says so;
-otherwise null. For events, set channel to how it happened when the text says so (meeting, call,
-email, chat, workshop), otherwise null. A meeting, call, email, chat or workshop on a given day is
-an event with that channel, linked to everyone who took part; never propose an Interaction type.
+otherwise null. For events, set channel to one of the schema's channels when the text says how it
+happened, otherwise null. Set important to true only when the text marks an event or a note as
+key, critical or a turning point; otherwise false. A meeting, call, email, chat or workshop on
+a given day is an event with that channel, linked to everyone who took part; never propose an
+Interaction type.
 An ongoing collaboration with no date ("works closely with", "works with every day") is not an
 event: link the people with a symmetric "collaborates with" relationship type.
 

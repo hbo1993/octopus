@@ -11,6 +11,7 @@ import type { CanvasNode, CanvasSnapshot, GraphCanvasHandle, GraphCanvasProps } 
 import { associationEdgeData, edgeData, nodeData, sameData, staleKeys } from "./elements"
 import { fcoseProfile, seedMathRandom } from "./layoutProfiles"
 import { applyOverlays } from "./overlays"
+import { iconInkFor } from "../iconSet"
 import { buildStylesheet, readCanvasTheme } from "./style"
 
 let registered = false
@@ -23,6 +24,8 @@ function register() {
 
 /** Generous padding so labels (drawn below nodes) stay inside the canvas after fit. */
 const FIT_PADDING = 72
+/** A flat-topped hexagon, the association marker, drawn around an association or event icon. */
+const HEXAGON = "polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)"
 
 type AssociationNode = CanvasNode & { association: NonNullable<CanvasNode["association"]> }
 
@@ -67,6 +70,7 @@ function snapshotOf(cy: Core | null): CanvasSnapshot {
  */
 export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Ref<GraphCanvasHandle> }) {
   const container = useRef<HTMLDivElement>(null)
+  const badgeLayer = useRef<HTMLDivElement>(null)
   const cyRef = useRef<Core | null>(null)
   const ehRef = useRef<EdgeHandlesInstance | null>(null)
   const latest = useRef(props)
@@ -195,7 +199,115 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     })
     resize.observe(el)
 
+    // Icon badges beside the ○ of association edges (an association's type icon, an event's channel icon).
+    // Canvas edge labels can only be text, so a light HTML layer draws them, synced once per rendered frame.
+    const badges = new Map<string, HTMLSpanElement>()
+    let frame = 0
+    const syncBadges = () => {
+      frame = 0
+      const layer = badgeLayer.current
+      if (!layer || cy.destroyed()) return
+      const seen = new Set<string>()
+      const zoom = cy.zoom()
+      cy.edges("[?association][badgeIcon]").forEach((edge) => {
+        if (!edge.visible()) return
+        const id = edge.id()
+        seen.add(id)
+        let badge = badges.get(id)
+        if (!badge) {
+          // A hexagon (the association marker) with the icon inside: an outer hexagon for the outline and an
+          // inner one for the fill, since a clip-path has no stroke.
+          badge = document.createElement("span")
+          badge.setAttribute("aria-hidden", "true")
+          badge.style.position = "absolute"
+          badge.style.pointerEvents = "none"
+          badge.style.clipPath = HEXAGON
+          const fill = document.createElement("span")
+          fill.style.position = "absolute"
+          fill.style.inset = "1.5px"
+          fill.style.clipPath = HEXAGON
+          fill.style.display = "grid"
+          fill.style.placeItems = "center"
+          const img = document.createElement("img")
+          img.alt = ""
+          fill.appendChild(img)
+          badge.appendChild(fill)
+          layer.appendChild(badge)
+          badges.set(id, badge)
+        }
+        const fill = badge.firstChild as HTMLSpanElement
+        const img = fill.firstChild as HTMLImageElement
+        const theme = readCanvasTheme()
+        const noColor = edge.data("badgeIconLight") !== undefined
+        const ink = iconInkFor(theme.surface)
+        const src = (edge.data("badgeIconLight") !== undefined
+          ? edge.data(ink === "light" ? "badgeIconLight" : "badgeIconDark")
+          : edge.data("badgeIcon")) as string
+        if (img.getAttribute("src") !== src) img.setAttribute("src", src)
+        const color = (edge.data("badgeColor") as string | undefined) ?? theme.accent
+        badge.style.backgroundColor = noColor ? theme.fgMuted : color
+        fill.style.backgroundColor = noColor ? theme.surface : color
+        const size = Math.max(12, Math.min(24, 17 * zoom))
+        badge.style.width = `${size}px`
+        badge.style.height = `${size * 0.9}px`
+        img.style.width = img.style.height = `${Math.round(size * 0.55)}px`
+        const mid = edge.renderedMidpoint()
+        badge.style.left = `${mid.x - size / 2}px`
+        badge.style.top = `${mid.y - (size * 0.9) / 2}px`
+        badge.style.opacity = edge.hasClass("ov-dim") ? "0.25" : "1"
+      })
+      // Merged events: a count bubble on the marker's top-right, like an unread count.
+      cy.elements("[mergedCount]").forEach((ele) => {
+        if (!ele.visible()) return
+        const id = `count:${ele.id()}`
+        seen.add(id)
+        let bubble = badges.get(id)
+        if (!bubble) {
+          bubble = document.createElement("span")
+          bubble.setAttribute("aria-hidden", "true")
+          Object.assign(bubble.style, {
+            position: "absolute", pointerEvents: "none", minWidth: "15px", height: "15px", padding: "0 4px",
+            borderRadius: "9999px", background: "#e11d48", color: "#fff", font: "600 10px/15px Inter Variable, ui-sans-serif, system-ui, sans-serif",
+            textAlign: "center", boxShadow: "0 0 0 1.5px var(--bg)",
+          })
+          layer.appendChild(bubble)
+          badges.set(id, bubble)
+        }
+        const count = ele.data("mergedCount") as number
+        const text = count > 99 ? "99+" : String(count)
+        if (bubble.textContent !== text) bubble.textContent = text
+        let x: number
+        let y: number
+        if (ele.isEdge()) {
+          const mid = ele.renderedMidpoint()
+          const size = Math.max(12, Math.min(24, 17 * zoom))
+          x = mid.x + size * 0.3
+          y = mid.y - size * 0.45 - 9
+        } else {
+          const p = (ele as NodeSingular).renderedPosition()
+          const r = (ele as NodeSingular).renderedWidth() / 2
+          x = p.x + r * 0.55
+          y = p.y - r - 7
+        }
+        bubble.style.left = `${x}px`
+        bubble.style.top = `${y}px`
+        bubble.style.opacity = ele.hasClass("ov-dim") ? "0.25" : "1"
+      })
+      for (const [id, badge] of badges) {
+        if (!seen.has(id)) {
+          badge.remove()
+          badges.delete(id)
+        }
+      }
+    }
+    const scheduleBadges = () => {
+      if (!frame) frame = requestAnimationFrame(syncBadges)
+    }
+    cy.on("render", scheduleBadges)
+
     return () => {
+      if (frame) cancelAnimationFrame(frame)
+      for (const badge of badges.values()) badge.remove()
       observer.disconnect()
       resize.disconnect()
       // StrictMode (dev) unmounts and remounts with a fresh instance: stop the old layout so its
@@ -506,5 +618,10 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   // Inline style (set through the CSSOM, allowed by a strict style-src): the container class rule from
   // public/cytoscape-container.css (`position: relative`, linked in index.html so Cytoscape never injects a
   // <style>) would beat a utility class.
-  return <div ref={container} data-testid="graph-canvas-surface" style={{ position: "absolute", inset: 0 }} />
+  return (
+    <>
+      <div ref={container} data-testid="graph-canvas-surface" style={{ position: "absolute", inset: 0 }} />
+      <div ref={badgeLayer} aria-hidden style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }} />
+    </>
+  )
 }

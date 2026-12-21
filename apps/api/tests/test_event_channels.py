@@ -558,11 +558,28 @@ def test_import_maps_channel_names_case_insensitively_and_drops_unknown_ones() -
     milestone = cast("Any", SimpleNamespace(is_event=False, is_milestone=True))
 
     def cluster(channel: str | None) -> Any:
-        return SimpleNamespace(starts_on=None, status="confirmed", channel=channel)
+        return SimpleNamespace(starts_on=None, status="confirmed", channel=channel, important=False)
 
     assert _dated(event, cluster(" CALL "), {"call": call})["event_channel_id"] == str(call)
     assert "event_channel_id" not in _dated(event, cluster("Pigeon"), {"call": call})
     assert "event_channel_id" not in _dated(milestone, cluster("Call"), {"call": call})
+
+
+def test_import_marks_an_event_important_only_when_the_text_does() -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from octopus.modules.bootstrap.plan import _dated  # pyright: ignore[reportPrivateUsage]
+
+    event = cast("Any", SimpleNamespace(is_event=True, is_milestone=False))
+    milestone = cast("Any", SimpleNamespace(is_event=False, is_milestone=True))
+
+    def cluster(important: bool) -> Any:
+        return SimpleNamespace(starts_on=None, status=None, channel=None, important=important)
+
+    assert _dated(event, cluster(True))["is_important"] is True
+    assert "is_important" not in _dated(event, cluster(False))
+    assert "is_important" not in _dated(milestone, cluster(True))
 
 
 async def test_two_interaction_types_sharing_a_key_convert_without_clashing(

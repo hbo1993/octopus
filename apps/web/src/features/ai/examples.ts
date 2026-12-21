@@ -5,14 +5,14 @@ export function chatExamples(records: readonly ExampleRecord[], focusName: strin
   const first = records[0]
   const other = records.find((record) => record.type.label !== first?.type.label)
   const examples: string[] = []
-  if (focusName) examples.push(`Summarize what we know about ${focusName}`, `Who does ${focusName} work with most closely?`)
+  if (focusName) examples.push(`Summarize what we know about ${focusName}`, `Who does ${focusName} work with?`)
   else if (first) examples.push(`Summarize what we know about ${first.display_name}`)
   if (other && !focusName) examples.push(`How is ${first!.display_name} connected to ${other.display_name}?`)
-  if (first) examples.push(`List every ${first.type.label} in the graph`)
+  if (first) examples.push(`How many ${first.type.label} records are in the graph?`)
   else examples.push("What is in this workspace so far?")
   if (canDraft) {
     const target = focusName ?? first?.display_name
-    examples.push(target ? `Add a planned meeting with ${target} next week` : "Import a file to build the graph")
+    examples.push(target ? `Add a planned meeting with ${target} next week` : "Add a person to the graph")
   }
   return examples.slice(0, 4)
 }

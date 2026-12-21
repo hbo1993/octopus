@@ -225,6 +225,19 @@ describe("GraphPage", () => {
     expect(dialog).toHaveTextContent("Demo FDE A")
   })
 
+  it("right-click on two selected nodes offers Add event, linked to both records", async () => {
+    setup({ role: "editor" })
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.select([PM, FDE]))
+    act(() => canvas.props!.on.nodeMenu?.(FDE, { x: 40, y: 40 }))
+    await waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull())
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Add event with 2…" }))
+    const dialog = await screen.findByRole("dialog", { name: "Add event" })
+    expect(dialog).toHaveTextContent("Linked to Demo PM, Demo FDE A")
+    expect(within(dialog).getByLabelText("Event title")).toBeInTheDocument()
+  })
+
   it("loads the neighbourhood without the list control", async () => {
     const fetchMock = setup()
     await mount(PM)
@@ -1548,7 +1561,7 @@ describe("GraphPage events", () => {
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
   })
 
-  it("shows an event with a channel by default, as a small icon node between its two participants", async () => {
+  it("shows an event with a channel by default, drawn like an association between its two participants", async () => {
     const CALL_EVENT = "14141414-1414-4141-8141-141414141414"
     const CALL = "73737373-7373-4373-8373-737373737373"
     const hood: Neighbourhood = {
@@ -1563,9 +1576,10 @@ describe("GraphPage events", () => {
       : withEvents(request) })
     await mount(PM)
     await canvasWidget()
-    await waitFor(() => expect(canvasNode(CALL_EVENT)).toMatchObject({ hub: true, iconKey: "phone", secondaryLabel: "Call · 2 Nov 2026" }))
-    expect(canvasEdge("c1")).toBeDefined()
-    expect(canvasEdge("c2")).toBeDefined()
+    await waitFor(() => expect(canvasNode(CALL_EVENT)).toMatchObject({
+      iconKey: "phone", association: { sourceId: FDE, targetId: PROJECT, title: "Call · Weekly sync · 2 Nov 2026" },
+    }))
+    expect(canvasEdge("c1")).toBeUndefined()
     // The event without a channel stays hidden by default.
     expect(canvasNode(EVENT)).toBeUndefined()
   })

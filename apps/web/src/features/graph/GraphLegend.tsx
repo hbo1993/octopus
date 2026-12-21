@@ -11,6 +11,7 @@ import type { ReactNode } from "react"
 
 import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { iconUrl } from "@/graph/cytoscape/elements"
+import { typeBadgeStyle } from "@/graph/iconSet"
 import { isKnownIcon } from "@/lib/iconLabels"
 import { cn } from "@/lib/utils"
 
@@ -113,7 +114,7 @@ export function GraphLegend({ nodes, relationships, icons, filters, onChange, la
           const color = opportunity ? OPPORTUNITY_COLOR : type.color
           const dot = (
             <span aria-hidden className="grid size-3.5 shrink-0 place-items-center rounded-full"
-              style={{ backgroundColor: color ?? "var(--ink)" }}>
+              style={typeBadgeStyle(color)}>
               {isKnownIcon(icon) ? <img src={iconUrl(icon, color ?? null)} alt="" className="size-2.5" /> : null}
             </span>
           )

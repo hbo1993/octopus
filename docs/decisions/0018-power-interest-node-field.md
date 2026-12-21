@@ -19,3 +19,6 @@ Teams want to mark stakeholders on the usual power / interest grid and see it on
 - **+** Small, uses existing commands, audit and Change Set review; no parallel badge or assessment system.
 - **−** It does not get assessment governance (basis, expiry, challenge). If it should, it moves to an assessment dimension when assessments are built (backlog).
 - **−** Labels are fixed for now; renaming per workspace is in the backlog.
+
+## Amendments
+- **Amended 2026-12-21:** The value is still stored on `node.power_interest` and `has_power_interest`, but it is now presented as the built-in **Power & interest** group category next to the workspace's other categories (migration 0042), with the values Manage closely, Keep satisfied, Keep informed and Monitor. Panels hide it for the team's own members (for example Unit8). "Octopus AI" is now called Octopilot; the proposal rule is unchanged.

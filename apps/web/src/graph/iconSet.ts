@@ -22,7 +22,27 @@ export function iconKeyOrFallback(key: string): GraphIconKey {
 }
 
 /** White or near-black icon ink, whichever contrasts more with the node fill (non-text contrast ≥ 3:1). */
+/** A node type colour meaning "no colour": the node takes the graph's background, with an outline. */
+export const NO_COLOR = "none"
+
+export function isNoColor(color: string | null | undefined): boolean {
+  return color === NO_COLOR
+}
+
+/** Icon ink on the page background: light icons in dark mode, dark icons in light mode. */
+export function inkOnBackground(): IconInk {
+  return typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "light" : "dark"
+}
+
+/** Inline style for a round type badge in HTML (legend, inspector, cards): the type colour, or none. */
+export function typeBadgeStyle(color: string | null | undefined, fallback = "var(--ink)"): { backgroundColor: string; boxShadow?: string } {
+  return isNoColor(color)
+    ? { backgroundColor: "var(--bg)", boxShadow: "inset 0 0 0 1px var(--fg-muted)" }
+    : { backgroundColor: color ?? fallback }
+}
+
 export function iconInkFor(color: string | null): IconInk {
+  if (isNoColor(color)) return inkOnBackground()
   const m = color && /^#([0-9a-f]{6})$/i.exec(color)
   if (!m) return "light"
   const n = parseInt(m[1], 16)

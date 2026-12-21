@@ -3,7 +3,7 @@
 **Status:** Accepted (product owner, 2026-12-08), with Phase 2 approval refinements
 **Date:** 2026-12-08
 **Inputs:** `PRODUCT_SPEC.md` v0.2 (approved), ADR-0001…0006 (accepted), `ARCHITECTURE.md` (proposed; §1a conventions are canonical here), ADR-0011 (AI orchestration and provider, proposed; this document is its detailed design)
-**Scope:** Octopus AI (M2), capture extraction (M3), AI parts of briefs and onboarding (M4). Design only; pseudo-schemas are illustrative, not final contracts.
+**Scope:** Octopilot, formerly Octopus AI (M2), capture extraction (M3), AI parts of briefs and onboarding (M4). Design only; pseudo-schemas are illustrative, not final contracts.
 **Provider facts** below are stated as current at 2026-12 and must be re-checked when the channel (U3) is chosen.
 
 ---
@@ -71,13 +71,13 @@ flowchart LR
 
 ## 3. LLMProvider port
 
-The implemented [provider port](../apps/api/octopus/modules/ai/provider.py) covers read planning, finding selection, and bounded note extraction. The server handles intent and retrieval locally and builds answer text and citations from graph records. The optional Anthropic adapter selects from eligible synthetic findings. It can also extract candidates from synthetic notes when the user opts in and the local parser finds no changes. The server checks excerpts and entity references, then stages supported changes for review.
+Octopilot (formerly "Octopus AI") is now one Claude agent ([ADR-0016](decisions/0016-single-claude-agent.md)). The [agent loop](../apps/api/octopus/modules/ai/agent.py) gives Claude typed, workspace-scoped read tools (search, inspect, count, connect, tasks, opportunities, client context); reads run immediately and answers cite graph records. Every change Claude proposes, including from pasted notes, is staged as a Change Set that a person reviews and applies; Claude never writes directly. Membership, roles, governance, schema changes, exports and disclosure have no AI tools.
 
-Project kickoff has a separate brief-to-model flow. With explicit opt-in, Claude reads bounded sections of a synthetic brief and sees only ontology labels and endpoint rules. The server verifies exact source passages and resolves type names, entity names, aliases, and edge orientation inside the workspace. The preview flags unresolved names and missing schema. Administrators confirm new types using the existing ontology forms. Compatible records can be staged as a cited Change Set of up to 20 items. The brief stays out of chat history. Only cited passages for staged items are retained in the Change Set. Local mode accepts explicit Entity and Link rows. The kickoff smoke checks five bundled synthetic scenarios and has a live Claude mode. PDF and Word extraction, broader evaluation with long briefs, and larger reviewed batches remain pending.
+Workspace import from a file is a separate one-step flow ([ADR-0015](decisions/0015-workspace-bootstrap-from-a-file.md)): Claude reads the file, the user reviews everything once and clicks **Create graph**, and missing information becomes tasks assigned to the uploader.
 
-Workspace questions can list active opportunities, brief a named or selected opportunity from its MEDPICC notes and recorded stakeholders, list workspace or linked tasks, and show an entity's attributes and attached evidence metadata. These answers run locally and cite the relevant graph records when available. Try “Summarize this opportunity” with an opportunity selected, then “What tasks are linked to it?” The existing synthetic workspace restriction applies.
+Every workspace is treated the same way ([ADR-0023](decisions/0023-one-data-mode.md)): there is no synthetic-only restriction on chat, history, AI Change Sets or import. Before production use, the organization's approval process applies.
 
-The open chat can carry graph focus and its latest draft into supported follow-ups. Task revisions update the author's open Change Set, and opportunity explanations show its recorded excerpts and graph sources. The histogram hover preview compares the start and end of a day. The replay recap and chat timeline questions both compare consecutive recorded snapshots, so changes reversed within a day can appear. The sign-in recap uses the previous successful login recorded with the current session and scopes its read to the current workspace. Both are local and take the user to the cited historical snapshot. The synthetic pilot retains the latest 50 chat turns per user and workspace. The user can clear the transcript independently of the Change Sets. Raw capture notes and explanation excerpts are kept out of the saved transcript. History restores the chat and its follow-up references without sending the transcript to the provider. Streaming, usage metering, and live model-scored evaluations remain open.
+The open chat can carry graph focus and its latest draft into supported follow-ups. Task revisions update the author's open Change Set, and opportunity explanations show its recorded excerpts and graph sources. The histogram hover preview compares the start and end of a day. The replay recap and chat timeline questions both compare consecutive recorded snapshots, so changes reversed within a day can appear. The sign-in recap uses the previous successful login recorded with the current session and scopes its read to the current workspace. Both are local and take the user to the cited historical snapshot. The pilot retains the latest 50 chat turns per user and workspace. The user can clear the transcript independently of the Change Sets. Raw capture notes and explanation excerpts are kept out of the saved transcript. History restores the chat and its follow-up references without sending the transcript to the provider. Streaming, usage metering, and live model-scored evaluations remain open.
 
 The interface below describes the broader design.
 
@@ -422,7 +422,7 @@ Runs as a worker job (`capture.extract`), progress via SSE: `segmenting → extr
 | Category | Server decides; taint, anchoring, unique resolution and cumulative bulk count gate direct writes (§6.3) |
 | Schema | Strict tools, closed objects, IDs only, server-side ontology validation, bounded lengths |
 | Reference | Seen-ID set; unseen or foreign IDs fail identically |
-| Content | Untrusted wrapping, clipping, no remote fetching; Octopus AI has no web or URL tools |
+| Content | Untrusted wrapping, clipping, no remote fetching; Octopilot has no web or URL tools |
 | Output | Grounding verifier; renderer allows plain text, lists, emphasis and internal entity links only; no images, no HTML, external URLs shown as non-clickable text |
 | Review | Approval screens show exact typed changes from the Change Set, not the model's summary (A08) |
 
@@ -512,6 +512,8 @@ Deterministic graders first; the LLM judge is used only for the usefulness rubri
 | `eval.judge` | `claude-sonnet-5-5` | medium | rubric only |
 
 Sonnet is the default model. Routes and model IDs are configuration; changing them requires re-running the scored suites.
+
+**Model picker (as built).** The Octopilot panel has a model picker. **Auto** (the default, remembered per browser) uses the deployment's configured model (`OCTOPUS_ANTHROPIC_MODEL`); the other options are shown in the app, and the server accepts only those and maps each to one model.
 
 ### 13.3 Budgets
 - Per turn: ≤ 8 model calls, ≤ 20 tool calls, tool results ≤ 20k tokens total (later results truncated with a message telling the model to narrow), total input ≤ 60k tokens, wall clock ≤ 60 s (advice) / 30 s (chat).

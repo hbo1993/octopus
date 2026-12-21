@@ -39,7 +39,7 @@ export interface CanvasNode {
   association?: {
     sourceId: string
     targetId: string
-    /** Midpoint marker instead of the association glyph (an event's channel icon as a text glyph). */
+    /** Midpoint marker instead of the association glyph. */
     glyph?: string
     /** Text shown on hover or selection instead of the glyph + name (for example "Call · Kickoff · 3 Mar 2026"). */
     title?: string
@@ -48,6 +48,8 @@ export interface CanvasNode {
   }
   /** A small hub (an event with a channel linking several participants): drawn smaller than a record. */
   hub?: boolean
+  /** Several events merged into this one (same people, same channel): the count shown on its marker. */
+  mergedCount?: number
 }
 
 export interface CanvasEdge {

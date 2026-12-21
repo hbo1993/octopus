@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Network, Route, Scan, Tag, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Network, Layers, Route, Scan, Tag, Undo2 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
@@ -11,6 +11,7 @@ import type { MedpiccTag } from "@/features/opportunities/medpicc"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useChannelMap } from "@/features/channels/api"
 import { useGroupCategories } from "@/features/groups/api"
@@ -39,6 +40,7 @@ import {
 } from "./api"
 import { FocusPicker } from "./FocusPicker"
 import { GraphLegend } from "./GraphLegend"
+import { EventCreateForm } from "./EventsSection"
 import { GraphInspector } from "./GraphInspector"
 import { KeyboardShortcuts } from "./KeyboardShortcuts"
 import { GroupedGraph, type ColumnLayout, type LaneRef } from "./GroupedGraph"
@@ -51,9 +53,9 @@ import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
-import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
+import { collapsible, describeNode, eventGroups, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
-import { POWER_INTEREST, useEdgeLabelsShown, usePowerInterestShown, type PowerInterest } from "./powerInterest"
+import { POWER_INTEREST, useEdgeLabelsShown, useMergeEvents, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
 import { PowerInterestBadge } from "./PowerInterestBadge"
 import { useIsTeamMember, withoutTeamPowerInterest } from "./teamMember"
@@ -294,7 +296,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   /** "Link to…" or "Delete…" chosen from the node menu. */
   // "connect": one node to a record to search; "link": two selected nodes together; "delete": a queue,
   // one impact preview per node (cancelling stops the rest).
-  const [menuAction, setMenuAction] = useState<{ kind: "connect" | "link" | "delete"; ids: string[] } | null>(null)
+  const [menuAction, setMenuAction] = useState<{ kind: "connect" | "link" | "delete" | "event"; ids: string[] } | null>(null)
   const queryClient = useQueryClient()
   const [fitGrouped, setFitGrouped] = useState(true)
   const expansions = useExpansions(workspaceId, expanded)
@@ -387,15 +389,22 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   // View preference only (this browser, per workspace): never written to the graph or the audit log.
   const [powerInterestShown, setPowerInterestShown] = usePowerInterestShown(workspaceId)
   const [edgeLabelsShown, setEdgeLabelsShown] = useEdgeLabelsShown(workspaceId)
+  const [mergeEvents, setMergeEvents] = useMergeEvents(workspaceId)
   const powerInterestEnabled = (nodeTypes.data ?? []).some((t) => t.has_power_interest && !t.archived_at)
   const layoutLabel = columnLayout === "group" && shownCategory ? `By ${shownCategory.name}` : layoutLabels[columnLayout ?? "free"]
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels }),
-    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels, mergeEvents }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels, mergeEvents],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
   const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown, channels }) : elements,
     [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties, powerInterestShown, channels])
+  // Events merged on the canvas (same people, same channel): the inspector steps through each group.
+  const eventGroupList = useMemo(
+    () => [...eventGroups(view, { focusId: focus, keepVisible: answerHighlights }).values()],
+    [view, focus, answerHighlights],
+  )
+  const hasEventGroups = eventGroupList.length > 0
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
   // Hidden columns, per column layout: a view setting only, never written to the graph.
   const [hiddenLanesByLayout, setHiddenLanesByLayout] = useState<Partial<Record<ColumnLayout, ReadonlySet<string>>>>({})
@@ -1015,6 +1024,18 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             <Hexagon aria-hidden /> Collapse associations
           </Button>
         ) : null}
+        {!columnLayout && hasEventGroups ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className={toolbarButton}
+            aria-pressed={mergeEvents}
+            title={mergeEvents ? "Show each event on its own" : "Merge events between the same people with the same channel"}
+            onClick={() => setMergeEvents(!mergeEvents)}
+          >
+            <Layers aria-hidden /> Merge events
+          </Button>
+        ) : null}
         {!columnLayout ? (
           <Button
             size="sm"
@@ -1202,6 +1223,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 workspaceId={workspaceId}
                 view={view}
                 nodeId={inspecting.id}
+                eventGroup={mergeEvents ? eventGroupList.find((ids) => ids.includes(inspecting.id)) : undefined}
+                onStep={(id) => openInspector("node", id)}
                 opportunityId={opportunityId !== inspecting.id ? opportunityId : undefined}
                 focusToken={inspecting.focusToken}
                 onClose={closeInspector}
@@ -1228,6 +1251,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           {...(canEdit && !asOf && nodeMenu.ids.length > 0 && nodeMenu.ids.every((id) => view.nodes.has(id)) ? {
             ...(nodeMenu.ids.length === 1 ? { onConnect: () => setMenuAction({ kind: "connect", ids: nodeMenu.ids }) } : {}),
             ...(nodeMenu.ids.length === 2 ? { onLinkTogether: () => setMenuAction({ kind: "link", ids: nodeMenu.ids }) } : {}),
+            ...(nodeMenu.ids.every((id) => !view.nodes.get(id)?.event_status) ? { onAddEvent: () => setMenuAction({ kind: "event", ids: nodeMenu.ids }) } : {}),
             onArchive: () => nodeMenu.ids.forEach((id) => archiveNode(id)),
             onDelete: () => setMenuAction({ kind: "delete", ids: nodeMenu.ids }),
           } : {})}
@@ -1236,6 +1260,29 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         />
       ) : null}
 
+      {menuAction?.kind === "event" ? (
+        <Dialog open onOpenChange={(open) => { if (!open) setMenuAction(null) }}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Add event</DialogTitle>
+              <DialogDescription>
+                Linked to {menuAction.ids.map((id) => fullView.nodes.get(id)?.display_name).filter(Boolean).join(", ")}.
+              </DialogDescription>
+            </DialogHeader>
+            <EventCreateForm
+              workspaceId={workspaceId}
+              targets={menuAction.ids.flatMap((id) => {
+                const n = fullView.nodes.get(id)
+                return n ? [{ id, nodeTypeId: n.type.id, name: n.display_name }] : []
+              })}
+              onDone={() => {
+                setMenuAction(null)
+                void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {menuNode && menuAction?.kind === "connect" ? (
         <ConnectDialog workspaceId={workspaceId} open
           from={{ id: menuNode.id, display_name: menuNode.display_name, type: { id: menuNode.type.id, label: menuNode.type.label }, starts_on: menuNode.starts_on }}

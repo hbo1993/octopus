@@ -229,7 +229,11 @@ All definition tables share `workspace_id, id, key, label, description, version,
 ### 3.1 Tables
 ```sql
 CREATE TABLE node_type (
-  ..., icon text, color text,
+  ..., icon text, color text,           -- color 'none' = graph background with an outline (0049)
+  is_event boolean, is_milestone boolean,  -- built-in Event / Milestone types (0035, 0036, 0042)
+  can_have_events boolean NOT NULL DEFAULT true, can_have_milestones boolean NOT NULL DEFAULT true,  -- 0042
+  has_notes boolean NOT NULL DEFAULT false,         -- 0037; event types true (0048)
+  has_power_interest boolean NOT NULL DEFAULT false, -- 0034; shown as the built-in Power & interest category
   display_name_rule jsonb NOT NULL DEFAULT '{"kind":"manual"}',  -- or {"kind":"template","template":"{assignee} – {project}"}
   is_association boolean NOT NULL DEFAULT false,
   is_context_capable boolean NOT NULL DEFAULT false,
@@ -298,7 +302,7 @@ CREATE TABLE assessment_dimension (..., scale jsonb NOT NULL,     -- ordered opt
 CREATE TABLE template_source (workspace_id, id, template_key text, template_version text,
   applied_at timestamptz, applied_by uuid,
   schema_manifest jsonb,       -- definition IDs created
-  sample_manifest jsonb,       -- node/relationship IDs of synthetic sample data
+  sample_manifest jsonb,       -- node/relationship IDs of template sample data
   sample_removed_at timestamptz);
 
 CREATE TABLE ontology_revision (workspace_id, id, revision bigint,  -- monotonic per workspace
@@ -408,7 +412,14 @@ CREATE TABLE node (
   saved_as_draft boolean NOT NULL DEFAULT false,              -- last save used mode "draft" (0009)
   steward_user_id uuid, merged_into_id uuid,            -- set ⇒ behaves as redirect
   archive_batch_id uuid,                                 -- cascade unit for unarchive
-  template_source_id uuid,                               -- synthetic sample data marker
+  template_source_id uuid,                               -- template sample data
+  starts_on date,                                        -- business date of an event or milestone (0035, 0036)
+  event_status text,                                     -- 'planned' | 'confirmed' (event types only)
+  is_important boolean NOT NULL DEFAULT false,           -- important star, events only (0047)
+  event_channel_id uuid,                                 -- composite FK to event_channel, event types only (0048)
+  milestone_status text,                                 -- not_started | in_progress | at_risk | achieved (0036)
+  power_interest text,                                   -- 0034; when the type has_power_interest
+  groups text[] NOT NULL DEFAULT '{}',                   -- group names held by the record (0021)
   <claim columns>,                                       -- node existence claim
   created_at, created_by, updated_at, updated_by,
   FOREIGN KEY (workspace_id, merged_into_id) REFERENCES node(workspace_id, id)
@@ -459,7 +470,18 @@ CREATE UNIQUE INDEX ON badge_assignment (workspace_id, badge_def_id, coalesce(no
 CREATE TABLE "group" (workspace_id, id, name text NOT NULL, description text, version int);
 CREATE TABLE group_member (workspace_id, group_id, node_id, added_by, added_at,
   PRIMARY KEY (workspace_id, group_id, node_id));          -- composite FKs to group and node, cascade
+-- As built (0021, 0022, 0042): node_group(workspace_id, id, name, orientation, category_id NOT NULL),
+--   group_category(workspace_id, id, name, node_type_ids uuid[], position, version); membership is node.groups.
 ```
+**As built: groups, events and other pilot tables (migrations 0021–0049).**
+- **Group categories.** Groups are the `node_group` values of a `group_category`. "Company" is the default category (backfilled with every existing group). A category applies to the node types in `node_type_ids`, and a record holds at most one value per category: the API refuses new violations and keeps and flags existing multiples. Power & interest stays on `node.power_interest` and is presented by the API as a built-in category. There is no primary group.
+- **Events.** A node of the built-in event type (`is_event`) has `starts_on`, `event_status`, `is_important` and an optional `event_channel_id`. `event_channel` (0048) is a per-workspace, administrator-managed list (name, icon key, position, `archived_at`), seeded with Meeting, Call, Email, Chat and Workshop; archiving never touches events. Migration 0048 converted custom "Interaction" records into events (ADR-0026). Event types default to `color = 'none'` (0049).
+- **Milestones.** The built-in milestone type (`is_milestone`) uses `starts_on` as its target date and `milestone_status`, set by people.
+- **task** (0027, 0043, 0044): title, assignee (a node), due date, status, optional `related_node_id`; `event_id` for a planned event's "Confirm: <title>" task; `kind` `general`, `confirm_event`, `same_records` (with `other_node_id`), `missing_fields` (with `missing_keys`, property keys only) or `add_dated` (with `draft`).
+- **node_note** (0037, 0047): a note attached to a record, with text, claim type, author, date, personal-data marker and `important`; edits keep `node_note_revision` rows.
+- **client_entry** (0038): a Client tab section (title, body of short points, claim type, position), at most four in practice, with `client_entry_revision` history (ADR-0022).
+- **member_node** (0035): the graph node that represents a workspace member; one node per member.
+
 **Shared rule checker (as built in M1.4, `graph/rules.py`).** One checker validates every relationship write: create, update, individual restore, the `graph.restore_node` cascade and association create-with-participants. Future imports and Change Sets (ADR-0004) go through the same commands. Under the sorted advisory locks of §6.3 it checks, in order:
 - endpoint types are in the allowed lists (`endpoint_not_allowed`);
 - self-loop policy (`self_loop_not_allowed`);
@@ -897,7 +919,7 @@ All resources use stable keys, show inverse labels from the viewer's side, and r
                   "claim": {"claim_type": "observation", "verification": "unverified", "...": "..."},
                   "evidence_count": 1}
   },
-  "badges": [{"id": "ba-1…", "key": "synthetic"}], "groups": [{"id": "c41d…", "name": "Steering committee invitees"}] }
+  "badges": [{"id": "ba-1…", "key": "key-stakeholder"}], "groups": [{"id": "c41d…", "name": "Steering committee invitees"}] }
 ```
 Properties are absent when unknown. `GET …/nodes/{id}/properties/{key}/history` lists the superseded rows.
 

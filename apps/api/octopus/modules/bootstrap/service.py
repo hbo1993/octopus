@@ -1073,7 +1073,11 @@ def _record_notes(
             continue
         notes.append(
             NoteCandidate(
-                text=note.text, claim_type=note.claim_type, personal=note.personal, span=span
+                text=note.text,
+                claim_type=note.claim_type,
+                personal=note.personal,
+                important=note.important,
+                span=span,
             )
         )
     return notes
@@ -1139,6 +1143,7 @@ def verify_extraction(
                 starts_on=starts_on,
                 status=_record_status(record, node),
                 channel=record.channel if node.is_event else None,
+                important=record.important and node.is_event,
                 notes=_record_notes(section, offset, record, node, out),
             )
         )
@@ -1300,6 +1305,8 @@ async def _advance(
     if cursor < len(sections):
         offset, section = sections[cursor]
         hint = _schema_hint(proposal)
+        # The workspace's channel names, so Claude picks one of them for an event (or none).
+        hint["channels"] = [c.name for c in await list_channels(ctx) if not c.archived]
         found = verify_extraction(
             proposal,
             await extractor.extract_records(section, hint, None, instructions),

@@ -23,7 +23,7 @@ Consultants and FDEs hold fragmented knowledge about stakeholders, organizations
 ### Goals
 - Make Octopus something consultants want to open daily because it saves them time, not because they are told to maintain it.
 - Let a team configure its engagement ontology without code changes.
-- Give Octopus AI the same business operations as the manual application, through the same services, plus grounded questions and recommendations.
+- Give Octopilot the same business operations as the manual application, through the same services, plus grounded questions and recommendations.
 - Preserve knowledge across team changes, with governance suited to personal data about client staff.
 
 ### Non-goals
@@ -82,7 +82,7 @@ See ADR-0001.
 - **Projects are logical entities and organizing structures, not security boundaries.**
 - Information that is not appropriate or approved for every workspace member must not be entered into Octopus. The product states this during onboarding and next to free-text fields about people.
 
-**Command × role matrix** (the single source for SEC01 tests; "AI" = may be requested through Octopus AI under §7.2):
+**Command × role matrix** (the single source for SEC01 tests; "AI" = may be requested through Octopilot under §7.2):
 
 | Command | Viewer | Editor | Admin | AI |
 |---|---|---|---|---|
@@ -93,7 +93,7 @@ See ADR-0001.
 | Change verification or claim type of an existing claim | — | ✔ | ✔ | preview |
 | Archive / end relationship | — | ✔ | ✔ | preview |
 | Delete (error correction), bulk above threshold | — | ✔ | ✔ | preview |
-| Capture, CSV import (via Change Set) | — | ✔ | ✔ | ✔ (capture) |
+| Capture, import from a file (via Change Set) | — | ✔ | ✔ | ✔ (capture) |
 | Approve a Change Set proposed by self or by AI on own request | — | ✔ | ✔ | — |
 | Approve a Change Set proposed by another member | — | ✔ | ✔ | — |
 | Create/edit/challenge assessments (when enabled) | — | ✔ | ✔ | record user-stated only |
@@ -104,7 +104,7 @@ See ADR-0001.
 
 Workspace creation is an **organization-level permission** held outside any workspace; the creator becomes its first administrator.
 
-Membership, role and security-setting changes are **manual only** and never executable by Octopus AI.
+Membership, role and security-setting changes are **manual only** and never executable by Octopilot.
 
 **Membership is the largest disclosure path:** adding a member exposes the whole workspace. Adding a member requires a recorded reason, is audited and notifies all administrators. The last administrator cannot be removed.
 
@@ -146,20 +146,26 @@ Conceptual objects, not prescribed physical tables. See ADR-0003 and ADR-0005.
 | Assessment | A subjective, governed claim about a node or relationship in a specific context (5.6) |
 | Change Set | An ordered set of proposed domain commands with dependencies, reviewed and applied atomically or per item (7.3) |
 | Perspective | A saved way of looking at the graph: filters, layout and visual settings. Never a copy of data, never a security boundary |
-| Group | A curated, overlapping collection of nodes for organizing and viewing |
+| Group | A value in a group category (for example the Company "DGE") used to organize and view nodes |
+| Group category | A named set of groups that applies to chosen node types; a record holds at most one value per category. "Company" is the default; "Power & interest" is built in |
 
 ### 5.2 Objects
 | Object | Required behaviour |
 |---|---|
 | Workspace | Membership, roles, ontology, governance settings (assessments enabled + approval reference, retention, staleness defaults, bulk threshold) |
-| Node type | Stable key, label, icon, color, display-name rule, property definitions, default staleness period, optional "association" and "context-capable" flags, active/archived |
+| Node type | Stable key, label, icon, color (or "none": background with an outline), display-name rule, property definitions, default staleness period, optional "association" and "context-capable" flags, "can have" events, milestones and notes, active/archived. Event, Milestone and Opportunity are built-in types, not flags set on arbitrary types |
 | Association participants | An association node type declares participant roles, each bound to a relationship type (for example Assignment: `assignee` via ASSIGNED_PERSON, `project` via ASSIGNED_TO), with required/optional flags; two participants are designated for collapsed edge display |
 | Node | Stable ID, type, display name, aliases, validated properties, badges, groups, steward (optional), version |
 | Property definition | Stable key, label, datatype, required (for active records only, never blocking drafts), default, options, constraints, "personal data" flag |
 | Badge definition | Label, color, icon, applicable node/edge types. Cross-type, non-contextual flag |
 | Relationship type | Stable key, forward label, inverse label, symmetric flag, allowed source/target types (a list, or "any node type"), property definitions, cardinality with scope (`global` / `per active period` / `per context node`), self-loop and duplicate policy, optional "expected for target type" rule (feeds insights only, never blocks), strength scale (5.5), default staleness period |
 | Relationship | Stable ID, source, target, type, properties, strength (optional), context node (optional, for example the project), business validity, claim dimensions, evidence, version |
-| Group | Name, description, members (overlapping allowed). Not a substitute for semantic relationships |
+| Group category | Name, the node types it applies to, its groups (values). Built in: Power & interest (Manage closely, Keep satisfied, Keep informed, Monitor) |
+| Group | Name, description, category, members (at most one value per category per record; existing multiples are kept and flagged). Not a substitute for semantic relationships |
+| Event | Built-in node type: business date (`starts_on`), status planned/confirmed, important star, optional channel from the workspace's editable channel list (Meeting, Call, Email, Chat, Workshop by default; administrators rename, add, archive and pick icons). Linked to participants by "involves". A planned event creates a "Confirm: <title>" task; confirming or deleting the event closes it (ADR-0019, ADR-0026) |
+| Milestone | Built-in node type: target date, status set by people, progress from linked events, acyclic dependencies (ADR-0020) |
+| Task | Title, assignee, due date, status (To do / Done), optional linked record; typed tasks (confirm event, possible duplicate, add event with date, fill in missing values) offer direct actions |
+| Client entry | One of at most four Client tab sections (Engagement overview, Goals and priorities, Ways of working, Risks and constraints), each a few short points; no sources shown (ADR-0022) |
 | Assessment dimension | Configured kind of assessment (for example "stance on topic", "informal influence on decision"), allowed scale, applicable targets, mandatory context, default expiry |
 | Evidence | Source type, reference or text, author, observed date; may be attached to a node, relationship, single property value, badge assignment or assessment |
 | Perspective | Owner, shared or personal, filters, included relationship types, groups, layout positions, visual settings. Contains no canonical facts |
@@ -196,8 +202,8 @@ Plus provenance fields: `asserted_by`, `recorded_at`, `last_confirmed_at`, evide
 | Relationship | Semantic connections, including roles that vary by context | Person —LEADS→ Project |
 | Association node | Facts with more than two parties or their own lifecycle | Assignment(person, project, role, allocation, dates) |
 | Enum property | An attribute of one type | Organization.kind = ministry |
-| Badge | A cross-type, non-contextual flag | `needs-verification`, `synthetic` |
-| Group | A curated collection for organizing and viewing | "Steering committee invitees" |
+| Badge | A cross-type, non-contextual flag | `needs-verification`, `key-stakeholder` |
+| Group | A value in a category for organizing and viewing | Company "DGE" |
 | Role | A property of a relationship or association, never a badge on a person | role = "FDE" on CONTRIBUTES_TO |
 
 **Property types (MVP):** short text, long text, number, percentage, money with currency, boolean, date, date range, single-select, multi-select, URL, workspace-user reference. Distinguish **unknown**, **empty** and **explicit none**; numbers never default to 0. There is no "node reference" property: a link between nodes is always a relationship, so that traversal sees it.
@@ -223,12 +229,12 @@ Assessments are a core capability and are tightly governed. See ADR-0003.
 - The content policy is upheld by the reminder on each form, required fields and review by colleagues; the MVP has no automatic content detection.
 
 ### 5.6a Notes
-- An administrator can turn **notes** on per node type (off by default). A note holds useful information about the record that fits no opportunity, milestone or event.
-- Each note has text, its author and creation date, a claim type (`observation` by default; `fact` or `assumption` by choice) and an optional personal-data marker shown in the interface only.
-- Editors add and edit notes; viewers read them. An edit keeps the previous text as a revision; the audit records IDs and field keys only.
-- Octopus AI and search include notes; the AI cites a note's author and date, and proposes notes only as Change Sets.
+- An administrator can turn **notes** on per node type (off by default; on for Event types). A note is attached to a record and holds useful information about the record that fits no opportunity, milestone or event.
+- Each note has text, its author and creation date, a claim type (`observation` by default; `fact` or `assumption` by choice) an optional personal-data marker shown in the interface only, and an optional important star.
+- Editors add and edit notes (with an optional **Rewrite with Octopilot** that makes the text factual and concise); viewers read them. An edit keeps the previous text as a revision; the audit records IDs and field keys only.
+- Octopilot and search include notes; the AI cites a note's author and date, and proposes notes only as Change Sets.
 - The note form shows the content policy above in one line.
-- Octopus AI **never creates, infers or scores an assessment.** It may only record an assessment a user explicitly stated, attributed to that user.
+- Octopilot **never creates, infers or scores an assessment.** It may only record an assessment a user explicitly stated, attributed to that user.
 
 ### 5.7 Schema evolution
 Types, properties and enum options have stable internal keys separate from labels.
@@ -245,7 +251,7 @@ Types, properties and enum options have stable internal keys separate from label
 
 ### 5.8 Entity resolution
 - Aliases on nodes; optional, opt-in match keys per type (match keys that are personal data are flagged).
-- "Possible duplicate" warning on manual creation; Octopus AI must search before proposing a new node.
+- "Possible duplicate" warning on manual creation; Octopilot must search before proposing a new node.
 - **Merge** (same workspace only) keeps the surviving node, moves relationships, evidence and history onto it, and leaves the old ID redirecting to it. Merge is audited and reversible by an administrator. **Split** is a later capability.
 - IDs are random and non-enumerable; redirected, archived and deleted IDs give the same "not found" outside their workspace.
 
@@ -258,11 +264,11 @@ Types, properties and enum options have stable internal keys separate from label
 
 ### 6.1 Workspace landing
 
-The workspace opens on the full graph for every workspace member. Entity search sits above the canvas, and Octopus AI sits beside it with the selected entity available as question scope. The panel can collapse. Insights and suggested next actions, recent changes, verification items, and meeting briefs link back to their supporting graph data as those features are delivered. AI can draft changes and capture notes from this panel. Members review and apply drafts on the Change Sets page.
+The workspace opens on the full graph for every workspace member. Entity search sits above the canvas, and Octopilot sits beside it with the selected entity available as question scope. The panel can collapse. Insights and suggested next actions, recent changes, verification items, and meeting briefs link back to their supporting graph data as those features are delivered. AI can draft changes and capture notes from this panel. Members review and apply drafts on the Change Sets page.
 
 ### 6.2 Graph workspace (first-class experience)
 - Central canvas: pan, zoom, drag, select, multi-select, focus, fit. A legend for types, badges and strength, using labels and icons as well as colour.
-- **Start focused:** open from an entity, a perspective or a question (ego network, expand depth 1 or 2), not from the whole graph.
+- **Whole graph by default:** the graph opens on the whole graph (capped node count); a search, entity or question focuses it (ego network, expand depth 1 or 2).
 - **Path view:** "how are A and B connected?" highlights paths.
 - **Editing:** create and edit graph records on the entity pages. Configure ontology types on the admin pages. The graph inspector links to record details and the entity relationship controls.
 - **Layout stability:** updates (including those from collaborators and AI) never reshuffle the user's layout; pinned positions persist.
@@ -273,7 +279,7 @@ The workspace opens on the full graph for every workspace member. Entity search 
 - A **perspective** saves filters (types, badges, groups, relationship types, claim dimensions, time), layout positions and visual settings (styling, strength mapping, grouping display).
 - Personal or shared within the workspace. Perspectives **never duplicate entities, never change canonical facts and never restrict access.**
 - Built-in perspective layouts may include a stakeholder grid or timeline as views over the same facts (later).
-- **Extension point:** the perspective definition is a structured, validated object so that Octopus AI can later generate one from a natural-language request ("show me everyone involved in Education decisions"). AI-generated perspectives are not MVP.
+- **Extension point:** the perspective definition is a structured, validated object so that Octopilot can later generate one from a natural-language request ("show me everyone involved in Education decisions"). AI-generated perspectives are not MVP.
 
 ### 6.4 Entity page and briefs
 Each node has a page: properties with claim dimensions, relationships from its point of view, timeline of changes, evidence, assessments (if enabled), and a one-click **brief** (J1) that follows the advisor contract (7.4) in a compact form.
@@ -285,11 +291,11 @@ Paste text → Octopus proposes a Change Set (7.3) → review screen with per-it
 Computed by rules over the graph, not by an autonomous AI: claims past their staleness period; assessments expiring or expired; relationship types with required owners missing (for example a project without LEADS); unverified or disputed claims; contradictions (conflicting active claims under a cardinality rule); possible duplicates; recent changes; pending Change Sets. Each insight links to the affected nodes and relationships and may offer an on-demand AI recommendation.
 
 ### 6.7 Cross-cutting UX
-Keyboard navigation and a command palette (search, jump, quick add, ask AI); accessible forms; loading, empty, error and "AI unavailable" states. All core manual functions work without AI. Empty states teach through the template's synthetic sample data. Conflicting edits are surfaced, never silently overwritten (7.6, NFR).
+Keyboard navigation and a command palette (search, jump, quick add, ask AI); accessible forms; loading, empty, error and "AI unavailable" states. All core manual functions work without AI. Empty states teach through the template's sample data. Conflicting edits are surfaced, never silently overwritten (7.6, NFR).
 
-## 7. Octopus AI
+## 7. Octopilot
 
-Octopus AI is both a **graph operator** and a **strategic advisor**. It acts as the requesting user: it has the user's role and no more, inside the active workspace only. See ADR-0004 and ADR-0006.
+Octopilot (formerly "Octopus AI") is both a **graph operator** and a **strategic advisor**. It acts as the requesting user: it has the user's role and no more, inside the active workspace only. See ADR-0004 and ADR-0006; in the pilot it is one Claude agent that never writes directly: every change is a Change Set people apply (ADR-0016). A model picker defaults to **Auto**, the configured model; the other options are shown in the app.
 
 ### 7.1 Capabilities
 - **Read:** search, inspect, traverse bounded neighborhoods, find paths, summarize, identify gaps, filter "as of" a date. Uses typed tools, never dumps the whole graph into a prompt.
@@ -363,6 +369,7 @@ Evaluation suites: request → expected command; execution-category correctness 
 - **Offboarding:** remove membership, which immediately revokes access, sessions and API tokens and stops their running AI requests; their authored content stays attributed; their pending Change Sets are reassigned or discarded; their personal perspectives are transferred or deleted.
 - **Engagement close-out:** freeze the workspace read-only; optional client-facing handover (4.4); retention timer; then verifiable deletion, including search indexes and AI caches, with a deletion record.
 - **Audit access:** administrators can view the full workspace audit log (including membership, disclosure and governance events); every member can view the change history of individual records, consistent with shared visibility.
+- **Workspace deletion (ADR-0025):** only the administrator who created the workspace can delete it, after typing its name; the database enforces the same rule. The delete is permanent; the audit rows are retained.
 - **Admin safeguards:** member additions, role changes, bulk deletions, assessment enablement, exports and external disclosures are logged and notify all administrators (and the organization-level reviewer where configured).
 
 ## 10. Functional requirements and acceptance criteria
@@ -399,7 +406,7 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 |---|---|---|
 | G01 [M1] | Entity CRUD | Create, inspect, edit, archive, unarchive and delete per §5.9: archiving a node archives its relationships with it and removes both from default views, search and AI; unarchive restores both; delete shows incident relationships and evidence and requires confirmation; all operations are audited. |
 | G02 [M1] | Relationship CRUD | Connect, inspect, edit, end (sets `valid_to`) and delete (error correction) typed relationships; context node optional. |
-| G03 [M1] | Groups | Create groups; add and remove members; a node can belong to several groups; groups never create relationships. |
+| G03 [M1] | Groups | Create group categories and their groups; a record holds at most one value per category (existing multiples are kept and flagged); groups never create relationships. |
 | G04 [M1] | Interactive graph | Pan, zoom, drag, select, focus, fit, expand neighborhood, path view; keyboard-operable; collaborator updates do not move the user's pinned layout. |
 | G05 [M1] | Search and filtering | Search by name, alias and either relationship label; filter by type, badge, group, relationship type, claim dimensions, and project (nodes related to the project node, or relationships using it as context — the user chooses). |
 | G06 [M1] | Perspectives | Save and reopen a perspective (filters, relationship types, groups, layout, visual settings); opening or deleting it never changes canonical facts; a shared perspective shows the same nodes to every member. |
@@ -411,11 +418,11 @@ Milestone in brackets. "Authorized" means a workspace member whose role permits 
 | G12 [M1] | Supersede and reconfirm | Changing a claim that has evidence or business validity creates a superseded history entry linked to its successor; "reconfirm" updates `last_confirmed_at` and is audited. |
 | E01 [M1] | Evidence | Attach evidence to a node, relationship, property value or badge assignment (assessment attachment verified in C06); show author, date and source. |
 | CS01 [M1] | Change Set engine and review | Change Sets support temporary IDs, per-item approve/reject/edit, dependency validation (rejecting a node blocks dependent relationships with an explanation), atomic apply per dependency group, and exactly-once apply under concurrent or retried requests. |
-| I01 [M1] | CSV import | Import a CSV with column-to-property mapping into a Change Set (CS01); validation errors listed per row; nothing written until approved. |
+| I01 [M1] | Import from a file | Import a spreadsheet, CSV, document, deck or PDF in one step: Claude reads it, one review, then Create graph; changes are applied as Change Sets (CS01); missing information becomes tasks assigned to the uploader; default import instructions are editable (ADR-0015). |
 | H01 [M1] | Home (initial) | Home shows recent changes, unverified and disputed claims, pending Change Sets, and a compact graph preview, each linking to the graph. |
 | U01 [M1+] | UX states and accessibility | Each screen has defined loading, empty, error and permission-denied states; all core flows are keyboard-operable; no information is conveyed by colour alone; from M2, core manual flows work with AI unavailable. |
 
-### Octopus AI
+### Octopilot
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
 | A01 [M2] | Grounded questions | Answers cite node/relationship IDs that the evaluation set confirms support the claims; missing data is reported as unknown. |
@@ -496,7 +503,7 @@ Weekly active consultants; captures per user per week; time to capture a meeting
 
 ## Appendix A — Walkthrough: synthetic DGE engagement (configuration only)
 
-All identities are invented and labelled synthetic (badge `synthetic`).
+All identities are invented.
 
 **Node types:** Person; Organization (enum `kind`: government institution, ministry, consulting company); Project (context-capable; property `budget available until`: date); Ontology; AI Use Case; Decision (enum `status`: proposed, approved, rejected); Risk; **Assignment** (association; participants `assignee` via ASSIGNED_PERSON and `project` via ASSIGNED_TO, both required and designated for collapsed display; properties role enum, allocation %, date range).
 
@@ -515,7 +522,7 @@ All identities are invented and labelled synthetic (badge `synthetic`).
 | BLOCKS | blocks / blocked by | Risk → Project/Decision | none | |
 | COLLABORATES_WITH | collaborates with | Person ↔ Person | ordinal | symmetric |
 
-**Badges:** `synthetic`, `needs-verification`, `key-stakeholder`.  
+**Badges:** `needs-verification`, `key-stakeholder`.  
 **Assessment dimensions:** "Stance on project" (supportive / neutral / skeptical, context = Project, expiry 6 weeks); "Influence on decision" (low / medium / high, context = Decision, expiry 3 months).
 
 **Scenario checks:**

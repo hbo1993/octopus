@@ -1,5 +1,5 @@
 import { ASSOCIATION_GLYPH, MAX_BADGES } from "../glyphs"
-import { graphIconFile, iconInkFor, iconKeyOrFallback } from "../iconSet"
+import { graphIconFile, iconInkFor, iconKeyOrFallback, isNoColor } from "../iconSet"
 import type { CanvasClaimMark, CanvasEdge, CanvasNode } from "../types"
 
 /** Compact ClaimMarks text (UI_DESIGN §1.3); the outline part lives in the stylesheet. */
@@ -53,12 +53,19 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
     label: n.secondaryLabel ? `${nodeLabel(n)}\n${compactLabel(n.secondaryLabel)}` : nodeLabel(n),
     typeKey: n.typeKey,
     draft: n.isDraft,
-    ...(n.color ? { color: n.color } : {}),
+    ...(n.color && !isNoColor(n.color) ? { color: n.color } : {}),
+    ...(isNoColor(n.color) ? { noColor: true } : {}),
     ...(n.shape ? { shape: n.shape } : {}),
     ...(n.claim ? { claim: n.claim } : {}),
     ...(n.iconKey ? { icon: n.iconKey, iconUrl: iconUrl(n.iconKey, n.color) } : {}),
+    // No colour: the icon ink follows the canvas (light or dark), chosen by the stylesheet.
+    ...(n.iconKey && isNoColor(n.color) ? {
+      iconUrlLight: `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(n.iconKey), "light")}`,
+      iconUrlDark: `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(n.iconKey), "dark")}`,
+    } : {}),
     ...(n.cornerBadgeUrl ? { badgeUrl: n.cornerBadgeUrl } : {}),
     ...(n.hub ? { hub: true } : {}),
+    ...(n.mergedCount ? { mergedCount: n.mergedCount } : {}),
   }
 }
 
@@ -80,13 +87,24 @@ export function associationEdgeData(n: CanvasNode & { association: NonNullable<C
     id: n.id,
     source: n.association.sourceId,
     target: n.association.targetId,
-    label: `${n.association.glyph ?? ASSOCIATION_GLYPH} ${n.association.title ?? nodeLabel(n)}`,
+    // With an icon the hexagon is drawn around it, so the hover text is the title alone.
+    label: n.iconKey ? n.association.title ?? nodeLabel(n) : `${n.association.glyph ?? ASSOCIATION_GLYPH} ${n.association.title ?? nodeLabel(n)}`,
     glyph: n.association.glyph ?? ASSOCIATION_GLYPH,
     association: true,
     ...(n.association.planned ? { planned: true } : {}),
+    ...(n.mergedCount ? { mergedCount: n.mergedCount } : {}),
+    // The small icon badge drawn next to the ○ (the association's type icon, or an event's channel icon).
+    ...(n.iconKey ? {
+      badgeIcon: iconUrl(n.iconKey, n.color ?? null),
+      ...(n.color && !isNoColor(n.color) ? { badgeColor: n.color } : {}),
+      ...(isNoColor(n.color) ? {
+        badgeIconLight: `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(n.iconKey), "light")}`,
+        badgeIconDark: `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(n.iconKey), "dark")}`,
+      } : {}),
+    } : {}),
     symmetric: true,
     typeKey: n.typeKey,
-    ...(n.color ? { color: n.color } : {}),
+    ...(n.color && !isNoColor(n.color) ? { color: n.color } : {}),
     ...(n.claim ? { claim: n.claim } : {}),
   }
 }

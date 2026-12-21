@@ -1,8 +1,8 @@
-import { Archive, Expand, EyeOff, Link2, Scan, Trash2 } from "lucide-react"
+import { Archive, CalendarPlus, Expand, EyeOff, Link2, Scan, Trash2 } from "lucide-react"
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
-export function NodeMenu({ x, y, count, onExpand, onIsolate, onHide, onConnect, onLinkTogether, onArchive, onDelete, onClose, onRestoreFocus }: {
+export function NodeMenu({ x, y, count, onExpand, onIsolate, onHide, onConnect, onLinkTogether, onAddEvent, onArchive, onDelete, onClose, onRestoreFocus }: {
   x: number
   y: number
   count: number
@@ -13,6 +13,8 @@ export function NodeMenu({ x, y, count, onExpand, onIsolate, onHide, onConnect, 
   onConnect?: () => void
   /** Editors, two nodes: create a relationship between them. */
   onLinkTogether?: () => void
+  /** Create one event linked to every selected record. */
+  onAddEvent?: () => void
   /** Editors: archive the node(s) (hidden everywhere, history kept, can be restored). */
   onArchive?: () => void
   /** Editors: delete the node(s), each after the usual impact preview. */
@@ -41,6 +43,7 @@ export function NodeMenu({ x, y, count, onExpand, onIsolate, onHide, onConnect, 
         <DropdownMenuItem onSelect={onHide}><EyeOff aria-hidden /> Hide</DropdownMenuItem>
         {onConnect ? <DropdownMenuItem onSelect={onConnect}><Link2 aria-hidden /> Link to…</DropdownMenuItem> : null}
         {onLinkTogether ? <DropdownMenuItem onSelect={onLinkTogether}><Link2 aria-hidden /> Link together…</DropdownMenuItem> : null}
+        {onAddEvent ? <DropdownMenuItem onSelect={onAddEvent}><CalendarPlus aria-hidden /> {count > 1 ? `Add event with ${count}…` : "Add event…"}</DropdownMenuItem> : null}
         {onArchive || onDelete ? <DropdownMenuSeparator /> : null}
         {onArchive ? <DropdownMenuItem onSelect={onArchive}><Archive aria-hidden /> {count > 1 ? `Archive ${count}` : "Archive"}</DropdownMenuItem> : null}
         {onDelete ? (

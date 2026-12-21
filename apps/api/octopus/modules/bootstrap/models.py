@@ -157,6 +157,7 @@ class NoteCandidate(_Model):
     text: Annotated[str, StringConstraints(min_length=1, max_length=2000), NoControlMultiline]
     claim_type: Literal["fact", "observation", "assumption"]
     personal: bool = False
+    important: bool = False
     span: Span
 
 
@@ -172,6 +173,7 @@ class RecordCandidate(_Model):
     starts_on: date | None = None
     status: str | None = None
     channel: Label | None = None  # events: a channel name, mapped to the workspace's list
+    important: bool = False  # events: the text marks it as key
     notes: list[NoteCandidate] = Field(default_factory=lambda: list[NoteCandidate](), max_length=5)
 
 

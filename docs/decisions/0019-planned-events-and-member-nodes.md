@@ -19,3 +19,6 @@ Teams want to record future meetings and visits in the graph, linked to the peop
 ## Consequences
 - Events reuse node commands, validation, roles, audit, search and the Change Set engine; no parallel model.
 - Time travel does not show event status yet, and reminders beyond the task are not built (see BACKLOG).
+
+## Amendments
+- **Amended 2026-12-21:** Event is now a built-in node type in every workspace (migration 0042), not a flag administrators set on arbitrary types; a type's "Can have events" checkbox controls which records events may link to. Events with a channel are shown by default; others stay hidden until the Event type is shown. Deleting an event closes its Confirm task, and the task offers Done and Delete event. "Octopus AI" is now called Octopilot. See [ADR-0026](0026-events-as-interactions.md) for channels and graph rendering.

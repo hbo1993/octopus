@@ -20,3 +20,6 @@ Teams keep useful knowledge about people and things that fits no opportunity, mi
 ## Consequences
 - Users decide what is useful; the reminder and review by colleagues are the controls. Octopus does not claim to detect harmful or disrespectful content.
 - Real client data still needs the approvals in CLAUDE.md "Security and privacy" (synthetic data only until approved). Before real data, the DPIA must cover personal information in notes, including any special-category data under GDPR Article 9, which needs its own lawful basis.
+
+## Amendments
+- **Amended 2026-12-21:** Notes are on by default for Event types (migration 0048). Notes are attached to records and also carry an important star (migration 0047); they can be edited and rewritten with Octopilot (factual and concise). The "synthetic data only until approved" sentence in Consequences is superseded by [ADR-0023](0023-one-data-mode.md): every workspace is treated the same way, and before production use the organization's approval process applies, including a DPIA that covers personal information in notes.

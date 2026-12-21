@@ -1,5 +1,7 @@
 import type { StylesheetJson } from "cytoscape"
 
+import { iconInkFor } from "../iconSet"
+
 /** Theme tokens read from CSS custom properties so light/dark restyles without re-layout. */
 export interface CanvasTheme {
   fg: string
@@ -47,6 +49,11 @@ function perImage(withIcon: (ele: BadgeEle) => unknown[], badgeOnly: (ele: Badge
   return ((ele: BadgeEle) => (ele.data("iconUrl") ? withIcon(ele) : badgeOnly(ele))) as never
 }
 
+/** The node's icon file; a node without colour takes the ink that reads on the canvas (light or dark). */
+function iconFor(ink: "light" | "dark") {
+  return (ele: BadgeEle) => (ele.data("noColor") ? ele.data(ink === "light" ? "iconUrlLight" : "iconUrlDark") : undefined) ?? ele.data("iconUrl")
+}
+
 export function readCanvasTheme(root: HTMLElement = document.documentElement): CanvasTheme {
   const css = getComputedStyle(root)
   const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
@@ -69,6 +76,7 @@ export function readCanvasTheme(root: HTMLElement = document.documentElement): C
  * symmetric types; labels on hover, selection or keyboard focus.
  */
 export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}): StylesheetJson {
+  const icon = iconFor(iconInkFor(theme.surface))
   // Cytoscape hides a label once its rendered size (font × zoom) drops below this, so a zoom
   // threshold costs no zoom listener or per-element class toggling.
   const lod = options.labelZoomThreshold
@@ -106,6 +114,8 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
       },
     },
     { selector: "node[color]", style: { "background-color": "data(color)" } },
+    // No colour: the graph's own background with an outline, so the type icon alone says what it is.
+    { selector: "node[?noColor]", style: { "background-color": theme.surface, "border-width": 1.5, "border-color": theme.fgMuted } },
     { selector: "node[?draft]", style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: "node.pinned", style: { "border-color": theme.fg } },
     // An event hub (a channel event with several participants): smaller than a record, its channel icon inside.
@@ -120,7 +130,7 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     {
       selector: "node[iconUrl]",
       style: {
-        "background-image": "data(iconUrl)",
+        "background-image": ((ele: BadgeEle) => icon(ele)) as never,
         "background-width": "16px",
         "background-height": "16px",
         "background-fit": "none",
@@ -135,7 +145,7 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
       selector: "node[badgeUrl]",
       style: {
         // Multi-image properties are per image: [icon, badge] with an icon, [badge] without one.
-        "background-image": perImage((ele) => [ele.data("iconUrl"), ele.data("badgeUrl")], (ele) => [ele.data("badgeUrl")]),
+        "background-image": perImage((ele) => [icon(ele), ele.data("badgeUrl")], (ele) => [ele.data("badgeUrl")]),
         "background-width": perImage(() => ["16px", "17px"], () => ["17px"]),
         "background-height": perImage(() => ["16px", "17px"], () => ["17px"]),
         "background-position-x": perImage(() => ["50%", "100%"], () => ["100%"]),
@@ -215,6 +225,11 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     { selector: "node.ov-dim", style: { opacity: 0.25, "border-style": "dotted" } },
     { selector: "edge.ov-dim", style: { opacity: 0.25, "line-style": "dotted" } },
     ...lod,
+    // An association or event drawn with its icon in a hexagon (HTML layer): no text glyph; its title on hover
+    // sits above the hexagon.
+    { selector: "edge[?association][badgeIcon]", style: { label: "" } },
+    { selector: "edge[?association][badgeIcon].hover, edge[?association][badgeIcon].is-selected, edge[?association][badgeIcon].is-active",
+      style: { label: "data(label)", "text-margin-y": -15 } },
     // Last, so no hover, selection, path or Edge labels rule brings it back: links to an event all read
     // "involves"; the event's own icon says what it is.
     { selector: "edge[?eventLink]", style: { label: "" } },

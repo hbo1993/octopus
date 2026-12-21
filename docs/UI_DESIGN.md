@@ -7,7 +7,7 @@
 
 ---
 
-The pilot opens on the full graph. Search focuses a named entity or alias without leaving the canvas. Octopus AI is a collapsible right panel with in-place links to graph citations. The graph inspectors show record details and link to entity pages for editing. The screen sketches below also cover later features.
+The pilot opens on the full graph. Search focuses a named entity or alias without leaving the canvas. Octopilot (formerly "Octopus AI") is a collapsible right panel with a model picker (Auto by default) with in-place links to graph citations. The graph inspectors show record details and link to entity pages for editing. The screen sketches below also cover later features.
 
 ## 1. Experience principles and visual direction
 
@@ -70,7 +70,8 @@ Claim dimensions use one shared component, **ClaimMarks**, in two densities.
 /w/:workspaceId/ontology/{types|relationships|badges|assessments|templates}[/:key]
 /w/:workspaceId/changes                        Change Set inbox (pending, applied, rejected)
 /w/:workspaceId/changes/:changeSetId           review screen
-/w/:workspaceId/capture                        paste notes (M3) · CSV import (M1) at /capture/import
+/w/:workspaceId/capture                        paste notes (M3)
+/w/:workspaceId/import                         import from a file (one step, ADR-0015)
 /w/:workspaceId/perspectives
 /w/:workspaceId/admin/{members|roles|governance|audit}
 ```
@@ -81,9 +82,9 @@ Claim dimensions use one shared component, **ClaimMarks**, in two densities.
 ### 2.2 Global shell
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│ ◉ Octopus  [DGE ▾ · SYNTHETIC]   ⌕ Search or command…  ⌘K        ⇅ 3 pending  ✦ AI  ◐ ⓤ │
+│ ◉ Octopus  [DGE ▾]               ⌕ Search or command…  ⌘K        ⇅ 3 pending  ✦ AI  ◐ ⓤ │
 ├──────┬─────────────────────────────────────────────────────────────┬───────────────┤
-│ ⌂ Home│                                                             │ Octopus AI    │
+│ ⌂ Home│                                                             │ Octopilot     │
 │ ◎ Graph│                     route outlet                            │ (collapsible, │
 │ ⇅ Changes│                                                           │  ⌘J)          │
 │ ✚ Capture│                                                           │               │
@@ -105,10 +106,10 @@ Every data region uses `<QueryBoundary>` with five explicit slots:
 | State | Pattern |
 |---|---|
 | Loading | Skeletons shaped like the content. Canvas shows a faint node skeleton and "Loading neighborhood…" after 300 ms |
-| Empty | Teaches the next step. In a template workspace it offers "Explore sample data" (synthetic) and "Remove sample data" (admin) |
+| Empty | Teaches the next step. In a template workspace it offers "Explore sample data" and "Remove sample data" (admin) |
 | Error | Plain message, Problem Details `type` mapped to copy, Retry, and the request ID in small mono text. No record content is logged to the console |
 | Permission denied (action) | Viewers see the same data. Edit affordances render **disabled with a reason** ("Editors and admins can connect nodes") in primary places and are omitted from context menus. A server `403 forbidden_action` shows a toast and reverts the optimistic change |
-| AI unavailable | AI panel shows "Octopus AI is unavailable. Everything else works." with a Retry. AI entry points are hidden in the palette and Home; capture review of existing Change Sets still works |
+| AI unavailable | AI panel shows "Octopilot is unavailable. Everything else works." with a Retry. AI entry points are hidden in the palette and Home; capture review of existing Change Sets still works |
 | Access removed | When the server closes the SSE stream because membership was removed or the session revoked (ARCHITECTURE §1a), or a request returns `401` or a `404` for the workspace itself (not just a record): a full-page state "You no longer have access to this workspace" with [Go to my workspaces]. The client immediately clears the workspace's query cache, stores, undo stack, AI conversation and session-stored canvas state. Unsaved drafts are discarded, and the page says so. A plain network drop instead shows a "Reconnecting…" banner with backoff |
 | Frozen workspace (M4) | Read-only banner. Edit controls disabled with "Workspace closed out". Personal-data corrections stay available to admins |
 
@@ -138,7 +139,7 @@ Every data region uses `<QueryBoundary>` with five explicit slots:
 - Numbers refer to the six spec §6.1 components. Every row opens `/graph?focus=…&sel=…` with the relevant elements highlighted. Aggregate rows ("5 unverified LEADS") open the **table view** with that filter applied and a "Show on canvas" toggle.
 - "Since your last visit" uses a per-user `last_seen_at` (server-side), grouped by actor and source (manual, AI, import, capture).
 - **M1 subset (H01):** graph preview, recent changes, unverified and disputed claims, pending Change Sets, plus a quick-add box that uses the deterministic grammar (§3g, slice M1.10). **M2** adds the AI entry. **M3** adds paste capture, contradictions and duplicates. Stale and expiring items reach Home in slice M3.2, when staleness and expiry exist. **M4 (N01)** adds deterministic insights with on-demand "Recommend ✦", meeting preparation briefs and the onboarding overview card for new members (N04).
-- States: an empty workspace shows a 3-step starter (Configure types, Import CSV, Add first entities). AI unavailable hides (1) and leaves the other components intact. An insight with no graph link is a bug and is never rendered (N03).
+- States: an empty workspace shows a starter (import a document, load the demo, or add records manually). AI unavailable hides (1) and leaves the other components intact. An insight with no graph link is a bug and is never rendered (N03).
 
 ### 3b. Graph workspace
 ```text
@@ -160,14 +161,15 @@ Every data region uses `<QueryBoundary>` with five explicit slots:
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 **Encodings (all from ontology data):**
-- Node: the type's icon inside a shape keyed to the type, the type's colour, the display name label, and up to two badge glyphs.
+- Node: the type's icon inside a shape keyed to the type, the type's colour (or **No color**: the graph background with an outline, the default for Event types), the display name label, and up to two badge glyphs.
+- Events: an event with two participants is one line with a hexagon at its midpoint holding the channel icon (or the type icon), filled with the type colour; an event with three or more participants is a small hub node. Event link labels are never shown. The **Merge events** toolbar toggle (on by default) merges events between the same records with the same channel into one marker with a count bubble; the inspector steps through them, latest first. The legend's Event menu shows events with a channel (default), important only, all, or none. Right-click one or several selected records for **Add event…** (ADR-0026).
 - Edge: forward label shown on hover, on selection or at high zoom. Arrowheads show direction; symmetric edges have none. Width = strength mapping **per relationship type**, with a legend entry per type. Unknown strength draws the base width with no fill marker, never width 0. Strengths from different types are never put on one shared scale.
 - Pending elements use a dashed outline and a "Pending" tag. Superseded and ended relationships are hidden unless "include history" is on or `asOf` falls inside their validity. Archived elements are hidden unless "include archived" is on.
 - Association nodes (`association` flag) render collapsed as an edge between their two designated participants, with a ⬡ midpoint glyph. Selecting the glyph inspects the association node. "Expand associations" shows them as nodes.
   - **M1.4 as built.** The graph page collapses an association when the server's `collapse` reference is set (exactly one active participant in each display slot), both participants are in view and it is not the focused node; its two participant edges are then dropped and one ⬡ edge is drawn (`toCanvasElements`). The toolbar toggle has the fixed label **"Collapse associations"** with `aria-pressed="true"` while collapsed (product-owner ruling, M1.4 Task 4); pressing it shows associations as nodes. It appears only when something would collapse. The accessible list always lists the association node with its participant relationships. Persisting the toggle in URL state is M1.10.
 
 **Behaviour:**
-- **Start focused.** The graph opens from an entity, perspective, path or question as an ego network (depth 1 by default). Opening `/graph` with no focus shows a focus picker ("Start from…" search plus recent and pinned perspectives), never the whole graph. Expanding beyond 300 visible nodes shows "Showing 300 of 812 — refine filters or switch to Table". (CP3 has no filter UI yet, so it shows one notice at a time: "Showing 300 of N — narrow the depth or open the entity table". N reads "2000+" at the server's counting bound.)
+- **Whole graph by default.** Opening `/graph` with no focus shows the whole graph, capped at a visible node count. An entity, perspective, path or question opens an ego network (depth 1 by default). Expanding beyond 300 visible nodes shows "Showing 300 of 812 — refine filters or switch to Table". (CP3 has no filter UI yet, so it shows one notice at a time: "Showing 300 of N — narrow the depth or open the entity table". N reads "2000+" at the server's counting bound.)
 - **Focus and expand:** `F` focuses (re-centres the ego network), `E` expands depth +1 from the selection, `⇧E` collapses. Expansion places new nodes around their parent using a local layout constrained to free space. **Existing positions never move.**
 - **Drag to connect:** drag from a node's connect handle (shown on hover or focus) to a target. On drop, a **type picker** lists only relationship types whose allowed source and target include the two node types, offering both directions. Each entry reads "Demo PM **leads** Education Ontology", and inverse-direction entries read "Education Ontology **led by** Demo PM". Invalid targets dim while dragging. Cardinality and duplicate rules are checked on submit; a violation shows the server explanation inline, with links to the conflicting relationship. **Single-pointer alternative:** `C` or "Connect…" opens a target search, then the same picker.
 - **Inline creation:** double-click empty canvas or press `N` → type picker → name → an optional "connect to selection" step. A possible-duplicate warning (G11) appears inline with a link and "Create anyway".
@@ -304,7 +306,7 @@ States: loading skeleton; element deleted or archived remotely; viewer (read-onl
 
 ### 3e. AI panel
 ```text
-┌ Octopus AI                                  ⌘J  [⟲ New] [×] ┐
+┌ Octopilot                                   ⌘J  [⟲ New] [×] ┐
 │ Scope: [Workspace DGE] [+ Selection: 2 nodes ×] [Perspective: Steering ×] │
 ├───────────────────────────────────────────────────────────────┤
 │ You: Add Demo PM as LEADS of Education Ontology                │
@@ -376,9 +378,9 @@ Context: [Project: Education Ontology ×]   [Capture ⌘↵]
 → "Change Set #41 ready — 9 items" [Review now]   (you can leave; the item stays in ⇅)
 ```
 - The job is asynchronous with stage-level progress (no fake percentages). It can be cancelled. Users can keep working; a toast and the pending indicator announce completion. Pasted text is stored as evidence on approval only, and the copy says so.
-- States: AI unavailable ("Capture needs Octopus AI. You can add items manually or import CSV."), extraction failed (retry; note kept as a draft locally until dismissed), nothing extracted.
+- States: AI unavailable ("Capture needs Octopilot. You can add items manually or import a file."), extraction failed (retry; note kept as a draft locally until dismissed), nothing extracted.
 
-**CSV import (M1, `/capture/import`):** upload → column-to-property mapping (auto-suggest by label, per-column type validation preview) → per-row errors → creates an `import_csv` Change Set → §3f.
+**Import from a file (Account → Import a file):** one step. Upload a spreadsheet, CSV, document, deck or PDF → Claude reads it → one review of the types, records, links and client information → **Create graph**, applied as Change Sets. Missing information becomes tasks assigned to the uploader. Default instructions are editable (ADR-0015). (The earlier CSV column-mapping design was replaced.)
 
 **Quick-add grammar (palette and Home box):**
 ```text
@@ -436,8 +438,9 @@ Context: [Project: Education Ontology ×]   [Capture ⌘↵]
 - **Audit log:** filter by actor, source (manual / AI / import / capture / migration), operation, target ID and date. Rows show IDs and field keys only (as stored), with target names resolved live where the record still exists. Rows are immutable and have no edit affordances. Paginated with a cursor.
 - **Non-admins** opening `/admin/*` see "Administration is limited to workspace administrators" with the admin list and a link to per-record history (SEC08).
 
-### 3k. Groups (`/groups`, editors and admins; see the spec §4.2 matrix)
-- Groups are editor-level data, not schema, so they live outside the admin-only ontology area. **Groups page:** list with name, description, member count and last change. Create, rename, describe, archive. The member table supports add by search or from the current canvas selection, plus remove. A note reads "Groups organize nodes; they don't create relationships."
+### 3k. Groups (`/groups`; administrators change them, everyone sees them)
+- **As built:** groups are values in **categories**. "Company" is the default category and **Power & interest** (Manage closely, Keep satisfied, Keep informed, Monitor) is built in. Each category applies to chosen node types, and a record holds at most one value per category, shown as a tag; existing multiples are kept and flagged. There is no primary group. Panels hide Power & interest for the team's own members. The page also holds the event channel list (rename, add, archive, pick icons).
+- Original design: **Groups page:** list with name, description, member count and last change. Create, rename, describe, archive. The member table supports add by search or from the current canvas selection, plus remove. A note reads "Groups organize nodes; they don't create relationships."
 - **In context:** the graph legend has a Groups section (toggle visibility, filter, outline members). The inspector has a "Groups [+]" chip row. The multi-select bulk panel offers "Add to group…". The palette has "Add selection to group…".
 - **States:** viewers see everything read-only, with create and edit controls disabled with the reason "Editors and admins can manage groups". Empty: "Create a group to collect nodes, e.g. steering committee invitees."
 
@@ -456,7 +459,7 @@ apps/web/src/
 │   ├── entity/         entity page, brief renderer (advisor contract)
 │   ├── ai/             panel, stream client, citation registry, result & confirm cards
 │   ├── changesets/     inbox, review screen, item renderer, keyboard controller
-│   ├── capture/        paste flow, CSV mapping, quick-add parser
+│   ├── capture/        paste flow, quick-add parser
 │   ├── ontology/       editors, impact preview, templates
 │   ├── perspectives/   picker, save dialog, serializer
 │   ├── groups/         groups page, membership editing, legend section
