@@ -5,9 +5,12 @@ import { useId, useState } from "react"
 
 import type { Node } from "@/api/types"
 import { errorMessage } from "@/api/problem"
+import { InlineChoice } from "@/components/layout/InlineChoice"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RewriteButton } from "@/features/ai/RewriteButton"
+import { useChannelMap, useEventChannels } from "@/features/channels/api"
+import { ChannelLabel, ChannelSelect } from "@/features/channels/ChannelParts"
 import { useCreateNode, useNode, useUpdateNode } from "@/features/entities/api"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useCreateRelationship } from "@/features/relationships/api"
@@ -20,6 +23,31 @@ import { graphKeys, useLinkedEvents } from "./api"
 
 function eventDate(day: string | null | undefined): string {
   return day ? formatDateValue(day, "day") : "No date"
+}
+
+/**
+ * Mark as important: the star itself is the toggle (filled amber when on). A real button with aria-pressed,
+ * so keyboard and screen readers get "Important, pressed / not pressed".
+ */
+export function ImportantToggle({ checked, onChange, disabled = false, size = "sm" }: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+  size?: "sm" | "md"
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={checked}
+      aria-label="Important"
+      title={checked ? "Important (click to unmark)" : "Mark as important"}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+    >
+      <Star aria-hidden className={`${size === "md" ? "size-5" : "size-4"} ${checked ? "fill-amber-400 text-amber-500" : ""}`} />
+    </button>
+  )
 }
 
 /** The star shown on an important event or note (text for screen readers, not colour alone). */
@@ -51,7 +79,9 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const status = node.event_status ?? "planned"
   const mode = node.saved_as_draft ? "draft" : "active"
-  const save = (body: { event_status?: "planned" | "confirmed"; starts_on?: string; is_important?: boolean }) =>
+  const channels = useEventChannels(workspaceId)
+  const held = node.event_channel_id ? channels.data?.find((channel) => channel.id === node.event_channel_id) : undefined
+  const save = (body: { event_status?: "planned" | "confirmed"; starts_on?: string; is_important?: boolean; event_channel_id?: string }) =>
     update.mutate(
       { node, body: { ...body, mode } },
       { onSuccess: () => void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) }) },
@@ -65,6 +95,21 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
         <StatusText status={status} upcoming />
         {node.is_important && !canEdit ? <span className="inline-flex items-center gap-1 text-xs"><ImportantStar /> Important</span> : null}
       </p>
+      <InlineChoice<string>
+        label="Channel"
+        value={node.event_channel_id ?? ""}
+        display={held ? <ChannelLabel channel={held} />
+          : node.event_channel_id ? <span className="text-sm text-muted-foreground">{channels.isPending ? "Loading…" : "Unknown channel"}</span>
+          : <span className="text-sm text-muted-foreground">No channel</span>}
+        choices={[
+          ...(channels.data ?? []).filter((channel) => !channel.archived || channel.id === node.event_channel_id)
+            .map((channel) => ({ value: channel.id, label: <ChannelLabel channel={channel} /> })),
+          { value: "", label: "No channel" },
+        ]}
+        canEdit={canEdit}
+        pending={update.isPending}
+        onSelect={(next) => save({ event_channel_id: next || "clear" })}
+      />
       {status === "planned" ? (
         <p className="text-xs text-muted-foreground">Not happened yet. Its links are dotted until it is confirmed.</p>
       ) : null}
@@ -80,12 +125,8 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
               onChange={(event) => setDay(event.target.value)}
               onBlur={() => { if (day && day !== node.starts_on) save({ starts_on: day }) }} />
           </div>
-          <label className="flex h-8 items-center gap-1.5 text-xs">
-            <input type="checkbox" checked={node.is_important ?? false} disabled={update.isPending}
-              onChange={(event) => save({ is_important: event.target.checked })} />
-            <Star aria-hidden className={`size-3.5 ${node.is_important ? "fill-amber-400 text-amber-500" : ""}`} />
-            Important
-          </label>
+          <ImportantToggle checked={node.is_important ?? false} disabled={update.isPending}
+            onChange={(next) => save({ is_important: next })} />
         </div>
       ) : null}
       {update.isError ? <p role="alert" className="text-xs text-destructive">{errorMessage(update.error)}</p> : null}
@@ -97,6 +138,7 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
 export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspaceId: string; nodeId: string; nodeTypeId?: string }) {
   const id = useId()
   const events = useLinkedEvents(workspaceId, nodeId)
+  const channels = useChannelMap(workspaceId)
   const workspace = useWorkspace(workspaceId)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const [adding, setAdding] = useState(false)
@@ -129,7 +171,11 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
                   {event.is_important ? <ImportantStar /> : null}
                   <span className="truncate">{event.display_name}</span>
                 </span>
-                <StatusText status={event.event_status} upcoming={event.upcoming} />
+                <span className="flex flex-wrap items-center gap-x-2">
+                  {event.event_channel_id && channels.get(event.event_channel_id)
+                    ? <ChannelLabel channel={channels.get(event.event_channel_id)!} className="text-xs text-muted-foreground" /> : null}
+                  <StatusText status={event.event_status} upcoming={event.upcoming} />
+                </span>
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 <span className="text-xs tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
@@ -169,6 +215,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
   const [day, setDay] = useState(node.starts_on ?? "")
   const [status, setStatus] = useState<"planned" | "confirmed">(node.event_status ?? "planned")
   const [important, setImportant] = useState(node.is_important ?? false)
+  const [channel, setChannel] = useState(node.event_channel_id ?? "")
   const ready = Boolean(title.trim() && day)
   return (
     <form className="flex flex-col gap-1.5 rounded-md border p-2" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onDone() } }}
@@ -181,6 +228,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
           ...(day !== node.starts_on ? { starts_on: day } : {}),
           ...(status !== node.event_status ? { event_status: status } : {}),
           ...(important !== (node.is_important ?? false) ? { is_important: important } : {}),
+          ...(channel !== (node.event_channel_id ?? "") ? { event_channel_id: channel || "clear" } : {}),
         } }, {
           onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, linkedTo) })
@@ -203,11 +251,9 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
           <option value="planned">Planned</option>
           <option value="confirmed">Happened</option>
         </select>
-        <label className="flex items-center gap-1.5 text-xs">
-          <input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} />
-          <Star aria-hidden className="size-3.5" />
-          Important
-        </label>
+        <label htmlFor={`${id}-channel`} className="sr-only">Channel</label>
+        <ChannelSelect workspaceId={workspaceId} id={`${id}-channel`} value={channel} onChange={setChannel} held={node.event_channel_id} />
+        <ImportantToggle checked={important} onChange={setImportant} />
       </div>
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={update.isPending || !ready}>Save</Button>
@@ -232,6 +278,7 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
   const [title, setTitle] = useState("")
   const [day, setDay] = useState(localTodayIso)
   const [important, setImportant] = useState(false)
+  const [channel, setChannel] = useState("")
   const eventType = nodeTypes.data?.find((type) => type.is_event && !type.archived_at)
   const choice = eventType ? relationshipChoices({ nodeTypeId: eventType.id, id: "new" }, { nodeTypeId, id: nodeId }, relTypes.data ?? [])[0] : undefined
   const pending = createNode.isPending || createRelationship.isPending
@@ -248,6 +295,7 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
         node_type_key: eventType.key, display_name: title.trim(), properties: {},
         mode: hasRequired ? "draft" : "active", event_status: "planned", ...(day ? { starts_on: day } : {}),
         ...(important ? { is_important: true } : {}),
+        ...(channel ? { event_channel_id: channel } : {}),
       }, {
         onSuccess: (created) => {
           const forward = choice.direction === "forward"
@@ -273,11 +321,9 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={`${id}-date`} className="sr-only">Date</label>
         <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />
-        <label className="flex items-center gap-1.5 text-xs">
-          <input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} />
-          <Star aria-hidden className="size-3.5" />
-          Important
-        </label>
+        <label htmlFor={`${id}-channel`} className="sr-only">Channel</label>
+        <ChannelSelect workspaceId={workspaceId} id={`${id}-channel`} value={channel} onChange={setChannel} />
+        <ImportantToggle checked={important} onChange={setImportant} />
         <Button type="submit" size="sm" disabled={pending || !title.trim() || Boolean(problem)}>Add event</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
       </div>

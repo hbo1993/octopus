@@ -67,7 +67,9 @@ _REVISION_AT = """
 _NODES = text(
     """
     SELECT n.id, n.created_at, v.state, nt.id AS type_id, nt.key, nt.label, nt.color,
-           nt.secondary_display_property_id, history.prior
+           nt.secondary_display_property_id, history.prior,
+           CASE WHEN nt.is_event THEN n.event_channel_id END AS event_channel_id,
+           nt.is_event AND n.is_important AS is_important
     FROM node n JOIN node_type nt ON (nt.workspace_id, nt.id) = (n.workspace_id, n.node_type_id)
     JOIN LATERAL ("""
     + _REVISION_AT.format(column="node_id")
@@ -308,6 +310,9 @@ async def fetch_replay_snapshot(session: AsyncSession, ws: UUID, at: datetime) -
                     id=row["type_id"], key=row["key"], label=row["label"], color=row["color"]
                 ),
                 is_draft=state["is_draft"],
+                # The current channel: channels are not recorded per revision.
+                event_channel_id=row["event_channel_id"],
+                is_important=bool(row["is_important"]),
                 secondary_display=GraphSecondaryValue(property_id=property_id, value=value)
                 if value is not None
                 else None,

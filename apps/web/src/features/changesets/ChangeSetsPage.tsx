@@ -13,6 +13,7 @@ import { Page, PageHeader } from "@/components/layout/Page"
 import { TypeIcon } from "@/components/TypeIcon"
 import { useNodeTypes } from "@/features/ontology/api"
 import { clientClaimLabel } from "@/features/client/api"
+import { channelName, useChannelMap } from "@/features/channels/api"
 import { noteFields } from "@/features/opportunities/medpicc"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { ValidityText } from "@/features/relationships/ValidityText"
@@ -170,6 +171,11 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
   compact?: boolean
 }) {
   const nodeTypes = useNodeTypes(workspaceId)
+  const channels = useChannelMap(workspaceId)
+  const channelText = (id: string) => {
+    const channel = channels.get(id)
+    return channel ? channelName(channel) : "Unknown channel"
+  }
   const data: ReactNode[] = []
   if (item.action === "create_node") {
     data.push(field("Name", item.node.display_name || "Unnamed"))
@@ -179,6 +185,7 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
         : <span className="text-destructive">Missing: use Edit item to add it, or untick this item</span>))
     }
     if (!compact) data.push(field("Save as", item.node.mode), field("Duplicates", item.node.acknowledge_duplicates ? "Acknowledged" : "Check"))
+    if (item.node.event_channel_id) data.push(field("Channel", channelText(item.node.event_channel_id)))
     if (item.node.groups?.length) data.push(field("Groups", item.node.groups.join(", ")))
     if (item.node.power_interest) data.push(field("Power / interest", powerInterestLabel(item.node.power_interest)))
     if (item.node.aliases?.length) data.push(field("Aliases", item.node.aliases.join(", ")))
@@ -224,6 +231,7 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
     data.push(field("Entity", refLabel(proposal, item.node)))
     if (item.display_name != null) data.push(valueChange("Name", previous?.display_name ?? undefined, item.display_name))
     if (item.groups != null) data.push(valueChange("Groups", previous?.groups?.join(", ") || "No groups", item.groups.join(", ") || "No groups"))
+    if (item.event_channel_id != null) data.push(field("Channel", item.event_channel_id === "clear" ? "No channel" : channelText(item.event_channel_id)))
     if (item.power_interest != null) data.push(valueChange("Power / interest", powerInterestText(previous?.power_interest), powerInterestText(item.power_interest)))
     for (const [key, value] of Object.entries(item.properties ?? {})) {
       data.push(valueChange(key, propertyValue(previous?.properties?.[key]), propertyValue(value) ?? "Unknown"))

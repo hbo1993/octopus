@@ -31,6 +31,7 @@ from octopus.modules.changesets.schemas import (
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
 from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
+from octopus.modules.graph.channels import list_channels
 from octopus.modules.graph.groups import list_group_categories, list_groups
 from octopus.modules.graph.opportunity_details import get_opportunity
 from octopus.modules.graph.queries import get_node, list_nodes
@@ -185,10 +186,18 @@ class CreateEvent(_Action):
     important: bool = Field(
         default=False, description="True only when the user says it is important."
     )
+    channel: Text | None = Field(
+        default=None,
+        description=(
+            "Optional: how it happened, one of the workspace's event channels (for example "
+            "Meeting, Call, Email, Chat, Workshop). Only when the user or the notes say so."
+        ),
+    )
 
 
 class UpdateEvent(_Action):
-    """Confirm that a planned event happened, put it back to planned, or move its date.
+    """Confirm that a planned event happened, put it back to planned, move its date, or set its
+    channel.
 
     Confirming closes its "Confirm: ..." task; marking that task done never confirms the event.
     """
@@ -197,6 +206,10 @@ class UpdateEvent(_Action):
     name: Text
     status: Literal["planned", "confirmed"] | None = None
     date: Annotated[str | None, Field(max_length=40, description="New date, YYYY-MM-DD.")] = None
+    channel: Text | None = Field(
+        default=None,
+        description='One of the workspace\'s event channels, or "none" to remove the channel.',
+    )
 
 
 class CreateMilestone(_Action):
@@ -482,6 +495,7 @@ async def _edit_fields(
     event_status: EventStatus | None = None,
     milestone_status: MilestoneStatus | None = None,
     starts_on: date | None = None,
+    event_channel: UUID | Literal["clear"] | None = None,
 ) -> None:
     new = _new_entity(items, name)
     existing = None if new else await _resolve_node(ctx, name)
@@ -550,6 +564,12 @@ async def _edit_fields(
                 "on in the node type settings.",
                 code="power_interest_not_enabled",
             )
+    if event_channel is not None:
+        node_type = next(
+            (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
+        )
+        if node_type is None or not node_type.is_event:
+            raise ValidationFailed(f"“{name}” is not an event.", code="event_not_enabled")
     if event_status is not None or milestone_status is not None or starts_on is not None:
         node_type = next(
             (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
@@ -592,6 +612,8 @@ async def _edit_fields(
             values["milestone_status"] = milestone_status
         if starts_on is not None:
             values["starts_on"] = starts_on
+        if event_channel is not None:
+            values["event_channel_id"] = None if event_channel == "clear" else event_channel
         items[items.index(new)] = new.model_copy(update={"node": NodeDraft.model_validate(values)})
     else:
         assert existing is not None
@@ -614,6 +636,9 @@ async def _edit_fields(
             if milestone_status is not None
             else (prior.milestone_status if prior else None),
             starts_on=starts_on if starts_on is not None else (prior.starts_on if prior else None),
+            event_channel_id=event_channel
+            if event_channel is not None
+            else (prior.event_channel_id if prior else None),
         )
         if prior:
             items[items.index(prior)] = update
@@ -756,6 +781,19 @@ async def _create_milestone(
         )
 
 
+async def _channel(ctx: WorkspaceContext, name: str) -> UUID:
+    """An active event channel by name (case-insensitive); unknown names go back to Claude."""
+    channels = [c for c in await list_channels(ctx) if not c.archived]
+    match = [c for c in channels if _key(c.name) == _key(_trim(name))]
+    if len(match) != 1:
+        raise ValidationFailed(
+            f"“{name}” is not an event channel of this workspace. Channels: "
+            + (", ".join(c.name for c in channels) or "none"),
+            code="unknown_channel",
+        )
+    return match[0].id
+
+
 async def _create_event(
     ctx: WorkspaceContext, items: list[ChangeItem], action: CreateEvent, item_id: UUID
 ) -> None:
@@ -781,6 +819,7 @@ async def _create_event(
                 starts_on=_event_date(action.date),
                 event_status=action.status,
                 is_important=action.important,
+                event_channel_id=await _channel(ctx, action.channel) if action.channel else None,
                 mode="active",
             ),
         )
@@ -889,8 +928,17 @@ async def _add_action(
         case CreateEvent():
             await _create_event(ctx, items, action, item_id)
         case UpdateEvent():
-            if action.status is None and action.date is None:
-                raise ValidationFailed("Say whether to confirm the event or move its date.")
+            if action.status is None and action.date is None and action.channel is None:
+                raise ValidationFailed(
+                    "Say whether to confirm the event, move its date or set its channel."
+                )
+            channel: UUID | Literal["clear"] | None = None
+            if action.channel is not None:
+                channel = (
+                    "clear"
+                    if _key(action.channel) == "none"
+                    else await _channel(ctx, action.channel)
+                )
             await _edit_fields(
                 ctx,
                 items,
@@ -898,6 +946,7 @@ async def _add_action(
                 action.name,
                 event_status=action.status,
                 starts_on=_event_date(action.date) if action.date else None,
+                event_channel=channel,
             )
         case AddClientEntryAction():
             items.append(

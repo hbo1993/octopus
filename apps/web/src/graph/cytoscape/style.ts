@@ -17,6 +17,8 @@ export interface CanvasTheme {
 export interface StyleOptions {
   /** lod.labelZoomThreshold: labels hide below this zoom level. */
   labelZoomThreshold?: number
+  /** Show every relationship's label (the toolbar's Edge labels). Channel events keep only their icon. */
+  edgeLabels?: boolean
 }
 
 const NODE_FONT_SIZE = 12
@@ -106,6 +108,11 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     { selector: "node[color]", style: { "background-color": "data(color)" } },
     { selector: "node[?draft]", style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: "node.pinned", style: { "border-color": theme.fg } },
+    // An event hub (a channel event with several participants): smaller than a record, its channel icon inside.
+    // A channel event (meeting, call, email…): a small node showing only its channel icon, on the line between
+    // its participants; its title and date show on hover, selection or keyboard focus.
+    { selector: "node[?hub]", style: { width: 20, height: 20, "font-size": NODE_FONT_SIZE - 1, "text-opacity": 0, "text-background-opacity": 0 } },
+    { selector: "node[?hub].hover, node[?hub].is-selected, node[?hub].is-active", style: { "text-opacity": 1, "text-background-opacity": 0.9 } },
     // Ontology encodings (optional CanvasNode fields; absent on CP3 production nodes).
     // cytoscape typings omit data() mappers for `shape`; the runtime supports them.
     { selector: "node[shape]", style: { shape: "data(shape)" as never } },
@@ -143,6 +150,7 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     },
     { selector: 'node[claim = "pending"]', style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: 'node[claim = "disputed"]', style: { "border-color": theme.warn, "border-width": 3 } },
+    { selector: "node[?hub][iconUrl]", style: { "background-width": "12px", "background-height": "12px" } },
     {
       selector: "edge",
       style: {
@@ -163,6 +171,7 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
       },
     },
     { selector: "edge[?symmetric]", style: { "target-arrow-shape": "none" } },
+    ...(options.edgeLabels ? [{ selector: "edge", style: { label: "data(label)" } }] : []),
     // Collapsed association node: an undirected edge in the type colour with a ⬡ midpoint glyph.
     {
       selector: "edge[?association]",
@@ -206,5 +215,8 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     { selector: "node.ov-dim", style: { opacity: 0.25, "border-style": "dotted" } },
     { selector: "edge.ov-dim", style: { opacity: 0.25, "line-style": "dotted" } },
     ...lod,
+    // Last, so no hover, selection, path or Edge labels rule brings it back: links to an event all read
+    // "involves"; the event's own icon says what it is.
+    { selector: "edge[?eventLink]", style: { label: "" } },
   ]
 }

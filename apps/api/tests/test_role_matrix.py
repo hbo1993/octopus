@@ -480,6 +480,26 @@ async def test_graph_role_matrix_api_cells(
             json={"node_type_ids": [nt["id"]]},
             headers={**actor.headers, **if_match},
         )
+    elif command == "graph.create_event_channel":
+        r = await client.post(
+            f"{root}/event-channels",
+            json={"name": "Fixture channel", "icon_key": "phone"},
+            headers=actor.headers,
+        )
+    elif command == "graph.update_event_channel":
+        channels = (await client.get(f"{root}/event-channels", headers=admin.cookies)).json()
+        r = await client.patch(
+            f"{root}/event-channels/{channels[0]['id']}",
+            json={"name": "Renamed channel"},
+            headers={**actor.headers, **if_match},
+        )
+    elif command == "graph.reorder_event_channels":
+        channels = (await client.get(f"{root}/event-channels", headers=admin.cookies)).json()
+        r = await client.put(
+            f"{root}/event-channel-order",
+            json={"channel_ids": [c["id"] for c in reversed(channels)]},
+            headers=actor.headers,
+        )
     elif command == "graph.create_node":
         r = await client.post(
             f"{root}/nodes",

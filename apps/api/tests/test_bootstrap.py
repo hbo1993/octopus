@@ -1202,6 +1202,7 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
                         "date": "2027-01-04",
                         "date_quote": VISIT,
                         "status": "planned",
+                        "channel": "workshop",  # mapped to the workspace's list, any case
                         "notes": [],
                         "quote": VISIT,
                     },
@@ -1311,6 +1312,9 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
     )
     assert workshop["node"]["starts_on"] == "2027-01-04"
     assert workshop["node"]["event_status"] == "planned"
+    channels = (await client.get(f"{root}/event-channels", headers=admin.cookies)).json()
+    workshop_channel = next(c["id"] for c in channels if c["name"] == "Workshop")
+    assert workshop["node"]["event_channel_id"] == workshop_channel
     assert "Steering review" not in {i["node"]["display_name"] for i in by_action["create_node"]}
     [note] = by_action["create_note"]
     assert note["claim_type"] == "observation" and note["personal"] is False

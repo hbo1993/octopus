@@ -1540,13 +1540,65 @@ describe("GraphPage events", () => {
     expect(canvasEdge("e9")).toBeUndefined()
 
     const legend = screen.getByRole("complementary", { name: "Legend" })
-    const eventToggle = within(legend).getByRole("button", { name: "Event" })
-    expect(eventToggle).toHaveAttribute("aria-pressed", "false")
-    await userEvent.click(eventToggle)
+    await userEvent.click(within(legend).getByRole("button", { name: "Events: with a channel" }))
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "All events" }))
     await waitFor(() => expect(canvasNode(EVENT)).toBeDefined())
     expect(canvasEdge("e9")?.planned).toBe(true)
     expect(canvasEdge("e1")?.planned).toBeUndefined()
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
+  })
+
+  it("shows an event with a channel by default, as a small icon node between its two participants", async () => {
+    const CALL_EVENT = "14141414-1414-4141-8141-141414141414"
+    const CALL = "73737373-7373-4373-8373-737373737373"
+    const hood: Neighbourhood = {
+      ...eventHood,
+      nodes: [...eventHood.nodes, { ...node(CALL_EVENT, "Weekly sync", EVENT_T), event_status: "confirmed", starts_on: "2026-11-02", event_channel_id: CALL }],
+      edges: [...eventHood.edges,
+        { id: "c1", type_key: "involves", source_id: CALL_EVENT, target_id: FDE, label: "involves", inverse_label: "involved in", is_symmetric: false },
+        { id: "c2", type_key: "involves", source_id: CALL_EVENT, target_id: PROJECT, label: "involves", inverse_label: "involved in", is_symmetric: false }],
+    }
+    setup({ hood, handler: (request) => new URL(request.url).pathname.endsWith("/event-channels")
+      ? jsonResponse([{ id: CALL, name: "Call", icon_key: "phone", position: 0, archived: false, version: 1 }])
+      : withEvents(request) })
+    await mount(PM)
+    await canvasWidget()
+    await waitFor(() => expect(canvasNode(CALL_EVENT)).toMatchObject({ hub: true, iconKey: "phone", secondaryLabel: "Call · 2 Nov 2026" }))
+    expect(canvasEdge("c1")).toBeDefined()
+    expect(canvasEdge("c2")).toBeDefined()
+    // The event without a channel stays hidden by default.
+    expect(canvasNode(EVENT)).toBeUndefined()
+  })
+
+  it("an editor clears a linked event's channel", async () => {
+    const CALL = "73737373-7373-4373-8373-737373737373"
+    const eventRecord = {
+      ...pmRecord, id: EVENT, type: { id: EVENT_T.id, key: "event", label: "Event" }, display_name: "Visit DGE",
+      version: 4, event_status: "planned", starts_on: "2027-01-04", is_important: false, event_channel_id: CALL,
+    }
+    const fetchMock = setup({ role: "editor", hood: eventHood, handler: (request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith("/event-channels")) return jsonResponse([{ id: CALL, name: "Call", icon_key: "phone", position: 0, archived: true, version: 2 }])
+      if (path.endsWith(`/nodes/${EVENT}`)) return jsonResponse(request.method === "PATCH" ? { ...eventRecord, version: 5 } : eventRecord)
+      return withEvents(request)
+    } })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    const section = await within(panel).findByRole("region", { name: /^Events/ })
+    await userEvent.click(await within(section).findByRole("button", { name: 'Edit the event "Visit DGE"' }))
+    const channel = await within(section).findByLabelText("Channel")
+    // The archived channel it holds stays shown, marked archived.
+    await waitFor(() => expect(channel).toHaveDisplayValue("Call (archived)"))
+    await userEvent.selectOptions(channel, "")
+    await userEvent.click(within(section).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+    const [request] = fetchMock.mock.calls.filter(([r]) => r.method === "PATCH").map(([r]) => r)
+    expect(await request!.json()).toEqual({ mode: "active", event_channel_id: "clear" })
   })
 
   it("the inspector lists a node's latest events, upcoming plans first", async () => {

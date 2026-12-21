@@ -141,6 +141,11 @@ class ExtractedRecord(_Strict):
     status: (
         Literal["planned", "confirmed", "not_started", "in_progress", "at_risk", "achieved"] | None
     ) = None
+    channel: Label | None = Field(
+        default=None,
+        description="For event types only: how it happened (meeting, call, email, chat, workshop "
+        "or another channel the text names), or null.",
+    )
     notes: list[ExtractedNote] = Field(default_factory=lambda: list[ExtractedNote](), max_length=5)
     quote: Quote
 
@@ -315,7 +320,9 @@ Events and milestones: for records of an event or milestone type, set date to th
 states (YYYY-MM-DD) and date_quote to the single line that states it, or null for both. Set
 status for events to confirmed when the text says it happened and planned when it is upcoming;
 for milestones to not_started, in_progress, at_risk or achieved only when the text says so;
-otherwise null.
+otherwise null. For events, set channel to how it happened when the text says so (meeting, call,
+email, chat, workshop), otherwise null. A meeting, call, email, chat or workshop on a given day is
+an event with that channel, linked to everyone who took part; never propose an Interaction type.
 
 Notes: for records of a type with notes, add up to 5 notes with useful information the text
 states about the record that fits no property (how to approach a person, what they care about,

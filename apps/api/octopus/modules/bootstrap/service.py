@@ -75,6 +75,7 @@ from octopus.modules.changesets.schemas import StageIn
 from octopus.modules.changesets.service import Stage, get_change_set, handle_stage
 from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext, dispatch
+from octopus.modules.graph.channels import list_channels
 from octopus.modules.graph.groups import list_groups
 from octopus.modules.ontology.queries import list_node_types, list_relationship_types
 from octopus.modules.workspaces.queries import fetch_member, get_workspace
@@ -550,7 +551,9 @@ async def _plan(ctx: WorkspaceContext, row: dict[str, Any], skipped: set[str]) -
     node_types, rel_types, groups = await _ontology(ctx)
     existing, edges = await _snapshot(ctx)
     entry_titles = {key(e.title) for e in await list_entries(ctx)}
+    channels = {key(c.name): c.id for c in await list_channels(ctx) if not c.archived}
     return build_plan(
+        channels=channels,
         run_id=row["id"],
         filename=row["filename"],
         proposal=proposal,
@@ -1135,6 +1138,7 @@ def verify_extraction(
                 span=span,
                 starts_on=starts_on,
                 status=_record_status(record, node),
+                channel=record.channel if node.is_event else None,
                 notes=_record_notes(section, offset, record, node, out),
             )
         )

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Network, Route, Scan, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Network, Route, Scan, Tag, Undo2 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
@@ -12,6 +12,7 @@ import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { useChannelMap } from "@/features/channels/api"
 import { useGroupCategories } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
 import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvidence"
@@ -50,9 +51,9 @@ import { PathDialog } from "./PathDialog"
 import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
 import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
-import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters, toggleSet } from "./view"
+import { collapsible, describeNode, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
 import { pathParam, type GraphSearch } from "./viewState"
-import { POWER_INTEREST, usePowerInterestShown, type PowerInterest } from "./powerInterest"
+import { POWER_INTEREST, useEdgeLabelsShown, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
 import { PowerInterestBadge } from "./PowerInterestBadge"
 import { useIsTeamMember, withoutTeamPowerInterest } from "./teamMember"
@@ -260,14 +261,17 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
 }) {
   const go = useGraphNavigate(workspaceId, opportunityId)
   const nodeTypes = useNodeTypes(workspaceId, { includeArchived: true })
-  // Events start hidden: a view default through the legend's type filter, never a graph fact.
+  // Events without a channel start hidden, events with one show: a view default through the legend's type
+  // filter (GraphFilters.channelEvents), never a graph fact. The legend's Event toggle shows or hides them all.
   const eventsDefaulted = useRef(false)
   useEffect(() => {
     if (eventsDefaulted.current || !nodeTypes.data) return
     eventsDefaulted.current = true
     const eventTypeIds = nodeTypes.data.filter((t) => t.is_event).map((t) => t.id)
-    if (eventTypeIds.length) setFilters({ ...filters, nodeTypes: new Set([...filters.nodeTypes, ...eventTypeIds]) })
+    if (eventTypeIds.length) setFilters(withEventDefault(filters, eventTypeIds))
   }, [nodeTypes.data, filters, setFilters])
+  const channels = useChannelMap(workspaceId)
+  const eventTypeIdSet = useMemo(() => new Set((nodeTypes.data ?? []).filter((t) => t.is_event).map((t) => t.id)), [nodeTypes.data])
   const answerRecords = useAnswerEvidence(workspaceId, answerEvidence, nodeTypes.data)
   const categories = useGroupCategories(workspaceId)
   const groupCategories = useMemo(() => (categories.data ?? []).filter((category) => category.id !== null), [categories.data])
@@ -382,15 +386,16 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const [collapseAssociations, setCollapseAssociations] = useState(!citation)
   // View preference only (this browser, per workspace): never written to the graph or the audit log.
   const [powerInterestShown, setPowerInterestShown] = usePowerInterestShown(workspaceId)
+  const [edgeLabelsShown, setEdgeLabelsShown] = useEdgeLabelsShown(workspaceId)
   const powerInterestEnabled = (nodeTypes.data ?? []).some((t) => t.has_power_interest && !t.archived_at)
   const layoutLabel = columnLayout === "group" && shownCategory ? `By ${shownCategory.name}` : layoutLabels[columnLayout ?? "free"]
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown }),
-    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
-  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown }) : elements,
-    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties, powerInterestShown])
+  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown, channels }) : elements,
+    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties, powerInterestShown, channels])
   const hasAssociations = useMemo(() => collapsible(view, focus).size > 0, [view, focus])
   // Hidden columns, per column layout: a view setting only, never written to the graph.
   const [hiddenLanesByLayout, setHiddenLanesByLayout] = useState<Partial<Record<ColumnLayout, ReadonlySet<string>>>>({})
@@ -620,7 +625,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     onSelectForAi(last ?? (view.nodes.has(focus) ? focus : undefined))
     if (last) {
       setActiveNodeId(last)
-      setMessage(describeNode(view, last, true))
+      setMessage(describeNode(view, last, true, channels))
       // An open node panel follows the selection without taking focus; a relationship panel stays as it is.
       if (inspecting?.kind === "node" && inspecting.id !== last) setInspecting({ ...inspecting, id: last })
     } else if (ids.length === 0) {
@@ -780,7 +785,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         const next = selection.includes(activeNodeId) ? selection.filter((id) => id !== activeNodeId) : [...selection, activeNodeId]
         setSelection(next)
         onSelectForAi(next.at(-1) ?? (view.nodes.has(focus) ? focus : undefined))
-        setMessage(describeNode(view, activeNodeId, next.includes(activeNodeId)))
+        setMessage(describeNode(view, activeNodeId, next.includes(activeNodeId), channels))
         return
       }
       case "clear":
@@ -1010,6 +1015,18 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             <Hexagon aria-hidden /> Collapse associations
           </Button>
         ) : null}
+        {!columnLayout ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className={toolbarButton}
+            aria-pressed={edgeLabelsShown}
+            title={edgeLabelsShown ? "Show relationship names only on hover" : "Show every relationship's name"}
+            onClick={() => setEdgeLabelsShown(!edgeLabelsShown)}
+          >
+            <Tag aria-hidden /> Edge labels
+          </Button>
+        ) : null}
         {powerInterestEnabled ? (
           <Button
             size="sm"
@@ -1055,6 +1072,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
       ) : null}
 
       <GraphLegend nodes={legend} relationships={relLegend} icons={iconByTypeId} filters={filters} onChange={applyFilters}
+        eventTypeIds={eventTypeIdSet}
         lanes={laneEntries} hiddenLanes={hiddenLanes} onToggleLane={toggleLane}
         onShowAllLanes={() => columnLayout && setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: new Set<string>() }))}>
         {!columnLayout && anyCollapsed ? <span>⬡ association drawn as an edge</span> : null}
@@ -1110,6 +1128,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             activeId={activeEdgeId ?? activeNodeId}
             overlays={overlays}
             interaction={{ connect: false, dragPin: true, openOnTap: true }}
+            edgeLabels={edgeLabelsShown}
             on={{
               select,
               nodeMenu: openNodeMenu,
@@ -1130,7 +1149,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
               focusIn: () => {
                 if (quietFocus.current) return
                 if (activeEdgeId && view.edges.has(activeEdgeId)) announce(edgeSentence(activeEdgeId))
-                else if (view.nodes.has(activeNodeId)) announce(describeNode(view, activeNodeId, selection.includes(activeNodeId)))
+                else if (view.nodes.has(activeNodeId)) announce(describeNode(view, activeNodeId, selection.includes(activeNodeId), channels))
               },
             }}
           />}

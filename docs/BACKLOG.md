@@ -90,6 +90,22 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 | Show "former member" for a status changed by someone who has since left the workspace (security review, low) | — | It names the person who made the change, as audit attribution does; no other workspace's data is shown. | post-feedback |
 | Negative tests: restoring a link that would close a cycle, and a Change Set whose links form a cycle (security review) | — | Restore and Change Set apply call the same rule check, which the create tests cover. | post-feedback |
 
+## Event channels follow-ups (ADR-0026)
+
+| Item | Requirement | Why it can wait | Target |
+|---|---|---|---|
+| Record an event's channel per revision, so time travel shows the channel it had then | — | Channels change rarely; replay shows the current channel. | post-feedback |
+| Convert association-type "Interaction" types too | — | Their participants model differs; no workspace is known to have one, and the migration leaves them untouched. | post-feedback |
+| Extend group categories that applied to a converted Interaction type to the event type | — | Records keep their stored group values; an administrator can add the Event type to the category. | post-feedback |
+| Undo of a Change Set can't restore a channel that was archived after the change was applied | — | Archiving is rare and the event keeps a channel; the undo item reports the refusal. | post-feedback |
+| Filter events by channel (graph legend, Entities table) | — | Channel events are visible by default and their icon shows the channel. | post-feedback |
+| Channel icon edges and hubs in the React Flow benchmark canvas | — | That canvas is a prototype; Cytoscape is the production graph. | post-feedback |
+| A third legend state for Events ("only with a channel") instead of the hidden pill with an explanatory title | — | The title explains it; one click shows all events. | post-feedback |
+| Change Set review shows the proposed channel without the previous one | — | Proposal labels carry no previous channel; the inspector shows the current one. | post-feedback |
+| Browser test for the inspector's + Event form sending the channel | — | Same dropdown and request as the tested create and edit forms. | post-feedback |
+| Octopilot reads the channel name "none" as "remove the channel", so a channel named "None" can't be set through it | — | Security review (info); default names are fine and the inspector can set it. | post-feedback |
+| Converted records keep group values whose category doesn't apply to the event type; a later group edit on them may be refused | — | Security review (low); nothing is lost and an administrator can add the Event type to the category. | post-feedback |
+
 ## Events and member nodes follow-ups (ADR-0019)
 
 | Item | Requirement | Why it can wait | Target |

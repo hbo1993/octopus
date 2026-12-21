@@ -362,6 +362,39 @@ describe("EntitiesPage", () => {
     })
   })
 
+  it("create sends the chosen channel of an event; archived channels are not offered", async () => {
+    const user = userEvent.setup()
+    const event = { ...type("event", "Event"), is_event: true }
+    const CALL = "73737373-7373-4373-8373-737373737373"
+    const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (r) => {
+      const url = new URL(r.url)
+      if (url.pathname.endsWith("/node-types")) return jsonResponse([organisation, person, event])
+      if (url.pathname.endsWith("/event-channels")) return jsonResponse([
+        { id: CALL, name: "Call", icon_key: "phone", position: 0, archived: false, version: 1 },
+        { id: "74747474-7474-4474-8474-747474747474", name: "Fax", icon_key: "file-text", position: 1, archived: true, version: 2 },
+      ])
+      if (r.method === "POST") return jsonResponse({ id: "99999999-9999-4999-8999-999999999999", is_draft: false, saved_as_draft: false, display_name: "Kickoff" }, 201)
+      return inner(r)
+    })
+    await renderWithProviders(<EntitiesPage workspaceId={WS} />, { queryClient: createTestQueryClient() })
+    await user.click(await screen.findByRole("button", { name: /new entity/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
+    await user.click(await screen.findByRole("option", { name: "Event" }))
+    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Kickoff")
+    const channel = within(dialog).getByLabelText(/channel/i)
+    await waitFor(() => expect(within(channel).getByRole("option", { name: "Call" })).toBeInTheDocument())
+    expect(within(channel).queryByRole("option", { name: /Fax/ })).not.toBeInTheDocument()
+    await user.selectOptions(channel, CALL)
+    await user.click(within(dialog).getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST")).toBe(true))
+    const post = fetchMock.mock.calls.find(([r]) => r.method === "POST")![0]
+    expect(await post.clone().json()).toMatchObject({ node_type_key: "event", event_status: "planned", event_channel_id: CALL })
+  })
+
   /** POSTs answer 409 possible_duplicate until acknowledged; the candidates are read by id. */
   function duplicateSetup(existing: { id: string; name: string }) {
     const fetchMock = setup("editor", () => ({ items: [], next_cursor: null }))

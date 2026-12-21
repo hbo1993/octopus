@@ -22,6 +22,7 @@ from octopus.modules.graph.schemas import (
     ClaimType,
     CreateNodeIn,
     DisplayName,
+    EventChannelPatch,
     EventStatus,
     GroupLabels,
     MilestoneStatus,
@@ -141,6 +142,7 @@ class NodeFields(Input):
     power_interest: PowerInterestPatch = None
     event_status: EventStatus | None = None  # event types only; None keeps
     is_important: bool | None = None  # event types only; None keeps
+    event_channel_id: EventChannelPatch = None  # event types only; None keeps, "clear" removes
     milestone_status: MilestoneStatus | None = None  # milestone types only; None keeps
     starts_on: date | None = None  # None keeps
     properties: PropertyPatches = Field(default_factory=dict)
@@ -158,6 +160,7 @@ class EditNodeFields(Item, NodeFields):
             and self.power_interest is None
             and self.event_status is None
             and self.is_important is None
+            and self.event_channel_id is None
             and self.milestone_status is None
             and self.starts_on is None
             and not self.properties

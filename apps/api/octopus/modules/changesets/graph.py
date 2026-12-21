@@ -49,6 +49,7 @@ from octopus.modules.client.service import (
     handle_update_client_entry,
 )
 from octopus.modules.commands.bus import WorkspaceContext, dispatch_reviewed
+from octopus.modules.graph.channels import check_assignable_channel
 from octopus.modules.graph.claims import UpdateClaim, handle_update_claim
 from octopus.modules.graph.commands import (
     ArchiveNode,
@@ -253,6 +254,9 @@ def _previous_node_fields(node: NodeOut, item: EditNodeFields) -> NodeFields:
         else None,
         event_status=node.event_status if item.event_status is not None else None,
         is_important=node.is_important if item.is_important is not None else None,
+        event_channel_id=(node.event_channel_id or "clear")
+        if item.event_channel_id is not None
+        else None,
         milestone_status=node.milestone_status if item.milestone_status is not None else None,
         starts_on=node.starts_on if item.starts_on is not None else None,
         properties={key: _property_input(node.properties.get(key)) for key in item.properties},
@@ -271,8 +275,15 @@ async def _validate_node_fields(
         raise ValidationFailed(
             "This node type does not have power / interest.", code="power_interest_not_enabled"
         )
-    if (item.event_status is not None or item.is_important) and not node_type.is_event:
+    if (
+        item.event_status is not None or item.is_important or item.event_channel_id is not None
+    ) and not node_type.is_event:
         raise ValidationFailed("This node type is not an event type.", code="event_not_enabled")
+    if item.event_channel_id not in (None, "clear") and item.event_channel_id != (
+        node.event_channel_id
+    ):
+        assert isinstance(item.event_channel_id, UUID)
+        await check_assignable_channel(session, ws, item.event_channel_id)
     if item.milestone_status is not None and not node_type.is_milestone:
         raise ValidationFailed(
             "This node type is not a milestone type.", code="milestone_not_enabled"
@@ -565,6 +576,7 @@ async def apply_item(
                 power_interest=item.power_interest,
                 event_status=item.event_status,
                 is_important=item.is_important,
+                event_channel_id=item.event_channel_id,
                 milestone_status=item.milestone_status,
                 starts_on=item.starts_on,
                 properties=item.properties,
@@ -663,6 +675,7 @@ async def undo_item(
                 power_interest=item.power_interest,
                 event_status=item.event_status,
                 is_important=item.is_important,
+                event_channel_id=item.event_channel_id,
                 milestone_status=item.milestone_status,
                 starts_on=item.starts_on,
                 properties=item.properties,

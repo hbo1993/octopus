@@ -58,6 +58,7 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
     ...(n.claim ? { claim: n.claim } : {}),
     ...(n.iconKey ? { icon: n.iconKey, iconUrl: iconUrl(n.iconKey, n.color) } : {}),
     ...(n.cornerBadgeUrl ? { badgeUrl: n.cornerBadgeUrl } : {}),
+    ...(n.hub ? { hub: true } : {}),
   }
 }
 
@@ -66,6 +67,7 @@ export function edgeData(e: CanvasEdge): Record<string, unknown> {
     id: e.id, source: e.source, target: e.target, label: e.label, symmetric: e.symmetric,
     ...(e.color ? { color: e.color } : {}),
     ...(e.planned ? { planned: true } : {}),
+    ...(e.eventLink ? { eventLink: true } : {}),
   }
 }
 
@@ -78,9 +80,10 @@ export function associationEdgeData(n: CanvasNode & { association: NonNullable<C
     id: n.id,
     source: n.association.sourceId,
     target: n.association.targetId,
-    label: `${ASSOCIATION_GLYPH} ${nodeLabel(n)}`,
-    glyph: ASSOCIATION_GLYPH,
+    label: `${n.association.glyph ?? ASSOCIATION_GLYPH} ${n.association.title ?? nodeLabel(n)}`,
+    glyph: n.association.glyph ?? ASSOCIATION_GLYPH,
     association: true,
+    ...(n.association.planned ? { planned: true } : {}),
     symmetric: true,
     typeKey: n.typeKey,
     ...(n.color ? { color: n.color } : {}),

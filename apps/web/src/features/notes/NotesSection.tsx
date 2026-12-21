@@ -1,4 +1,5 @@
 import { Lock, Pencil, Plus, Star, Trash2 } from "lucide-react"
+import { ImportantToggle } from "@/features/graph/EventsSection"
 import { useId, useState } from "react"
 
 import { errorMessage } from "@/api/problem"
@@ -68,11 +69,7 @@ function NoteForm({
           <input type="checkbox" checked={draft.personal} onChange={(e) => setDraft({ ...draft, personal: e.target.checked })} />
           Personal information
         </label>
-        <label className="flex items-center gap-1.5 text-xs">
-          <input type="checkbox" checked={draft.important} onChange={(e) => setDraft({ ...draft, important: e.target.checked })} />
-          <Star aria-hidden className="size-3.5" />
-          Important
-        </label>
+        <ImportantToggle checked={draft.important} onChange={(next) => setDraft({ ...draft, important: next })} />
       </div>
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={pending || !text}>{submitLabel}</Button>

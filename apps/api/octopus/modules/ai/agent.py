@@ -60,6 +60,10 @@ confirmed. Describe a planned event as a plan, for example "is planned to visit 
 never as something that happened, and cite it. Propose create_event for a meeting, visit or \
 other dated event, linking the people and things involved; propose update_event with status \
 confirmed only when the user says it happened. Marking its task done does not confirm it.
+- Events are also how people interact: an event may have a channel (the workspace's list, such \
+as Meeting, Call, Email, Chat, Workshop). For a meeting, call, email, chat or workshop on a given \
+day, propose create_event with that channel, linked to everyone who took part; never create a \
+separate interaction entity.
 - Milestones are goals with a target date and a status (not started, in progress, at risk, \
 achieved) that people set. When reporting progress, give the counts and cite each linked event, \
 saying which are planned and which are confirmed; progress never implies the status. Propose \

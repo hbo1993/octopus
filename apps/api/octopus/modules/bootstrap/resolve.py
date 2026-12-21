@@ -49,6 +49,7 @@ class Cluster:
     alias_names: list[str] = field(default_factory=lambda: list[str]())
     starts_on: date | None = None
     status: str | None = None
+    channel: str | None = None
     notes: list[NoteCandidate] = field(default_factory=lambda: list[NoteCandidate]())
 
     @property
@@ -239,6 +240,7 @@ def resolve(
             cluster.spans.append(record.span)
         cluster.starts_on = cluster.starts_on or record.starts_on
         cluster.status = cluster.status or record.status
+        cluster.channel = cluster.channel or record.channel
         for note in record.notes:
             if len(cluster.notes) < 10 and loose_key(note.text) not in {
                 loose_key(n.text) for n in cluster.notes

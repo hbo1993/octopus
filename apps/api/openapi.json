@@ -2956,6 +2956,19 @@
             "description": "Required, except for association types: omitted there, it is derived once as \"<end 1 participant> \u2013 <end 2 participant>\" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.",
             "title": "Display Name"
           },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
+          },
           "event_status": {
             "anyOf": [
               {
@@ -3900,6 +3913,23 @@
             ],
             "title": "Display Name"
           },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
+          },
           "event_status": {
             "anyOf": [
               {
@@ -4354,6 +4384,274 @@
         "maxLength": 120,
         "minLength": 1,
         "type": "string"
+      },
+      "EventChannelIn": {
+        "properties": {
+          "icon_key": {
+            "enum": [
+              "app-window",
+              "award",
+              "banknote",
+              "book-open",
+              "box",
+              "briefcase",
+              "bug",
+              "building-2",
+              "calendar",
+              "chart-line",
+              "circle",
+              "clipboard-list",
+              "cloud",
+              "cpu",
+              "database",
+              "factory",
+              "file-signature",
+              "file-text",
+              "flag",
+              "folder-kanban",
+              "gavel",
+              "globe",
+              "graduation-cap",
+              "handshake",
+              "landmark",
+              "layers",
+              "lightbulb",
+              "link-2",
+              "mail",
+              "map-pin",
+              "message-square",
+              "network",
+              "package",
+              "phone",
+              "receipt",
+              "rocket",
+              "scale",
+              "server",
+              "shield",
+              "sparkles",
+              "tag",
+              "target",
+              "triangle-alert",
+              "user",
+              "user-cog",
+              "users",
+              "wrench"
+            ],
+            "title": "Icon Key",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "icon_key"
+        ],
+        "title": "EventChannelIn",
+        "type": "object"
+      },
+      "EventChannelOrderIn": {
+        "properties": {
+          "channel_ids": {
+            "description": "Every channel of the workspace, in the new order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Channel Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "channel_ids"
+        ],
+        "title": "EventChannelOrderIn",
+        "type": "object"
+      },
+      "EventChannelOut": {
+        "properties": {
+          "archived": {
+            "description": "Archived channels stay on events but can't be chosen.",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "icon_key": {
+            "enum": [
+              "app-window",
+              "award",
+              "banknote",
+              "book-open",
+              "box",
+              "briefcase",
+              "bug",
+              "building-2",
+              "calendar",
+              "chart-line",
+              "circle",
+              "clipboard-list",
+              "cloud",
+              "cpu",
+              "database",
+              "factory",
+              "file-signature",
+              "file-text",
+              "flag",
+              "folder-kanban",
+              "gavel",
+              "globe",
+              "graduation-cap",
+              "handshake",
+              "landmark",
+              "layers",
+              "lightbulb",
+              "link-2",
+              "mail",
+              "map-pin",
+              "message-square",
+              "network",
+              "package",
+              "phone",
+              "receipt",
+              "rocket",
+              "scale",
+              "server",
+              "shield",
+              "sparkles",
+              "tag",
+              "target",
+              "triangle-alert",
+              "user",
+              "user-cog",
+              "users",
+              "wrench"
+            ],
+            "title": "Icon Key",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon_key",
+          "position",
+          "archived",
+          "version"
+        ],
+        "title": "EventChannelOut",
+        "type": "object"
+      },
+      "EventChannelUpdateIn": {
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Archive (true) or restore (false).",
+            "title": "Archived"
+          },
+          "icon_key": {
+            "anyOf": [
+              {
+                "enum": [
+                  "app-window",
+                  "award",
+                  "banknote",
+                  "book-open",
+                  "box",
+                  "briefcase",
+                  "bug",
+                  "building-2",
+                  "calendar",
+                  "chart-line",
+                  "circle",
+                  "clipboard-list",
+                  "cloud",
+                  "cpu",
+                  "database",
+                  "factory",
+                  "file-signature",
+                  "file-text",
+                  "flag",
+                  "folder-kanban",
+                  "gavel",
+                  "globe",
+                  "graduation-cap",
+                  "handshake",
+                  "landmark",
+                  "layers",
+                  "lightbulb",
+                  "link-2",
+                  "mail",
+                  "map-pin",
+                  "message-square",
+                  "network",
+                  "package",
+                  "phone",
+                  "receipt",
+                  "rocket",
+                  "scale",
+                  "server",
+                  "shield",
+                  "sparkles",
+                  "tag",
+                  "target",
+                  "triangle-alert",
+                  "user",
+                  "user-cog",
+                  "users",
+                  "wrench"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Key"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "EventChannelUpdateIn",
+        "type": "object"
       },
       "EvidenceList": {
         "properties": {
@@ -5329,6 +5627,18 @@
             "title": "Display Name",
             "type": "string"
           },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Channel Id"
+          },
           "event_status": {
             "enum": [
               "planned",
@@ -5861,6 +6171,19 @@
             "title": "Display Name",
             "type": "string"
           },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
+          },
           "event_status": {
             "anyOf": [
               {
@@ -5896,6 +6219,18 @@
           "is_draft": {
             "title": "Is Draft",
             "type": "boolean"
+          },
+          "is_important": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An event marked important (absent or false otherwise).",
+            "title": "Is Important"
           },
           "milestone_status": {
             "anyOf": [
@@ -6020,6 +6355,19 @@
             ],
             "description": "Required, except for association types: omitted there, it is derived once as \"<end 1 participant> \u2013 <end 2 participant>\" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.",
             "title": "Display Name"
+          },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
           },
           "event_status": {
             "anyOf": [
@@ -6183,6 +6531,23 @@
               }
             ],
             "title": "Display Name"
+          },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
           },
           "event_status": {
             "anyOf": [
@@ -6409,6 +6774,19 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
           },
           "event_status": {
             "anyOf": [
@@ -6753,6 +7131,19 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
           },
           "event_status": {
             "anyOf": [
@@ -7779,6 +8170,19 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The event's channel, when it has one.",
+            "title": "Event Channel Id"
           },
           "event_status": {
             "anyOf": [
@@ -9194,6 +9598,23 @@
               }
             ],
             "title": "Display Name"
+          },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
           },
           "event_status": {
             "anyOf": [
@@ -10726,6 +11147,23 @@
               }
             ],
             "title": "Display Name"
+          },
+          "event_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "clear",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.",
+            "title": "Event Channel Id"
           },
           "event_status": {
             "anyOf": [
@@ -13553,6 +13991,228 @@
         "summary": "Seed Demo",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/event-channel-order": {
+      "put": {
+        "description": "Set the order of every channel (administrators).",
+        "operationId": "put_event_channel_order_api_v1_workspaces__workspace_id__event_channel_order_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventChannelOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EventChannelOut"
+                  },
+                  "title": "Response Put Event Channel Order Api V1 Workspaces  Workspace Id  Event Channel Order Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Event Channel Order",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/event-channels": {
+      "get": {
+        "description": "The workspace's event channels in order, archived ones included (flagged).",
+        "operationId": "get_event_channels_api_v1_workspaces__workspace_id__event_channels_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EventChannelOut"
+                  },
+                  "title": "Response Get Event Channels Api V1 Workspaces  Workspace Id  Event Channels Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Event Channels",
+        "tags": [
+          "graph"
+        ]
+      },
+      "post": {
+        "description": "Add a channel (administrators).",
+        "operationId": "post_event_channel_api_v1_workspaces__workspace_id__event_channels_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventChannelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventChannelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Event Channel",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/event-channels/{channel_id}": {
+      "patch": {
+        "description": "Rename, change the icon, archive or restore a channel (administrators). Events keep it.",
+        "operationId": "patch_event_channel_api_v1_workspaces__workspace_id__event_channels__channel_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventChannelUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventChannelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Event Channel",
+        "tags": [
+          "graph"
         ]
       }
     },
