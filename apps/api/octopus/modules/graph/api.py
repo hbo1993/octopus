@@ -10,6 +10,19 @@ from fastapi import APIRouter, Query, Request
 
 from octopus.modules.commands.bus import dispatch
 from octopus.modules.graph import queries
+from octopus.modules.graph.channels import (
+    CreateEventChannel,
+    EventChannelIn,
+    EventChannelOrderIn,
+    EventChannelOut,
+    EventChannelUpdateIn,
+    ReorderEventChannels,
+    UpdateEventChannel,
+    create_event_channel,
+    list_channels,
+    reorder_event_channels,
+    update_event_channel,
+)
 from octopus.modules.graph.claims import (
     ClaimRef,
     ReconfirmClaim,
@@ -272,6 +285,41 @@ async def patch_group_category(
     return out
 
 
+@router.get("/event-channels")
+async def get_event_channels(ctx: Member) -> list[EventChannelOut]:
+    """The workspace's event channels in order, archived ones included (flagged)."""
+    return await list_channels(ctx)
+
+
+@router.post("/event-channels", status_code=201, dependencies=[CsrfProtected])
+async def post_event_channel(body: EventChannelIn, ctx: Member) -> EventChannelOut:
+    """Add a channel (administrators)."""
+    out: EventChannelOut = (
+        await dispatch(ctx, CreateEventChannel(body=body), create_event_channel)
+    ).value
+    return out
+
+
+@router.patch("/event-channels/{channel_id}", dependencies=[CsrfProtected])
+async def patch_event_channel(
+    channel_id: UUID, body: EventChannelUpdateIn, request: Request, ctx: Member
+) -> EventChannelOut:
+    """Rename, change the icon, archive or restore a channel (administrators). Events keep it."""
+    cmd = UpdateEventChannel(
+        channel_id=channel_id, expected_version=parse_if_match(request), body=body
+    )
+    out: EventChannelOut = (await dispatch(ctx, cmd, update_event_channel)).value
+    return out
+
+
+@router.put("/event-channel-order", dependencies=[CsrfProtected])
+async def put_event_channel_order(body: EventChannelOrderIn, ctx: Member) -> list[EventChannelOut]:
+    """Set the order of every channel (administrators)."""
+    cmd = ReorderEventChannels(channel_ids=body.channel_ids)
+    out: list[EventChannelOut] = (await dispatch(ctx, cmd, reorder_event_channels)).value
+    return out
+
+
 @router.post("/nodes", status_code=201, dependencies=[CsrfProtected])
 async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
     cmd = CreateNode(
@@ -286,6 +334,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         power_interest=body.power_interest,
         event_status=body.event_status,
         is_important=body.is_important,
+        event_channel_id=body.event_channel_id,
         milestone_status=body.milestone_status,
         claim=body.claim,
         property_validity=body.property_validity,
@@ -308,6 +357,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         power_interest=body.power_interest,
         event_status=body.event_status,
         is_important=body.is_important,
+        event_channel_id=body.event_channel_id,
         milestone_status=body.milestone_status,
         starts_on=body.starts_on,
         property_validity=body.property_validity,

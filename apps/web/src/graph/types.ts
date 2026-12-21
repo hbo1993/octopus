@@ -36,7 +36,18 @@ export interface CanvasNode {
    * Present = an association node rendered collapsed as an edge between its two participants with a
    * ⬡ midpoint glyph. Selecting the glyph selects this node's id. Omit to show the association as a node.
    */
-  association?: { sourceId: string; targetId: string }
+  association?: {
+    sourceId: string
+    targetId: string
+    /** Midpoint marker instead of the association glyph (an event's channel icon as a text glyph). */
+    glyph?: string
+    /** Text shown on hover or selection instead of the glyph + name (for example "Call · Kickoff · 3 Mar 2026"). */
+    title?: string
+    /** Drawn dotted: an event that is still planned. */
+    planned?: boolean
+  }
+  /** A small hub (an event with a channel linking several participants): drawn smaller than a record. */
+  hub?: boolean
 }
 
 export interface CanvasEdge {
@@ -48,6 +59,8 @@ export interface CanvasEdge {
   symmetric: boolean
   /** A link to an event that is still planned: drawn dotted until the event is confirmed. */
   planned?: boolean
+  /** A link to or from an event ("involves"): its label is never drawn, not even with Edge labels on. */
+  eventLink?: boolean
 }
 
 export interface GraphElements {
@@ -122,6 +135,8 @@ export interface GraphCanvasProps {
   overlays?: GraphOverlays
   /** Level of detail: hide labels below a zoom level; render at most `maxVisible` nodes (in element order). */
   lod?: { labelZoomThreshold: number; maxVisible: number }
+  /** Show every relationship's label (a view setting); otherwise labels show on hover, selection or focus. */
+  edgeLabels?: boolean
   on: GraphCanvasCallbacks
 }
 

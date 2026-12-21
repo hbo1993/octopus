@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ValueChange } from "@/components/ValueChange"
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
+import { useChannelMap } from "@/features/channels/api"
 import { useGroups } from "@/features/groups/api"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { GraphCanvas, type GraphCanvasHandle } from "@/graph/GraphCanvas"
@@ -252,6 +253,8 @@ function ReplayPlayer({ workspaceId, demo, initialAt, initialItem, initialFilter
     setVisibilityHistory((history) => [...history, next])
   const undoVisibility = () => setVisibilityHistory((history) => history.slice(0, -1))
   const groups = useGroups(workspaceId, layout === "group" && !demo)
+  // Channels are joined from the current list (archived ones included), like the live graph.
+  const channels = useChannelMap(workspaceId, !demo)
   const view = useMemo(() => filterView(fullView, filters, visibility), [fullView, filters, visibility])
   const iconMap = useMemo(() => new Map((nodeTypes.data ?? []).map((type) => [type.id, type.icon])), [nodeTypes.data])
   const colorFor = useMemo(() => relationshipColorFor(relationshipTypes.data ?? []), [relationshipTypes.data])
@@ -282,8 +285,9 @@ function ReplayPlayer({ workspaceId, demo, initialAt, initialItem, initialFilter
     return toCanvasElements(view, iconMap, {
       secondaryProperties: subtitles,
       relationshipColor: colorFor,
+      channels,
     })
-  }, [view, nodeTypes.data, iconMap, colorFor])
+  }, [view, nodeTypes.data, iconMap, colorFor, channels])
 
   useEffect(() => {
     if (!playing || !nextAt || !current.isSuccess || current.isPlaceholderData) return

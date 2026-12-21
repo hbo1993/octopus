@@ -118,13 +118,13 @@ describe("NotesSection", () => {
     expect(screen.queryByRole("button", { name: /Rewrite with Octopilot/ })).not.toBeInTheDocument()
   })
 
-  it("stars important notes and sends the Important checkbox", async () => {
+  it("stars important notes and sends the Important star toggle", async () => {
     const writes = serve("editor", true, { items: [{ ...note, important: true }] })
     await renderWithProviders(<NotesSection workspaceId={WS} nodeId={NODE} />, { queryClient: createTestQueryClient() })
     expect(await screen.findByRole("img", { name: "Important" })).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Note" }))
     await userEvent.type(screen.getByRole("textbox", { name: "Note" }), "Signed the scope.")
-    await userEvent.click(screen.getByRole("checkbox", { name: "Important" }))
+    await userEvent.click(screen.getByRole("button", { name: "Important" }))
     await userEvent.click(screen.getByRole("button", { name: "Add note" }))
     await waitFor(() => expect(writes[0]?.body).toEqual({ body: "Signed the scope.", claim_type: "observation", personal: false, important: true }))
   })

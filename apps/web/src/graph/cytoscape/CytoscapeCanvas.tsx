@@ -26,8 +26,8 @@ const FIT_PADDING = 72
 
 type AssociationNode = CanvasNode & { association: NonNullable<CanvasNode["association"]> }
 
-function stylesheet(props: Pick<GraphCanvasProps, "lod">) {
-  return buildStylesheet(readCanvasTheme(), { labelZoomThreshold: props.lod?.labelZoomThreshold })
+function stylesheet(props: Pick<GraphCanvasProps, "lod" | "edgeLabels">) {
+  return buildStylesheet(readCanvasTheme(), { labelZoomThreshold: props.lod?.labelZoomThreshold, edgeLabels: props.edgeLabels ?? false })
 }
 
 function roundPos(p: Point) {
@@ -118,9 +118,14 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       if (!latest.current.interaction.openOnTap) latest.current.on.activate(event.target.id())
     })
     cy.on("mouseover", "node", (event) => {
-      if (!event.target.hasClass("eh-ghost-node")) latest.current.on.hover?.(event.target.id())
+      if (event.target.hasClass("eh-ghost-node")) return
+      event.target.addClass("hover")
+      latest.current.on.hover?.(event.target.id())
     })
-    cy.on("mouseout", "node", () => latest.current.on.hover?.(null))
+    cy.on("mouseout", "node", (event) => {
+      event.target.removeClass("hover")
+      latest.current.on.hover?.(null)
+    })
     cy.on("mouseover", "edge", (event) => event.target.addClass("hover"))
     cy.on("mouseout", "edge", (event) => event.target.removeClass("hover"))
     cy.on("dragfree", "node", (event) => {
@@ -239,13 +244,15 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   // Level of detail: the label threshold is a stylesheet rule (restyle only, no re-layout).
   const labelZoomThreshold = props.lod?.labelZoomThreshold
   const maxVisible = props.lod?.maxVisible
-  const styledThreshold = useRef(labelZoomThreshold)
+  const edgeLabels = props.edgeLabels ?? false
+  const styledWith = useRef({ labelZoomThreshold, edgeLabels })
   useEffect(() => {
     const cy = cyRef.current
-    if (!cy || styledThreshold.current === labelZoomThreshold) return
-    styledThreshold.current = labelZoomThreshold
+    const styled = styledWith.current
+    if (!cy || (styled.labelZoomThreshold === labelZoomThreshold && styled.edgeLabels === edgeLabels)) return
+    styledWith.current = { labelZoomThreshold, edgeLabels }
     cy.style(stylesheet(latest.current))
-  }, [labelZoomThreshold])
+  }, [labelZoomThreshold, edgeLabels])
 
   // Elements diff + layout.
   const { elements, layout } = props

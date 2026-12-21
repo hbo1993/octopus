@@ -1,4 +1,4 @@
-import { Star } from "lucide-react"
+import { ImportantToggle } from "@/features/graph/EventsSection"
 import { localTodayIso } from "@/features/relationships/validity"
 import { useNavigate } from "@tanstack/react-router"
 import { useId, useMemo, useState } from "react"
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useMembers } from "@/features/admin/api"
+import { ChannelSelect } from "@/features/channels/ChannelParts"
 import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
@@ -67,6 +68,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const [powerInterest, setPowerInterest] = useState<PowerInterest | "">("")
   const [eventStatus, setEventStatus] = useState<"planned" | "confirmed">("planned")
   const [important, setImportant] = useState(false)
+  const [channel, setChannel] = useState("")
+  const channelId = useId()
   const [milestoneStatus, setMilestoneStatus] = useState<MilestoneStatus>("not_started")
   const eventStatusId = useId()
   const startErrorId = useId()
@@ -167,7 +170,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
       node_type_key: nodeType.key,
       ...(startsOn ? { starts_on: startsOn } : {}),
       ...(powerInterest && showPowerInterest ? { power_interest: powerInterest } : {}),
-      ...(nodeType.is_event ? { event_status: eventStatus, ...(important ? { is_important: true } : {}) } : {}),
+      ...(nodeType.is_event ? { event_status: eventStatus, ...(important ? { is_important: true } : {}), ...(channel ? { event_channel_id: channel } : {}) } : {}),
       ...(nodeType.is_milestone ? { milestone_status: milestoneStatus } : {}),
       // Blank on an association: the server derives the name from the end 1 and end 2 participants.
       ...(trimmed ? { display_name: trimmed } : {}),
@@ -307,11 +310,14 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                   <option value="confirmed">Confirmed (it already happened)</option>
                 </select>
               </div>
-              <label className="flex items-center gap-1.5 text-sm">
-                <input type="checkbox" checked={important} onChange={(event) => setImportant(event.target.checked)} />
-                <Star aria-hidden className="size-4" />
+              <div className="grid gap-1.5">
+                <Label htmlFor={channelId}>Channel (optional)</Label>
+                <ChannelSelect workspaceId={workspaceId} id={channelId} value={channel} onChange={setChannel} className="h-9 text-sm" />
+              </div>
+              <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                <ImportantToggle checked={important} onChange={setImportant} size="md" />
                 Important (marked on the replay timeline)
-              </label>
+              </div>
             </>
           ) : nodeType?.is_milestone ? (
             <>

@@ -24,6 +24,9 @@
 # "Company" category) and graph.update_group_category (admin, manual_only) join for group
 # categories; categories are schema, so never an AI tool. Approved by the product owner
 # (2026-12-20).
+# graph.create_event_channel, graph.update_event_channel and graph.reorder_event_channels (admin,
+# manual_only): the workspace's event channels are schema (ADR-0026), never an AI tool. Approved
+# by the product owner (2026-12-21).
 # graph.resolve_task and graph.merge_nodes (editor, manual_only) answer actionable tasks; "same"
 # merges an import's duplicate record into the existing one. Never an AI tool. PO must review.
 # workspace.delete (admin, manual_only) permanently deletes a workspace; the product owner
@@ -58,6 +61,24 @@ commands:
     editor: deny
     admin: allow
   graph.update_group_category:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  graph.create_event_channel:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  graph.update_event_channel:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  graph.reorder_event_channels:
     requires: workspace_role
     ai: manual_only
     viewer: deny

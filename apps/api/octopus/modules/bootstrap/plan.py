@@ -281,8 +281,10 @@ def build_plan(
     client_entries: list[ClientEntryCandidate] | None = None,
     entry_titles: set[str] | None = None,
     group_categories: dict[str, UUID] | None = None,
+    channels: dict[str, UUID] | None = None,
 ) -> Plan:
     categories = group_categories or {}
+    channel_ids = channels or {}
     types_by_key = {t.key: t for t in node_types}
     type_keys = {
         n.ref: n.existing_key
@@ -492,7 +494,7 @@ def build_plan(
                             [groups[g][:80] for g in cluster.groups if g in groups], categories
                         )[:20],
                         "claim": claim.model_dump(),
-                        **_dated(node_type, cluster),
+                        **_dated(node_type, cluster, channel_ids),
                     }
                 ),
                 source_span=span,
@@ -731,11 +733,20 @@ def build_plan(
     )
 
 
-def _dated(node_type: NodeTypeOut, cluster: Cluster) -> dict[str, Any]:
-    """Business date and status for event and milestone records, when the text gave them."""
+def _dated(
+    node_type: NodeTypeOut, cluster: Cluster, channels: dict[str, UUID] | None = None
+) -> dict[str, Any]:
+    """Business date and status for event and milestone records, when the text gave them, and an
+    event's channel when its name matches one of the workspace's active channels."""
     out: dict[str, Any] = {}
     if not (node_type.is_event or node_type.is_milestone):
         return out
+    if (
+        node_type.is_event
+        and cluster.channel
+        and (channel_id := (channels or {}).get(key(cluster.channel)))
+    ):
+        out["event_channel_id"] = str(channel_id)
     if cluster.starts_on is not None:
         out["starts_on"] = cluster.starts_on.isoformat()
     if cluster.status is not None:

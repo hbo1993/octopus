@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -12,6 +12,7 @@ from octopus.modules.ai.schemas import Citation, ConnectionView, Finding
 from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph import queries
+from octopus.modules.graph.channels import list_channels
 from octopus.modules.graph.milestones import milestone_events
 from octopus.modules.graph.opportunity_details import STAKEHOLDER_ROLES, get_opportunity
 from octopus.modules.graph.schemas import ClaimOut, NodeOut, NodeSummary, RelationshipOut
@@ -175,14 +176,24 @@ def _relationship_citation(id: UUID, focus: UUID, sentence: str, claim: ClaimOut
     )
 
 
-def event_phrase(status: str | None, starts_on: date | None) -> str:
-    """How an event reads in evidence: a planned event is a plan, never something that happened."""
+_NO_ID: Final = UUID(int=0)  # a key no channel has
+
+
+def event_phrase(status: str | None, starts_on: date | None, channel: str | None = None) -> str:
+    """How an event reads in evidence: a planned event is a plan, never something that happened.
+    With a channel it reads as that interaction, e.g. "a confirmed email on 2026-12-03"."""
     when = f" on {starts_on.isoformat()}" if starts_on else ""
+    what = " ".join(channel.split()).lower() if channel else "event"
     if status == "planned":
-        return f"a planned event{when} (it has not happened yet)"
+        return f"a planned {what}{when} (it has not happened yet)"
     if status == "confirmed":
-        return f"a confirmed event{when} (it took place)"
+        return f"a confirmed {what}{when} (it took place)"
     return ""
+
+
+async def channel_names(ctx: WorkspaceContext) -> dict[UUID, str]:
+    """Every event channel of the workspace by ID (archived ones too: events keep them)."""
+    return {c.id: c.name for c in await list_channels(ctx)}
 
 
 async def _resolve(
@@ -292,7 +303,10 @@ async def _entity_overview(
     if entity.type.key == "opportunity":
         await _opportunity_overview(ctx, entity, evidence)
         return
-    event = event_phrase(entity.event_status, entity.starts_on)
+    channels = await channel_names(ctx)
+    event = event_phrase(
+        entity.event_status, entity.starts_on, channels.get(entity.event_channel_id or _NO_ID)
+    )
     evidence.findings.append(
         Finding(
             statement=f"The graph records {entity.display_name} as {entity.type.label}"
@@ -323,7 +337,11 @@ async def _entity_overview(
         )
     for rel in relationships[:available]:
         sentence = f"{entity.display_name} {rel.label} {rel.other.display_name}"
-        if other_event := event_phrase(rel.other.event_status, rel.other.starts_on):
+        if other_event := event_phrase(
+            rel.other.event_status,
+            rel.other.starts_on,
+            channels.get(rel.other.event_channel_id or _NO_ID),
+        ):
             sentence += f" ({rel.other.display_name} is {other_event})"
         if rel.context:
             sentence += f" (context: {rel.context.display_name})"
@@ -503,12 +521,14 @@ async def _search_nodes(
         match_exact=False,
         stable_snapshot=True,
     )
+    channels = await channel_names(ctx) if any(n.event_channel_id for n in page.items) else {}
     for node in page.items:
+        channel = channels.get(node.event_channel_id or _NO_ID)
         evidence.findings.append(
             Finding(
                 statement=f"{node.display_name} is "
                 + (
-                    f"{event_phrase(node.event_status, node.starts_on)}."
+                    f"{event_phrase(node.event_status, node.starts_on, channel)}."
                     if node.event_status
                     else f"a {node.type.label}."
                 ),

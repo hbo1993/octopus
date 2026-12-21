@@ -527,6 +527,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/event-channel-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Event Channel Order
+         * @description Set the order of every channel (administrators).
+         */
+        put: operations["put_event_channel_order_api_v1_workspaces__workspace_id__event_channel_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/event-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Event Channels
+         * @description The workspace's event channels in order, archived ones included (flagged).
+         */
+        get: operations["get_event_channels_api_v1_workspaces__workspace_id__event_channels_get"];
+        put?: never;
+        /**
+         * Post Event Channel
+         * @description Add a channel (administrators).
+         */
+        post: operations["post_event_channel_api_v1_workspaces__workspace_id__event_channels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/event-channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Event Channel
+         * @description Rename, change the icon, archive or restore a channel (administrators). Events keep it.
+         */
+        patch: operations["patch_event_channel_api_v1_workspaces__workspace_id__event_channels__channel_id__patch"];
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/evidence": {
         parameters: {
             query?: never;
@@ -2796,6 +2860,11 @@ export interface components {
              */
             display_name?: string | null;
             /**
+             * Event Channel Id
+             * @description Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | null;
+            /**
              * Event Status
              * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
              */
@@ -3168,6 +3237,11 @@ export interface components {
             action: "edit_node_fields";
             /** Display Name */
             display_name?: string | null;
+            /**
+             * Event Channel Id
+             * @description Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | "clear" | null;
             /** Event Status */
             event_status?: ("planned" | "confirmed") | null;
             /** Groups */
@@ -3306,6 +3380,60 @@ export interface components {
         };
         EntryBody: string;
         EntryTitle: string;
+        /** EventChannelIn */
+        EventChannelIn: {
+            /**
+             * Icon Key
+             * @enum {string}
+             */
+            icon_key: "app-window" | "award" | "banknote" | "book-open" | "box" | "briefcase" | "bug" | "building-2" | "calendar" | "chart-line" | "circle" | "clipboard-list" | "cloud" | "cpu" | "database" | "factory" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "globe" | "graduation-cap" | "handshake" | "landmark" | "layers" | "lightbulb" | "link-2" | "mail" | "map-pin" | "message-square" | "network" | "package" | "phone" | "receipt" | "rocket" | "scale" | "server" | "shield" | "sparkles" | "tag" | "target" | "triangle-alert" | "user" | "user-cog" | "users" | "wrench";
+            /** Name */
+            name: string;
+        };
+        /** EventChannelOrderIn */
+        EventChannelOrderIn: {
+            /**
+             * Channel Ids
+             * @description Every channel of the workspace, in the new order.
+             */
+            channel_ids: string[];
+        };
+        /** EventChannelOut */
+        EventChannelOut: {
+            /**
+             * Archived
+             * @description Archived channels stay on events but can't be chosen.
+             */
+            archived: boolean;
+            /**
+             * Icon Key
+             * @enum {string}
+             */
+            icon_key: "app-window" | "award" | "banknote" | "book-open" | "box" | "briefcase" | "bug" | "building-2" | "calendar" | "chart-line" | "circle" | "clipboard-list" | "cloud" | "cpu" | "database" | "factory" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "globe" | "graduation-cap" | "handshake" | "landmark" | "layers" | "lightbulb" | "link-2" | "mail" | "map-pin" | "message-square" | "network" | "package" | "phone" | "receipt" | "rocket" | "scale" | "server" | "shield" | "sparkles" | "tag" | "target" | "triangle-alert" | "user" | "user-cog" | "users" | "wrench";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Position */
+            position: number;
+            /** Version */
+            version: number;
+        };
+        /** EventChannelUpdateIn */
+        EventChannelUpdateIn: {
+            /**
+             * Archived
+             * @description Archive (true) or restore (false).
+             */
+            archived?: boolean | null;
+            /** Icon Key */
+            icon_key?: ("app-window" | "award" | "banknote" | "book-open" | "box" | "briefcase" | "bug" | "building-2" | "calendar" | "chart-line" | "circle" | "clipboard-list" | "cloud" | "cpu" | "database" | "factory" | "file-signature" | "file-text" | "flag" | "folder-kanban" | "gavel" | "globe" | "graduation-cap" | "handshake" | "landmark" | "layers" | "lightbulb" | "link-2" | "mail" | "map-pin" | "message-square" | "network" | "package" | "phone" | "receipt" | "rocket" | "scale" | "server" | "shield" | "sparkles" | "tag" | "target" | "triangle-alert" | "user" | "user-cog" | "users" | "wrench") | null;
+            /** Name */
+            name?: string | null;
+        };
         /** EvidenceList */
         EvidenceList: {
             /**
@@ -3737,6 +3865,8 @@ export interface components {
         LinkedEvent: {
             /** Display Name */
             display_name: string;
+            /** Event Channel Id */
+            event_channel_id?: string | null;
             /**
              * Event Status
              * @enum {string}
@@ -3973,6 +4103,11 @@ export interface components {
             /** Display Name */
             display_name: string;
             /**
+             * Event Channel Id
+             * @description Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | null;
+            /**
              * Event Status
              * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
              */
@@ -3988,6 +4123,11 @@ export interface components {
             id: string;
             /** Is Draft */
             is_draft: boolean;
+            /**
+             * Is Important
+             * @description An event marked important (absent or false otherwise).
+             */
+            is_important?: boolean | null;
             /**
              * Milestone Status
              * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
@@ -4029,6 +4169,11 @@ export interface components {
              * @description Required, except for association types: omitted there, it is derived once as "<end 1 participant> – <end 2 participant>" (en dash) from the participants in the two display slots (`display_name_required` when either is not given exactly once). Afterwards it is an ordinary, editable name.
              */
             display_name?: string | null;
+            /**
+             * Event Channel Id
+             * @description Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | null;
             /**
              * Event Status
              * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
@@ -4090,6 +4235,11 @@ export interface components {
         NodeFields: {
             /** Display Name */
             display_name?: string | null;
+            /**
+             * Event Channel Id
+             * @description Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | "clear" | null;
             /** Event Status */
             event_status?: ("planned" | "confirmed") | null;
             /** Groups */
@@ -4179,6 +4329,11 @@ export interface components {
             created_at: string;
             /** Display Name */
             display_name: string;
+            /**
+             * Event Channel Id
+             * @description Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | null;
             /**
              * Event Status
              * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
@@ -4311,6 +4466,11 @@ export interface components {
             claim: components["schemas"]["ClaimOut"];
             /** Display Name */
             display_name: string;
+            /**
+             * Event Channel Id
+             * @description Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | null;
             /**
              * Event Status
              * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types.
@@ -4727,6 +4887,11 @@ export interface components {
             archived?: boolean | null;
             /** Display Name */
             display_name: string;
+            /**
+             * Event Channel Id
+             * @description The event's channel, when it has one.
+             */
+            event_channel_id?: string | null;
             /**
              * Event Status
              * @description Present when the other node is an event.
@@ -5263,6 +5428,11 @@ export interface components {
             action: "restore_node_fields";
             /** Display Name */
             display_name?: string | null;
+            /**
+             * Event Channel Id
+             * @description Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | "clear" | null;
             /** Event Status */
             event_status?: ("planned" | "confirmed") | null;
             /** Groups */
@@ -5812,6 +5982,11 @@ export interface components {
             aliases?: string[] | null;
             /** Display Name */
             display_name?: string | null;
+            /**
+             * Event Channel Id
+             * @description Omitted or null keeps the channel; `clear` removes it. Event types only: the channel the event happened through (Meeting, Call, Email, ...), an ID from the workspace's event channels; null when not given. An archived channel stays on the events that hold it but can't be newly chosen.
+             */
+            event_channel_id?: string | "clear" | null;
             /**
              * Event Status
              * @description Event status, for node types with `is_event`: `planned` (has not happened yet) or `confirmed` (it happened). New events default to `planned`, which also creates their "Confirm: ..." task. Null for other types. Omitted keeps it.
@@ -7248,6 +7423,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoSeedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_event_channel_order_api_v1_workspaces__workspace_id__event_channel_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventChannelOrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventChannelOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_event_channels_api_v1_workspaces__workspace_id__event_channels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventChannelOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_event_channel_api_v1_workspaces__workspace_id__event_channels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventChannelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_event_channel_api_v1_workspaces__workspace_id__event_channels__channel_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventChannelUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventChannelOut"];
                 };
             };
             /** @description Validation Error */

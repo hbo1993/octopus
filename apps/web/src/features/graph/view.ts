@@ -1,4 +1,5 @@
 import type { PropertyDef } from "@/api/types"
+import { formatDateValue } from "@/features/entities/dates"
 import { propertyText } from "@/features/entities/propertyText"
 import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import type { GraphElements } from "@/graph/GraphCanvas"
@@ -35,6 +36,71 @@ export interface GraphView {
 export interface GraphFilters {
   nodeTypes: ReadonlySet<string>
   relationshipTypes: ReadonlySet<string>
+  /**
+   * Event types hidden through `nodeTypes` whose events WITH a channel still show: the view's default for
+   * events (channel events visible, the rest hidden). Toggling the type in the legend drops it from here, so
+   * the type then shows or hides all its events.
+   */
+  channelEvents?: ReadonlySet<string>
+  /** Events: show only those marked important (every other event hidden, whatever its type's toggle). */
+  importantEventsOnly?: boolean
+}
+
+/** Channel fields the graph needs to draw an event (a subset of EventChannelOut). */
+export interface ChannelRef {
+  name: string
+  icon_key: string
+}
+
+/** The view default: every event type hidden, except the events that have a channel. */
+export function withEventDefault(filters: GraphFilters, eventTypeIds: readonly string[]): GraphFilters {
+  if (!eventTypeIds.length) return filters
+  return {
+    ...filters,
+    nodeTypes: new Set([...filters.nodeTypes, ...eventTypeIds]),
+    channelEvents: new Set([...(filters.channelEvents ?? []), ...eventTypeIds]),
+  }
+}
+
+/** True when the type filter hides this node (a channel event of a defaulted event type stays). */
+export function hiddenByType(
+  filters: GraphFilters,
+  node: Pick<NeighbourhoodNode, "type" | "event_channel_id" | "event_status" | "is_important">,
+): boolean {
+  // event_status is set only on events.
+  if (filters.importantEventsOnly && node.event_status) return !node.is_important
+  if (!filters.nodeTypes.has(node.type.id)) return false
+  return !(node.event_channel_id && filters.channelEvents?.has(node.type.id))
+}
+
+/** What the legend's Event menu shows: every event, those with a channel (the default), important ones, or none. */
+export type EventShowMode = "all" | "channel" | "important" | "none"
+
+export function eventShowMode(filters: GraphFilters, typeId: string): EventShowMode {
+  if (filters.importantEventsOnly) return "important"
+  if (!filters.nodeTypes.has(typeId)) return "all"
+  return filters.channelEvents?.has(typeId) ? "channel" : "none"
+}
+
+export function setEventShowMode(filters: GraphFilters, typeIds: readonly string[], mode: EventShowMode): GraphFilters {
+  const nodeTypes = new Set(filters.nodeTypes)
+  const channelEvents = new Set(filters.channelEvents ?? [])
+  for (const id of typeIds) {
+    if (mode === "all") nodeTypes.delete(id)
+    else nodeTypes.add(id)
+    if (mode === "channel") channelEvents.add(id)
+    else channelEvents.delete(id)
+  }
+  return { ...filters, nodeTypes, channelEvents, importantEventsOnly: mode === "important" }
+}
+
+/** The legend's type toggle: the type shows or hides whole, ending the channel-events default for it. */
+export function toggleNodeType(filters: GraphFilters, typeId: string): GraphFilters {
+  const channelEvents = new Set(filters.channelEvents ?? [])
+  const defaulted = channelEvents.delete(typeId)
+  // From the default (hidden, channel events shown) one click shows every event of the type.
+  const nodeTypes = defaulted ? new Set([...filters.nodeTypes].filter((id) => id !== typeId)) : toggleSet(filters.nodeTypes, typeId)
+  return { ...filters, nodeTypes, channelEvents }
 }
 
 export function toggleSet(values: ReadonlySet<string>, key: string): Set<string> {
@@ -51,7 +117,7 @@ export function filterView(
 ): GraphView {
   if (!filters.nodeTypes.size && !filters.relationshipTypes.size && !visibility?.hidden.size && !visibility?.allowed) return view
   const nodes = new Map([...view.nodes].filter(([id, node]) =>
-    !filters.nodeTypes.has(node.type.id) && !visibility?.hidden.has(id) && (!visibility?.allowed || visibility.allowed.has(id)),
+    !hiddenByType(filters, node) && !visibility?.hidden.has(id) && (!visibility?.allowed || visibility.allowed.has(id)),
   ))
   const edges = new Map([...view.edges].filter(([, edge]) =>
     nodes.has(edge.source_id) && nodes.has(edge.target_id) && !filters.relationshipTypes.has(edge.type_key),
@@ -130,7 +196,15 @@ export interface CanvasOptions {
   keepVisible?: ReadonlySet<string>
   /** Draw power / interest badges over node icons (a view preference; default false). */
   powerInterest?: boolean
+  /** Event channels by id: channel events draw with the channel icon, as an edge (2 participants) or a hub. */
+  channels?: ReadonlyMap<string, ChannelRef>
 }
+
+/** "Call · Kickoff · 3 Mar 2026": a channel event's hover text and accessible name. */
+export function channelEventTitle(node: NeighbourhoodNode, channel: ChannelRef): string {
+  return [channel.name, node.display_name, ...(node.starts_on ? [formatDateValue(node.starts_on, "day")] : [])].join(" · ")
+}
+
 
 /**
  * Association nodes drawn collapsed (plan M1.4 decision 10): the server's `collapse` reference is
@@ -175,6 +249,21 @@ export function toCanvasElements(
       const opportunity = n.type.key === OPPORTUNITY_KEY
       const icon = opportunity ? OPPORTUNITY_ICON : iconByTypeId.get(n.type.id)
       const c = collapsed.get(n.id)
+      const channel = n.event_channel_id ? options.channels?.get(n.event_channel_id) : undefined
+      if (channel) {
+        return {
+          id: n.id,
+          label: n.display_name,
+          secondaryLabel: [channel.name, ...(n.starts_on ? [formatDateValue(n.starts_on, "day")] : [])].join(" · "),
+          typeKey: n.type.key,
+          color: n.type.color ?? null,
+          isDraft: n.is_draft,
+          ...(isKnownIcon(channel.icon_key) ? { iconKey: channel.icon_key } : {}),
+          // Always a small icon node: with two participants it sits on the line between them; its text
+          // shows on hover, selection or keyboard focus.
+          hub: true,
+        }
+      }
       const secondary = n.secondary_display
       const property = secondary && options.secondaryProperties?.get(secondary.property_id)
       const secondaryLabel = property && secondary ? propertyText(property, secondary.value).replace(/\s+/g, " ").trim() : ""
@@ -200,8 +289,14 @@ export function toCanvasElements(
         symmetric: e.is_symmetric,
         ...(options.relationshipColor ? { color: options.relationshipColor(e.type_key) } : {}),
         ...(isPlanned(view, e.source_id) || isPlanned(view, e.target_id) ? { planned: true } : {}),
+        ...(isEvent(view, e.source_id) || isEvent(view, e.target_id) ? { eventLink: true } : {}),
       })),
   }
+}
+
+/** event_status is set only on events. */
+function isEvent(view: GraphView, nodeId: string): boolean {
+  return Boolean(view.nodes.get(nodeId)?.event_status)
 }
 
 function isPlanned(view: GraphView, nodeId: string): boolean {
@@ -239,11 +334,12 @@ export function groupByLabel(incidents: Incident[]): [string, Incident[]][] {
 }
 
 /** Live-region text, e.g. "Demo PM, Person, 6 relationships in view, selected". */
-export function describeNode(view: GraphView, nodeId: string, selected: boolean): string {
+export function describeNode(view: GraphView, nodeId: string, selected: boolean, channels?: ReadonlyMap<string, ChannelRef>): string {
   const node = view.nodes.get(nodeId)
   if (!node) return ""
   const count = incidentEdges(view, nodeId).length
-  const parts = [node.display_name, node.type.label, `${count} ${count === 1 ? "relationship" : "relationships"} in view`]
+  const channel = node.event_channel_id ? channels?.get(node.event_channel_id) : undefined
+  const parts = [channel ? channelEventTitle(node, channel) : node.display_name, node.type.label, `${count} ${count === 1 ? "relationship" : "relationships"} in view`]
   if (node.power_interest) parts.push(`power / interest: ${powerInterestLabel(node.power_interest)}`)
   if (node.event_status) parts.push(`${node.event_status} event${node.starts_on ? ` on ${node.starts_on}` : ""}`)
   if (node.milestone_status) parts.push(`milestone, ${node.milestone_status.replace("_", " ")}${node.starts_on ? `, target ${node.starts_on}` : ""}`)

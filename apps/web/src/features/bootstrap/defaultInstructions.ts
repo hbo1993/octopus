@@ -3,7 +3,7 @@ export const DEFAULT_IMPORT_INSTRUCTIONS = `How to model this client
 
 Built-in types
 Octopus has built-in types with their own features. Always use them; never create another type for the same thing.
-- "Event": anything that happens on a date (meeting, workshop, visit, call, contract signature, go-live). Events have a date and a status: planned or confirmed. They are hidden on the graph until shown, and a planned event gets a "Confirm" task.
+- "Event": anything that happens on a date (meeting, workshop, visit, call, email, contract signature, go-live). Events have a date, a status (planned or confirmed) and optionally a channel: Meeting, Call, Email, Chat or Workshop. Events with a channel show on the graph; the others are hidden until shown. A planned event gets a "Confirm" task.
 - "Milestone": a goal with a target date (for example "Pilot live by March"). Milestones have a target date, an owner and a status: not started, in progress, at risk or achieved.
 - "Opportunity": a potential sale, extension or new piece of work. Opportunities have MEDPICC fields: metrics, economic buyer, decision criteria, decision process, paper process, identified pain, champion and competition. Add "Stage" and "Value" as ordinary properties when the document gives them.
 So do not create types such as Meeting, Workshop, Visit, Goal, Objective, Deal or Pursuit: use Event, Milestone or Opportunity.
@@ -25,11 +25,10 @@ Platforms and tools
 Hierarchy
 - When the document states who reports to whom, link the report to the manager with "reports to" (inverse: "leads"). Only link people this way.
 
-Interactions
-- When people interact repeatedly over time (for example "Sam works closely with Sebastian every day"), create one record of node type "Interaction" named after the participants and the subject, and link each person to it with "takes part in". Do not create a relationship type per action ("sends contract", "signs contract", "proposes changes"); record those actions as events linked to the interaction.
-
 Events
-- Name each event after what happened. Set its date when stated. Mark it confirmed if the text says it happened, planned if it is upcoming. Link it to the people or interaction involved with "involves".
+- Name each event after what happened. Set its date when stated. Mark it confirmed if the text says it happened, planned if it is upcoming. Link it to the people involved with "involves".
+- A meeting, call, email, chat or workshop on a given day is an event with that channel, linked to everyone who took part; do not create an Interaction type.
+- Do not create a relationship type per action ("sends contract", "signs contract", "proposes changes"); record those actions as events.
 
 Milestones
 - Set the target date when stated, link the milestone to its owner with "has owner", and link events that move it forward with "contributes to".

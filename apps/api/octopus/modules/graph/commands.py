@@ -61,6 +61,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext
+from octopus.modules.graph.channels import check_assignable_channel
 from octopus.modules.graph.claims import check_claim_type, record_history
 from octopus.modules.graph.evidence import evidence_counts, node_evidence
 from octopus.modules.graph.groups import validate_groups
@@ -92,6 +93,7 @@ from octopus.modules.graph.schemas import (
     DeletedNodeOut,
     DeletedRelationshipOut,
     DisplayName,
+    EventChannelPatch,
     EventStatus,
     Fingerprint,
     GroupLabels,
@@ -144,6 +146,7 @@ class CreateNode(Command):
     power_interest: PowerInterest | None = None
     event_status: EventStatus | None = None  # event types only; defaults to planned
     is_important: bool = False  # event types only
+    event_channel_id: UUID | None = None  # event types only; an active channel of the workspace
     milestone_status: MilestoneStatus | None = None  # milestone types only; not_started
     display_name: DisplayName | None = None
     participants: list[ParticipantIn] = Field(
@@ -165,6 +168,7 @@ class UpdateNode(Command):
     power_interest: PowerInterestPatch = None  # None keeps; "clear" empties
     event_status: EventStatus | None = None  # None keeps; event types only
     is_important: bool | None = None  # None keeps; event types only
+    event_channel_id: EventChannelPatch = None  # None keeps; "clear" removes; event types only
     milestone_status: MilestoneStatus | None = None  # None keeps; milestone types only
     starts_on: date | None = None  # None keeps
     node_id: UUID
@@ -425,6 +429,10 @@ async def handle_create_node(
     event_status = _event_status_on_create(cmd, is_event=nt["is_event"])
     if cmd.is_important and not nt["is_event"]:
         raise _not_event("is_important")
+    if cmd.event_channel_id is not None:
+        if not nt["is_event"]:
+            raise _not_event("event_channel_id")
+        await check_assignable_channel(session, ws, cmd.event_channel_id)
     milestone_status = _milestone_status_on_create(cmd, is_milestone=nt["is_milestone"])
     compiled = await get_compiled(session, ws, nt["id"])
     parsed = compiled.validate_inputs(
@@ -453,12 +461,14 @@ async def handle_create_node(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, created_by, updated_by, asserted_by, claim_type, "
             "verification, origin, groups, starts_on, power_interest, event_status, is_important, "
+            "event_channel_id, "
             "milestone_status, milestone_status_changed_at, milestone_status_changed_by) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
             "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin), "
             "CAST(:groups AS text[]), :starts_on, :power_interest, :event_status, :is_important, "
-            ":milestone_status, CASE WHEN CAST(:milestone_status AS text) IS NULL THEN NULL "
+            ":event_channel_id, :milestone_status, "
+            "CASE WHEN CAST(:milestone_status AS text) IS NULL THEN NULL "
             "ELSE now() END, CASE WHEN CAST(:milestone_status AS text) IS NULL THEN NULL "
             "ELSE CAST(:uid AS uuid) END)"
         ),
@@ -468,6 +478,7 @@ async def handle_create_node(
             "power_interest": cmd.power_interest,
             "event_status": event_status,
             "is_important": cmd.is_important,
+            "event_channel_id": cmd.event_channel_id,
             "groups": await validate_groups(session, ws, nt["id"], cmd.groups),
             "ws": ws,
             "id": node_id,
@@ -522,6 +533,7 @@ async def handle_create_node(
         + (["starts_on"] if cmd.starts_on else [])
         + (["event_status"] if event_status else [])
         + (["is_important"] if cmd.is_important else [])
+        + (["event_channel"] if cmd.event_channel_id else [])
         + (["milestone_status"] if milestone_status else [])
         + (["confirmation_task"] if task_ids else []),
     )
@@ -750,7 +762,7 @@ async def _locked_node(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
                     "saved_as_draft, archive_batch_id, groups, power_interest, event_status, "
-                    "is_important, milestone_status, starts_on "
+                    "is_important, event_channel_id, milestone_status, starts_on "
                     "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
@@ -1023,6 +1035,16 @@ async def handle_update_node(
             raise _not_event("is_important")
         is_important = cmd.is_important
     important_changed = is_important != node["is_important"]
+    event_channel_id = node["event_channel_id"]
+    if cmd.event_channel_id is not None:
+        # Clearing needs an event type too: on other types the stored value is hidden.
+        if not is_event:
+            raise _not_event("event_channel_id")
+        wanted = None if cmd.event_channel_id == "clear" else cmd.event_channel_id
+        if wanted is not None and wanted != event_channel_id:
+            await check_assignable_channel(session, ws, wanted)  # kept as is when unchanged
+        event_channel_id = wanted
+    channel_changed = event_channel_id != node["event_channel_id"]
     # Only a person's explicit choice sets the status: linked events never change it.
     milestone_status = node["milestone_status"]
     if cmd.milestone_status is not None:
@@ -1047,6 +1069,7 @@ async def handle_update_node(
         or starts_on_changed
         or event_status_changed
         or important_changed
+        or channel_changed
         or milestone_status_changed
     ):
         return CommandResult(
@@ -1057,7 +1080,7 @@ async def handle_update_node(
             "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
             "groups = CAST(:groups AS text[]), power_interest = :power_interest, "
             "starts_on = :starts_on, event_status = :event_status, is_important = :is_important, "
-            "milestone_status = :milestone_status, "
+            "event_channel_id = :event_channel_id, milestone_status = :milestone_status, "
             "milestone_status_changed_at = CASE WHEN :ms_changed THEN now() "
             "ELSE milestone_status_changed_at END, "
             "milestone_status_changed_by = CASE WHEN :ms_changed THEN CAST(:uid AS uuid) "
@@ -1073,6 +1096,7 @@ async def handle_update_node(
             "starts_on": starts_on,
             "event_status": event_status if is_event else node["event_status"],
             "is_important": is_important,
+            "event_channel_id": event_channel_id,
             "draft": draft,
             "saved": saved,
             "uid": ctx.user_id,
@@ -1122,6 +1146,7 @@ async def handle_update_node(
         + (["starts_on"] if starts_on_changed else [])
         + (["event_status"] if event_status_changed else [])
         + (["is_important"] if important_changed else [])
+        + (["event_channel"] if channel_changed else [])
         + (["milestone_status"] if milestone_status_changed else [])
         + (["confirmation_task"] if task_ids else [])
         + changed

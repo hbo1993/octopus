@@ -86,6 +86,13 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.update_group_category": Policy(
         required_role="admin", ai_exposure="manual_only", lock="update"
     ),
+    # Event channels (ADR-0026) are schema: admin only, manual only, never an AI tool and never
+    # staged in a Change Set. The write lock serializes them with graph writes, which read
+    # whether a channel is archived.
+    **{
+        f"graph.{name}": Policy(required_role="admin", ai_exposure="manual_only", lock="update")
+        for name in ("create_event_channel", "update_event_channel", "reorder_event_channels")
+    },
     # Bootstrap schema apply: the administrator's explicit confirmation of a reviewed proposal.
     "bootstrap.apply_schema": Policy(
         required_role="admin", ai_exposure="manual_only", lock="update"

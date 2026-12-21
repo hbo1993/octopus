@@ -160,6 +160,9 @@ def test_lock_modes_in_policy() -> None:
             "graph.update_opportunity",
             "graph.update_group",
             "graph.update_group_category",
+            "graph.create_event_channel",
+            "graph.update_event_channel",
+            "graph.reorder_event_channels",
         ):
             assert policy.lock == "update", name
         elif name.startswith("graph.") or name in (

@@ -171,6 +171,7 @@ class RecordCandidate(_Model):
     # Events and milestones: business date (`starts_on`) and status, read from the text.
     starts_on: date | None = None
     status: str | None = None
+    channel: Label | None = None  # events: a channel name, mapped to the workspace's list
     notes: list[NoteCandidate] = Field(default_factory=lambda: list[NoteCandidate](), max_length=5)
 
 

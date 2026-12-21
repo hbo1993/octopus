@@ -109,6 +109,7 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
         power_interest=row["power_interest"],
         event_status=row["event_status"],
         is_important=row["is_important"],
+        event_channel_id=row["event_channel_id"],
         milestone_status=row["milestone_status"],
         starts_on=row["starts_on"],
         is_draft=row["is_draft"],
@@ -127,6 +128,7 @@ _NODE_COLS = (
     "CASE WHEN nt.has_power_interest THEN n.power_interest END AS power_interest, "
     "CASE WHEN nt.is_event THEN coalesce(n.event_status, 'planned') END AS event_status, "
     "nt.is_event AND n.is_important AS is_important, "
+    "CASE WHEN nt.is_event THEN n.event_channel_id END AS event_channel_id, "
     "CASE WHEN nt.is_milestone THEN coalesce(n.milestone_status, 'not_started') END "
     "AS milestone_status, n.milestone_status_changed_at, n.milestone_status_changed_by, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
@@ -792,6 +794,7 @@ async def incident_relationships(
                     "o.id AS o_id, o.display_name AS o_name, "
                     "CASE WHEN ot.is_event THEN coalesce(o.event_status, 'planned') END "
                     "AS o_event_status, CASE WHEN ot.is_event THEN o.starts_on END AS o_starts_on, "
+                    "CASE WHEN ot.is_event THEN o.event_channel_id END AS o_event_channel_id, "
                     "ot.id AS ot_id, ot.key AS ot_key, ot.label AS ot_label, "
                     f"ot.color AS ot_color, {_CONTEXT_COLS} "
                     "FROM relationship r "
@@ -852,6 +855,7 @@ async def incident_relationships(
                     display_name=r["o_name"],
                     event_status=r["o_event_status"],
                     starts_on=r["o_starts_on"],
+                    event_channel_id=r["o_event_channel_id"],
                     type=StyledTypeRef(
                         id=r["ot_id"], key=r["ot_key"], label=r["ot_label"], color=r["ot_color"]
                     ),
@@ -1203,6 +1207,8 @@ async def _node_info(s: AsyncSession, ws: UUID, ids: Sequence[UUID]) -> dict[UUI
                             AS power_interest,
                         CASE WHEN nt.is_event THEN coalesce(n.event_status, 'planned') END
                             AS event_status, n.starts_on,
+                        CASE WHEN nt.is_event THEN n.event_channel_id END AS event_channel_id,
+                        nt.is_event AND n.is_important AS is_important,
                         CASE WHEN nt.is_milestone
                             THEN coalesce(n.milestone_status, 'not_started') END
                             AS milestone_status,
@@ -1296,6 +1302,8 @@ def _neighbourhood_node(
         groups=i["groups"],
         power_interest=i["power_interest"],
         event_status=i["event_status"],
+        event_channel_id=i["event_channel_id"],
+        is_important=bool(i["is_important"]),
         milestone_status=i["milestone_status"],
         starts_on=i["starts_on"],
         type=StyledTypeRef(id=i["t_id"], key=i["t_key"], label=i["t_label"], color=i["t_color"]),
@@ -1946,6 +1954,7 @@ async def linked_events(ctx: WorkspaceContext, node_id: UUID) -> LinkedEvents:
                         f"""
                     WITH linked AS (
                         SELECT DISTINCT e.id, e.display_name, e.starts_on, e.is_important,
+                            e.event_channel_id,
                             coalesce(e.event_status, 'planned') AS event_status
                         FROM relationship r
                         JOIN node e ON e.workspace_id = r.workspace_id
@@ -1981,6 +1990,7 @@ async def linked_events(ctx: WorkspaceContext, node_id: UUID) -> LinkedEvents:
                 starts_on=r["starts_on"],
                 event_status=r["event_status"],
                 is_important=r["is_important"],
+                event_channel_id=r["event_channel_id"],
                 upcoming=bool(r["upcoming"]),
             )
             for r in rows

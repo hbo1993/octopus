@@ -52,3 +52,28 @@ function readShown(storageKey: string): boolean {
     return true
   }
 }
+
+/** The toolbar's Edge labels: show every relationship's label. A view setting per workspace, off by default. */
+export function useEdgeLabelsShown(workspaceId: string): [boolean, (shown: boolean) => void] {
+  const storageKey = `octopus.graph.edgeLabels:${workspaceId}`
+  const [shown, setShown] = useState(() => {
+    try {
+      return window.localStorage.getItem(storageKey) === "shown"
+    } catch {
+      return false
+    }
+  })
+  const update = useCallback(
+    (next: boolean) => {
+      setShown(next)
+      try {
+        if (next) window.localStorage.setItem(storageKey, "shown")
+        else window.localStorage.removeItem(storageKey)
+      } catch {
+        // Storage can be unavailable; the toggle still works for this visit.
+      }
+    },
+    [storageKey],
+  )
+  return [shown, update]
+}

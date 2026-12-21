@@ -16,6 +16,7 @@ from octopus.modules.client.service import (
     handle_add_client_entry,
 )
 from octopus.modules.commands.bus import Command, CommandResult, WorkspaceContext, dispatch_nested
+from octopus.modules.graph.channels import seed_default_channels
 from octopus.modules.graph.groups import (
     DEFAULT_CATEGORY,
     GroupDefinitionIn,
@@ -105,10 +106,11 @@ async def handle_create_workspace(
     # is added to it when that node is first created (import) or by an administrator.
     company = await insert_category(session, workspace_id, DEFAULT_CATEGORY, [])
     await insert_group(session, workspace_id, GroupDefinitionIn(name=team_group), company)
+    await seed_default_channels(session, workspace_id)
     entry_ctx = ctx.model_copy(update={"workspace_id": workspace_id})
     # Event and Milestone are built in: one type each, through the ordinary command.
     for built_in in (
-        CreateNodeType(key="event", label="Event", icon="calendar", is_event=True),
+        CreateNodeType(key="event", label="Event", icon="calendar", is_event=True, has_notes=True),
         CreateNodeType(key="milestone", label="Milestone", icon="flag", is_milestone=True),
     ):
         await dispatch_nested(session, entry_ctx, built_in, handle_create_node_type)

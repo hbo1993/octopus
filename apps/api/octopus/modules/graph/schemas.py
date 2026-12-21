@@ -123,6 +123,17 @@ MILESTONE_STATUS_DOC = (
     "`at_risk` or `achieved`. Set by people only; linked events never change it. New milestones "
     "default to `not_started`. Null for other types."
 )
+EVENT_CHANNEL_DOC = (
+    "Event types only: the channel the event happened through (Meeting, Call, Email, ...), an "
+    "ID from the workspace's event channels; null when not given. An archived channel stays on "
+    "the events that hold it but can't be newly chosen."
+)
+EventChannelPatch = Annotated[
+    UUID | Literal["clear"] | None,
+    Field(
+        description="Omitted or null keeps the channel; `clear` removes it. " + EVENT_CHANNEL_DOC
+    ),
+]
 PowerInterestPatch = Annotated[
     PowerInterest | Literal["clear"] | None,
     Field(description="Omitted or null keeps the value; `clear` empties it. " + POWER_INTEREST_DOC),
@@ -227,6 +238,7 @@ class CreateNodeIn(_In):
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
     is_important: bool = Field(default=False, description=IMPORTANT_DOC)
+    event_channel_id: UUID | None = Field(default=None, description=EVENT_CHANNEL_DOC)
     milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     node_type_key: Annotated[str, StringConstraints(max_length=63), NoControl]
     display_name: DisplayName | None = Field(default=None, description=DISPLAY_NAME_DOC)
@@ -259,6 +271,7 @@ class UpdateNodeIn(_In):
     is_important: bool | None = Field(
         default=None, description=f"{IMPORTANT_DOC} Omitted keeps it."
     )
+    event_channel_id: EventChannelPatch = None
     milestone_status: MilestoneStatus | None = Field(
         default=None, description=f"{MILESTONE_STATUS_DOC} Omitted keeps it."
     )
@@ -491,6 +504,7 @@ class _NodeFields(BaseModel):
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
     is_important: bool = Field(default=False, description=IMPORTANT_DOC)
+    event_channel_id: UUID | None = Field(default=None, description=EVENT_CHANNEL_DOC)
     milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     type: TypeRef
     display_name: str
@@ -724,6 +738,9 @@ class OtherNodeRef(BaseModel):
     starts_on: date | None = Field(
         default=None, exclude_if=_is_none, description="The event's date, when it is an event."
     )
+    event_channel_id: UUID | None = Field(
+        default=None, exclude_if=_is_none, description="The event's channel, when it has one."
+    )
     archived: bool | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -780,6 +797,10 @@ class NeighbourhoodNode(BaseModel):
     groups: list[str] = Field(default_factory=list)
     power_interest: PowerInterest | None = Field(default=None, description=POWER_INTEREST_DOC)
     event_status: EventStatus | None = Field(default=None, description=EVENT_STATUS_DOC)
+    event_channel_id: UUID | None = Field(default=None, description=EVENT_CHANNEL_DOC)
+    is_important: bool | None = Field(
+        default=None, description="An event marked important (absent or false otherwise)."
+    )
     milestone_status: MilestoneStatus | None = Field(default=None, description=MILESTONE_STATUS_DOC)
     starts_on: date | None = None
     display_name: str
@@ -957,6 +978,7 @@ class LinkedEvent(BaseModel):
     starts_on: date | None
     event_status: EventStatus
     is_important: bool = False
+    event_channel_id: UUID | None = None
     upcoming: bool = Field(description="Planned and dated today or later.")
 
 
