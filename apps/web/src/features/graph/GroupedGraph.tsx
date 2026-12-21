@@ -279,7 +279,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
             <button key={node.id} type="button" aria-pressed={selected} aria-description={explanation}
               title={[record?.display_name, lane.label, ...tags, explanation].filter(Boolean).join(" · ")}
               className={cn("absolute flex items-center gap-2 rounded-lg border bg-card px-2 text-left shadow-xs hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
-                (selected || highlighted.has(node.id)) && "border-primary ring-1 ring-primary",
+                (selected || highlighted.has(node.id)) && "border-primary ring-2 ring-primary",
                 overlays?.dimOthers && !highlighted.has(node.id) && !selected && "opacity-50")}
               style={{ left: point.x, top: point.y - cardHeight / 2, width: laneWidth - inset * 2, height: cardHeight }}
               draggable={movable}
