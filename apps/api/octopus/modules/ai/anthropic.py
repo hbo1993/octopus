@@ -85,8 +85,9 @@ class AnthropicProvider:
                 "max_tokens": _MAX_TOKENS,
                 "system": system,
                 "messages": list(messages),
-                "tools": list(tools),
-                "tool_choice": {"type": "auto"},
+                # A plain text call (e.g. a rewrite) sends no tools: the API rejects a
+                # tool_choice without them.
+                **({"tools": list(tools), "tool_choice": {"type": "auto"}} if tools else {}),
             }
         )
         if reply.stop_reason not in {"tool_use", "end_turn"}:

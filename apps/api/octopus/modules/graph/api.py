@@ -62,6 +62,7 @@ from octopus.modules.graph.groups import (
     update_group_category,
 )
 from octopus.modules.graph.history import claim_history
+from octopus.modules.graph.important import ImportantList, list_important
 from octopus.modules.graph.milestones import MilestoneList, list_milestones
 from octopus.modules.graph.opportunities import (
     MedpiccUpdate,
@@ -204,6 +205,17 @@ async def get_milestones(ctx: Member) -> MilestoneList:
     return await list_milestones(ctx)
 
 
+@router.get("/timeline/important")
+async def get_important(
+    ctx: Member,
+    start: Annotated[date | None, Query(alias="from")] = None,
+    end: Annotated[date | None, Query(alias="to")] = None,
+) -> ImportantList:
+    """Important events (at their date) and important notes (at the day written), oldest first,
+    for the replay timeline. Viewers can read it."""
+    return await list_important(ctx, start, end)
+
+
 @router.get("/nodes/{node_id}/events")
 async def get_linked_events(node_id: UUID, ctx: Member) -> LinkedEvents:
     return await queries.linked_events(ctx, node_id)
@@ -273,6 +285,7 @@ async def create_node(body: CreateNodeIn, ctx: Member) -> NodeOut:
         groups=body.groups,
         power_interest=body.power_interest,
         event_status=body.event_status,
+        is_important=body.is_important,
         milestone_status=body.milestone_status,
         claim=body.claim,
         property_validity=body.property_validity,
@@ -294,6 +307,7 @@ async def update_node(node_id: UUID, body: UpdateNodeIn, request: Request, ctx: 
         groups=body.groups,
         power_interest=body.power_interest,
         event_status=body.event_status,
+        is_important=body.is_important,
         milestone_status=body.milestone_status,
         starts_on=body.starts_on,
         property_validity=body.property_validity,

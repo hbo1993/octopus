@@ -1,3 +1,5 @@
+import { Star } from "lucide-react"
+import { localTodayIso } from "@/features/relationships/validity"
 import { useNavigate } from "@tanstack/react-router"
 import { useId, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -16,11 +18,14 @@ import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { POWER_INTEREST, type PowerInterest } from "@/features/graph/powerInterest"
+import { isTeamMember } from "@/features/graph/teamMember"
+import { useWorkspace } from "@/features/workspaces/api"
 import { categoriesFor, useGroupCategories } from "@/features/groups/api"
 import { GroupPicker } from "@/features/groups/GroupPicker"
 import { MILESTONE_STATUSES, type MilestoneStatus } from "@/features/milestones/status"
 
 import { AliasesField } from "./AliasesField"
+import { sortDefs } from "./defs"
 import { mapFieldErrors, useCreateNode, useNodesById, type NodeCreateBody } from "./api"
 import { DuplicateWarning } from "./DuplicateWarning"
 import { validateDraft, type Draft, type SaveMode } from "./draft"
@@ -57,10 +62,11 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const create = useCreateNode(workspaceId)
   const [typeKey, setTypeKey] = useState<string | null>(defaultTypeKey)
   const [displayName, setDisplayName] = useState("")
-  const [startsOn, setStartsOn] = useState("")
+  const [startsOnInput, setStartsOn] = useState<string | null>(null)
   const startId = useId()
   const [powerInterest, setPowerInterest] = useState<PowerInterest | "">("")
   const [eventStatus, setEventStatus] = useState<"planned" | "confirmed">("planned")
+  const [important, setImportant] = useState(false)
   const [milestoneStatus, setMilestoneStatus] = useState<MilestoneStatus>("not_started")
   const eventStatusId = useId()
   const startErrorId = useId()
@@ -68,6 +74,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
   const [aliases, setAliases] = useState<string[]>([])
   const [groups, setGroups] = useState<string[]>([])
   const categories = useGroupCategories(workspaceId)
+  const workspace = useWorkspace(workspaceId)
   /** null = the type's default (re-applied when the type changes). */
   /** The save mode of the last submit; "Create anyway" rebuilds the body from the current form with it. */
   const [lastMode, setLastMode] = useState<SaveMode>("active")
@@ -85,8 +92,12 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
 
   const available = useMemo(() => (types.data ?? []).filter((t) => t.archived_at === null && t.key !== OPPORTUNITY_KEY), [types.data])
   const nodeType: NodeType | undefined = available.find((t) => t.key === typeKey)
+  // A new event starts on today's date until the user picks another one (null = untouched).
+  const startsOn = startsOnInput ?? (nodeType?.is_event ? localTodayIso() : "")
+  // A new member of the team group (one of the team's own people) gets no power / interest.
+  const showPowerInterest = Boolean(nodeType?.has_power_interest) && !isTeamMember({ id: "", groups }, workspace.data?.team_group, new Set())
   const defs = useMemo(
-    () => [...(nodeType?.properties ?? [])].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
+    () => sortDefs(nodeType?.properties ?? []),
     [nodeType],
   )
   /** The user's own field values; untouched fields show the definition's default_value (prefill only). */
@@ -155,8 +166,8 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
     const body: NodeCreateBody = {
       node_type_key: nodeType.key,
       ...(startsOn ? { starts_on: startsOn } : {}),
-      ...(powerInterest && nodeType.has_power_interest ? { power_interest: powerInterest } : {}),
-      ...(nodeType.is_event ? { event_status: eventStatus } : {}),
+      ...(powerInterest && showPowerInterest ? { power_interest: powerInterest } : {}),
+      ...(nodeType.is_event ? { event_status: eventStatus, ...(important ? { is_important: true } : {}) } : {}),
       ...(nodeType.is_milestone ? { milestone_status: milestoneStatus } : {}),
       // Blank on an association: the server derives the name from the end 1 and end 2 participants.
       ...(trimmed ? { display_name: trimmed } : {}),
@@ -296,6 +307,11 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                   <option value="confirmed">Confirmed (it already happened)</option>
                 </select>
               </div>
+              <label className="flex items-center gap-1.5 text-sm">
+                <input type="checkbox" checked={important} onChange={(event) => setImportant(event.target.checked)} />
+                <Star aria-hidden className="size-4" />
+                Important (marked on the replay timeline)
+              </label>
             </>
           ) : nodeType?.is_milestone ? (
             <>
@@ -324,7 +340,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
             </div>
           )}
 
-          {nodeType?.has_power_interest ? (
+          {showPowerInterest ? (
             <div className="grid gap-1.5">
               <Label htmlFor={powerInterestId}>Power / interest (optional)</Label>
               <select id={powerInterestId} className="h-9 rounded-md border bg-background px-2 text-sm" value={powerInterest}

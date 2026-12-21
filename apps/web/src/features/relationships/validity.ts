@@ -61,6 +61,11 @@ export function todayIso(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10)
 }
 
+/** Today in the user's own time zone as YYYY-MM-DD: the default date of a new event. */
+export function localTodayIso(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+}
+
 export const VALIDITY_CODE_COPY: Record<string, string> = {
   invalid_date: "Enter a valid date for the chosen precision.",
   invalid_bound: "Choose a date, Unknown or (for the end) Open-ended.",

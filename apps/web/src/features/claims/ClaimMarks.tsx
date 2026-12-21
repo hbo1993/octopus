@@ -13,7 +13,7 @@ interface Mark {
 function claimMarks(claim: Claim): Mark[] {
   const marks: Mark[] = []
   if (claim.origin === "ai_extracted" || claim.origin === "ai_inferred")
-    marks.push({ key: "origin", text: "✦ AI", name: `Origin: ${ORIGIN_LABEL[claim.origin]}` })
+    marks.push({ key: "origin", text: ORIGIN_LABEL[claim.origin], name: `Origin: ${ORIGIN_LABEL[claim.origin]}` })
   // Archived records already carry an "Archived" tag where they are listed.
   if (claim.lifecycle === "superseded") marks.push({ key: "lifecycle", text: LIFECYCLE_LABEL.superseded, name: `Lifecycle: ${LIFECYCLE_LABEL.superseded}` })
   return marks

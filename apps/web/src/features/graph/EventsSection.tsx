@@ -1,12 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { CalendarCheck, CalendarClock, Plus } from "lucide-react"
+import { localTodayIso } from "@/features/relationships/validity"
+import { CalendarCheck, CalendarClock, Pencil, Plus, Star } from "lucide-react"
 import { useId, useState } from "react"
 
 import type { Node } from "@/api/types"
 import { errorMessage } from "@/api/problem"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useCreateNode, useUpdateNode } from "@/features/entities/api"
+import { RewriteButton } from "@/features/ai/RewriteButton"
+import { useCreateNode, useNode, useUpdateNode } from "@/features/entities/api"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useCreateRelationship } from "@/features/relationships/api"
 import { relationshipChoices } from "@/features/relationships/relationshipChoices"
@@ -18,6 +20,11 @@ import { graphKeys, useLinkedEvents } from "./api"
 
 function eventDate(day: string | null | undefined): string {
   return day ? formatDateValue(day, "day") : "No date"
+}
+
+/** The star shown on an important event or note (text for screen readers, not colour alone). */
+export function ImportantStar({ className = "" }: { className?: string }) {
+  return <Star role="img" aria-label="Important" className={`size-3.5 shrink-0 fill-amber-400 text-amber-500 ${className}`} />
 }
 
 function StatusText({ status, upcoming }: { status: "planned" | "confirmed"; upcoming?: boolean }) {
@@ -44,7 +51,7 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const status = node.event_status ?? "planned"
   const mode = node.saved_as_draft ? "draft" : "active"
-  const save = (body: { event_status?: "planned" | "confirmed"; starts_on?: string }) =>
+  const save = (body: { event_status?: "planned" | "confirmed"; starts_on?: string; is_important?: boolean }) =>
     update.mutate(
       { node, body: { ...body, mode } },
       { onSuccess: () => void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) }) },
@@ -56,6 +63,7 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
       <p className="flex flex-wrap items-center gap-2 text-sm">
         <span>{eventDate(node.starts_on)}</span>
         <StatusText status={status} upcoming />
+        {node.is_important && !canEdit ? <span className="inline-flex items-center gap-1 text-xs"><ImportantStar /> Important</span> : null}
       </p>
       {status === "planned" ? (
         <p className="text-xs text-muted-foreground">Not happened yet. Its links are dotted until it is confirmed.</p>
@@ -72,6 +80,12 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
               onChange={(event) => setDay(event.target.value)}
               onBlur={() => { if (day && day !== node.starts_on) save({ starts_on: day }) }} />
           </div>
+          <label className="flex h-8 items-center gap-1.5 text-xs">
+            <input type="checkbox" checked={node.is_important ?? false} disabled={update.isPending}
+              onChange={(event) => save({ is_important: event.target.checked })} />
+            <Star aria-hidden className={`size-3.5 ${node.is_important ? "fill-amber-400 text-amber-500" : ""}`} />
+            Important
+          </label>
         </div>
       ) : null}
       {update.isError ? <p role="alert" className="text-xs text-destructive">{errorMessage(update.error)}</p> : null}
@@ -86,6 +100,7 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
   const workspace = useWorkspace(workspaceId)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const [adding, setAdding] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const total = events.data?.total ?? 0
   if (!total && !canEdit) return null
   const more = total - (events.data?.items.length ?? 0)
@@ -103,19 +118,103 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
       {total === 0 && !adding ? <p className="text-xs text-muted-foreground">No events yet.</p> : null}
       {total ? (
         <ul className="flex flex-col gap-1">
-          {events.data!.items.map((event) => (
-            <li key={event.id} className="flex items-baseline justify-between gap-2 text-sm">
+          {events.data!.items.map((event) => editingId === event.id ? (
+            <li key={event.id}>
+              <EditEventForm workspaceId={workspaceId} eventId={event.id} linkedTo={nodeId} onDone={() => setEditingId(null)} />
+            </li>
+          ) : (
+            <li key={event.id} className="group/event -mx-1.5 flex items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-sm hover:bg-muted/50">
               <span className="min-w-0">
-                <span className="block truncate">{event.display_name}</span>
+                <span className="flex items-center gap-1">
+                  {event.is_important ? <ImportantStar /> : null}
+                  <span className="truncate">{event.display_name}</span>
+                </span>
                 <StatusText status={event.event_status} upcoming={event.upcoming} />
               </span>
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
+              <span className="flex shrink-0 items-center gap-1">
+                <span className="text-xs tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
+                {canEdit ? (
+                  <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit the event "${event.display_name}"`} title="Edit event"
+                    className="text-muted-foreground opacity-0 group-hover/event:opacity-100 focus-visible:opacity-100"
+                    onClick={() => setEditingId(event.id)}>
+                    <Pencil aria-hidden />
+                  </Button>
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>
       ) : null}
       {more > 0 ? <p className="text-xs text-muted-foreground">{more} older {more === 1 ? "event" : "events"} not shown.</p> : null}
     </section>
+  )
+}
+
+/**
+ * Edit a linked event in place: title, date, status and Important, saved together through the ordinary
+ * node update (validated and audited; confirming closes its Confirm task, a new date moves its due date).
+ */
+function EditEventForm({ workspaceId, eventId, linkedTo, onDone }: { workspaceId: string; eventId: string; linkedTo: string; onDone: () => void }) {
+  const record = useNode(workspaceId, eventId)
+  if (record.isPending) return <p className="text-xs text-muted-foreground">Loading the event…</p>
+  if (record.isError) return <p role="alert" className="text-xs text-destructive">{errorMessage(record.error)}</p>
+  return <EventForm key={`${record.data.id}:${record.data.version}`} workspaceId={workspaceId} node={record.data} linkedTo={linkedTo} onDone={onDone} />
+}
+
+function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: string; node: Node; linkedTo: string; onDone: () => void }) {
+  const id = useId()
+  const update = useUpdateNode(workspaceId)
+  const queryClient = useQueryClient()
+  const [title, setTitle] = useState(node.display_name)
+  const [day, setDay] = useState(node.starts_on ?? "")
+  const [status, setStatus] = useState<"planned" | "confirmed">(node.event_status ?? "planned")
+  const [important, setImportant] = useState(node.is_important ?? false)
+  const ready = Boolean(title.trim() && day)
+  return (
+    <form className="flex flex-col gap-1.5 rounded-md border p-2" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onDone() } }}
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!ready || update.isPending) return
+        update.mutate({ node, body: {
+          mode: node.saved_as_draft ? "draft" : "active",
+          ...(title.trim() !== node.display_name ? { display_name: title.trim() } : {}),
+          ...(day !== node.starts_on ? { starts_on: day } : {}),
+          ...(status !== node.event_status ? { event_status: status } : {}),
+          ...(important !== (node.is_important ?? false) ? { is_important: important } : {}),
+        } }, {
+          onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, linkedTo) })
+            void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
+            onDone()
+          },
+        })
+      }}>
+      <label htmlFor={`${id}-title`} className="sr-only">Event title</label>
+      <div className="flex items-center gap-1">
+        <Input id={`${id}-title`} autoFocus className="h-8" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+        <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={`${id}-date`} className="sr-only">Date</label>
+        <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />
+        <label htmlFor={`${id}-status`} className="sr-only">Status</label>
+        <select id={`${id}-status`} className="h-8 rounded-md border bg-background px-2 text-xs" value={status}
+          onChange={(e) => setStatus(e.target.value as "planned" | "confirmed")}>
+          <option value="planned">Planned</option>
+          <option value="confirmed">Happened</option>
+        </select>
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} />
+          <Star aria-hidden className="size-3.5" />
+          Important
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={update.isPending || !ready}>Save</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+      {update.isError ? <p role="alert" className="text-xs text-destructive">{errorMessage(update.error)}</p> : null}
+    </form>
   )
 }
 
@@ -131,7 +230,8 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
   const createRelationship = useCreateRelationship(workspaceId)
   const queryClient = useQueryClient()
   const [title, setTitle] = useState("")
-  const [day, setDay] = useState("")
+  const [day, setDay] = useState(localTodayIso)
+  const [important, setImportant] = useState(false)
   const eventType = nodeTypes.data?.find((type) => type.is_event && !type.archived_at)
   const choice = eventType ? relationshipChoices({ nodeTypeId: eventType.id, id: "new" }, { nodeTypeId, id: nodeId }, relTypes.data ?? [])[0] : undefined
   const pending = createNode.isPending || createRelationship.isPending
@@ -147,6 +247,7 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
       createNode.mutate({
         node_type_key: eventType.key, display_name: title.trim(), properties: {},
         mode: hasRequired ? "draft" : "active", event_status: "planned", ...(day ? { starts_on: day } : {}),
+        ...(important ? { is_important: true } : {}),
       }, {
         onSuccess: (created) => {
           const forward = choice.direction === "forward"
@@ -165,10 +266,18 @@ function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId
       })
     }}>
       <label htmlFor={`${id}-title`} className="sr-only">Event title</label>
-      <Input id={`${id}-title`} autoFocus className="h-8" placeholder="What is planned?" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+      <div className="flex items-center gap-1">
+        <Input id={`${id}-title`} autoFocus className="h-8" placeholder="What is planned?" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+        <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={`${id}-date`} className="sr-only">Date</label>
         <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} />
+          <Star aria-hidden className="size-3.5" />
+          Important
+        </label>
         <Button type="submit" size="sm" disabled={pending || !title.trim() || Boolean(problem)}>Add event</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
       </div>

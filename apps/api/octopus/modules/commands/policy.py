@@ -68,6 +68,11 @@ POLICY: Final[dict[str, Policy]] = {
             "update_participant_def",
         )
     },
+    # Permanent delete of a property and all its values, and reordering a type's properties:
+    # admin only, never an AI tool, never staged in a Change Set. The delete also needs the
+    # impact preview's fingerprint; the database function re-checks the admin role.
+    "ontology.delete_property_def": Policy(required_role="admin", ai_exposure="manual_only"),
+    "ontology.reorder_property_defs": Policy(required_role="admin", ai_exposure="manual_only"),
     "graph.update_group": Policy(required_role="admin", ai_exposure="manual_only", lock="update"),
     # Groups proposed by workspace bootstrap are created only after an administrator reviews
     # and confirms the schema (ADR-0015); there is no direct AI path.

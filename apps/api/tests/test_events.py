@@ -104,6 +104,9 @@ async def test_members_pick_the_node_that_represents_them(client: AsyncClient) -
     mine = await client.put(f"{root}/me/node", json={"node_id": fde}, headers=viewer.headers)
     assert mine.status_code == 200, mine.text  # viewers can say who they are
     assert (await client.get(root, headers=admin.cookies)).json()["self_node"]["id"] == pm
+    # Every member can see who represents whom: the members list carries each member's node.
+    members = (await client.get(f"{root}/members", headers=viewer.cookies)).json()
+    assert sorted(str(m["node_id"]) for m in members) == sorted([pm, fde])
 
     stranger = await create_test_session("events-stranger@synthetic.test")
     other_root = f"/api/v1/workspaces/{await create_ws(client, stranger)}"
@@ -339,3 +342,40 @@ async def test_ai_proposes_events_and_describes_plans_as_plans(
     await _apply(client, root, admin, confirm)
     (task,) = await _tasks_for(client, root, admin, event_id)
     assert task["status"] == "done"
+
+
+async def test_a_new_link_to_or_from_an_event_starts_on_its_date(client: AsyncClient) -> None:
+    root, admin = await _seed(client)
+    event = (await _event(client, root, admin, starts_on="2026-01-04")).json()
+    other = (await _event(client, root, admin, title="Second event", starts_on="2026-02-01")).json()
+    future = (await _event(client, root, admin, title="Later event", starts_on="2999-01-01")).json()
+    pm = await _node_id(client, root, admin, "Demo PM")
+
+    async def link(source: str, target: str, **extra: Any) -> dict[str, Any]:
+        r = await client.post(
+            f"{root}/relationships",
+            json={"relationship_type_key": "involves", "source_id": source, "target_id": target}
+            | extra,
+            headers=admin.headers,
+        )
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    # No validity given: the start is the event's date, the end stays open.
+    created = await link(event["id"], pm)
+    assert created["validity"] == {
+        "from": {"date": "2026-01-04", "precision": "day"},
+        "to": {"status": "open"},
+    }
+    # A future event keeps the start unknown, so the link stays in today's view.
+    assert (await link(future["id"], pm))["validity"]["from"] == {"status": "unknown"}
+    # Both endpoints are events: the source's date wins.
+    both = await link(other["id"], event["id"])
+    assert both["validity"]["from"] == {"date": "2026-02-01", "precision": "day"}
+    # An explicit validity is never overridden.
+    explicit = await link(
+        event["id"],
+        await _node_id(client, root, admin, "Demo FDE A"),
+        validity={"from": {"status": "unknown"}, "to": {"status": "open"}},
+    )
+    assert explicit["validity"]["from"] == {"status": "unknown"}

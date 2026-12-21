@@ -378,7 +378,7 @@ function StageEntity({ workspaceId, onStaged }: { workspaceId: string; onStaged:
       items: [{
         id: crypto.randomUUID(),
         action: "create_node",
-        node: { display_name: displayName, node_type_key: type, mode: "draft", acknowledge_duplicates: false },
+        node: { display_name: displayName, node_type_key: type, mode: "draft", acknowledge_duplicates: false, is_important: false },
       }],
     }, { onSuccess: (proposal) => onStaged(proposal.id) })
   }

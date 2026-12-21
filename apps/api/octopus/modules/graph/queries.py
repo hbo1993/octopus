@@ -108,6 +108,7 @@ def _summary(row: Any, claim: ClaimOut) -> NodeSummary:
         groups=row["groups"],
         power_interest=row["power_interest"],
         event_status=row["event_status"],
+        is_important=row["is_important"],
         milestone_status=row["milestone_status"],
         starts_on=row["starts_on"],
         is_draft=row["is_draft"],
@@ -125,6 +126,7 @@ _NODE_COLS = (
     "n.created_at, n.groups, n.starts_on, "
     "CASE WHEN nt.has_power_interest THEN n.power_interest END AS power_interest, "
     "CASE WHEN nt.is_event THEN coalesce(n.event_status, 'planned') END AS event_status, "
+    "nt.is_event AND n.is_important AS is_important, "
     "CASE WHEN nt.is_milestone THEN coalesce(n.milestone_status, 'not_started') END "
     "AS milestone_status, n.milestone_status_changed_at, n.milestone_status_changed_by, "
     "nt.id AS type_id, nt.key AS type_key, nt.label AS type_label"
@@ -145,7 +147,9 @@ _ACTIVE_VALUES_SQL = text(
     "JOIN property_def pd ON pd.workspace_id = pv.workspace_id "
     "AND pd.id = pv.property_def_id "
     "WHERE pv.workspace_id = :ws AND pv.node_id = ANY(CAST(:ids AS uuid[])) "
-    "AND pv.lifecycle = 'active' AND pd.deprecated_at IS NULL"
+    "AND pv.lifecycle = 'active' AND pd.deprecated_at IS NULL "
+    # The type's property order (Node types page), so every reader sees the same order.
+    "ORDER BY pd.display_order ASC NULLS LAST, pd.key"
 )
 
 
@@ -1941,7 +1945,7 @@ async def linked_events(ctx: WorkspaceContext, node_id: UUID) -> LinkedEvents:
                     text(
                         f"""
                     WITH linked AS (
-                        SELECT DISTINCT e.id, e.display_name, e.starts_on,
+                        SELECT DISTINCT e.id, e.display_name, e.starts_on, e.is_important,
                             coalesce(e.event_status, 'planned') AS event_status
                         FROM relationship r
                         JOIN node e ON e.workspace_id = r.workspace_id
@@ -1976,6 +1980,7 @@ async def linked_events(ctx: WorkspaceContext, node_id: UUID) -> LinkedEvents:
                 display_name=r["display_name"],
                 starts_on=r["starts_on"],
                 event_status=r["event_status"],
+                is_important=r["is_important"],
                 upcoming=bool(r["upcoming"]),
             )
             for r in rows

@@ -70,6 +70,7 @@ function node(overrides: Partial<Node> = {}): Node {
     type: { id: TYPE_ID, key: "organisation", label: "Organisation" },
     display_name: "Synthetic Org",
     is_draft: false,
+    is_important: false,
     lifecycle: "active",
     version: 4,
     properties: {

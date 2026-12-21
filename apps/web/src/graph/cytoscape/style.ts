@@ -181,8 +181,12 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     },
     { selector: ".ov-halo", style: { "underlay-color": theme.focus, "underlay-opacity": 0.3, "underlay-padding": 8 } },
     {
+      // Every selected node gets the same clear ring and halo (not only the last one clicked).
       selector: "node.is-selected",
-      style: { "border-width": 3, "border-color": theme.focus, "border-style": "solid" },
+      style: {
+        "border-width": 3, "border-color": theme.focus, "border-style": "solid",
+        "underlay-color": theme.focus, "underlay-opacity": 0.35, "underlay-padding": 7, "underlay-shape": "ellipse",
+      },
     },
     { selector: "edge.is-selected", style: { "line-color": theme.focus, "target-arrow-color": theme.focus, width: 2.5 } },
     {

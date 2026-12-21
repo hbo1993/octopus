@@ -45,6 +45,7 @@ const row: NodeSummary = {
   id: "00000001-0000-4000-8000-000000000000",
   type: { id: project.id, key: "project", label: "Project" },
   display_name: "Synthetic Project",
+  is_important: false,
   claim: CLAIM,
   is_draft: false,
   saved_as_draft: false,
@@ -102,5 +103,15 @@ describe("EntityTable", () => {
     expect(screen.getByRole("table", { name: "Entities" })).toBeInTheDocument()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Type" })).toBeInTheDocument()
+  })
+
+  it("keeps Status to draft, incomplete and archived: no origin mark", async () => {
+    stubTypes(async () => jsonResponse([project]))
+    const fromAi: NodeSummary = { ...row, is_draft: true, claim: { ...CLAIM, origin: "ai_extracted" } }
+    await renderWithProviders(<EntityTable workspaceId={WS} typeKey={null} rows={[fromAi]} />)
+    const table = screen.getByRole("table", { name: "Entities" })
+    expect(within(table).getByText("Incomplete")).toBeInTheDocument()
+    expect(within(table).queryByRole("img", { name: /origin/i })).not.toBeInTheDocument()
+    expect(within(table).queryByText(/AI|imported file/)).not.toBeInTheDocument()
   })
 })

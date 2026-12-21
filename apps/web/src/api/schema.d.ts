@@ -113,6 +113,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewrite
+         * @description Rewrite a draft note or event text, factual and concise. Returns text only: nothing is
+         *     written to the graph, and the user saves (or undoes) it through the usual commands. Writing
+         *     is an editor action, so viewers are refused. Not audited: no record changes, and the text
+         *     is never logged.
+         */
+        post: operations["rewrite_api_v1_workspaces__workspace_id__ai_rewrite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/ai/status": {
         parameters: {
             query?: never;
@@ -884,6 +907,69 @@ export interface paths {
         patch: operations["update_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties/{property_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Property Def
+         * @description Permanently delete a property and all its values (admin). `If-Match` is the property's
+         *     version. Without `confirm_fingerprint`: 409 `confirmation_required`, code
+         *     `preview_required`; with a fingerprint that no longer matches: code `preview_stale`.
+         */
+        post: operations["delete_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/properties/{property_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Property Impact
+         * @description Delete preview: how many entities have a value for the property (a count, never values)
+         *     and the confirmation fingerprint.
+         */
+        get: operations["get_property_impact_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/property-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reorder Property Defs
+         * @description Set the order of the type's active properties (admin), as shown in properties panels.
+         */
+        put: operations["reorder_property_defs_api_v1_workspaces__workspace_id__node_types__node_type_id__property_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/node-types/{node_type_id}/restore": {
         parameters: {
             query?: never;
@@ -1505,6 +1591,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/timeline/important": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Important
+         * @description Important events (at their date) and important notes (at the day written), oldest first,
+         *     for the replay timeline. Viewers can read it.
+         */
+        get: operations["get_important_api_v1_workspaces__workspace_id__timeline_important_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/callback": {
         parameters: {
             query?: never;
@@ -1632,6 +1739,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Important
+             * @default false
+             */
+            important: boolean;
             node: components["schemas"]["NodeRef"];
             /**
              * Personal
@@ -2691,6 +2803,12 @@ export interface components {
             /** Groups */
             groups?: string[];
             /**
+             * Is Important
+             * @description Event types only: an important event is marked on the replay timeline. Defaults to false.
+             * @default false
+             */
+            is_important: boolean;
+            /**
              * Milestone Status
              * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
              */
@@ -2906,6 +3024,14 @@ export interface components {
              */
             confirm_fingerprint?: string | null;
         };
+        /** DeletePropertyDefIn */
+        DeletePropertyDefIn: {
+            /**
+             * Confirm Fingerprint
+             * @description The `fingerprint` of the impact preview the user confirmed.
+             */
+            confirm_fingerprint?: string | null;
+        };
         /** DeleteRelationshipIn */
         DeleteRelationshipIn: {
             /**
@@ -2932,6 +3058,24 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** DeletedPropertyDefOut */
+        DeletedPropertyDefOut: {
+            /**
+             * Deleted Value Count
+             * @description Value rows removed, history included.
+             */
+            deleted_value_count: number;
+            /**
+             * Node Type Id
+             * Format: uuid
+             */
+            node_type_id: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
         };
         /** DeletedRelationshipOut */
         DeletedRelationshipOut: {
@@ -3033,6 +3177,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Important */
+            is_important?: boolean | null;
             /** Milestone Status */
             milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
             node: components["schemas"]["ExistingNode"];
@@ -3536,6 +3682,47 @@ export interface components {
              */
             property_key: string | null;
         };
+        /** ImportantItem */
+        ImportantItem: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "event" | "note";
+            /**
+             * Record Id
+             * Format: uuid
+             * @description The event itself, or the record the note is on.
+             */
+            record_id: string;
+            /** Record Name */
+            record_name: string;
+            /**
+             * Title
+             * @description The event's name, or the note's first line (shortened).
+             */
+            title: string;
+        };
+        /** ImportantList */
+        ImportantList: {
+            /**
+             * Items
+             * @description Oldest first; at most 200.
+             */
+            items: components["schemas"]["ImportantItem"][];
+            /** Truncated */
+            truncated: boolean;
+        };
         Instructions: string;
         Items: components["schemas"]["ChangeItem"][];
         /** LinkSelfNodeIn */
@@ -3560,6 +3747,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Important
+             * @default false
+             */
+            is_important: boolean;
             /** Starts On */
             starts_on: string | null;
             /**
@@ -3624,6 +3816,11 @@ export interface components {
             display_name: string;
             /** Email */
             email: string;
+            /**
+             * Node Id
+             * @description The graph node that represents this member, if linked. Every member can see who represents whom.
+             */
+            node_id?: string | null;
             /**
              * Role
              * @enum {string}
@@ -3840,6 +4037,12 @@ export interface components {
             /** Groups */
             groups?: string[];
             /**
+             * Is Important
+             * @description Event types only: an important event is marked on the replay timeline. Defaults to false.
+             * @default false
+             */
+            is_important: boolean;
+            /**
              * Milestone Status
              * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types.
              */
@@ -3891,6 +4094,8 @@ export interface components {
             event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[] | null;
+            /** Is Important */
+            is_important?: boolean | null;
             /** Milestone Status */
             milestone_status?: ("not_started" | "in_progress" | "at_risk" | "achieved") | null;
             /**
@@ -3988,6 +4193,12 @@ export interface components {
             id: string;
             /** Is Draft */
             is_draft: boolean;
+            /**
+             * Is Important
+             * @description Event types only: an important event is marked on the replay timeline. Defaults to false.
+             * @default false
+             */
+            is_important: boolean;
             /** Lifecycle */
             lifecycle: string;
             /**
@@ -4114,6 +4325,12 @@ export interface components {
             id: string;
             /** Is Draft */
             is_draft: boolean;
+            /**
+             * Is Important
+             * @description Event types only: an important event is marked on the replay timeline. Defaults to false.
+             * @default false
+             */
+            is_important: boolean;
             /** Lifecycle */
             lifecycle: string;
             /**
@@ -4296,6 +4513,12 @@ export interface components {
             /** @default observation */
             claim_type: components["schemas"]["NoteClaimType"];
             /**
+             * Important
+             * @description An important note is marked on the replay timeline.
+             * @default false
+             */
+            important: boolean;
+            /**
              * Personal
              * @description Marks the note as personal information in the interface only.
              * @default false
@@ -4342,6 +4565,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Important */
+            important: boolean;
             /**
              * Node Id
              * Format: uuid
@@ -4363,6 +4588,8 @@ export interface components {
             claim_type?: components["schemas"]["NoteClaimType"] | null;
             /** Expected Version */
             expected_version: number;
+            /** Important */
+            important?: boolean | null;
             /** Personal */
             personal?: boolean | null;
         };
@@ -4593,7 +4820,46 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * PropertyDeleteImpactOut
+         * @description What deleting a property removes: a count only, never values.
+         */
+        PropertyDeleteImpactOut: {
+            /**
+             * Entity Count
+             * @description Entities of the type that have a value for it now.
+             */
+            entity_count: number;
+            /**
+             * Fingerprint
+             * @description Send it back as `confirm_fingerprint`; it changes when any value changes.
+             */
+            fingerprint: string;
+            /**
+             * Node Type Id
+             * Format: uuid
+             */
+            node_type_id: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+        };
         PropertyKey: string;
+        /**
+         * PropertyOrderIn
+         * @description The node type's active properties, each exactly once, in the wanted order.
+         */
+        PropertyOrderIn: {
+            /**
+             * Expected Version
+             * @description The node type's current version.
+             */
+            expected_version: number;
+            /** Property Ids */
+            property_ids: string[];
+        };
         /** PropertyProposal */
         PropertyProposal: {
             /** Currency */
@@ -5006,6 +5272,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Important */
+            is_important?: boolean | null;
             /**
              * Kind
              * @enum {string}
@@ -5112,6 +5380,26 @@ export interface components {
             kind: "node" | "relationship" | "task" | "note" | "client_entry";
             validity: components["schemas"]["Validity"];
             version: components["schemas"]["Version"];
+        };
+        /**
+         * RewriteIn
+         * @description A draft note or event text to rewrite; nothing is saved.
+         */
+        RewriteIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "note" | "event";
+            /** Record Name */
+            record_name?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** RewriteOut */
+        RewriteOut: {
+            /** Text */
+            text: string;
         };
         /** SchemaProposal */
         SchemaProposal: {
@@ -5531,6 +5819,11 @@ export interface components {
             event_status?: ("planned" | "confirmed") | null;
             /** Groups */
             groups?: string[] | null;
+            /**
+             * Is Important
+             * @description Event types only: an important event is marked on the replay timeline. Defaults to false. Omitted keeps it.
+             */
+            is_important?: boolean | null;
             /**
              * Milestone Status
              * @description Milestone status, for node types with `is_milestone`: `not_started`, `in_progress`, `at_risk` or `achieved`. Set by people only; linked events never change it. New milestones default to `not_started`. Null for other types. Omitted keeps it.
@@ -6033,6 +6326,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rewrite_api_v1_workspaces__workspace_id__ai_rewrite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewriteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewriteOut"];
                 };
             };
             /** @description Validation Error */
@@ -7829,6 +8157,112 @@ export interface operations {
             };
         };
     };
+    delete_property_def_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                property_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DeletePropertyDefIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedPropertyDefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_property_impact_api_v1_workspaces__workspace_id__node_types__node_type_id__properties__property_id__impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                property_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyDeleteImpactOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_property_defs_api_v1_workspaces__workspace_id__node_types__node_type_id__property_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertyOrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     restore_node_type_api_v1_workspaces__workspace_id__node_types__node_type_id__restore_post: {
         parameters: {
             query?: never;
@@ -9222,6 +9656,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_important_api_v1_workspaces__workspace_id__timeline_important_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportantList"];
                 };
             };
             /** @description Validation Error */

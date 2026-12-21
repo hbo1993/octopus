@@ -55,6 +55,7 @@ import { pathParam, type GraphSearch } from "./viewState"
 import { POWER_INTEREST, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
 import { PowerInterestBadge } from "./PowerInterestBadge"
+import { useIsTeamMember, withoutTeamPowerInterest } from "./teamMember"
 
 export type GraphDepth = 1 | 2
 
@@ -287,7 +288,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const [visibilityRevision, setVisibilityRevision] = useState(0)
   const [nodeMenu, setNodeMenu] = useState<{ ids: string[]; x: number; y: number } | null>(null)
   /** "Link to…" or "Delete…" chosen from the node menu. */
-  const [menuAction, setMenuAction] = useState<{ kind: "connect" | "delete"; id: string } | null>(null)
+  // "connect": one node to a record to search; "link": two selected nodes together; "delete": a queue,
+  // one impact preview per node (cancelling stops the rest).
+  const [menuAction, setMenuAction] = useState<{ kind: "connect" | "link" | "delete"; ids: string[] } | null>(null)
   const queryClient = useQueryClient()
   const [fitGrouped, setFitGrouped] = useState(true)
   const expansions = useExpansions(workspaceId, expanded)
@@ -325,8 +328,11 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     return { hidden, allowed }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dataKey tracks the expansion results
   }, [isolated, hidden, dataKey])
-  const view = useMemo(() => filterView(fullView, filters, visibility), [fullView, filters, visibility])
-  const menuNode = menuAction ? fullView.nodes.get(menuAction.id) : undefined
+  const isTeam = useIsTeamMember(workspaceId)
+  // The team's own people never carry a power / interest badge or lane (display only).
+  const view = useMemo(() => withoutTeamPowerInterest(filterView(fullView, filters, visibility), isTeam), [fullView, filters, visibility, isTeam])
+  const menuNode = menuAction ? fullView.nodes.get(menuAction.ids[0]!) : undefined
+  const menuOther = menuAction?.kind === "link" ? fullView.nodes.get(menuAction.ids[1]!) : undefined
   const setArchived = useSetNodeArchived(workspaceId)
   const workspace = useWorkspace(workspaceId)
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
@@ -1200,10 +1206,11 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           onExpand={() => expandNodes(nodeMenu.ids)}
           onIsolate={() => restrictNodes(nodeMenu.ids, "isolate")}
           onHide={() => restrictNodes(nodeMenu.ids, "hide")}
-          {...(canEdit && !asOf && nodeMenu.ids.length === 1 && view.nodes.has(nodeMenu.ids[0]) ? {
-            onConnect: () => setMenuAction({ kind: "connect", id: nodeMenu.ids[0] }),
-            onArchive: () => archiveNode(nodeMenu.ids[0]),
-            onDelete: () => setMenuAction({ kind: "delete", id: nodeMenu.ids[0] }),
+          {...(canEdit && !asOf && nodeMenu.ids.length > 0 && nodeMenu.ids.every((id) => view.nodes.has(id)) ? {
+            ...(nodeMenu.ids.length === 1 ? { onConnect: () => setMenuAction({ kind: "connect", ids: nodeMenu.ids }) } : {}),
+            ...(nodeMenu.ids.length === 2 ? { onLinkTogether: () => setMenuAction({ kind: "link", ids: nodeMenu.ids }) } : {}),
+            onArchive: () => nodeMenu.ids.forEach((id) => archiveNode(id)),
+            onDelete: () => setMenuAction({ kind: "delete", ids: nodeMenu.ids }),
           } : {})}
           onClose={() => setNodeMenu(null)}
           onRestoreFocus={() => setCanvasRefocus((n) => n + 1)}
@@ -1212,16 +1219,24 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
 
       {menuNode && menuAction?.kind === "connect" ? (
         <ConnectDialog workspaceId={workspaceId} open
-          from={{ id: menuNode.id, display_name: menuNode.display_name, type: { id: menuNode.type.id, label: menuNode.type.label } }}
+          from={{ id: menuNode.id, display_name: menuNode.display_name, type: { id: menuNode.type.id, label: menuNode.type.label }, starts_on: menuNode.starts_on }}
+          onOpenChange={(open) => { if (!open) setMenuAction(null) }}
+          onCreated={() => void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })} />
+      ) : null}
+      {menuNode && menuOther && menuAction?.kind === "link" ? (
+        <ConnectDialog workspaceId={workspaceId} open
+          from={{ id: menuNode.id, display_name: menuNode.display_name, type: { id: menuNode.type.id, label: menuNode.type.label }, starts_on: menuNode.starts_on }}
+          to={{ id: menuOther.id, display_name: menuOther.display_name, type: { id: menuOther.type.id, label: menuOther.type.label }, starts_on: menuOther.starts_on }}
           onOpenChange={(open) => { if (!open) setMenuAction(null) }}
           onCreated={() => void queryClient.invalidateQueries({ queryKey: graphKeys.all(workspaceId) })} />
       ) : null}
       {menuNode && menuAction?.kind === "delete" ? (
-        <DeleteEntityDialog workspaceId={workspaceId} node={menuNode} open
+        <DeleteEntityDialog key={menuNode.id} workspaceId={workspaceId} node={menuNode} open
           onOpenChange={(open) => { if (!open) setMenuAction(null) }}
           onDeleted={() => {
-            setMenuAction(null)
             leaveRemoved(menuNode.id)
+            const rest = menuAction.ids.slice(1).filter((id) => fullView.nodes.has(id))
+            setMenuAction(rest.length ? { kind: "delete", ids: rest } : null)
           }} />
       ) : null}
 

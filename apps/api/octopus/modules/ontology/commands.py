@@ -8,6 +8,7 @@ Audit field keys are field names only, never labels, options or values.
 
 from __future__ import annotations
 
+import hmac
 import json
 import re
 from decimal import Decimal
@@ -35,6 +36,7 @@ from octopus.modules.ontology.queries import (
     fetch_participant_def,
     fetch_property_def,
     fetch_relationship_type,
+    property_impact,
 )
 from octopus.modules.ontology.schemas import (
     MAX_CONSTRAINT_KEYS,
@@ -44,6 +46,7 @@ from octopus.modules.ontology.schemas import (
     Color,
     Constraints,
     Datatype,
+    DeletedPropertyDefOut,
     Description,
     DisplaySlot,
     DuplicatePolicy,
@@ -54,6 +57,7 @@ from octopus.modules.ontology.schemas import (
 )
 from octopus.platform.currencies import ISO_4217
 from octopus.platform.errors import (
+    ConfirmationRequired,
     NotFound,
     ValidationFailed,
     VersionConflict,
@@ -168,6 +172,24 @@ class UpdatePropertyDef(Command):
     deprecate_option_keys: list[str] = Field(default_factory=lambda: list[str]())
     constraints: Constraints | None = None
     default_value: PropertyInput | None = None
+
+
+class DeletePropertyDef(Command):
+    """Permanent delete of a property and every value of it (admin, manual only, never staged).
+    Requires the impact preview's fingerprint."""
+
+    name: ClassVar[str] = "ontology.delete_property_def"
+    node_type_id: UUID
+    property_def_id: UUID
+    expected_version: int
+    confirm_fingerprint: str | None = None
+
+
+class ReorderPropertyDefs(Command):
+    name: ClassVar[str] = "ontology.reorder_property_defs"
+    node_type_id: UUID
+    property_ids: list[UUID]
+    expected_version: int
 
 
 def _ws(ctx: WorkspaceContext) -> UUID:
@@ -938,6 +960,123 @@ async def handle_update_property_def(
         value=await fetch_property_def(session, ws, cmd.node_type_id, cmd.property_def_id),
         target_ids=[cmd.node_type_id, cmd.property_def_id],
         field_keys=changed,
+    )
+
+
+async def handle_delete_property_def(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: DeletePropertyDef
+) -> CommandResult:
+    """Delete a property definition and all its value rows (history included), in one
+    transaction, through ``octopus_delete_property_def`` (the app role has no DELETE grant).
+
+    The revision bump takes the workspace row lock that graph writes share-lock, so no value is
+    written between the fingerprint check and the delete. A type's secondary label that points
+    at the property is cleared (a display setting, not data; field key
+    ``secondary_display_property_id``). Drafts are recomputed when the property was required.
+    Audit: the type and property IDs and the property key; never a value.
+    """
+    ws = _ws(ctx)
+    await _bump_revision(session, ws)
+    row = await _locked_row(
+        session,
+        "property_def",
+        "workspace_id = :ws AND node_type_id = :nt AND id = :id",
+        {"ws": ws, "nt": cmd.node_type_id, "id": cmd.property_def_id},
+        cmd.expected_version,
+    )
+    if cmd.confirm_fingerprint is None:
+        raise ConfirmationRequired(
+            "Review the impact preview before deleting", code="preview_required"
+        )
+    impact = await property_impact(session, ws, cmd.node_type_id, cmd.property_def_id)
+    if not hmac.compare_digest(impact.fingerprint, cmd.confirm_fingerprint):
+        raise ConfirmationRequired("The property changed since the preview", code="preview_stale")
+    fields = [str(row["key"])]
+    cleared = (
+        await session.execute(
+            text(
+                "UPDATE node_type SET secondary_display_property_id = NULL, "
+                "version = version + 1, updated_at = now(), updated_by = :uid "
+                "WHERE workspace_id = :ws AND id = :nt "
+                "AND secondary_display_property_id = :id RETURNING id"
+            ),
+            {"uid": ctx.user_id, "ws": ws, "nt": cmd.node_type_id, "id": cmd.property_def_id},
+        )
+    ).scalar_one_or_none()
+    if cleared is not None:
+        fields.append("secondary_display_property_id")
+    deleted: int = (
+        await session.execute(
+            text("SELECT octopus_delete_property_def(:nt, :id)"),
+            {"nt": cmd.node_type_id, "id": cmd.property_def_id},
+        )
+    ).scalar_one()
+    if deleted < 0:
+        raise NotFound()
+    if row["required_for_complete"]:
+        await _recompute_drafts(session, ws, cmd.node_type_id)
+    return CommandResult(
+        value=DeletedPropertyDefOut(
+            node_type_id=cmd.node_type_id,
+            property_id=cmd.property_def_id,
+            deleted_value_count=deleted,
+        ),
+        target_ids=[cmd.node_type_id, cmd.property_def_id],
+        field_keys=fields,
+    )
+
+
+async def handle_reorder_property_defs(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ReorderPropertyDefs
+) -> CommandResult:
+    """Set ``display_order`` of every active property of a type at once (0, 1, 2, ...).
+
+    ``expected_version`` is the node type's version (bumped here). The list must name every
+    active (not deprecated) property exactly once; otherwise 422 ``invalid_property_order``.
+    Only properties whose position changes get a new version. Audit field key: display_order.
+    """
+    ws = _ws(ctx)
+    await _bump_revision(session, ws)
+    await _node_type_row(session, ws, cmd.node_type_id, cmd.expected_version)
+    current = (
+        (
+            await session.execute(
+                text(
+                    "SELECT id, display_order FROM property_def WHERE workspace_id = :ws "
+                    "AND node_type_id = :nt AND deprecated_at IS NULL ORDER BY id FOR UPDATE"
+                ),
+                {"ws": ws, "nt": cmd.node_type_id},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    by_id = {r["id"]: r["display_order"] for r in current}
+    if len(set(cmd.property_ids)) != len(cmd.property_ids) or set(cmd.property_ids) != set(by_id):
+        raise ValidationFailed(
+            "List every property of the type exactly once", code="invalid_property_order"
+        )
+    moved = [(pid, i) for i, pid in enumerate(cmd.property_ids) if by_id[pid] != i]
+    for pid, order in moved:
+        await session.execute(
+            text(
+                "UPDATE property_def SET display_order = :ord, version = version + 1, "
+                "updated_at = now(), updated_by = :uid "
+                "WHERE workspace_id = :ws AND node_type_id = :nt AND id = :id"
+            ),
+            {"ord": order, "uid": ctx.user_id, "ws": ws, "nt": cmd.node_type_id, "id": pid},
+        )
+    await session.execute(
+        text(
+            "UPDATE node_type SET version = version + 1, updated_at = now(), updated_by = :uid "
+            "WHERE workspace_id = :ws AND id = :id"
+        ),
+        {"uid": ctx.user_id, "ws": ws, "id": cmd.node_type_id},
+    )
+    return CommandResult(
+        value=await fetch_node_type(session, ws, cmd.node_type_id),
+        target_ids=[cmd.node_type_id, *(pid for pid, _ in moved)],
+        field_keys=["display_order"],
     )
 
 

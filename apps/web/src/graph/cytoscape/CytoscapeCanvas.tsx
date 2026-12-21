@@ -171,12 +171,21 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     // Theme: restyle (no re-layout) when the root's class/style changes.
     const observer = new MutationObserver(() => cy.style(stylesheet(latest.current)))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] })
-    // Keep the viewport centre fixed when panels open/close, so the user's context doesn't slide off-canvas.
+    // When a side panel opens or closes, keep the nodes where they are on screen, so a node the user just
+    // clicked stays under the pointer (⌘-click a second one). Only when a selected node would end up hidden
+    // behind the new edge does the view shift, keeping the centre fixed as before.
     let size = { w: el.clientWidth, h: el.clientHeight }
     const resize = new ResizeObserver(() => {
       const next = { w: el.clientWidth, h: el.clientHeight }
       cy.resize()
-      if (size.w > 0 && size.h > 0) cy.panBy({ x: (next.w - size.w) / 2, y: (next.h - size.h) / 2 })
+      if (size.w > 0 && size.h > 0) {
+        const selected = cy.nodes(".is-selected")
+        const hidden = selected.some((node) => {
+          const p = (node as NodeSingular).renderedPosition()
+          return p.x < 0 || p.x > next.w || p.y < 0 || p.y > next.h
+        })
+        if (hidden) cy.panBy({ x: (next.w - size.w) / 2, y: (next.h - size.h) / 2 })
+      }
       size = next
     })
     resize.observe(el)

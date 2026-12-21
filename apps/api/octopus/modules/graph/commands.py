@@ -143,6 +143,7 @@ class CreateNode(Command):
     groups: GroupLabels = Field(default_factory=list)
     power_interest: PowerInterest | None = None
     event_status: EventStatus | None = None  # event types only; defaults to planned
+    is_important: bool = False  # event types only
     milestone_status: MilestoneStatus | None = None  # milestone types only; not_started
     display_name: DisplayName | None = None
     participants: list[ParticipantIn] = Field(
@@ -163,6 +164,7 @@ class UpdateNode(Command):
     groups: GroupLabels | None = None
     power_interest: PowerInterestPatch = None  # None keeps; "clear" empties
     event_status: EventStatus | None = None  # None keeps; event types only
+    is_important: bool | None = None  # None keeps; event types only
     milestone_status: MilestoneStatus | None = None  # None keeps; milestone types only
     starts_on: date | None = None  # None keeps
     node_id: UUID
@@ -421,6 +423,8 @@ async def handle_create_node(
     if cmd.power_interest is not None and not nt["has_power_interest"]:
         _power_interest_not_enabled()
     event_status = _event_status_on_create(cmd, is_event=nt["is_event"])
+    if cmd.is_important and not nt["is_event"]:
+        raise _not_event("is_important")
     milestone_status = _milestone_status_on_create(cmd, is_milestone=nt["is_milestone"])
     compiled = await get_compiled(session, ws, nt["id"])
     parsed = compiled.validate_inputs(
@@ -448,12 +452,12 @@ async def handle_create_node(
         text(
             "INSERT INTO node (workspace_id, id, node_type_id, display_name, is_draft, "
             "saved_as_draft, created_by, updated_by, asserted_by, claim_type, "
-            "verification, origin, groups, starts_on, power_interest, event_status, "
+            "verification, origin, groups, starts_on, power_interest, event_status, is_important, "
             "milestone_status, milestone_status_changed_at, milestone_status_changed_by) "
             "VALUES (:ws, :id, :nt, :name, :draft, :saved, "
             ":uid, :uid, :uid, CAST(:claim_type AS claim_type), "
             "CAST(:verification AS claim_verification), CAST(:origin AS claim_origin), "
-            "CAST(:groups AS text[]), :starts_on, :power_interest, :event_status, "
+            "CAST(:groups AS text[]), :starts_on, :power_interest, :event_status, :is_important, "
             ":milestone_status, CASE WHEN CAST(:milestone_status AS text) IS NULL THEN NULL "
             "ELSE now() END, CASE WHEN CAST(:milestone_status AS text) IS NULL THEN NULL "
             "ELSE CAST(:uid AS uuid) END)"
@@ -463,6 +467,7 @@ async def handle_create_node(
             "starts_on": cmd.starts_on,
             "power_interest": cmd.power_interest,
             "event_status": event_status,
+            "is_important": cmd.is_important,
             "groups": await validate_groups(session, ws, nt["id"], cmd.groups),
             "ws": ws,
             "id": node_id,
@@ -516,6 +521,7 @@ async def handle_create_node(
         + (["power_interest"] if cmd.power_interest else [])
         + (["starts_on"] if cmd.starts_on else [])
         + (["event_status"] if event_status else [])
+        + (["is_important"] if cmd.is_important else [])
         + (["milestone_status"] if milestone_status else [])
         + (["confirmation_task"] if task_ids else []),
     )
@@ -584,6 +590,10 @@ def _milestone_status_on_create(cmd: CreateNode, *, is_milestone: bool) -> Miles
 
 def _event_error(loc: str, code: str, msg: str) -> ValidationFailed:
     return ValidationFailed(msg, code=code, errors=[{"loc": [loc], "code": code, "msg": msg}])
+
+
+def _not_event(loc: str) -> ValidationFailed:
+    return _event_error(loc, "event_not_enabled", "This node type is not an event type.")
 
 
 def _event_status_on_create(cmd: CreateNode, *, is_event: bool) -> EventStatus | None:
@@ -740,7 +750,7 @@ async def _locked_node(
                 text(
                     "SELECT id, node_type_id, display_name, lifecycle, version, is_draft, "
                     "saved_as_draft, archive_batch_id, groups, power_interest, event_status, "
-                    "milestone_status, starts_on "
+                    "is_important, milestone_status, starts_on "
                     "FROM node WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": node_id},
@@ -1007,6 +1017,12 @@ async def handle_update_node(
     event_status_changed = event_status != (
         node["event_status"] or ("planned" if is_event else None)
     )
+    is_important = node["is_important"]
+    if cmd.is_important is not None:
+        if not is_event and cmd.is_important:
+            raise _not_event("is_important")
+        is_important = cmd.is_important
+    important_changed = is_important != node["is_important"]
     # Only a person's explicit choice sets the status: linked events never change it.
     milestone_status = node["milestone_status"]
     if cmd.milestone_status is not None:
@@ -1030,6 +1046,7 @@ async def handle_update_node(
         or power_interest_changed
         or starts_on_changed
         or event_status_changed
+        or important_changed
         or milestone_status_changed
     ):
         return CommandResult(
@@ -1039,7 +1056,7 @@ async def handle_update_node(
         text(
             "UPDATE node SET display_name = :name, is_draft = :draft, saved_as_draft = :saved, "
             "groups = CAST(:groups AS text[]), power_interest = :power_interest, "
-            "starts_on = :starts_on, event_status = :event_status, "
+            "starts_on = :starts_on, event_status = :event_status, is_important = :is_important, "
             "milestone_status = :milestone_status, "
             "milestone_status_changed_at = CASE WHEN :ms_changed THEN now() "
             "ELSE milestone_status_changed_at END, "
@@ -1055,6 +1072,7 @@ async def handle_update_node(
             "power_interest": power_interest,
             "starts_on": starts_on,
             "event_status": event_status if is_event else node["event_status"],
+            "is_important": is_important,
             "draft": draft,
             "saved": saved,
             "uid": ctx.user_id,
@@ -1103,6 +1121,7 @@ async def handle_update_node(
         + (["power_interest"] if power_interest_changed else [])
         + (["starts_on"] if starts_on_changed else [])
         + (["event_status"] if event_status_changed else [])
+        + (["is_important"] if important_changed else [])
         + (["milestone_status"] if milestone_status_changed else [])
         + (["confirmation_task"] if task_ids else [])
         + changed
@@ -1485,7 +1504,17 @@ async def handle_create_relationship(
     if rt.archived:
         raise _type_archived()
     source, target = canonical(rt, cmd.source_id, cmd.target_id)
-    candidate = Candidate(source, target, cmd.context_node_id, to_columns(cmd.validity))
+    validity = cmd.validity
+    if validity is None:
+        # A new link to or from an event starts on the event's date (the source's when both
+        # endpoints are events); an explicit validity is never overridden. A future event is
+        # left unknown: a start in the future would hide the link from today's view.
+        event_day = await _event_start(session, ws, cmd.source_id, cmd.target_id)
+        if event_day is not None:
+            validity = Validity.model_validate(
+                {"from": {"date": event_day, "precision": "day"}, "to": {"status": "open"}}
+            )
+    candidate = Candidate(source, target, cmd.context_node_id, to_columns(validity))
     await lock_relationship_anchors(session, ws, [(rt, candidate)])
     await check_relationship_rules(session, ws, rt, candidate)
     await check_new_link_kinds(session, ws, rt, candidate)
@@ -1493,10 +1522,28 @@ async def handle_create_relationship(
     return CommandResult(
         value=await fetch_relationship(session, ws, rel_id),
         target_ids=[rel_id],
-        field_keys=(["validity"] if cmd.validity is not None else [])
+        field_keys=(["validity"] if validity is not None else [])
         + (["context_node_id"] if cmd.context_node_id is not None else [])
         + _claim_keys(claim),
     )
+
+
+_EVENT_STARTS = text(
+    "SELECT n.id, n.starts_on FROM node n JOIN node_type t "
+    "ON t.workspace_id = n.workspace_id AND t.id = n.node_type_id "
+    "WHERE n.workspace_id = :ws AND n.id IN (:a, :b) AND t.is_event "
+    "AND n.starts_on IS NOT NULL AND n.starts_on <= current_date"
+)
+
+
+async def _event_start(
+    session: AsyncSession, ws: UUID, source_id: UUID, target_id: UUID
+) -> date | None:
+    """The date (today or earlier) of the event among a link's endpoints: the source's first,
+    then the target's."""
+    rows = (await session.execute(_EVENT_STARTS, {"ws": ws, "a": source_id, "b": target_id})).all()
+    days: dict[UUID, date] = {row[0]: row[1] for row in rows}
+    return days.get(source_id) or days.get(target_id)
 
 
 _REL_FOR_UPDATE = text(

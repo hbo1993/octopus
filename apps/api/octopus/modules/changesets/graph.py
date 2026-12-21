@@ -252,6 +252,7 @@ def _previous_node_fields(node: NodeOut, item: EditNodeFields) -> NodeFields:
         if item.power_interest is not None
         else None,
         event_status=node.event_status if item.event_status is not None else None,
+        is_important=node.is_important if item.is_important is not None else None,
         milestone_status=node.milestone_status if item.milestone_status is not None else None,
         starts_on=node.starts_on if item.starts_on is not None else None,
         properties={key: _property_input(node.properties.get(key)) for key in item.properties},
@@ -270,7 +271,7 @@ async def _validate_node_fields(
         raise ValidationFailed(
             "This node type does not have power / interest.", code="power_interest_not_enabled"
         )
-    if item.event_status is not None and not node_type.is_event:
+    if (item.event_status is not None or item.is_important) and not node_type.is_event:
         raise ValidationFailed("This node type is not an event type.", code="event_not_enabled")
     if item.milestone_status is not None and not node_type.is_milestone:
         raise ValidationFailed(
@@ -455,7 +456,12 @@ async def apply_item(
             ctx,
             AddNote(
                 node_id=_resolve(item.node, temporary),
-                body=NoteIn(body=item.body, claim_type=item.claim_type, personal=item.personal),
+                body=NoteIn(
+                    body=item.body,
+                    claim_type=item.claim_type,
+                    personal=item.personal,
+                    important=item.important,
+                ),
             ),
             handle_add_note,
             source=source,
@@ -558,6 +564,7 @@ async def apply_item(
                 groups=item.groups,
                 power_interest=item.power_interest,
                 event_status=item.event_status,
+                is_important=item.is_important,
                 milestone_status=item.milestone_status,
                 starts_on=item.starts_on,
                 properties=item.properties,
@@ -655,6 +662,7 @@ async def undo_item(
                 groups=item.groups,
                 power_interest=item.power_interest,
                 event_status=item.event_status,
+                is_important=item.is_important,
                 milestone_status=item.milestone_status,
                 starts_on=item.starts_on,
                 properties=item.properties,

@@ -1003,9 +1003,7 @@ async def test_claude_import_stages_grounded_client_entries_for_review(
     entries = (await _import_items(client, root, admin, run))["create_client_entry"]
     assert [(e["title"], e["claim_type"]) for e in entries] == [("Ways of working", "fact")]
     assert entries[0]["source_span"]["quote"] == RULES
-    assert entries[0]["body"] == (
-        f"- Client meetings go through Alice Martin.\n  Source: \u201c{RULES}\u201d\n\n(brief.md)"
-    )
+    assert entries[0]["body"] == ("- Client meetings go through Alice Martin.")
     after = (await client.get(f"{root}/client-entries", headers=admin.cookies)).json()
     assert [(e["title"], e["claim_type"]) for e in after] == [
         ("Goals and priorities", "observation"),
@@ -1316,7 +1314,9 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
     assert "Steering review" not in {i["node"]["display_name"] for i in by_action["create_node"]}
     [note] = by_action["create_note"]
     assert note["claim_type"] == "observation" and note["personal"] is False
-    assert note["body"].startswith("Prefers short written updates.\n\nSource: “")
+    # The text people read is the note only; the quote stays on the change set item.
+    assert note["body"] == "Prefers short written updates."
+    assert note["source_span"]["quote"]
     # The undated event is a task for the importer, who was added as a person in the team group.
     workspace = (await client.get(root, headers=admin.cookies)).json()
     me = workspace["self_node"]

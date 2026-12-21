@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { localTodayIso } from "@/features/relationships/validity"
 import { CalendarCheck, CalendarPlus, Check, Flag, GitMerge, Pencil, TextCursorInput, Trash2, X } from "lucide-react"
 import { useId, useState, type FormEvent } from "react"
 
@@ -39,19 +40,26 @@ export function TaskActions({ workspaceId, task, onEdit }: { workspaceId: string
     </Button>
   )
 
-  let primary = null
-  if (open) {
-    if (task.kind === "confirm_event" && (task.event_id || task.related_node_id)) {
+  const deleteEvent = eventId ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button size="icon-sm" variant="ghost" disabled={busy} aria-label={`Delete the event "${task.related_node_name ?? task.title}"`}
+          onClick={() => setDialog("delete")}><Trash2 aria-hidden /></Button>
+      </TooltipTrigger>
+      <TooltipContent>{open ? "Delete event (it won't happen)" : "Delete event"}</TooltipContent>
+    </Tooltip>
+  ) : null
+
+  let primary: React.ReactNode
+  if (!open) {
+    // A closed confirmation task still leads to its event, which can be deleted from here.
+    primary = deleteEvent
+  } else {
+    if (task.kind === "confirm_event" && eventId) {
       primary = <>
         <ConfirmEventButton workspaceId={workspaceId} task={task} disabled={busy} />
         {done}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button size="icon-sm" variant="ghost" disabled={busy} aria-label={`Delete the event "${task.related_node_name ?? task.title}"`}
-              onClick={() => setDialog("delete")}><Trash2 aria-hidden /></Button>
-          </TooltipTrigger>
-          <TooltipContent>Delete event (it won't happen)</TooltipContent>
-        </Tooltip>
+        {deleteEvent}
       </>
     } else if (pair) {
       primary = <>
@@ -207,7 +215,8 @@ function AddDatedDialog({ workspaceId, task, draft, close }: {
   const id = useId()
   const resolve = useResolveTask(workspaceId)
   const [name, setName] = useState(draft.name)
-  const [day, setDay] = useState("")
+  // An event defaults to today; a milestone's target date is left for the user to choose.
+  const [day, setDay] = useState(() => draft.record_kind === "milestone" ? "" : localTodayIso())
   const [submitted, setSubmitted] = useState(false)
   const what = draft.record_kind
   const label = what === "milestone" ? "Target date" : "Date"

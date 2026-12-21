@@ -19,7 +19,7 @@ import { GraphLegend } from "./GraphLegend"
 import { GroupedGraph, type ColumnLayout } from "./GroupedGraph"
 import { NodeMenu } from "./NodeMenu"
 import { graphKeys } from "./keys"
-import { ReplayHistogram, type ReplayHover } from "./ReplayHistogram"
+import { ImportantAround, ReplayHistogram, type ReplayHover } from "./ReplayHistogram"
 import { compareSnapshots, emptySnapshot, endOfPreviousDay, type ReplayChange } from "./replayChanges"
 import { replayDemoRecap, replayDemoSnapshot, replayDemoSteps } from "./replayDemo"
 import { filterView, relationshipColorFor, toCanvasElements, type GraphFilters } from "./view"
@@ -187,6 +187,15 @@ function ReplayPlayer({ workspaceId, demo, initialAt, initialItem, initialFilter
     })),
     getNextPageParam: (last) => last.next_before ?? undefined,
   })
+  // Important events and notes, marked on the timeline (the demo has none).
+  const important = useQuery({
+    queryKey: [...graphKeys.all(workspaceId), "replay", "important"],
+    enabled: !demo,
+    queryFn: () => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/timeline/important", {
+      params: { path: { workspace_id: workspaceId } },
+    })),
+  })
+  const importantItems = demo ? [] : important.data?.items ?? []
   const steps = useMemo(() => demo ? replayDemoSteps :
     timeline.data?.pages.flatMap((page) => page.steps).reverse() ?? [], [demo, timeline.data])
   const [openedAt] = useState(Date.now)
@@ -349,8 +358,16 @@ function ReplayPlayer({ workspaceId, demo, initialAt, initialItem, initialFilter
             go(step.at)
             setPinnedDay(step.day)
           }}
-          preview={inspected ? (
-            <ReplayDayDetails workspaceId={workspaceId} demo={demo} inspect={inspected} />
+          important={importantItems}
+          onPickDay={(markerDay) => {
+            go(`${markerDay}T23:59:59.999999Z`)
+            setPinnedDay(markerDay)
+          }}
+          preview={inspected || importantItems.length ? (
+            <>
+              {inspected ? <ReplayDayDetails workspaceId={workspaceId} demo={demo} inspect={inspected} /> : null}
+              {summaryTarget ? <ImportantAround items={importantItems} day={summaryTarget} /> : null}
+            </>
           ) : undefined}
           actions={summaryTarget ? (
             <Button size="sm" variant="outline" className="w-fit" aria-label="Octopilot — summarize day"

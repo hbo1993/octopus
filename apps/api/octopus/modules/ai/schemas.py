@@ -132,3 +132,17 @@ class ChatTurn(BaseModel):
 class ChatHistory(BaseModel):
     generation: int
     turns: list[ChatTurn]
+
+
+class RewriteIn(BaseModel):
+    """A draft note or event text to rewrite; nothing is saved."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["note", "event"]
+    text: Annotated[str, StringConstraints(min_length=1, max_length=4000), NoControlMultiline]
+    record_name: Annotated[str, StringConstraints(max_length=200), NoControlMultiline] | None = None
+
+
+class RewriteOut(BaseModel):
+    text: str

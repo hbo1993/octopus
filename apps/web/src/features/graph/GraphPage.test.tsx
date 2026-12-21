@@ -207,6 +207,24 @@ describe("GraphPage", () => {
     }
   })
 
+  it("right-click on two selected nodes offers Link together, with both records preset", async () => {
+    setup({ role: "editor" })
+    await mount(PM)
+    await canvasWidget()
+    act(() => canvas.props!.on.select([PM, FDE]))
+    act(() => canvas.props!.on.nodeMenu?.(FDE, { x: 40, y: 40 }))
+    await waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull())
+    const menu = screen.getByRole("menu")
+    expect(menu).toHaveAttribute("aria-label", "Actions for 2 selected nodes")
+    expect(within(menu).queryByRole("menuitem", { name: "Link to…" })).not.toBeInTheDocument()
+    expect(within(menu).getByRole("menuitem", { name: /Archive 2/ })).toBeInTheDocument()
+    expect(within(menu).getByRole("menuitem", { name: /Delete 2/ })).toBeInTheDocument()
+    await userEvent.click(within(menu).getByRole("menuitem", { name: /Link together/ }))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveTextContent("Demo PM")
+    expect(dialog).toHaveTextContent("Demo FDE A")
+  })
+
   it("loads the neighbourhood without the list control", async () => {
     const fetchMock = setup()
     await mount(PM)
@@ -1275,28 +1293,39 @@ describe("GraphPage power / interest", () => {
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
   })
 
-  it("shows the whole graph from a toolbar button, up to a chosen number of nodes, and remembers it", async () => {
+  it("shows the whole graph by default, up to a chosen number of nodes, and remembers the choice", async () => {
     const fetchMock = setup({ hood: piHood, handler: withTypes() })
     await mount(PM)
     await canvasWidget()
     const asked = () => fetchMock.mock.calls
       .map(([request]) => new URL(request.url))
       .filter((url) => url.pathname.endsWith("/graph/neighbourhood"))
-    expect(asked().every((url) => !url.searchParams.has("show_all"))).toBe(true)
-    const button = screen.getByRole("button", { name: "Whole graph" })
-    expect(button).toHaveAttribute("aria-pressed", "false")
-    expect(screen.queryByRole("combobox", { name: "Most nodes to show" })).toBeNull()
-    await userEvent.click(button)
+    // No stored choice: on, with the default limit.
     expect(await screen.findByRole("button", { name: "Whole graph", pressed: true })).toBeInTheDocument()
     await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true" && url.searchParams.get("limit") === "100")).toBe(true))
+    await userEvent.click(screen.getByRole("button", { name: "Whole graph", pressed: true }))
+    expect(await screen.findByRole("button", { name: "Whole graph", pressed: false })).toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: "Most nodes to show" })).toBeNull()
+    expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("off:100")
+    await waitFor(() => expect(asked().at(-1)?.searchParams.has("show_all")).toBe(false))
+    await userEvent.click(screen.getByRole("button", { name: "Whole graph", pressed: false }))
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Most nodes to show" }), "200")
     await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true" && url.searchParams.get("limit") === "200")).toBe(true))
     expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("200")
-    await userEvent.click(await screen.findByRole("button", { name: "Whole graph", pressed: true }))
-    expect(await screen.findByRole("button", { name: "Whole graph", pressed: false })).toBeInTheDocument()
-    expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("off:200")
     // A view preference: nothing is written.
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
+  })
+
+  it("keeps the whole graph off when the user turned it off before", async () => {
+    window.localStorage.setItem(`octopus.graph.showAll:${WS}`, "off:100")
+    const fetchMock = setup({ hood: piHood, handler: withTypes() })
+    await mount(PM)
+    await canvasWidget()
+    expect(screen.getByRole("button", { name: "Whole graph" })).toHaveAttribute("aria-pressed", "false")
+    const asked = fetchMock.mock.calls
+      .map(([request]) => new URL(request.url))
+      .filter((url) => url.pathname.endsWith("/graph/neighbourhood"))
+    expect(asked.every((url) => !url.searchParams.has("show_all"))).toBe(true)
   })
 
   it("remembers a hidden preference and shows no toggle when no type has power / interest", async () => {
@@ -1408,6 +1437,62 @@ describe("GraphPage power / interest", () => {
     expect(field).toHaveTextContent("Monitor")
     expect(within(panel).queryByRole("button", { name: "Change power / interest" })).toBeNull()
   })
+
+  it.each([
+    ["in the team group", { groups: ["unit8"] }, []],
+    ["a member's own node", { groups: [] }, [{ user_id: "u1", email: "pm@synthetic.test", display_name: "PM", role: "editor", added_at: "2026-01-01T00:00:00Z", node_id: PM }]],
+  ])("hides power / interest for the team's own people (%s), keeping the stored value", async (_, extra, members) => {
+    const hood: Neighbourhood = { ...piHood, nodes: [{ ...piHood.nodes[0]!, ...extra }, ...piHood.nodes.slice(1)] }
+    const fetchMock = setup({
+      hood,
+      handler: withTypes((request) => {
+        const path = new URL(request.url).pathname
+        if (path === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Synthetic", role: "editor", team_group: "Unit8", version: 1, can_delete: false })
+        if (path.endsWith("/members")) return jsonResponse(members)
+        if (path.endsWith(`/nodes/${PM}`)) return jsonResponse({ ...pmRecord("manage_closely"), ...extra })
+        return undefined
+      }),
+    })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => new URL(r.url).pathname.endsWith("/members"))).toBe(true))
+    await waitFor(() => expect(badge(PM)).toBeUndefined())
+    expect(within(panel).queryByRole("group", { name: "Power / interest" })).toBeNull()
+    expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
+  })
+
+  it("lists a record's properties in the type's saved order", async () => {
+    const prop = (key: string, label: string, order: number) => ({
+      id: `7777777${order}-7777-4777-8777-777777777777`, key, label, description: null, datatype: "short_text",
+      required_for_complete: false, is_personal_data: false, default_value: null, is_temporal: false,
+      options: [], constraints: {}, display_order: order, version: 1,
+    })
+    const typed = { ...PI_PERSON_T, properties: [prop("beta", "Beta field", 2), prop("alpha", "Alpha field", 1)] }
+    setup({
+      hood: piHood,
+      handler: (request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith("/node-types")) return jsonResponse([typed, PROJECT_T])
+        if (path.endsWith(`/nodes/${PM}`)) return jsonResponse(pmRecord(null))
+        return undefined
+      },
+    })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    const alpha = await within(panel).findByText("Alpha field")
+    const beta = within(panel).getByText("Beta field")
+    expect(alpha.compareDocumentPosition(beta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })
 
 describe("GraphPage events", () => {
@@ -1482,6 +1567,37 @@ describe("GraphPage events", () => {
     // Viewers read: no add-event button and no property edit buttons.
     expect(within(section).queryByRole("button", { name: "Event" })).not.toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument()
+  })
+
+  it("an editor edits a linked event in place from the record's panel", async () => {
+    const eventRecord = {
+      ...pmRecord, id: EVENT, type: { id: EVENT_T.id, key: "event", label: "Event" }, display_name: "Visit DGE",
+      version: 4, event_status: "planned", starts_on: "2027-01-04", is_important: false,
+    }
+    const fetchMock = setup({ role: "editor", hood: eventHood, handler: (request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith(`/nodes/${EVENT}`)) return jsonResponse(request.method === "PATCH" ? { ...eventRecord, version: 5 } : eventRecord)
+      return withEvents(request)
+    } })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    const section = await within(panel).findByRole("region", { name: /^Events/ })
+    await userEvent.click(await within(section).findByRole("button", { name: 'Edit the event "Visit DGE"' }))
+    const title = await within(section).findByRole("textbox", { name: "Event title" })
+    await userEvent.clear(title)
+    await userEvent.type(title, "Visit DGE HQ")
+    await userEvent.selectOptions(within(section).getByLabelText("Status"), "confirmed")
+    await userEvent.click(within(section).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+    const [request] = fetchMock.mock.calls.filter(([r]) => r.method === "PATCH").map(([r]) => r)
+    expect(new URL(request!.url).pathname).toMatch(new RegExp(`/nodes/${EVENT}$`))
+    expect(request!.headers.get("If-Match")).toBe('"4"')
+    expect(await request!.json()).toEqual({ mode: "active", display_name: "Visit DGE HQ", event_status: "confirmed" })
   })
 
   it("an editor can add an event only when the record's type can have events", async () => {

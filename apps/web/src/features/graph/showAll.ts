@@ -8,7 +8,8 @@ const DEFAULT_LIMIT: ShowAllLimit = 100
 /**
  * Show the whole graph (up to a chosen number of records) instead of only the focus's
  * neighbourhood. A per-user, per-workspace view preference kept in this browser: it never
- * changes graph data. Returns the limit when on, or null when off.
+ * changes graph data. On by default until the user turns it off; the stored choice wins.
+ * Returns the limit when on, or null when off.
  */
 export function useShowAll(
   workspaceId: string,
@@ -34,13 +35,15 @@ export function useShowAll(
 
 function read(storageKey: string): { on: boolean; limit: ShowAllLimit } {
   try {
-    const stored = window.localStorage.getItem(storageKey) ?? ""
+    const stored = window.localStorage.getItem(storageKey)
+    // No choice yet: the whole graph is on by default (product owner, 2026-12-21).
+    if (stored === null) return { on: true, limit: DEFAULT_LIMIT }
     const off = stored.startsWith("off:")
     const value = off ? stored.slice(4) : stored
     // "on" was the setting's earlier form, before the limit could be chosen.
     const limit = SHOW_ALL_LIMITS.find((l) => String(l) === value) ?? DEFAULT_LIMIT
-    return { on: !off && (stored === "on" || SHOW_ALL_LIMITS.some((l) => String(l) === value)), limit }
+    return { on: !off, limit }
   } catch {
-    return { on: false, limit: DEFAULT_LIMIT }
+    return { on: true, limit: DEFAULT_LIMIT }
   }
 }

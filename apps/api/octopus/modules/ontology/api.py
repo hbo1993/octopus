@@ -17,6 +17,8 @@ from octopus.modules.ontology.commands import (
     ArchiveRelationshipType,
     CreateNodeType,
     CreateRelationshipType,
+    DeletePropertyDef,
+    ReorderPropertyDefs,
     RestoreNodeType,
     RestoreRelationshipType,
     UpdateNodeType,
@@ -29,6 +31,8 @@ from octopus.modules.ontology.commands import (
     handle_archive_relationship_type,
     handle_create_node_type,
     handle_create_relationship_type,
+    handle_delete_property_def,
+    handle_reorder_property_defs,
     handle_restore_node_type,
     handle_restore_relationship_type,
     handle_update_node_type,
@@ -41,9 +45,13 @@ from octopus.modules.ontology.schemas import (
     AddPropertyDefIn,
     CreateNodeTypeIn,
     CreateRelationshipTypeIn,
+    DeletedPropertyDefOut,
+    DeletePropertyDefIn,
     NodeTypeOut,
     ParticipantDefOut,
     PropertyDefOut,
+    PropertyDeleteImpactOut,
+    PropertyOrderIn,
     RelationshipTypeOut,
     UpdateNodeTypeIn,
     UpdateParticipantDefIn,
@@ -121,6 +129,48 @@ async def update_property_def(
         **body.model_dump(exclude_unset=True),
     )
     out: PropertyDefOut = (await dispatch(ctx, cmd, handle_update_property_def)).value
+    return out
+
+
+@router.get("/node-types/{node_type_id}/properties/{property_id}/impact")
+async def get_property_impact(
+    node_type_id: UUID, property_id: UUID, ctx: Member
+) -> PropertyDeleteImpactOut:
+    """Delete preview: how many entities have a value for the property (a count, never values)
+    and the confirmation fingerprint."""
+    return await queries.get_property_impact(ctx, node_type_id, property_id)
+
+
+@router.post(
+    "/node-types/{node_type_id}/properties/{property_id}/delete", dependencies=[CsrfProtected]
+)
+async def delete_property_def(
+    node_type_id: UUID,
+    property_id: UUID,
+    request: Request,
+    ctx: Member,
+    body: DeletePropertyDefIn | None = None,
+) -> DeletedPropertyDefOut:
+    """Permanently delete a property and all its values (admin). `If-Match` is the property's
+    version. Without `confirm_fingerprint`: 409 `confirmation_required`, code
+    `preview_required`; with a fingerprint that no longer matches: code `preview_stale`."""
+    cmd = DeletePropertyDef(
+        node_type_id=node_type_id,
+        property_def_id=property_id,
+        expected_version=parse_if_match(request),
+        confirm_fingerprint=body.confirm_fingerprint if body else None,
+    )
+    out: DeletedPropertyDefOut = (await dispatch(ctx, cmd, handle_delete_property_def)).value
+    return out
+
+
+@router.put("/node-types/{node_type_id}/property-order", dependencies=[CsrfProtected])
+async def reorder_property_defs(
+    node_type_id: UUID, body: PropertyOrderIn, ctx: Member
+) -> NodeTypeOut:
+    """Set the order of the type's active properties (admin), as shown in properties panels."""
+    cmd = ReorderPropertyDefs(node_type_id=node_type_id, **body.model_dump())
+    out: NodeTypeOut = (await dispatch(ctx, cmd, handle_reorder_property_defs)).value
     return out
 
 

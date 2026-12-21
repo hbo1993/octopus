@@ -255,6 +255,18 @@ commands:
     viewer: deny
     editor: deny
     admin: allow
+  ontology.delete_property_def:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
+  ontology.reorder_property_defs:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: deny
+    admin: allow
   ontology.add_participant_def:
     requires: workspace_role
     ai: confirmation

@@ -269,6 +269,39 @@ class NodeTypeOut(BaseModel):
     )
 
 
+Fingerprint = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class PropertyDeleteImpactOut(BaseModel):
+    """What deleting a property removes: a count only, never values."""
+
+    node_type_id: UUID
+    property_id: UUID
+    entity_count: int = Field(description="Entities of the type that have a value for it now.")
+    fingerprint: str = Field(
+        description="Send it back as `confirm_fingerprint`; it changes when any value changes."
+    )
+
+
+class DeletePropertyDefIn(_In):
+    confirm_fingerprint: Fingerprint | None = Field(
+        default=None, description="The `fingerprint` of the impact preview the user confirmed."
+    )
+
+
+class DeletedPropertyDefOut(BaseModel):
+    node_type_id: UUID
+    property_id: UUID
+    deleted_value_count: int = Field(description="Value rows removed, history included.")
+
+
+class PropertyOrderIn(_In):
+    """The node type's active properties, each exactly once, in the wanted order."""
+
+    property_ids: list[UUID] = Field(max_length=100)
+    expected_version: int = Field(description="The node type's current version.")
+
+
 MAX_ENDPOINT_TYPES = 100
 
 

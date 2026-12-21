@@ -8,6 +8,8 @@ import { claim } from "@/test/claims"
 import { jsonResponse, renderWithProviders } from "@/test/utils"
 
 import type { Task } from "./api"
+import { localTodayIso } from "@/features/relationships/validity"
+
 import { TasksPage } from "./TasksPage"
 
 const WS = "33333333-3333-4333-8333-333333333333"
@@ -61,7 +63,7 @@ const nodeType = {
 function node(id: string, name: string, version = 5): Node {
   return {
     id, type: { id: TYPE_ID, key: "organisation", label: "Organisation" }, display_name: name, is_draft: false,
-    lifecycle: "active", version, properties: {}, missing_required: [], saved_as_draft: false, aliases: [],
+    lifecycle: "active", version, properties: {}, missing_required: [], saved_as_draft: false, aliases: [], is_important: false,
     participants: [], missing_participants: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
     claim: claim(),
   } as Node
@@ -120,6 +122,14 @@ describe("TasksPage actions", () => {
     expect(screen.getByRole("button", { name: 'Fill in the missing fields of "Acme Ltd"' })).toBeInTheDocument()
   })
 
+  it("a closed confirmation task can still delete its event", async () => {
+    setup("editor", [{ ...CONFIRM, status: "done" }])
+    await renderWithProviders(<TasksPage workspaceId={WS} />)
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Done \(1\)/ }))
+    expect(screen.getByRole("button", { name: 'Delete the event "Kickoff"' })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: 'Confirm the event of "Confirm Kickoff"' })).not.toBeInTheDocument()
+  })
+
   it("lets viewers see status only", async () => {
     setup("viewer", [GENERAL, SAME, DATED])
     await renderWithProviders(<TasksPage workspaceId={WS} />)
@@ -137,13 +147,16 @@ describe("TasksPage actions", () => {
     expect(dialog).toHaveTextContent("Linked to: Hani, Jakub")
     const name = within(dialog).getByRole("textbox", { name: "Name" })
     expect(name).toHaveValue("Security clearance approved")
-    // The date is required: nothing is sent without it.
+    // The date starts on today and is required: nothing is sent once it is cleared.
+    const date = within(dialog).getByLabelText("Date")
+    expect(date).toHaveValue(localTodayIso())
+    await userEvent.clear(date)
     await userEvent.click(within(dialog).getByRole("button", { name: "Add event" }))
     expect(dialog).toHaveTextContent("Give the date.")
     expect(calls(fetchMock, "POST", "/resolve")).toHaveLength(0)
     await userEvent.clear(name)
     await userEvent.type(name, "Clearance granted")
-    await userEvent.type(within(dialog).getByLabelText("Date"), "2026-11-02")
+    await userEvent.type(date, "2026-11-02")
     await userEvent.click(within(dialog).getByRole("button", { name: "Add event" }))
     await waitFor(() => expect(calls(fetchMock, "POST", "/resolve")).toHaveLength(1))
     const [request] = calls(fetchMock, "POST", "/resolve")
@@ -160,7 +173,6 @@ describe("TasksPage actions", () => {
     await renderWithProviders(<TasksPage workspaceId={WS} />)
     await userEvent.click(await screen.findByRole("button", { name: 'Add the event "Security clearance approved"' }))
     const dialog = await screen.findByRole("dialog", { name: "Add the event" })
-    await userEvent.type(within(dialog).getByLabelText("Date"), "2026-11-02")
     await userEvent.click(within(dialog).getByRole("button", { name: "Add event" }))
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("A record with this name already exists.")
   })

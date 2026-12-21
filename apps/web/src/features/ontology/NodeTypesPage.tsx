@@ -1,4 +1,4 @@
-import { Archive, ChevronRight, Pencil, Plus, RotateCcw, Shapes } from "lucide-react"
+import { Archive, ArrowDown, ArrowUp, ChevronRight, Pencil, Plus, RotateCcw, Shapes, Trash2 } from "lucide-react"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -29,12 +29,14 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Page, PageHeader } from "@/components/layout/Page"
 import { OPPORTUNITY_KEY } from "@/features/opportunities/style"
+import { sortDefs } from "@/features/entities/defs"
 import { categoriesFor, useGroupCategories, type GroupCategory } from "@/features/groups/api"
 import { useWorkspace } from "@/features/workspaces/api"
 import { iconInk } from "@/graph/reactflow/icons"
 
-import { useNodeTypes, useSetNodeTypeArchived } from "./api"
+import { useNodeTypes, useReorderProperties, useSetNodeTypeArchived } from "./api"
 import { datatypeLabel } from "./datatypes"
+import { DeletePropertyDialog } from "./DeletePropertyDialog"
 import { NodeTypeDialog } from "./NodeTypeDialog"
 import { ParticipantsEditor } from "./ParticipantsEditor"
 import { PropertyDefDialog } from "./PropertyDefDialog"
@@ -55,7 +57,15 @@ function TypeChip({ nodeType }: { nodeType: NodeType }) {
   )
 }
 
-function PropertyRow({ property, onEdit, label }: { property: PropertyDef; onEdit?: () => void; label: string }) {
+type RowActions = {
+  onEdit: () => void
+  onDelete: () => void
+  onMoveUp?: () => void
+  onMoveDown?: () => void
+  moving: boolean
+}
+
+function PropertyRow({ property, actions, label }: { property: PropertyDef; actions?: RowActions; label: string }) {
   const options = property.options.filter((o) => !o.deprecated).length
   return (
     <li className="flex items-center gap-3 px-3 py-2 text-sm">
@@ -67,10 +77,38 @@ function PropertyRow({ property, onEdit, label }: { property: PropertyDef; onEdi
         {property.options.length ? ` · ${options} option${options === 1 ? "" : "s"}` : ""}
       </span>
       {property.required_for_complete ? <Badge variant="secondary">Required</Badge> : null}
-      {onEdit ? (
-        <Button variant="ghost" size="icon-sm" aria-label={`Edit property ${property.label} of ${label}`} onClick={onEdit}>
-          <Pencil aria-hidden />
-        </Button>
+      {actions ? (
+        <div className="flex gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Move ${property.label} up`}
+            disabled={!actions.onMoveUp || actions.moving}
+            onClick={actions.onMoveUp}
+          >
+            <ArrowUp aria-hidden />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Move ${property.label} down`}
+            disabled={!actions.onMoveDown || actions.moving}
+            onClick={actions.onMoveDown}
+          >
+            <ArrowDown aria-hidden />
+          </Button>
+          <Button variant="ghost" size="icon-sm" aria-label={`Edit property ${property.label} of ${label}`} onClick={actions.onEdit}>
+            <Pencil aria-hidden />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete property ${property.label} of ${label}`}
+            onClick={actions.onDelete}
+          >
+            <Trash2 aria-hidden />
+          </Button>
+        </div>
       ) : null}
     </li>
   )
@@ -106,6 +144,8 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
   const [addingTo, setAddingTo] = useState<NodeType | null>(null)
   const [editingProperty, setEditingProperty] = useState<{ nodeType: NodeType; property: PropertyDef } | null>(null)
   const [archiving, setArchiving] = useState<NodeType | null>(null)
+  const [deletingProperty, setDeletingProperty] = useState<{ nodeType: NodeType; property: PropertyDef } | null>(null)
+  const reorder = useReorderProperties(workspaceId)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
   if (isApiError(nodeTypes.error, "unauthenticated")) return <RedirectingState />
@@ -120,6 +160,14 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
       if (!next.delete(id)) next.add(id)
       return next
     })
+
+  const move = (nt: NodeType, from: number, to: number) => {
+    const ids = sortDefs(nt.properties).map((p) => p.id)
+    const [moved] = ids.splice(from, 1)
+    if (moved === undefined) return
+    ids.splice(to, 0, moved)
+    reorder.mutate({ nodeType: nt, propertyIds: ids }, { onError: (error) => toast.error(errorMessage(error)) })
+  }
 
   const confirmArchive = () => {
     if (!archiving) return
@@ -224,16 +272,24 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                     <p className="px-3 py-3 text-sm text-muted-foreground">No properties yet.</p>
                   ) : (
                     <ul className="divide-y" aria-label={`Properties of ${nt.label}`}>
-                      {[...nt.properties]
-                        .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
-                        .map((p) => (
-                          <PropertyRow
-                            key={p.id}
-                            property={p}
-                            label={nt.label}
-                            onEdit={canEdit ? () => setEditingProperty({ nodeType: nt, property: p }) : undefined}
-                          />
-                        ))}
+                      {sortDefs(nt.properties).map((p, i) => (
+                        <PropertyRow
+                          key={p.id}
+                          property={p}
+                          label={nt.label}
+                          actions={
+                            canEdit
+                              ? {
+                                  onEdit: () => setEditingProperty({ nodeType: nt, property: p }),
+                                  onDelete: () => setDeletingProperty({ nodeType: nt, property: p }),
+                                  onMoveUp: i > 0 ? () => move(nt, i, i - 1) : undefined,
+                                  onMoveDown: i < count - 1 ? () => move(nt, i, i + 1) : undefined,
+                                  moving: reorder.isPending,
+                                }
+                              : undefined
+                          }
+                        />
+                      ))}
                     </ul>
                   )}
                   {canEdit ? (
@@ -324,6 +380,14 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
               property={editingProperty.property}
               open
               onOpenChange={(open) => !open && setEditingProperty(null)}
+            />
+          ) : null}
+          {deletingProperty ? (
+            <DeletePropertyDialog
+              workspaceId={workspaceId}
+              nodeType={deletingProperty.nodeType}
+              property={deletingProperty.property}
+              onOpenChange={(open) => !open && setDeletingProperty(null)}
             />
           ) : null}
         </>

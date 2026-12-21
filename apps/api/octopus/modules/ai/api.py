@@ -15,6 +15,7 @@ from octopus.modules.ai.conversations import (
     remembered_turn,
 )
 from octopus.modules.ai.provider import LLMProvider, ProviderUnavailable
+from octopus.modules.ai.rewrite import claude_rewrite, local_rewrite
 from octopus.modules.ai.schemas import (
     AiStatus,
     ChatHistory,
@@ -24,12 +25,15 @@ from octopus.modules.ai.schemas import (
     ChatTimeline,
     ChatTurn,
     ProviderMode,
+    RewriteIn,
+    RewriteOut,
 )
 from octopus.modules.ai.service import AiUnavailable
 from octopus.modules.ai.timeline import summarize_timeline_day
+from octopus.modules.commands.policy import role_allows
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.workspaces.api import Member
-from octopus.platform.errors import ValidationFailed
+from octopus.platform.errors import ForbiddenAction, ValidationFailed
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/ai", tags=["ai"])
 _TURN_SECONDS = 50
@@ -118,3 +122,33 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
             ),
         )
     return result
+
+
+@router.post("/rewrite", dependencies=[CsrfProtected])
+async def rewrite(body: RewriteIn, ctx: Member, request: Request, response: Response) -> RewriteOut:
+    """Rewrite a draft note or event text, factual and concise. Returns text only: nothing is
+    written to the graph, and the user saves (or undoes) it through the usual commands. Writing
+    is an editor action, so viewers are refused. Not audited: no record changes, and the text
+    is never logged."""
+    if not role_allows(ctx.role, "editor"):
+        raise ForbiddenAction()
+    text = body.text.strip()
+    if not text:
+        raise ValidationFailed("Enter some text to rewrite.")
+    response.headers["Cache-Control"] = "no-store"
+    mode = request.app.state.llm_mode
+    provider = cast(LLMProvider | None, request.app.state.llm_provider)
+    if mode == "disabled" or provider is None:
+        raise AiUnavailable()
+    if mode != "anthropic":
+        return RewriteOut(text=local_rewrite(body.kind, text))
+    try:
+        async with timeout(_TURN_SECONDS):
+            rewritten = await claude_rewrite(provider, body.kind, text, body.record_name)
+    except ProviderUnavailable as error:
+        raise AiUnavailable(_chat_provider_error(error)) from None
+    except TimeoutError:
+        raise AiUnavailable("Claude took too long to rewrite this text.") from None
+    if not rewritten:
+        raise AiUnavailable("Claude returned no text. Try again.")
+    return RewriteOut(text=rewritten)

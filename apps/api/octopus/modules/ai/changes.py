@@ -182,6 +182,9 @@ class CreateEvent(_Action):
     relationship_type: Text | None = Field(
         default=None, description="How the event links to them, for example involves."
     )
+    important: bool = Field(
+        default=False, description="True only when the user says it is important."
+    )
 
 
 class UpdateEvent(_Action):
@@ -245,6 +248,9 @@ class AddNoteAction(_Action):
         default="observation", description="observation unless the user says fact or assumption."
     )
     personal: bool = Field(default=False, description="True when it is personal information.")
+    important: bool = Field(
+        default=False, description="True only when the user says it is important."
+    )
 
 
 class AddClientEntryAction(_Action):
@@ -774,6 +780,7 @@ async def _create_event(
                 display_name=action.title,
                 starts_on=_event_date(action.date),
                 event_status=action.status,
+                is_important=action.important,
                 mode="active",
             ),
         )
@@ -954,6 +961,7 @@ async def _add_action(
                     body=action.text,
                     claim_type=action.claim_type,
                     personal=action.personal,
+                    important=action.important,
                 )
             )
         case CreateMilestone():
