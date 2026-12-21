@@ -1,6 +1,7 @@
 import type { PropertyDef } from "@/api/types"
 import { formatDateValue } from "@/features/entities/dates"
 import { propertyText } from "@/features/entities/propertyText"
+import { isDefaultAppearance, nodeGeometry, type NodeAppearance } from "@/graph/appearance"
 import { OPPORTUNITY_COLOR, OPPORTUNITY_ICON, OPPORTUNITY_KEY } from "@/features/opportunities/style"
 import type { GraphElements } from "@/graph/GraphCanvas"
 import { seedFromString } from "@/graph/seed"
@@ -200,6 +201,8 @@ export interface CanvasOptions {
   channels?: ReadonlyMap<string, ChannelRef>
   /** Merge events between the same records with the same channel into one marker with a count. */
   mergeEvents?: boolean
+  /** Each node type's configured appearance (shape, size, border, fill, labels), by type id. */
+  appearance?: ReadonlyMap<string, NodeAppearance>
 }
 
 /**
@@ -301,7 +304,9 @@ export function toCanvasElements(
   return {
     nodes: [...view.nodes.values()].map((n) => {
       const opportunity = n.type.key === OPPORTUNITY_KEY
-      const icon = opportunity ? OPPORTUNITY_ICON : iconByTypeId.get(n.type.id)
+      // The type's configured icon and colour; the built-in Opportunity's are only fallbacks.
+      const configuredIcon = iconByTypeId.get(n.type.id)
+      const icon = configuredIcon ?? (opportunity ? OPPORTUNITY_ICON : undefined)
       const c = collapsed.get(n.id)
       const channel = n.event_channel_id ? options.channels?.get(n.event_channel_id) : undefined
       if (n.event_status) {
@@ -333,13 +338,23 @@ export function toCanvasElements(
       const secondary = n.secondary_display
       const property = secondary && options.secondaryProperties?.get(secondary.property_id)
       const secondaryLabel = property && secondary ? propertyText(property, secondary.value).replace(/\s+/g, " ").trim() : ""
+      const look = options.appearance?.get(n.type.id)
+      const geometry = look ? nodeGeometry(look) : undefined
       return {
         id: n.id,
         label: n.display_name,
-        secondaryLabel: secondaryLabel || n.type.label,
+        ...(look?.show_secondary_label === false ? {} : { secondaryLabel: secondaryLabel || n.type.label }),
         typeKey: n.type.key,
-        color: opportunity ? OPPORTUNITY_COLOR : n.type.color ?? null,
+        color: n.type.color ?? (opportunity ? OPPORTUNITY_COLOR : null),
+        ...(look && geometry && !isDefaultAppearance(look) ? {
+          shape: geometry.shape,
+          look: {
+            width: geometry.width, height: geometry.height, iconPx: geometry.iconPx, border: look.border, fill: look.fill,
+            ...(look.show_label ? {} : { hideLabel: true }),
+          },
+        } : {}),
         isDraft: n.is_draft,
+        ...(n.id === options.focusId ? { focus: true } : {}),
         ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
         ...(c ? { association: { sourceId: c.source_id, targetId: c.target_id } } : {}),
         ...(options.powerInterest && n.power_interest ? { cornerBadgeUrl: powerInterestBadgeUrl(n.power_interest) } : {}),

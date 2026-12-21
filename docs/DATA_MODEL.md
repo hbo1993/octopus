@@ -230,6 +230,8 @@ All definition tables share `workspace_id, id, key, label, description, version,
 ```sql
 CREATE TABLE node_type (
   ..., icon text, color text,           -- color 'none' = graph background with an outline (0049)
+  appearance jsonb,                      -- 0050, view config only: {shape, size, border, fill, show_label,
+                                         -- show_secondary_label}; NULL = defaults (medium circle, solid, no border)
   is_event boolean, is_milestone boolean,  -- built-in Event / Milestone types (0035, 0036, 0042)
   can_have_events boolean NOT NULL DEFAULT true, can_have_milestones boolean NOT NULL DEFAULT true,  -- 0042
   has_notes boolean NOT NULL DEFAULT false,         -- 0037; event types true (0048)

@@ -1,12 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import { Boxes, Building2, Flag, ListChecks, Network, Target, type LucideIcon } from "lucide-react"
-import { useEffect, type ReactNode } from "react"
+import { Link, useRouterState } from "@tanstack/react-router"
+import { Boxes, Building2, ChevronDown, Flag, ListChecks, Network, Target, type LucideIcon } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { isApiError } from "@/api/problem"
 import type { Workspace } from "@/api/types"
 import { ErrorState, NotFoundState, PageSkeleton, RedirectingState } from "@/components/states/States"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
 import type { GraphSearch } from "@/features/graph/viewState"
 import { useMe } from "@/features/session/api"
 import { SelfNodeDialog } from "@/features/workspaces/SelfNodeDialog"
@@ -30,31 +32,80 @@ type WorkspaceNavPath =
   | "/w/$workspaceId/tasks"
   | "/w/$workspaceId/milestones"
 
-function NavItem({
-  to,
-  workspaceId,
-  icon: Icon,
-  search,
-  children,
-}: {
-  to: WorkspaceNavPath
-  workspaceId: string
-  icon: LucideIcon
-  search?: GraphSearch
-  children: ReactNode
-}) {
+type NavEntry = { to: WorkspaceNavPath; label: string; icon: LucideIcon; search?: GraphSearch }
+
+const navLinkClass = "flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-[13px] font-medium text-white/70 transition-colors duration-120 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white/60"
+
+function NavItem({ entry, workspaceId }: { entry: NavEntry; workspaceId: string }) {
+  const Icon = entry.icon
   return (
     <Link
-      to={to}
+      to={entry.to}
       params={{ workspaceId }}
-      search={search}
+      search={entry.search}
       activeOptions={{ includeSearch: false }}
-      className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      activeProps={{ className: "bg-surface-3 !text-foreground font-semibold", "aria-current": "page" }}
+      className={navLinkClass}
+      activeProps={{ className: "!bg-white/[0.13] !text-white", "aria-current": "page" }}
     >
       <Icon aria-hidden className="size-4" />
-      {children}
+      {entry.label}
     </Link>
+  )
+}
+
+/** Rough rendered width of a nav item (icon, gap, padding and 13px label), to decide what fits before measuring. */
+const itemWidth = (label: string) => 44 + label.length * 7.4
+
+/** The entries that fit in `budget` px, in order, always keeping the active one. */
+function fitEntries(entries: NavEntry[], activeIndex: number, budget: number) {
+  let left = budget - (activeIndex >= 0 ? itemWidth(entries[activeIndex].label) : 0)
+  const kept: NavEntry[] = []
+  entries.forEach((entry, index) => {
+    if (index === activeIndex) kept.push(entry)
+    else if ((left -= itemWidth(entry.label) + 2) >= 0) kept.push(entry)
+  })
+  return kept
+}
+
+/**
+ * Workspace navigation in the black header. Items that don't fit move into a "More" menu; the page you are
+ * on always stays visible. Nothing scrolls sideways and every page stays reachable.
+ */
+function WorkspaceNav({ workspaceId, entries }: { workspaceId: string; entries: NavEntry[] }) {
+  const box = useRef<HTMLElement>(null)
+  const [width, setWidth] = useState(Number.POSITIVE_INFINITY)
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  useEffect(() => {
+    const element = box.current
+    if (!element || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const activeIndex = entries.findIndex((entry) => pathname.startsWith(entry.to.replace("$workspaceId", workspaceId)))
+  const total = entries.reduce((sum, entry) => sum + itemWidth(entry.label) + 2, 0)
+  const shown = total <= width ? entries : fitEntries(entries, activeIndex, width - 76)
+  const overflow = entries.filter((entry) => !shown.includes(entry))
+  return (
+    <nav ref={box} aria-label="Workspace" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+      {shown.map((entry) => <NavItem key={entry.to} entry={entry} workspaceId={workspaceId} />)}
+      {overflow.length ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger className={cn(navLinkClass, "aria-expanded:bg-white/10 aria-expanded:text-white")}>
+            More <ChevronDown aria-hidden className="size-3.5 opacity-70" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {overflow.map((entry) => (
+              <DropdownMenuItem key={entry.to} asChild>
+                <Link to={entry.to} params={{ workspaceId }} search={entry.search}>
+                  <entry.icon aria-hidden /> {entry.label}
+                </Link>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </nav>
   )
 }
 
@@ -68,8 +119,7 @@ function ShellFrame({ topCenter, children, nav, workspace }: {
   return (
     <div className="flex h-svh flex-col">
       <SkipLink />
-      <TopBar center={topCenter} right={me.data ? <UserMenu me={me.data} workspace={workspace} /> : <Skeleton className="size-7 rounded-full" />} />
-      {nav}
+      <TopBar center={topCenter} nav={nav} right={me.data ? <UserMenu me={me.data} workspace={workspace} /> : <Skeleton className="size-7 rounded-full" />} />
       <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none">
         {children}
       </main>
@@ -130,26 +180,14 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
     )
 
   const nav = (
-    <nav aria-label="Workspace" className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b bg-sidebar px-3 py-1.5">
-      <NavItem to="/w/$workspaceId/client" workspaceId={workspaceId} icon={Building2}>
-        Client
-      </NavItem>
-      <NavItem to="/w/$workspaceId/graph" workspaceId={workspaceId} icon={Network} search={graphSearch}>
-        Graph
-      </NavItem>
-      <NavItem to="/w/$workspaceId/entities" workspaceId={workspaceId} icon={Boxes}>
-        Entities
-      </NavItem>
-      <NavItem to="/w/$workspaceId/opportunities" workspaceId={workspaceId} icon={Target}>
-        Opportunities
-      </NavItem>
-      <NavItem to="/w/$workspaceId/milestones" workspaceId={workspaceId} icon={Flag}>
-        Milestones
-      </NavItem>
-      <NavItem to="/w/$workspaceId/tasks" workspaceId={workspaceId} icon={ListChecks}>
-        Tasks
-      </NavItem>
-    </nav>
+    <WorkspaceNav workspaceId={workspaceId} entries={[
+      { to: "/w/$workspaceId/client", label: "Client", icon: Building2 },
+      { to: "/w/$workspaceId/graph", label: "Graph", icon: Network, search: graphSearch },
+      { to: "/w/$workspaceId/entities", label: "Entities", icon: Boxes },
+      { to: "/w/$workspaceId/opportunities", label: "Opportunities", icon: Target },
+      { to: "/w/$workspaceId/milestones", label: "Milestones", icon: Flag },
+      { to: "/w/$workspaceId/tasks", label: "Tasks", icon: ListChecks },
+    ]} />
   )
 
   let body: ReactNode = children

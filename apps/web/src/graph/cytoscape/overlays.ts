@@ -15,6 +15,7 @@ export function applyOverlays(cy: Core, overlays: GraphOverlays | undefined) {
       ele.toggleClass("ov-path", path.has(id))
       ele.toggleClass("ov-halo", halo.has(id))
       ele.toggleClass("ov-dim", dim && !highlight.has(id) && !path.has(id))
+      ele.toggleClass("ov-ai", overlays?.aiContext === id)
     })
   })
 }

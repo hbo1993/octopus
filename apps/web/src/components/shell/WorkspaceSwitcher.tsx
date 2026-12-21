@@ -44,13 +44,13 @@ export function WorkspaceSwitcher({ workspaces, currentWorkspaceId, canCreateWor
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 min-w-0 max-w-full gap-1.5 px-1.5 font-semibold sm:max-w-[22rem] sm:gap-2 sm:px-3 text-header-fg hover:bg-white/15 hover:text-white aria-expanded:bg-white/15 aria-expanded:text-white"
+          className="h-7 min-w-0 max-w-full gap-1.5 px-2 text-[13px] font-medium sm:max-w-[22rem] text-header-fg/90 hover:bg-white/10 hover:text-white aria-expanded:bg-white/10 aria-expanded:text-white"
           aria-keyshortcuts="Meta+Shift+W Control+Shift+W"
         >
           {/* The accessible name contains the visible text (WCAG 2.5.3 label in name; axe label-content-name-mismatch). */}
           <span className="sr-only">Switch workspace, current:</span>
           <span className="min-w-0 truncate">{current?.name ?? "Workspace"}</span>
-          <ChevronsUpDown aria-hidden className="size-3.5 text-white/70" />
+          <ChevronsUpDown aria-hidden className="size-3.5 text-white/50" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80 max-w-[calc(100vw-1rem)]">

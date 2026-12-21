@@ -4,7 +4,6 @@ import type { Direction } from "./geometry"
 export type KeyCommand =
   | "expand"
   | "collapse"
-  | "path"
   | "focus"
   | "connect"
   | "open"
@@ -55,8 +54,6 @@ export function canvasKeyAction(event: Pick<KeyboardEvent, "key" | "shiftKey" | 
       return { kind: "command", command: "focus" }
     case "c":
       return { kind: "command", command: "connect" }
-    case "p":
-      return { kind: "command", command: "path" }
   }
   return null
 }

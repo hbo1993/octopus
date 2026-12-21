@@ -49,6 +49,34 @@ Icon = Annotated[
 ]
 IconOut = Annotated[str, WithJsonSchema(_ICON_SCHEMA)]
 Color = Annotated[str, StringConstraints(max_length=32), NoControl]
+
+NodeShape = Literal[
+    "circle",
+    "square",
+    "rounded_square",
+    "rectangle",
+    "rounded_rectangle",
+    "diamond",
+    "hexagon",
+    "triangle",
+    "ellipse",
+]
+
+
+class Appearance(BaseModel):
+    """How records of a node type are drawn, beyond colour and icon. View configuration only:
+    it never changes graph facts. Every field has a default that draws as before."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shape: NodeShape = "circle"
+    size: Literal["small", "medium", "large"] = "medium"
+    border: Literal["solid", "dashed", "none"] = "none"
+    fill: Literal["solid", "tinted", "outline"] = "solid"
+    show_label: bool = True
+    show_secondary_label: bool = True
+
+
 # Relationship type rules (M1.4 decision 1). Loosening orders live in ontology/commands.py.
 CardinalityScope = Literal["global", "per_active_period", "per_context_node"]
 DuplicatePolicy = Literal["allow", "flag_overlapping", "reject_overlapping"]
@@ -111,6 +139,7 @@ class CreateNodeTypeIn(_In):
     has_notes: bool = False
     can_have_events: bool = True
     can_have_milestones: bool = True
+    appearance: Appearance | None = None
 
 
 class UpdateNodeTypeIn(_In):
@@ -127,6 +156,8 @@ class UpdateNodeTypeIn(_In):
     has_notes: bool | None = None
     can_have_events: bool | None = None
     can_have_milestones: bool | None = None
+    # null resets to the default appearance.
+    appearance: Appearance | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> UpdateNodeTypeIn:
@@ -213,6 +244,10 @@ class NodeTypeOut(BaseModel):
     icon: IconOut | None
     icon_unrecognised: bool
     color: str | None
+    appearance: Appearance = Field(
+        default_factory=Appearance,
+        description="Shape, size, border, fill and label visibility; defaults when never set.",
+    )
     secondary_display_property_id: UUID | None = None
     version: int
     archived_at: datetime | None

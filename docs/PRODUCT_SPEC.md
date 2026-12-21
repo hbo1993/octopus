@@ -269,7 +269,7 @@ The workspace opens on the full graph for every workspace member. Entity search 
 ### 6.2 Graph workspace (first-class experience)
 - Central canvas: pan, zoom, drag, select, multi-select, focus, fit. A legend for types, badges and strength, using labels and icons as well as colour.
 - **Whole graph by default:** the graph opens on the whole graph (capped node count); a search, entity or question focuses it (ego network, expand depth 1 or 2).
-- **Path view:** "how are A and B connected?" highlights paths.
+- **Path view:** "how are A and B connected?" highlights paths. *(Removed from the UI in Dec 2026 at the product owner's request; Octopilot still answers connection questions.)*
 - **Editing:** create and edit graph records on the entity pages. Configure ontology types on the admin pages. The graph inspector links to record details and the entity relationship controls.
 - **Layout stability:** updates (including those from collaborators and AI) never reshuffle the user's layout; pinned positions persist.
 - **Time filter:** "as of" date on business validity.

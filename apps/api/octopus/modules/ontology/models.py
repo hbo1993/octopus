@@ -70,6 +70,7 @@ node_type = Table(
     Column("has_notes", Boolean, nullable=False),
     Column("can_have_events", Boolean, nullable=False),
     Column("can_have_milestones", Boolean, nullable=False),
+    Column("appearance", JSONB),
     UniqueConstraint("workspace_id", "key"),
 )
 

@@ -26,7 +26,7 @@ from octopus.platform.icons import ICON_KEYS
 _TYPE_COLS = (
     "id, key, label, description, icon, color, version, archived_at, "
     "is_association, is_context_capable, has_power_interest, is_event, is_milestone, has_notes, "
-    "can_have_events, can_have_milestones, secondary_display_property_id"
+    "can_have_events, can_have_milestones, secondary_display_property_id, appearance"
 )
 _PROP_COLS = (
     "id, node_type_id, key, label, description, datatype, required_for_complete, "
@@ -62,6 +62,9 @@ def node_type_out(
     """A stored icon outside the curated set is kept in the row but reported as unrecognised."""
     d = dict(row)
     icon: str | None = d.pop("icon")
+    # NULL = never set: the defaults (NodeTypeOut fills them in).
+    if d.get("appearance") is None:
+        d.pop("appearance", None)
     recognised = icon is None or icon in ICON_KEYS
     return NodeTypeOut(
         **d,

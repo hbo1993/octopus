@@ -1,5 +1,5 @@
 import { Minus, Plus } from "lucide-react"
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent } from "react"
 
 import { Button } from "@/components/ui/button"
 
@@ -47,6 +47,11 @@ const clampZoom = (value: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value
 
 /** One end of a drag between columns: the column's key ("" for Ungrouped, Not set or Untagged) and label. */
 export type LaneRef = { key: string; label: string }
+
+/** Room kept clear around the columns: the floating toolbar above, the legend and zoom controls below. */
+const FRAME_PAD_TOP = 64
+const FRAME_PAD_BOTTOM = 60
+const FRAME_PAD_X = 12
 
 export function GroupedGraph({ elements, view, layout, groups, medpicc, selection, overlays, expandedView, fit, hiddenLanes, onNode, onNodeMenu, onEdge, onMove }: {
   elements: GraphElements
@@ -150,8 +155,9 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
   )
   const rowSpace = headerHeight + rowHeight + 31
   const height = inset * 2 + verticalHeight + rows.length * rowSpace
+  // Fit inside the room left by the floating toolbar (top) and the legend / zoom controls (bottom).
   const fitScale = fit && frameSize.width && frameSize.height
-    ? Math.min(1, frameSize.width / width, frameSize.height / height)
+    ? Math.min(1, (frameSize.width - FRAME_PAD_X * 2) / width, (frameSize.height - FRAME_PAD_TOP - FRAME_PAD_BOTTOM) / height)
     : 1
   // The user's own zoom on top of the fit: pinch or Ctrl/⌘ + wheel zooms the columns, not the page.
   const [zoom, setZoom] = useState(1)
@@ -190,6 +196,33 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     }))
     panels.push({ lane, left: inset, top, width: rowWidth(lane), height: 36 + rowHeight })
   })
+  // Drag the empty background to move the whole graph (cards keep their own drag to change column).
+  const panKey = `${layout}:${fit}:${expandedView}`
+  const [pan, setPan] = useState({ key: panKey, x: 0, y: 0 })
+  const offset = pan.key === panKey ? pan : { x: 0, y: 0 }
+  const panStart = useRef<{ x: number; y: number; ox: number; oy: number; id: number } | null>(null)
+  const [panning, setPanning] = useState(false)
+  const panProps = {
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      if (event.button !== 0 || (event.target as HTMLElement).closest("button, a, input, [draggable='true'], [role='option']")) return
+      panStart.current = { x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y, id: event.pointerId }
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setPanning(true)
+    },
+    onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      const start = panStart.current
+      if (!start || start.id !== event.pointerId) return
+      setPan({ key: panKey, x: start.ox + event.clientX - start.x, y: start.oy + event.clientY - start.y })
+    },
+    onPointerUp: (event: PointerEvent<HTMLElement>) => endPan(event),
+    onPointerCancel: (event: PointerEvent<HTMLElement>) => endPan(event),
+  }
+  function endPan(event: PointerEvent<HTMLElement>) {
+    if (panStart.current?.id !== event.pointerId) return
+    panStart.current = null
+    setPanning(false)
+  }
+
   const highlighted = new Set([...(overlays?.paths?.flat() ?? []), ...(overlays?.highlight ?? [])])
   /** A column takes a dragged card unless it is the card's own column or the opportunities column. */
   const accepts = (lane: Lane) => dragging !== null && lane.key !== dragging.from.key && !(layout === "medpicc" && lane.key === "opportunities")
@@ -215,8 +248,10 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
     <section ref={frame} aria-label={layout === "medpicc" ? "Graph grouped by MEDPICC" :
       layout === "power_interest" ? "Graph grouped by power / interest" :
       layout === "group" ? "Graph grouped by membership" : "Graph grouped by node type"}
-      tabIndex={0} data-grouped-graph className="flex min-h-0 flex-1 overflow-auto bg-background">
-      <div className="relative m-auto shrink-0" style={{ width, height, zoom: scale }}>
+      tabIndex={0} data-grouped-graph {...panProps}
+      className={cn("flex min-h-0 flex-1 touch-none overflow-auto bg-background", panning ? "cursor-grabbing select-none" : "cursor-grab")}
+      style={{ padding: `${FRAME_PAD_TOP}px ${FRAME_PAD_X}px ${FRAME_PAD_BOTTOM}px` }}>
+      <div className="relative m-auto shrink-0" style={{ width, height, zoom: scale, transform: `translate(${offset.x / scale}px, ${offset.y / scale}px)` }}>
         {panels.map((panel) => (
           <div key={panel.lane.key} data-lane={panel.lane.key}
             className={cn("absolute rounded-xl border bg-muted/60 px-3 pt-2",
@@ -322,7 +357,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
         }))}
       </div>
     </section>
-    <div role="group" aria-label="Zoom" className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-lg border bg-card/95 p-0.5 shadow-sm">
+    <div role="group" aria-label="Zoom" className="float-surface absolute right-3 bottom-3 flex items-center gap-0.5 p-1">
       <Button type="button" size="icon-sm" variant="ghost" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN}
         onClick={() => setZoom((current) => clampZoom(current / 1.25))}><Minus aria-hidden /></Button>
       <button type="button" className="min-w-11 rounded px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"

@@ -8,7 +8,7 @@ Octopus is a graph-first workspace for consulting teams. The current build is a 
 2. At [localhost:5173](http://localhost:5173), sign in with a synthetic username such as `alice`. Create a workspace and select **Load DGE demo** on its empty graph.
 3. Ask Octopilot, the assistant, **Who leads Education Ontology?** or **How many people are in this workspace?** (needs Claude configured). Click a source to focus the graph. **Follow answers on graph** controls automatic highlighting.
 4. Try **Create a task named Confirm buying process assigned to Demo FDE A**, then apply the prepared Change Set and check **Tasks**. Find full Change Set review under the user menu.
-5. Open **Time travel → Try replay demo** for the seven-step Project Atlas story. Play at different speeds, hover or select a histogram bar, and try **Summarize with Octopilot** on April 13. The example is separate from workspace data.
+5. Open **Time travel** in the graph toolbar, then play or scrub the floating timeline: the same graph shows each recorded step, with a brief halo on what changed. Open **Changes** on the timeline for the day's changes and **Summarize this day with Octopilot**.
 6. Ask in plain language about an opportunity or its tasks, or paste meeting notes and let Claude propose the changes. Open **Account → Roadmap** to see the pilot's current scope and priorities.
 
 To set up a new engagement from a spreadsheet or document, use **Import a file** (editors and administrators).

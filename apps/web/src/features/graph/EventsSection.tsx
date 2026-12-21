@@ -1,15 +1,25 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { localTodayIso } from "@/features/relationships/validity"
-import { CalendarCheck, CalendarClock, Pencil, Plus, Star } from "lucide-react"
+import { CalendarCheck, CalendarClock, CalendarDays, ChevronDown, CircleDot, Pencil, Plus, Radio, Star } from "lucide-react"
 import { useId, useState } from "react"
 
 import type { Node } from "@/api/types"
 import { errorMessage } from "@/api/problem"
+import { FieldRow } from "@/components/layout/FieldRow"
 import { InlineChoice } from "@/components/layout/InlineChoice"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { RewriteButton } from "@/features/ai/RewriteButton"
-import { useChannelMap, useEventChannels } from "@/features/channels/api"
+import { TypeIcon } from "@/components/TypeIcon"
+import { channelName, useChannelMap, useEventChannels } from "@/features/channels/api"
 import { ChannelLabel, ChannelSelect } from "@/features/channels/ChannelParts"
 import { useCreateNode, useNode, useUpdateNode } from "@/features/entities/api"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
@@ -20,6 +30,8 @@ import { taskKey } from "@/features/tasks/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { graphKeys, useLinkedEvents } from "./api"
+import { InspectorEmpty, InspectorSection } from "./InspectorSection"
+import { MissingValue } from "./InspectorValue"
 
 function eventDate(day: string | null | undefined): string {
   return day ? formatDateValue(day, "day") : "No date"
@@ -66,41 +78,113 @@ function StatusText({ status, upcoming }: { status: "planned" | "confirmed"; upc
   )
 }
 
-/**
- * An event's own status and date. Editors confirm it (which closes its Confirm task) or move it (which moves
- * the task's due date) through the same node update as any other edit. Viewers read it.
- */
-export function EventDetails({ workspaceId, node }: { workspaceId: string; node: Node }) {
-  const id = useId()
-  const workspace = useWorkspace(workspaceId)
+type EventStatus = "planned" | "confirmed"
+type EventPatch = { event_status?: EventStatus; starts_on?: string; is_important?: boolean; event_channel_id?: string }
+
+/** One event's update: the same node update as any other edit; tasks follow (confirming closes its Confirm task). */
+function useEventSave(workspaceId: string, node: Node) {
   const update = useUpdateNode(workspaceId)
   const queryClient = useQueryClient()
-  const [day, setDay] = useState(node.starts_on ?? "")
-  const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
-  const status = node.event_status ?? "planned"
-  const mode = node.saved_as_draft ? "draft" : "active"
-  const channels = useEventChannels(workspaceId)
-  const held = node.event_channel_id ? channels.data?.find((channel) => channel.id === node.event_channel_id) : undefined
-  const save = (body: { event_status?: "planned" | "confirmed"; starts_on?: string; is_important?: boolean; event_channel_id?: string }) =>
+  const save = (body: EventPatch) =>
     update.mutate(
-      { node, body: { ...body, mode } },
+      { node, body: { ...body, mode: node.saved_as_draft ? "draft" : "active" } },
       { onSuccess: () => void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) }) },
     )
+  return { save, update }
+}
 
+function useCanEdit(workspaceId: string): boolean {
+  const workspace = useWorkspace(workspaceId)
+  return workspace.data?.role === "admin" || workspace.data?.role === "editor"
+}
+
+const STATUS_HINT: Record<EventStatus, string> = {
+  planned: "Not happened yet. Its links are dotted until it is confirmed.",
+  confirmed: "It happened.",
+}
+
+/** The status as a compact semantic badge: text plus icon, never colour alone. */
+function StatusBadge({ status, upcoming }: { status: EventStatus; upcoming: boolean }) {
+  const Icon = status === "planned" ? CalendarClock : CalendarCheck
+  const tone = status === "confirmed" ? "bg-ok/10 text-ok ring-ok/25"
+    : upcoming ? "bg-info/10 text-info ring-info/25" : "bg-warn/10 text-warn ring-warn/30"
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-1.5">
-      <h3 id={`${id}-title`} className="text-sm font-semibold">Event</h3>
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        <span>{eventDate(node.starts_on)}</span>
-        <StatusText status={status} upcoming />
-        {node.is_important && !canEdit ? <span className="inline-flex items-center gap-1 text-xs"><ImportantStar /> Important</span> : null}
-      </p>
+    <span className={`inline-flex h-5 items-center gap-1 rounded-[5px] px-1.5 text-[11px] font-medium ring-1 ring-inset ${tone}`}>
+      <Icon aria-hidden className="size-3" />
+      {status === "planned" ? (upcoming ? "Planned" : "Planned, date passed") : "Confirmed"}
+    </span>
+  )
+}
+
+/**
+ * The star in an event's inspector header: editors toggle Important, viewers see it only when it is on.
+ */
+export function EventImportantButton({ workspaceId, node }: { workspaceId: string; node: Node }) {
+  const canEdit = useCanEdit(workspaceId)
+  const { save, update } = useEventSave(workspaceId, node)
+  const on = node.is_important ?? false
+  if (!canEdit) return on ? <span className="grid size-7 place-items-center"><ImportantStar /></span> : null
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Important" aria-pressed={on} disabled={update.isPending}
+          onClick={() => save({ is_important: !on })}
+          className="text-muted-foreground hover:text-amber-500 aria-pressed:bg-transparent aria-pressed:text-amber-500">
+          <Star aria-hidden className={on ? "fill-amber-400 text-amber-500" : ""} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{update.isError ? errorMessage(update.error) : on ? "Important (click to unmark)" : "Mark as important"}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * An event's own fields as Properties rows: Status (a badge; editors pick planned or confirmed from it), Date
+ * (editors change it in place, which moves its Confirm task) and Channel. Each value appears once.
+ */
+export function EventFields({ workspaceId, node }: { workspaceId: string; node: Node }) {
+  const canEdit = useCanEdit(workspaceId)
+  const { save, update } = useEventSave(workspaceId, node)
+  const status: EventStatus = node.event_status ?? "planned"
+  const upcoming = !node.starts_on || node.starts_on >= localTodayIso()
+  const channels = useEventChannels(workspaceId)
+  const held = node.event_channel_id ? channels.data?.find((channel) => channel.id === node.event_channel_id) : undefined
+  const statusLabelId = useId()
+  const badge = <StatusBadge status={status} upcoming={upcoming} />
+  return (
+    <>
+      <FieldRow label="Status" labelId={statusLabelId} icon={CircleDot}>
+        {canEdit ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" disabled={update.isPending} aria-label={`Status: ${status === "planned" ? "Planned" : "Confirmed"}. Change status`}
+                title={STATUS_HINT[status]}
+                className="group/status inline-flex items-center gap-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-60">
+                {badge}
+                <ChevronDown aria-hidden className="size-3 text-fg-faint group-hover/status:text-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-60">
+              <DropdownMenuRadioGroup value={status} onValueChange={(next) => { if (next !== status) save({ event_status: next as EventStatus }) }}>
+                <DropdownMenuRadioItem value="planned">
+                  <span className="flex flex-col"><span>Planned</span><span className="text-xs text-muted-foreground">{STATUS_HINT.planned}</span></span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="confirmed">
+                  <span className="flex flex-col"><span>Confirmed</span><span className="text-xs text-muted-foreground">{STATUS_HINT.confirmed}</span></span>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : <span title={STATUS_HINT[status]}>{badge}</span>}
+      </FieldRow>
+      <EventDateRow node={node} canEdit={canEdit} pending={update.isPending} onSave={(day) => save({ starts_on: day })} />
       <InlineChoice<string>
         label="Channel"
+        icon={Radio}
         value={node.event_channel_id ?? ""}
         display={held ? <ChannelLabel channel={held} />
-          : node.event_channel_id ? <span className="text-sm text-muted-foreground">{channels.isPending ? "Loading…" : "Unknown channel"}</span>
-          : <span className="text-sm text-muted-foreground">No channel</span>}
+          : node.event_channel_id ? <span className="text-muted-foreground">{channels.isPending ? "Loading…" : "Unknown channel"}</span>
+          : <MissingValue label="No channel" />}
         choices={[
           ...(channels.data ?? []).filter((channel) => !channel.archived || channel.id === node.event_channel_id)
             .map((channel) => ({ value: channel.id, label: <ChannelLabel channel={channel} /> })),
@@ -110,33 +194,43 @@ export function EventDetails({ workspaceId, node }: { workspaceId: string; node:
         pending={update.isPending}
         onSelect={(next) => save({ event_channel_id: next || "clear" })}
       />
-      {status === "planned" ? (
-        <p className="text-xs text-muted-foreground">Not happened yet. Its links are dotted until it is confirmed.</p>
-      ) : null}
-      {canEdit ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <Button type="button" size="sm" variant={status === "planned" ? "default" : "outline"} disabled={update.isPending}
-            onClick={() => save({ event_status: status === "planned" ? "confirmed" : "planned" })}>
-            {status === "planned" ? "Confirm it happened" : "Mark as planned"}
-          </Button>
-          <div className="grid gap-1">
-            <label htmlFor={`${id}-date`} className="text-xs text-muted-foreground">Date</label>
-            <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} disabled={update.isPending}
-              onChange={(event) => setDay(event.target.value)}
-              onBlur={() => { if (day && day !== node.starts_on) save({ starts_on: day }) }} />
-          </div>
-          <ImportantToggle checked={node.is_important ?? false} disabled={update.isPending}
-            onChange={(next) => save({ is_important: next })} />
-        </div>
-      ) : null}
-      {update.isError ? <p role="alert" className="text-xs text-destructive">{errorMessage(update.error)}</p> : null}
-    </section>
+      {update.isError ? <p role="alert" className="px-0.5 text-xs text-destructive">{errorMessage(update.error)}</p> : null}
+    </>
+  )
+}
+
+/** The event's date, formatted; editors open the date input in place (Enter or leaving it saves, Esc cancels). */
+function EventDateRow({ node, canEdit, pending, onSave }: { node: Node; canEdit: boolean; pending: boolean; onSave: (day: string) => void }) {
+  const id = useId()
+  const [day, setDay] = useState<string | null>(null)
+  const commit = () => {
+    if (day && day !== node.starts_on) onSave(day)
+    setDay(null)
+  }
+  return (
+    <FieldRow label={day === null ? "Date" : <label htmlFor={`${id}-date`}>Date</label>} labelId={`${id}-label`} icon={CalendarDays} editable={canEdit}
+      action={canEdit && day === null ? (
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Change date" title="Change date"
+          className="size-6 shrink-0 text-muted-foreground opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100"
+          disabled={pending} onClick={() => setDay(node.starts_on ?? "")}>
+          <Pencil aria-hidden />
+        </Button>
+      ) : null}>
+      {day !== null ? (
+        <Input id={`${id}-date`} type="date" autoFocus className="-my-1 h-7 w-40" value={day} disabled={pending}
+          onChange={(event) => setDay(event.target.value)} onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") { event.preventDefault(); commit() }
+            if (event.key === "Escape") { event.stopPropagation(); setDay(null) }
+          }} />
+      ) : node.starts_on ? <span className="tabular-nums">{eventDate(node.starts_on)}</span>
+        : <MissingValue label="No date" />}
+    </FieldRow>
   )
 }
 
 /** The latest events linked to this node: upcoming planned ones first, then the most recent. Editors add one here. */
 export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspaceId: string; nodeId: string; nodeTypeId?: string }) {
-  const id = useId()
   const events = useLinkedEvents(workspaceId, nodeId)
   const channels = useChannelMap(workspaceId)
   const workspace = useWorkspace(workspaceId)
@@ -147,52 +241,56 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
   if (!total && !canEdit) return null
   const more = total - (events.data?.items.length ?? 0)
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <h3 id={`${id}-title`} className="text-sm font-semibold">Events{total ? <span className="ml-1 font-normal text-muted-foreground">{total}</span> : null}</h3>
-        {canEdit && nodeTypeId && !adding ? (
-          <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => setAdding(true)}>
-            <Plus aria-hidden /> Event
-          </Button>
-        ) : null}
-      </div>
+    <InspectorSection title="Events" icon={CalendarDays} count={total}
+      actions={canEdit && nodeTypeId && !adding ? (
+        <Button type="button" size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5" onClick={() => setAdding(true)}>
+          <Plus aria-hidden /> Event
+        </Button>
+      ) : null}>
       {adding && nodeTypeId ? <AddEventForm workspaceId={workspaceId} nodeId={nodeId} nodeTypeId={nodeTypeId} onDone={() => setAdding(false)} /> : null}
-      {total === 0 && !adding ? <p className="text-xs text-muted-foreground">No events yet.</p> : null}
+      {total === 0 && !adding ? <InspectorEmpty icon={CalendarDays}>No events yet</InspectorEmpty> : null}
       {total ? (
-        <ul className="flex flex-col gap-1">
-          {events.data!.items.map((event) => editingId === event.id ? (
-            <li key={event.id}>
-              <EditEventForm workspaceId={workspaceId} eventId={event.id} linkedTo={nodeId} onDone={() => setEditingId(null)} />
-            </li>
-          ) : (
-            <li key={event.id} className="group/event -mx-1.5 flex items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-sm hover:bg-muted/50">
-              <span className="min-w-0">
-                <span className="flex items-center gap-1">
-                  {event.is_important ? <ImportantStar /> : null}
-                  <span className="truncate">{event.display_name}</span>
+        <ul className="flex flex-col">
+          {events.data!.items.map((event) => {
+            const channel = event.event_channel_id ? channels.get(event.event_channel_id) : undefined
+            return editingId === event.id ? (
+              <li key={event.id} className="py-1">
+                <EditEventForm workspaceId={workspaceId} eventId={event.id} linkedTo={nodeId} onDone={() => setEditingId(null)} />
+              </li>
+            ) : (
+              <li key={event.id} className={`group/event relative -mx-2 grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-md px-2 py-1.5 transition-colors duration-100 ${canEdit ? "hover:bg-muted/60" : ""}`}>
+                {/* The timeline: a marker per event (its channel's icon) on a thin connector line. */}
+                <span aria-hidden className="absolute top-7 -bottom-2 left-[1.125rem] w-px bg-border group-last/event:hidden" />
+                <span aria-hidden className={`relative z-[1] mt-0.5 grid size-5 place-items-center rounded-full bg-card ring-1 ring-inset ${event.event_status === "planned" ? "ring-border text-fg-faint" : "ring-border text-muted-foreground"}`}>
+                  {channel ? <TypeIcon iconKey={channel.icon_key} className="size-3" /> : <span className={`size-1.5 rounded-full ${event.event_status === "planned" ? "border border-fg-faint" : "bg-muted-foreground/70"}`} />}
                 </span>
-                <span className="flex flex-wrap items-center gap-x-2">
-                  {event.event_channel_id && channels.get(event.event_channel_id)
-                    ? <ChannelLabel channel={channels.get(event.event_channel_id)!} className="text-xs text-muted-foreground" /> : null}
-                  <StatusText status={event.event_status} upcoming={event.upcoming} />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1">
+                    {event.is_important ? <ImportantStar /> : null}
+                    <span className="truncate text-[13px] leading-5 font-medium">{event.display_name}</span>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-x-2 leading-5">
+                    {channel ? <span className="text-xs text-muted-foreground">{channelName(channel)}</span> : null}
+                    <StatusText status={event.event_status} upcoming={event.upcoming} />
+                  </span>
                 </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-1">
-                <span className="text-xs tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
-                {canEdit ? (
-                  <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit the event "${event.display_name}"`} title="Edit event"
-                    className="text-muted-foreground opacity-0 group-hover/event:opacity-100 focus-visible:opacity-100"
-                    onClick={() => setEditingId(event.id)}>
-                    <Pencil aria-hidden />
-                  </Button>
-                ) : null}
-              </span>
-            </li>
-          ))}
+                <span className="flex shrink-0 items-center gap-0.5">
+                  <span className="text-xs leading-5 tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
+                  {canEdit ? (
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit the event "${event.display_name}"`} title="Edit event"
+                      className="size-6 text-muted-foreground opacity-0 group-hover/event:opacity-100 focus-visible:opacity-100"
+                      onClick={() => setEditingId(event.id)}>
+                      <Pencil aria-hidden />
+                    </Button>
+                  ) : null}
+                </span>
+              </li>
+            )
+          })}
         </ul>
       ) : null}
-      {more > 0 ? <p className="text-xs text-muted-foreground">{more} older {more === 1 ? "event" : "events"} not shown.</p> : null}
-    </section>
+      {more > 0 ? <p className="pl-[1.875rem] text-xs text-fg-faint">{more} older {more === 1 ? "event" : "events"} not shown.</p> : null}
+    </InspectorSection>
   )
 }
 
@@ -218,7 +316,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
   const [channel, setChannel] = useState(node.event_channel_id ?? "")
   const ready = Boolean(title.trim() && day)
   return (
-    <form className="flex flex-col gap-1.5 rounded-md border p-2" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onDone() } }}
+    <form className="flex flex-col gap-1.5 rounded-md bg-muted/50 p-2.5" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onDone() } }}
       onSubmit={(event) => {
         event.preventDefault()
         if (!ready || update.isPending) return
@@ -269,7 +367,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
  * (which adds its Confirm task), then linked with the first relationship type that allows it.
  */
 function AddEventForm({ workspaceId, nodeId, nodeTypeId, onDone }: { workspaceId: string; nodeId: string; nodeTypeId: string; onDone: () => void }) {
-  return <EventCreateForm workspaceId={workspaceId} targets={[{ id: nodeId, nodeTypeId }]} onDone={onDone} className="rounded-md border p-2" />
+  return <EventCreateForm workspaceId={workspaceId} targets={[{ id: nodeId, nodeTypeId }]} onDone={onDone} className="rounded-md bg-muted/50 p-2.5" />
 }
 
 /**

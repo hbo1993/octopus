@@ -339,3 +339,39 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - A link staged without a start date (e.g. Octopilot create_event with involves) gets the event's date when applied; the review shows it as unknown.
 - Missing negative tests: the important timeline excludes archived events/notes/records and types with notes off; Octopilot's important stays staged until applied; rewrite returns 429 when the budget is used up.
 - GET /timeline/important doesn't set Cache-Control: no-store (the recap endpoint does).
+
+### UI refresh (2026-12-21)
+- The canvas doesn't refit when the window or the Octopilot panel is resized; press Fit (bottom-right) or 0.
+- Node labels are one style: Cytoscape can't make the second line smaller or muted, so the type label is not visually secondary.
+- On narrow canvases the toolbar hides the layout and opportunity names (icons and tooltips remain); below about 900px it can wrap to two rows.
+- The legend card can cover a node in the bottom-left corner; it folds but doesn't move away from nodes.
+- Other pages (Entities, Tasks, Milestones, Client, admin) got the new tokens, buttons, menus and page titles but no layout pass of their own.
+- Brand fonts (Neue Montreal, Sharp Grotesk) now apply only to the logo wordmark; body and headings use Inter.
+- Node shadows: Cytoscape has no drop shadow for nodes, so depth comes from the canvas-coloured ring and the hover halo only.
+- The Octopilot ring marks Octopilot's context while its panel is open, even after "Clear selection" in the panel (the panel keeps that state to itself).
+- Suggestion icons are chosen from the suggestion's wording (summarize, connections, counts, add); a new kind of suggestion falls back to the chat icon.
+
+### Header search and inspector pass (2026-12-21)
+- Find Path removed from the UI (toolbar, P key, path panel and dialog, `path`/`asOf` URL params). The `/graph/paths` endpoint and Octopilot's path tool stay. Old bookmarked links with `path=` open the plain graph.
+- Octopilot's context still follows the graph selection (existing behaviour); "Clear context" keeps it cleared until the selection changes. Pinning a context independently of the selection is not built.
+- Node second line is an HTML overlay: it can draw over a neighbouring node, lags one frame during fast pans, and a long second line is clipped rather than wrapped.
+- Header search keeps the old matching (name or alias, 250 ms debounce); no recent searches or type filters.
+
+### Panels, events and zoom pass (2026-12-21)
+- Semantic zoom thresholds (far < 0.45/0.55, close ≥ 0.9/0.8 in Cytoscape zoom) are a first guess; tune with pilot feedback. A band change rebuilds the stylesheet once.
+- A selected merged event shows its full description only on hover; keyboard users read it in the inspector. Screen-reader descriptions don't yet include the merge count.
+- Octopilot suggestions follow built-in kinds (event, milestone, opportunity, other) and the type's events flag; they don't yet use the record's relationships or properties (would need a lightweight context summary, no extra AI call).
+- Panel widths: a width saved earlier by dragging is respected; the old auto-saved 352 px default is treated as "not chosen".
+
+### Header and toolbar consolidation (2026-12-21)
+- The header nav decides what goes into "More" from an estimate of each label's width, not a measurement; a very long workspace name is capped at 14rem.
+- Time travel keeps its own toolbar row and timeline at the bottom; its amber "As of" chip doesn't collapse to an icon on very narrow windows yet.
+- Search lives only on the Graph page (as before); other pages don't have ⌘K.
+
+### Time travel on the main graph (2026-12-21)
+- Historical neighbourhoods, expansions, edges and search are computed in the browser from one snapshot per moment (`/graph/replay/snapshot`, server-capped at the display limit); a very large workspace shows a truncated past graph. A server-side `as_of` on `/graph/neighbourhood` would scale better.
+- In Time travel: the relationship inspector, events, notes, milestone details, MEDPICC tags and the AI summary aren't shown (no historical data for them yet); opportunity scoping and the MEDPICC overview fall back to the plain neighbourhood.
+- Change highlighting is one halo style for added and updated records; removed records disappear without a fade, and added relationships aren't emphasised separately.
+- Octopilot answers from live data during Time travel (labelled "Live data"); historical AI querying is not built.
+- Time travel starts from a focused graph; the start screen (no focus) doesn't offer it. The replay demo (Project Atlas) was removed from the interface.
+- The timeline ticks are evenly spaced per recorded step, not proportional to time.

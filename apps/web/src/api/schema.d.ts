@@ -1987,6 +1987,47 @@ export interface components {
             /** Workspace Name */
             workspace_name: string;
         };
+        /**
+         * Appearance
+         * @description How records of a node type are drawn, beyond colour and icon. View configuration only:
+         *     it never changes graph facts. Every field has a default that draws as before.
+         */
+        Appearance: {
+            /**
+             * Border
+             * @default none
+             * @enum {string}
+             */
+            border: "solid" | "dashed" | "none";
+            /**
+             * Fill
+             * @default solid
+             * @enum {string}
+             */
+            fill: "solid" | "tinted" | "outline";
+            /**
+             * Shape
+             * @default circle
+             * @enum {string}
+             */
+            shape: "circle" | "square" | "rounded_square" | "rectangle" | "rounded_rectangle" | "diamond" | "hexagon" | "triangle" | "ellipse";
+            /**
+             * Show Label
+             * @default true
+             */
+            show_label: boolean;
+            /**
+             * Show Secondary Label
+             * @default true
+             */
+            show_secondary_label: boolean;
+            /**
+             * Size
+             * @default medium
+             * @enum {string}
+             */
+            size: "small" | "medium" | "large";
+        };
         /** Application */
         Application: {
             /** Applied */
@@ -2923,6 +2964,7 @@ export interface components {
         };
         /** CreateNodeTypeIn */
         CreateNodeTypeIn: {
+            appearance?: components["schemas"]["Appearance"] | null;
             /**
              * Can Have Events
              * @default true
@@ -4528,6 +4570,8 @@ export interface components {
         };
         /** NodeTypeOut */
         NodeTypeOut: {
+            /** @description Shape, size, border, fill and label visibility; defaults when never set. */
+            appearance?: components["schemas"]["Appearance"];
             /** Archived At */
             archived_at: string | null;
             /**
@@ -6038,6 +6082,7 @@ export interface components {
         };
         /** UpdateNodeTypeIn */
         UpdateNodeTypeIn: {
+            appearance?: components["schemas"]["Appearance"] | null;
             /** Can Have Events */
             can_have_events?: boolean | null;
             /** Can Have Milestones */

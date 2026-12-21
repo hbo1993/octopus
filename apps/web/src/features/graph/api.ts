@@ -1,11 +1,12 @@
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQueries, useQuery, type QueryClient, type UseQueryOptions } from "@tanstack/react-query"
 
 import { api, unwrap } from "@/api/client"
 import { ApiError, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
 import { entityKeys } from "@/features/entities/api"
 
-import { graphKeys, NODE_LIMIT, PATH_LIMIT, PATH_MAX_LENGTH } from "./keys"
+import { edgesAmong, historicalNeighbourhood } from "./historical"
+import { graphKeys, NODE_LIMIT } from "./keys"
 
 export type Neighbourhood = components["schemas"]["Neighbourhood"]
 export type NeighbourhoodNode = components["schemas"]["NeighbourhoodNode"]
@@ -14,9 +15,42 @@ export type GraphEdges = components["schemas"]["GraphEdges"]
 export type GraphPaths = components["schemas"]["GraphPaths"]
 export type GraphPath = components["schemas"]["GraphPath"]
 
-export { graphKeys, NODE_LIMIT, PATH_LIMIT, PATH_MAX_LENGTH } from "./keys"
+export { graphKeys, NODE_LIMIT } from "./keys"
 
-function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string, medpiccOverview?: boolean, showAll?: number) {
+export type ReplaySnapshot = components["schemas"]["ReplaySnapshot"]
+
+/**
+ * The whole graph as it was at `at` (Time travel). One request per timestamp, shared by the neighbourhood,
+ * expansions, edges, search and inspector of the main graph; a past snapshot rarely changes, so it stays fresh.
+ */
+export function snapshotQuery(workspaceId: string, at: string) {
+  return {
+    queryKey: [...graphKeys.all(workspaceId), "replay", "snapshot", at] as const,
+    queryFn: ({ signal }: { signal?: AbortSignal }) => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/graph/replay/snapshot", {
+      params: { path: { workspace_id: workspaceId }, query: { at } },
+      signal,
+    })),
+    staleTime: 60_000,
+  }
+}
+
+export function useSnapshot(workspaceId: string, at: string | undefined) {
+  return useQuery({ ...snapshotQuery(workspaceId, at ?? ""), enabled: !!at, placeholderData: keepPreviousData })
+}
+
+function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string, medpiccOverview?: boolean, showAll?: number, asOf?: string) {
+  if (asOf) {
+    // Time travel: the same neighbourhood, computed from the snapshot at `asOf` (never from live data).
+    // Previous results stay on screen while the next step loads, so the canvas never blanks while scrubbing.
+    return {
+      queryKey: [...graphKeys.neighbourhood(workspaceId, focus, depth, undefined, undefined, showAll), { asOf }],
+      queryFn: ({ client }: { client: QueryClient }) => client.fetchQuery(snapshotQuery(workspaceId, asOf))
+        .then((snapshot) => historicalNeighbourhood(snapshot, focus, depth, showAll ?? NODE_LIMIT, Boolean(showAll))),
+      staleTime: 60_000,
+      placeholderData: keepPreviousData,
+      retry: (count: number, error: unknown) => !isApiError(error) && count < 1,
+    }
+  }
   return {
     queryKey: graphKeys.neighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview, showAll),
     queryFn: () =>
@@ -30,13 +64,13 @@ function neighbourhoodQuery(workspaceId: string, focus: string, depth: 1 | 2, op
   }
 }
 
-export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string, medpiccOverview?: boolean, showAll?: number) {
-  return useQuery(neighbourhoodQuery(workspaceId, focus, depth, opportunityId, medpiccOverview, showAll))
+export function useNeighbourhood(workspaceId: string, focus: string, depth: 1 | 2, opportunityId?: string, medpiccOverview?: boolean, showAll?: number, asOf?: string) {
+  return useQuery<Neighbourhood>(neighbourhoodQuery(workspaceId, focus, depth, opportunityId, medpiccOverview, showAll, asOf))
 }
 
 /** Depth-1 neighbourhoods of expanded nodes, merged into the view by the page. */
-export function useExpansions(workspaceId: string, nodeIds: string[]) {
-  return useQueries({ queries: nodeIds.map((id) => neighbourhoodQuery(workspaceId, id, 1)) })
+export function useExpansions(workspaceId: string, nodeIds: string[], asOf?: string) {
+  return useQueries({ queries: nodeIds.map((id) => neighbourhoodQuery(workspaceId, id, 1, undefined, undefined, undefined, asOf) as UseQueryOptions<Neighbourhood>) })
 }
 
 /**
@@ -44,34 +78,18 @@ export function useExpansions(workspaceId: string, nodeIds: string[]) {
  * their own nodes, so links between nodes that arrived from different responses (focus vs. an
  * expansion) come from here. `ids` must be sorted so the key is stable; at most NODE_LIMIT.
  */
-export function useGraphEdges(workspaceId: string, ids: string[]) {
-  return useQuery({
-    queryKey: graphKeys.edges(workspaceId, ids),
-    queryFn: () =>
-      unwrap(
+export function useGraphEdges(workspaceId: string, ids: string[], asOf?: string) {
+  return useQuery<GraphEdges>({
+    queryKey: asOf ? [...graphKeys.edges(workspaceId, ids), { asOf }] : graphKeys.edges(workspaceId, ids),
+    queryFn: ({ client }) => asOf
+      ? client.fetchQuery(snapshotQuery(workspaceId, asOf)).then((snapshot) => ({ edges: edgesAmong(snapshot, new Set(ids)) }) as GraphEdges)
+      : unwrap(
         api.GET("/api/v1/workspaces/{workspace_id}/graph/edges", {
           params: { path: { workspace_id: workspaceId }, query: { ids: ids.join(",") } },
         }),
       ),
     enabled: ids.length > 0 && ids.length <= NODE_LIMIT,
     placeholderData: keepPreviousData,
-    staleTime: 15_000,
-    retry: (count: number, error: unknown) => !isApiError(error) && count < 1,
-  })
-}
-
-/** Shortest connections between two entities (GET /graph/paths); idle without a path. */
-export function usePaths(workspaceId: string, path: [string, string] | undefined, asOf?: string) {
-  const [from, to] = path ?? ["", ""]
-  return useQuery({
-    queryKey: graphKeys.paths(workspaceId, from, to, asOf),
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/workspaces/{workspace_id}/graph/paths", {
-          params: { path: { workspace_id: workspaceId }, query: { from_id: from, to_id: to, max_length: PATH_MAX_LENGTH, limit: PATH_LIMIT, as_of: asOf } },
-        }),
-      ),
-    enabled: path !== undefined,
     staleTime: 15_000,
     retry: (count: number, error: unknown) => !isApiError(error) && count < 1,
   })

@@ -54,7 +54,7 @@ export function OpportunityPicker({ workspaceId, opportunityId, overview, onOver
           className={quiet ? "h-8 px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground aria-expanded:text-foreground" : "h-8"}
           aria-label={value === "none" ? label : `Opportunity view: ${label}`}>
           <TypeIcon iconKey={OPPORTUNITY_ICON} className="size-3.5 shrink-0" />
-          <span className="max-w-32 truncate sm:max-w-44">{label}</span>
+          <span className={quiet ? "hidden max-w-36 truncate @min-[66rem]:inline" : "max-w-32 truncate sm:max-w-44"}>{label}</span>
           <ChevronDown aria-hidden className="size-3" />
         </Button>
       </DropdownMenuTrigger>

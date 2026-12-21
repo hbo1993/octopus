@@ -1,7 +1,8 @@
-import { Pencil } from "lucide-react"
+import { Pencil, type LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { errorMessage } from "@/api/problem"
+import { FieldRow } from "@/components/layout/FieldRow"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -18,8 +19,10 @@ export type Choice<T extends string> = { value: T; label: ReactNode; hint?: stri
  * choices; picking one saves straight away. Viewers see only the value. Used in the inspector so it reads
  * as a record, not a form.
  */
-export function InlineChoice<T extends string>({ label, value, display, choices, canEdit, pending, error, onSelect }: {
+export function InlineChoice<T extends string>({ label, icon, value, display, choices, canEdit, pending, error, onSelect }: {
   label: string
+  /** A small line icon before the label. */
+  icon?: LucideIcon
   value: T
   display: ReactNode
   choices: Choice<T>[]
@@ -28,19 +31,12 @@ export function InlineChoice<T extends string>({ label, value, display, choices,
   error?: unknown
   onSelect: (value: T) => void
 }) {
-  // Laid out like a property row in the inspector: label over value, the pencil on the right on hover.
-  return (
-    <div role="group" aria-label={label} className="group/prop -mx-1.5 flex items-start gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted/50">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <span className="min-w-0">{display}</span>
-        {error ? <p role="alert" className="text-xs text-destructive">{errorMessage(error)}</p> : null}
-      </div>
-      {canEdit ? (
+  // Laid out like a property row in the inspector: label beside (or over) the value, the pencil on hover.
+  const edit = canEdit ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" size="icon-sm" variant="ghost" title={`Edit ${label}`}
-              className="shrink-0 text-muted-foreground opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+              className="size-6 shrink-0 text-muted-foreground opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
               aria-label={`Change ${label.toLowerCase()}`} disabled={pending}>
               <Pencil aria-hidden />
             </Button>
@@ -58,7 +54,11 @@ export function InlineChoice<T extends string>({ label, value, display, choices,
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-      ) : null}
-    </div>
+  ) : null
+  return (
+    <FieldRow label={label} ariaLabel={label} icon={icon} editable={canEdit} action={edit}>
+      <span className="flex min-w-0 items-center">{display}</span>
+      {error ? <p role="alert" className="text-xs text-destructive">{errorMessage(error)}</p> : null}
+    </FieldRow>
   )
 }

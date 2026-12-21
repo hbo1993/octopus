@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useRouterState } from "@tanstack/react-router"
 import { useImperativeHandle } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -11,10 +10,8 @@ import { seedFromString } from "@/graph/seed"
 import { CLAIM } from "@/test/claims"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
-import type { GraphPaths, Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
+import type { Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
 import { GraphPage } from "./GraphPage"
-import { pathElementIds } from "./paths"
-import { parsePath } from "./viewState"
 
 /** The library implementation can't render in jsdom: replace it and test the adapter contract + page wiring. */
 const canvas = vi.hoisted(() => ({ props: null as GraphCanvasProps | null, positions: {} as Record<string, { x: number; y: number }> }))
@@ -38,7 +35,6 @@ const PROJECT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 const FDE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const NEW_PERSON = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 const OUTSIDER = "ffffffff-ffff-4fff-8fff-ffffffffffff"
-const STRANGER = "99999999-9999-4999-8999-999999999999"
 const PERSON_T = { id: "66666666-6666-4666-8666-666666666661", key: "person", label: "Person", color: "#2a9d8f", can_have_events: true }
 const PROJECT_T = { id: "66666666-6666-4666-8666-666666666662", key: "project", label: "Project", color: null, can_have_events: true }
 const COMPANY = {
@@ -146,7 +142,17 @@ function setup({
   return fetchMock
 }
 
+/** The black header's tool slot (TopBar), where the graph puts Search, Time travel and Octopilot. */
+function headerSlot() {
+  if (!document.getElementById("topbar-tools")) {
+    const slot = document.createElement("div")
+    slot.id = "topbar-tools"
+    document.body.append(slot)
+  }
+}
+
 async function mount(focus?: string, depth: 1 | 2 = 1) {
+  headerSlot()
   return renderWithProviders(<GraphPage workspaceId={WS} focus={focus} depth={depth} />, {
     queryClient: createTestQueryClient(),
     initialPath: `/w/${WS}/graph${focus ? `?focus=${focus}` : ""}`,
@@ -158,16 +164,38 @@ async function canvasWidget() {
 }
 
 afterEach(() => {
+  document.getElementById("topbar-tools")?.remove()
   canvas.props = null
   canvas.positions = {}
   window.sessionStorage.clear()
 })
 
+
+/** Display toggles live in the toolbar's Display menu, as checkable items. */
+async function displayOption(name: string) {
+  if (!screen.queryByRole("menu")) await userEvent.click(screen.getByRole("button", { name: "Display options" }))
+  return screen.findByRole("menuitemcheckbox", { name })
+}
+
+/** The legend starts folded; open it to read its notes and key. */
+async function openLegend() {
+  const legend = await screen.findByRole("complementary", { name: "Legend" })
+  const button = within(legend).getByRole("button", { name: "Legend" })
+  if (button.getAttribute("aria-expanded") !== "true") await userEvent.click(button)
+  return legend
+}
+
+/** The filters live in a panel behind the toolbar's Filters button. */
+async function openFilters() {
+  await userEvent.click(screen.getByRole("button", { name: /^Filters/ }))
+  return screen.findByRole("complementary", { name: "Filters" })
+}
+
 describe("GraphPage", () => {
   it("searches from an empty graph without loading the whole workspace", async () => {
     const fetchMock = setup()
     const { router } = await mount()
-    expect(screen.getByRole("searchbox", { name: "Search entities" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Search entities" })).toHaveAttribute("aria-keyshortcuts")
     expect(screen.queryByRole("application")).not.toBeInTheDocument()
     // Never loads the whole graph without a focus.
     expect(fetchMock.mock.calls.some(([r]) => r.url.includes("/graph/"))).toBe(false)
@@ -182,8 +210,10 @@ describe("GraphPage", () => {
       }
       return jsonResponse([])
     })
-    await userEvent.type(screen.getByLabelText("Search entities"), "Demo")
-    await userEvent.click(await within(await screen.findByRole("list", { name: "Search results" })).findByRole("button", { name: /demo pm/i }))
+    // ⌘K opens the header search (Spotlight style).
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    await userEvent.type(await screen.findByRole("combobox", { name: "Search entities" }), "Demo")
+    await userEvent.click(await within(await screen.findByRole("listbox", { name: "Search results" })).findByRole("option", { name: /demo pm/i }))
     await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
   })
 
@@ -251,8 +281,8 @@ describe("GraphPage", () => {
     expect(canvas.props!.elements.nodes.map((n) => n.label)).toEqual(["Demo PM", "Education Ontology", "Demo FDE A"])
     expect(canvas.props!.elements.nodes[1].color).toBeNull()
     expect(canvas.props!.elements.edges[0]).toMatchObject({ id: "e1", source: PM, target: PROJECT, label: "leads", symmetric: false })
-    const legendEntry = within(screen.getByRole("complementary", { name: "Legend" })).getByText("leads")
-    expect(legendEntry.previousElementSibling).toHaveStyle({ backgroundColor: canvas.props!.elements.edges[0].color })
+    const legendEntry = within(await openFilters()).getByText("leads")
+    expect(legendEntry.previousElementSibling).toHaveStyle({ color: canvas.props!.elements.edges[0].color })
     // Seeded from the focus id so the first layout is reproducible.
     expect(canvas.props!.layout).toEqual({ strategy: "organic", runToken: 1, seed: seedFromString(PM), fitRevision: "" })
 
@@ -412,9 +442,12 @@ describe("GraphPage", () => {
     await user.click(screen.getByRole("button", { name: /^Isolate$/ }))
     expect(visible()).toEqual([PM])
 
-    const search = screen.getByRole("searchbox", { name: "Search entities" })
+    await user.click(screen.getByRole("button", { name: "Search entities" }))
+    const search = await screen.findByRole("combobox", { name: "Search entities" })
     expect(fireEvent.keyDown(search, { key: "z", metaKey: true })).toBe(true)
     expect(visible()).toEqual([PM])
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Search entities" })).toBeNull())
 
     await user.click(screen.getByRole("button", { name: "Show all nodes" }))
     expect(visible()).toEqual([PM, PROJECT, FDE])
@@ -490,16 +523,15 @@ describe("GraphPage", () => {
     expect(canvas.props?.elements.edges.some((e) => e.id === "p1")).toBe(false)
 
     // Product-owner ruling: fixed label, pressed = collapsed.
-    const toggle = screen.getByRole("button", { name: "Collapse associations" })
-    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    const toggle = await displayOption("Collapse associations")
+    expect(toggle).toHaveAttribute("aria-checked", "true")
     await userEvent.click(toggle)
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
-    expect(screen.getByRole("button", { name: "Collapse associations" })).toBe(toggle)
+    expect(toggle).toHaveAttribute("aria-checked", "false")
     expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toBeUndefined()
     expect(canvas.props?.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["p1", "p2"]))
 
     await userEvent.click(toggle)
-    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    expect(toggle).toHaveAttribute("aria-checked", "true")
     expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toEqual({ sourceId: FDE, targetId: PROJECT })
   })
 
@@ -526,319 +558,20 @@ describe("GraphPage", () => {
     await waitFor(() => expect(canvas.props?.elements.nodes.map((n) => n.id)).toContain(AS1))
     expect(canvas.props?.elements.nodes.find((n) => n.id === AS1)?.association).toBeUndefined()
     expect(canvas.props?.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["p1", "p2"]))
-    expect(screen.queryByRole("button", { name: "Collapse associations" })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Display options" }))
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Collapse associations" })).not.toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
   })
 })
 
 
-describe("GraphPage path view", () => {
-  const SPONSOR = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-  const E20: NeighbourhoodEdge = { id: "e20", type_key: "peer_of", source_id: FDE, target_id: OUTSIDER, label: "works with", inverse_label: "works with", is_symmetric: true }
-  const E21: NeighbourhoodEdge = { id: "e21", type_key: "advises", source_id: OUTSIDER, target_id: PROJECT, label: "advises", inverse_label: "is advised by", is_symmetric: false }
-  const E22: NeighbourhoodEdge = { id: "e22", type_key: "reports_to", source_id: SPONSOR, target_id: PM, label: "reports to", inverse_label: "manages", is_symmetric: false }
-  const E23: NeighbourhoodEdge = { id: "e23", type_key: "sponsors", source_id: SPONSOR, target_id: PROJECT, label: "sponsors", inverse_label: "is sponsored by", is_symmetric: false }
-  const threePaths: GraphPaths = {
-    from_id: FDE,
-    to_id: PROJECT,
-    max_length: 4,
-    paths: [
-      { node_ids: [FDE, PM, PROJECT], relationship_ids: ["e2", "e1"] },
-      { node_ids: [FDE, OUTSIDER, PROJECT], relationship_ids: ["e20", "e21"] },
-      { node_ids: [FDE, PM, SPONSOR, PROJECT], relationship_ids: ["e2", "e22", "e23"] },
-    ],
-    nodes: [
-      node(FDE, "Demo FDE A", PERSON_T, 0),
-      node(PM, "Demo PM"),
-      node(OUTSIDER, "Demo Outsider"),
-      node(PROJECT, "Education Ontology", PROJECT_T, 2),
-      node(SPONSOR, "Demo Sponsor", PERSON_T, 2),
-    ],
-    edges: [focusHood.edges[0], focusHood.edges[1], E20, E21, E22, E23],
-    truncated: false,
-  }
-  const sentences = [
-    "Demo FDE A → reports to → Demo PM → leads → Education Ontology",
-    "Demo FDE A → works with → Demo Outsider → advises → Education Ontology",
-    "Demo FDE A → reports to → Demo PM → manages → Demo Sponsor → sponsors → Education Ontology",
-  ]
-
-  /** Mounted like the route: GraphPage reads `path` from the URL, so navigation is the source of truth. */
-  function Routed({ focus }: { focus: string }) {
-    const search = useRouterState({ select: (s) => s.location.search as { path?: string } })
-    return <GraphPage workspaceId={WS} focus={focus} depth={1} path={parsePath(search.path)} />
-  }
-
-  async function mountRouted(focus = PM, path?: string) {
-    return renderWithProviders(<Routed focus={focus} />, {
-      queryClient: createTestQueryClient(),
-      initialPath: `/w/${WS}/graph?focus=${focus}${path ? `&path=${path}` : ""}`,
-    })
-  }
-
-  function setupPaths(result: GraphPaths | { status: number; body: unknown } = threePaths, options: ServerOptions = {}) {
-    return setup({
-      extraEdges: [E20, E21, E22, E23],
-      ...options,
-      handler: (r) => {
-        const custom = options.handler?.(r)
-        if (custom) return custom
-        if (!new URL(r.url).pathname.endsWith("/graph/paths")) return undefined
-        return "status" in result ? jsonResponse(result.body, result.status) : jsonResponse(result)
-      },
-    })
-  }
-
-  const pathRequests = (fetchMock: ReturnType<typeof setup>) =>
-    fetchMock.mock.calls.map(([r]) => new URL(r.url)).filter((u) => u.pathname.endsWith("/graph/paths"))
-
-  it("P with two selected nodes shows paths, highlights them and writes path to the URL", async () => {
-    const fetchMock = setupPaths()
-    const { router } = await mountRouted()
-    const widget = await canvasWidget()
-    act(() => canvas.props!.on.select([FDE, PROJECT]))
-    fireEvent.keyDown(widget, { key: "p" })
-
-    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM, path: `${FDE},${PROJECT}` }))
-    const request = await waitFor(() => pathRequests(fetchMock).at(-1)!)
-    expect(request.pathname).toBe(`/api/v1/workspaces/${WS}/graph/paths`)
-    expect(request.search).toBe(`?from_id=${FDE}&to_id=${PROJECT}&max_length=4&limit=3`)
-
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    expect(within(panel).getByRole("heading", { name: "Paths from Demo FDE A to Education Ontology" })).toBeInTheDocument()
-    const items = await within(panel).findAllByRole("listitem")
-    expect(items.map((li) => li.querySelector("[data-path-sentence]")?.textContent)).toEqual(sentences)
-    await waitFor(() => expect(canvas.props!.overlays).toEqual({ paths: threePaths.paths.map(pathElementIds), dimOthers: true }))
-    expect(screen.getByTestId("graph-live")).toHaveTextContent("3 paths between Demo FDE A and Education Ontology. The shortest has 2 steps.")
-  })
-
-  it("P with one node opens the path dialog", async () => {
-    setupPaths(threePaths, {
-      handler: (r) => {
-        const url = new URL(r.url)
-        if (url.pathname.endsWith("/nodes") && r.method === "GET") {
-          return jsonResponse({
-            items: [
-              { id: PM, display_name: "Demo PM", type: PERSON_T, is_draft: false, lifecycle: "active", version: 1, updated_at: "2026-01-01T00:00:00Z" },
-              { id: OUTSIDER, display_name: "Demo Outsider", type: PERSON_T, is_draft: false, lifecycle: "active", version: 1, updated_at: "2026-01-01T00:00:00Z" },
-            ],
-            next_cursor: null,
-          })
-        }
-        return undefined
-      },
-    })
-    const { router } = await mountRouted()
-    const widget = await canvasWidget()
-    fireEvent.keyDown(widget, { key: "p" })
-    const dialog = await screen.findByRole("dialog", { name: "Find a connection from Demo PM to…" })
-    await userEvent.type(within(dialog).getByRole("searchbox"), "Demo")
-    // The starting entity itself is not offered.
-    await within(dialog).findByRole("button", { name: /demo outsider/i })
-    expect(within(dialog).queryByRole("button", { name: /^demo pm/i })).not.toBeInTheDocument()
-    await userEvent.click(within(dialog).getByRole("button", { name: /demo outsider/i }))
-    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM, path: `${PM},${OUTSIDER}` }))
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-  })
-
-  it("Show only this path highlights one path", async () => {
-    setupPaths()
-    await mountRouted(PM, `${FDE},${PROJECT}`)
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    const items = await within(panel).findAllByRole("listitem")
-    await userEvent.click(within(items[1]).getByRole("button", { name: "Show only this path" }))
-    expect(within(items[1]).getByRole("button", { name: "Show only this path" })).toHaveAttribute("aria-pressed", "true")
-    expect(canvas.props!.overlays).toEqual({ paths: [pathElementIds(threePaths.paths[1])], dimOthers: true })
-    await userEvent.click(within(items[1]).getByRole("button", { name: "Show only this path" }))
-    expect(canvas.props!.overlays).toEqual({ paths: threePaths.paths.map(pathElementIds), dimOthers: true })
-  })
-
-  it.each([
-    [false, "No connection found within 4 steps."],
-    [true, "No connection found within the search limits. The search hit its limits, so a connection may still exist."],
-  ])("PathPanel distinguishes not found from cut short (truncated %s)", async (truncated, copy) => {
-    setupPaths({ ...threePaths, paths: [], nodes: [], edges: [], truncated })
-    await mountRouted(PM, `${FDE},${PROJECT}`)
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    expect(await within(panel).findByText(copy)).toBeInTheDocument()
-    expect(panel).not.toHaveTextContent(/not connected/i)
-    expect(canvas.props!.overlays).toEqual({ paths: [] })
-    await waitFor(() => expect(screen.getByTestId("graph-live")).toHaveTextContent(copy))
-    // The page live region is the single announcement channel: the panel repeats no live role.
-    expect(within(panel).queryByRole("status")).not.toBeInTheDocument()
-    expect(within(panel).queryByRole("alert")).not.toBeInTheDocument()
-  })
-
-  it("a cut-short result with paths carries the may-exist caveat in the panel and the live region", async () => {
-    setupPaths({ ...threePaths, truncated: true })
-    await mountRouted(PM, `${FDE},${PROJECT}`)
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    expect(await within(panel).findByText("The search hit its limits, so other connections may exist.")).toBeInTheDocument()
-    await waitFor(() =>
-      expect(screen.getByTestId("graph-live")).toHaveTextContent(
-        "3 paths between Demo FDE A and Education Ontology. The shortest has 2 steps. The search hit its limits, so other connections may exist.",
-      ),
-    )
-  })
-
-  it("the path panel names ends outside the view even when nothing is found", async () => {
-    const summary = (id: string, name: string) => ({
-      id,
-      display_name: name,
-      type: PERSON_T,
-      is_draft: false,
-      lifecycle: "active",
-      version: 1,
-      properties: [],
-      updated_at: "2026-01-01T00:00:00Z",
-      claim: CLAIM,
-    })
-    setupPaths(
-      { ...threePaths, from_id: OUTSIDER, to_id: SPONSOR, paths: [], nodes: [], edges: [], truncated: false },
-      {
-        handler: (r) => {
-          const path = new URL(r.url).pathname
-          if (path.endsWith(`/nodes/${OUTSIDER}`)) return jsonResponse(summary(OUTSIDER, "Demo Outsider"))
-          if (path.endsWith(`/nodes/${SPONSOR}`)) return jsonResponse(summary(SPONSOR, "Demo Sponsor"))
-          return undefined
-        },
-      },
-    )
-    await mountRouted(PM, `${OUTSIDER},${SPONSOR}`)
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    expect(await within(panel).findByRole("heading", { name: "Paths from Demo Outsider to Demo Sponsor" })).toBeInTheDocument()
-    expect(await within(panel).findByText("No connection found within 4 steps.")).toBeInTheDocument()
-  })
-
-  it("Esc inside the path panel clears the path and returns focus to the canvas", async () => {
-    setupPaths()
-    const { router } = await mountRouted(PM, `${FDE},${PROJECT}`)
-    const widget = await canvasWidget()
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    const items = await within(panel).findAllByRole("listitem")
-    within(items[0]).getByRole("button", { name: "Show only this path" }).focus()
-    await userEvent.keyboard("{Escape}")
-    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
-    expect(screen.queryByRole("region", { name: "Paths" })).not.toBeInTheDocument()
-    await waitFor(() => expect(widget).toHaveFocus())
-  })
-
-  it("path nodes outside the view are added without moving existing nodes", async () => {
-    setupPaths()
-    const { router } = await mountRouted()
+describe("Find Path removed", () => {
+  it("offers no Path button and P does nothing", async () => {
+    setup()
+    await mount(PM)
     await canvasWidget()
-    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 0, y: 0 }, [PROJECT]: { x: 200, y: 0 }, [FDE]: { x: -200, y: 0, pinned: true } }))
-    const before = { ...canvas.props!.positions }
-    act(() => canvas.props!.on.select([FDE, PROJECT]))
-    await userEvent.click(screen.getByRole("button", { name: "Path" }))
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ path: `${FDE},${PROJECT}` }))
-    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toEqual(expect.arrayContaining([OUTSIDER, SPONSOR])))
-    expect(canvas.props!.elements.edges.map((e) => e.id)).toEqual(expect.arrayContaining(["e20", "e21", "e22", "e23"]))
-    // Incremental placement only: no layout run, existing positions untouched.
-    expect(canvas.props!.layout).toMatchObject({ strategy: "incremental", runToken: 1 })
-    expect(canvas.props!.positions).toEqual(before)
-    // The canvas reports positions only for the nodes it placed.
-    act(() => canvas.props!.on.positionsChanged({ [OUTSIDER]: { x: -100, y: 120 }, [SPONSOR]: { x: 100, y: 120 } }))
-    expect(canvas.props!.positions).toEqual({ ...before, [OUTSIDER]: { x: -100, y: 120 }, [SPONSOR]: { x: 100, y: 120 } })
-  })
-
-  it("Esc clears the path and removes nodes only the path brought", async () => {
-    setupPaths()
-    const { router } = await mountRouted(PM, `${FDE},${PROJECT}`)
-    const widget = await canvasWidget()
-    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(SPONSOR))
-    act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 0, y: 0 }, [SPONSOR]: { x: 50, y: 50 } }))
-    const before = { ...canvas.props!.positions }
-    // First Esc clears the selection, the next (empty selection) clears the path.
-    fireEvent.keyDown(widget, { key: "Escape" })
-    expect(router.state.location.search).toMatchObject({ path: `${FDE},${PROJECT}` })
-    fireEvent.keyDown(widget, { key: "Escape" })
-    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
-    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id).sort()).toEqual([PM, PROJECT, FDE].sort()))
-    expect(canvas.props!.overlays).toBeUndefined()
-    expect(screen.queryByRole("region", { name: "Paths" })).not.toBeInTheDocument()
-    expect(canvas.props!.positions).toEqual(before)
-    expect(canvas.props!.layout.runToken).toBe(1)
-  })
-
-  it("Clear path removes the path", async () => {
-    setupPaths()
-    const { router } = await mountRouted(PM, `${FDE},${PROJECT}`)
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    await userEvent.click(within(panel).getByRole("button", { name: "Clear path" }))
-    await waitFor(() => expect(router.state.location.search).toEqual({ focus: PM }))
-  })
-
-  it("foreign path endpoint shows Not found in the path panel", async () => {
-    setupPaths({ status: 404, body: { type: "not_found", title: "Not found", status: 404 } })
-    await mountRouted(PM, `${PM},${STRANGER}`)
-    const panel = await screen.findByRole("region", { name: "Paths" })
-    expect(await within(panel).findByText("Not found")).toBeInTheDocument()
-    expect(within(panel).getByText("One of these entities doesn't exist, or it isn't available to you.")).toBeInTheDocument()
-    // The graph stays usable.
-    expect(canvas.props!.elements.nodes).toHaveLength(3)
-    expect(canvas.props!.overlays).toEqual({ paths: [] })
-  })
-
-  it("viewer can use path view", async () => {
-    const fetchMock = setupPaths(threePaths, { role: "viewer" })
-    const { router } = await mountRouted()
-    const widget = await canvasWidget()
-    const pathButton = screen.getByRole("button", { name: "Path" })
-    expect(pathButton).toHaveAttribute("aria-keyshortcuts", "P")
-    expect(pathButton).not.toHaveAttribute("aria-disabled")
-    act(() => canvas.props!.on.select([FDE, PROJECT]))
-    fireEvent.keyDown(widget, { key: "p" })
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ path: `${FDE},${PROJECT}` }))
-    expect(await screen.findAllByText(sentences[0])).not.toHaveLength(0)
-    expect(fetchMock.mock.calls.some(([r]) => r.method !== "GET")).toBe(false)
-  })
-
-  it("refreshing a relationship that ended elsewhere updates the path and keeps positions", async () => {
-    const removed = new Set<string>()
-    const afterEnd: GraphPaths = { ...threePaths, paths: [threePaths.paths[1]], nodes: threePaths.nodes.filter((n) => n.id !== SPONSOR), edges: [E20, E21] }
-    const fetchMock = setup({
-      extraEdges: [E20, E21, E22, E23],
-      removed,
-      handler: (r) => {
-        const path = new URL(r.url).pathname
-        if (path.endsWith("/graph/paths")) return jsonResponse(removed.has("e1") ? afterEnd : threePaths)
-        return undefined
-      },
-    })
-    const { queryClient } = await mountRouted(PM, `${FDE},${PROJECT}`)
-    await canvasWidget()
-    await waitFor(() => expect(canvas.props!.elements.nodes.map((n) => n.id)).toContain(SPONSOR))
-    act(() =>
-      canvas.props!.on.positionsChanged({
-        [PM]: { x: 0, y: 0 },
-        [PROJECT]: { x: 200, y: 0 },
-        [FDE]: { x: -200, y: 0, pinned: true },
-        [OUTSIDER]: { x: 0, y: 150 },
-        [SPONSOR]: { x: 100, y: -150 },
-      }),
-    )
-    const before = { ...canvas.props!.positions }
-    const pathCalls = pathRequests(fetchMock).length
-    expect(canvas.props!.overlays!.paths!.flat()).toContain("e1")
-
-    removed.add("e1")
-    await act(async () => queryClient.invalidateQueries({ queryKey: ["w", WS, "graph"] }))
-
-    await waitFor(() => expect(pathRequests(fetchMock).length).toBeGreaterThan(pathCalls))
-    // The ended edge leaves the graph and loses its highlight; the remaining path stays highlighted.
-    await waitFor(() => expect(canvas.props!.overlays).toEqual({ paths: [pathElementIds(threePaths.paths[1])], dimOthers: true }))
-    await waitFor(() => expect(canvas.props!.elements.edges.map((e) => e.id)).not.toContain("e1"))
-    expect(canvas.props!.positions).toEqual(before)
-    expect(canvas.props!.layout.runToken).toBe(1)
-  })
-
-  it("legend explains the path highlight while a path is shown", async () => {
-    setupPaths()
-    await mountRouted(PM, `${FDE},${PROJECT}`)
-    const legend = await screen.findByRole("complementary", { name: "Legend" })
-    expect(within(legend).getByText("Highlighted: path; others dimmed")).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole("button", { name: "Clear path" }))
-    await waitFor(() => expect(within(legend).queryByText("Highlighted: path; others dimmed")).not.toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: "Path" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: /path/i })).not.toBeInTheDocument()
   })
 })
 
@@ -1110,16 +843,18 @@ describe("GraphPage inspector, legend and keyboard", () => {
     setup({ hood: { ...focusHood, edges: [...focusHood.edges, collab] } })
     await mount(PM)
     await canvasWidget()
-    const legend = screen.getByRole("complementary", { name: "Legend" })
-    expect(within(legend).getByText("leads")).toBeInTheDocument()
-    expect(within(legend).getByRole("button", { name: "reports to" })).toBeInTheDocument()
-    expect(within(legend).getByRole("button", { name: "collaborates with" })).toBeInTheDocument()
+    const filtersPanel = await openFilters()
+    expect(within(filtersPanel).getByText("leads")).toBeInTheDocument()
+    expect(within(filtersPanel).getByRole("button", { name: "reports to" })).toBeInTheDocument()
+    expect(within(filtersPanel).getByRole("button", { name: "collaborates with" })).toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
+    const legend = await openLegend()
     // Nothing collapsed and no path: neither entry.
     expect(within(legend).queryByText("⬡ association drawn as an edge")).not.toBeInTheDocument()
     expect(within(legend).queryByText("Highlighted: path; others dimmed")).not.toBeInTheDocument()
     await userEvent.click(within(legend).getByRole("button", { name: "Keyboard shortcuts" }))
     const shortcuts = await screen.findByRole("dialog", { name: "Keyboard shortcuts" })
-    expect(shortcuts).toHaveTextContent("Find a path to another record")
+    expect(shortcuts).not.toHaveTextContent("Find a path")
     expect(shortcuts).toHaveTextContent("Collapse: hide the neighbours again")
   })
 
@@ -1127,7 +862,7 @@ describe("GraphPage inspector, legend and keyboard", () => {
     setup()
     await mount(PM)
     await canvasWidget()
-    const legend = screen.getByRole("complementary", { name: "Legend" })
+    const legend = await openFilters()
     const project = within(legend).getByRole("button", { name: "Project" })
     const leads = within(legend).getByRole("button", { name: "leads" })
     await userEvent.click(project)
@@ -1155,9 +890,9 @@ describe("GraphPage inspector, legend and keyboard", () => {
     setup({ hood: { ...focusHood, nodes: [...focusHood.nodes, assignment], edges: [...focusHood.edges, ...participantEdges], total_nodes: 4 } })
     await mount(PM)
     await canvasWidget()
-    const legend = screen.getByRole("complementary", { name: "Legend" })
+    const legend = await openLegend()
     expect(await within(legend).findByText("⬡ association drawn as an edge")).toBeInTheDocument()
-    const assigns = within(legend).getByRole("button", { name: "assigns" })
+    const assigns = within(await openFilters()).getByRole("button", { name: "assigns" })
     await userEvent.click(assigns)
     expect(within(legend).queryByText("⬡ association drawn as an edge")).not.toBeInTheDocument()
     expect(canvas.props!.elements.nodes.find((node) => node.id === AS1)?.association).toBeUndefined()
@@ -1268,20 +1003,21 @@ describe("GraphPage power / interest", () => {
     await canvasWidget()
     await waitFor(() => expect(badge(PM)).toMatch(/graph-badges\/manage_closely\.svg$/))
     expect(badge(FDE)).toBeUndefined() // not set stays empty, never "Monitor"
+    await openLegend()
     expect(screen.getByRole("group", { name: "Power / interest badges" })).toHaveTextContent("Manage closely")
     const runToken = canvas.props!.layout.runToken
 
-    const toggle = await screen.findByRole("button", { name: "Power / interest" })
-    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    const toggle = await displayOption("Power / interest")
+    expect(toggle).toHaveAttribute("aria-checked", "true")
     await userEvent.click(toggle)
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(toggle).toHaveAttribute("aria-checked", "false")
     expect(badge(PM)).toBeUndefined()
     expect(screen.queryByRole("group", { name: "Power / interest badges" })).toBeNull()
     expect(window.localStorage.getItem(`octopus.graph.powerInterest:${WS}`)).toBe("hidden")
 
     toggle.focus()
     await userEvent.keyboard("{Enter}")
-    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    expect(toggle).toHaveAttribute("aria-checked", "true")
     expect(badge(PM)).toMatch(/manage_closely\.svg$/)
     // A view preference: no layout run, no API write.
     expect(canvas.props!.layout.runToken).toBe(runToken)
@@ -1318,11 +1054,12 @@ describe("GraphPage power / interest", () => {
     await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true" && url.searchParams.get("limit") === "100")).toBe(true))
     await userEvent.click(screen.getByRole("button", { name: "Whole graph", pressed: true }))
     expect(await screen.findByRole("button", { name: "Whole graph", pressed: false })).toBeInTheDocument()
-    expect(screen.queryByRole("combobox", { name: "Most nodes to show" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Most nodes to show/ })).toBeNull()
     expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("off:100")
     await waitFor(() => expect(asked().at(-1)?.searchParams.has("show_all")).toBe(false))
     await userEvent.click(screen.getByRole("button", { name: "Whole graph", pressed: false }))
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Most nodes to show" }), "200")
+    await userEvent.click(await screen.findByRole("button", { name: "Most nodes to show: 100" }))
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Max 200" }))
     await waitFor(() => expect(asked().some((url) => url.searchParams.get("show_all") === "true" && url.searchParams.get("limit") === "200")).toBe(true))
     expect(window.localStorage.getItem(`octopus.graph.showAll:${WS}`)).toBe("200")
     // A view preference: nothing is written.
@@ -1346,7 +1083,8 @@ describe("GraphPage power / interest", () => {
     setup({ hood: piHood, handler: withTypes() })
     const first = await mount(PM)
     await canvasWidget()
-    expect(await screen.findByRole("button", { name: "Power / interest" })).toHaveAttribute("aria-pressed", "false")
+    expect(await displayOption("Power / interest")).toHaveAttribute("aria-checked", "false")
+    await userEvent.keyboard("{Escape}")
     expect(badge(PM)).toBeUndefined()
     first.unmount()
 
@@ -1354,7 +1092,9 @@ describe("GraphPage power / interest", () => {
     await mount(PM)
     await canvasWidget()
     await waitFor(() => expect(canvas.props?.elements.nodes.length).toBe(3))
-    expect(screen.queryByRole("button", { name: "Power / interest" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Display options" }))
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Power / interest" })).toBeNull()
+    await userEvent.keyboard("{Escape}")
     await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
     expect(await screen.findByRole("menuitemradio", { name: "By node type" })).toBeInTheDocument()
     expect(screen.queryByRole("menuitemradio", { name: "By power / interest" })).toBeNull()
@@ -1552,7 +1292,7 @@ describe("GraphPage events", () => {
     await waitFor(() => expect(canvasNode(EVENT)).toBeUndefined())
     expect(canvasEdge("e9")).toBeUndefined()
 
-    const legend = screen.getByRole("complementary", { name: "Legend" })
+    const legend = await openFilters()
     await userEvent.click(within(legend).getByRole("button", { name: "Events: with a channel" }))
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "All events" }))
     await waitFor(() => expect(canvasNode(EVENT)).toBeDefined())
