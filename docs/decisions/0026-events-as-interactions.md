@@ -44,3 +44,6 @@ calling or writing to each other on a day. Two types split the history and the g
   records keep their stored group values.
 - Association-type "Interaction" types are not converted (their participants model is
   different); none are known.
+
+## Amendments
+- **Amended 2026-12-21:** Graph rendering as built: an event with two participants is one line with a hexagon at its midpoint holding the channel (or type) icon, filled with the type colour; Event types default to "No color" (graph background with an outline, migration 0049). Three or more participants give a small hub node. Event link labels are never shown. The **Merge events** toolbar toggle (on by default) merges events between the same records with the same channel into one marker with a count bubble, and the inspector steps through them latest first. The legend's Event menu shows events with a channel (default), important only, all, or none. Right-click one or several selected records to **Add event…**. An undated ongoing collaboration is a "collaborates with" relationship, not an event.

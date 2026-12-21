@@ -12,7 +12,7 @@ describe("chatExamples", () => {
     const examples = chatExamples(people, undefined, true)
     expect(examples).toContain("Summarize what we know about Sam Rivera")
     expect(examples).toContain("How is Sam Rivera connected to Unit8?")
-    expect(examples).toContain("List every Person in the graph")
+    expect(examples).toContain("How many Person records are in the graph?")
     expect(examples).toContain("Add a planned meeting with Sam Rivera next week")
     expect(examples.join(" ")).not.toMatch(/Jane Doe|Education Ontology/)
   })
@@ -24,6 +24,6 @@ describe("chatExamples", () => {
   })
 
   it("falls back to generic starters in an empty workspace", () => {
-    expect(chatExamples([], undefined, true)).toEqual(["What is in this workspace so far?", "Import a file to build the graph"])
+    expect(chatExamples([], undefined, true)).toEqual(["What is in this workspace so far?", "Add a person to the graph"])
   })
 })

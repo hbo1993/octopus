@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import type { GroupValue } from "@/features/groups/api"
 import { MEDPICC, MEDPICC_ORDER, type MedpiccAssignment, type MedpiccTag } from "@/features/opportunities/medpicc"
 import { iconUrl } from "@/graph/cytoscape/elements"
+import { typeBadgeStyle } from "@/graph/iconSet"
 import { parallelIndex } from "@/graph/reactflow/elements"
 import type { GraphElements, GraphOverlays } from "@/graph/types"
 import { cn } from "@/lib/utils"
@@ -303,7 +304,7 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
                 const rect = event.currentTarget.getBoundingClientRect()
                 onNodeMenu(node.id, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
               }}>
-              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={{ backgroundColor: node.color ?? "var(--ink)" }}>
+              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={typeBadgeStyle(node.color)}>
                 {node.iconKey ? <img src={iconUrl(node.iconKey, node.color)} alt="" className="size-5" /> : null}
               </span>
               <span className="min-w-0 flex-1">

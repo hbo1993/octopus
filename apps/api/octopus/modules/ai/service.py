@@ -135,9 +135,9 @@ READ_TOOLS: list[dict[str, object]] = [
     {
         "name": "get_client_context",
         "description": (
-            "Read the workspace's client entries: engagement-wide information such as the "
-            "engagement overview, rules of engagement or the sponsor's stated priorities, with "
-            "each entry's title, author, date and claim type."
+            "Read the workspace's client entries: engagement-wide information in sections such "
+            "as Engagement overview, Goals and priorities, Ways of working, Risks and "
+            "constraints, with each entry's title, author, date and claim type."
         ),
         "input_schema": _object(
             {"title": {"type": "string", "minLength": 1, "maxLength": 120}}, []

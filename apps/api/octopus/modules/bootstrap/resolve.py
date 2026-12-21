@@ -50,6 +50,7 @@ class Cluster:
     starts_on: date | None = None
     status: str | None = None
     channel: str | None = None
+    important: bool = False
     notes: list[NoteCandidate] = field(default_factory=lambda: list[NoteCandidate]())
 
     @property
@@ -241,6 +242,7 @@ def resolve(
         cluster.starts_on = cluster.starts_on or record.starts_on
         cluster.status = cluster.status or record.status
         cluster.channel = cluster.channel or record.channel
+        cluster.important = cluster.important or record.important
         for note in record.notes:
             if len(cluster.notes) < 10 and loose_key(note.text) not in {
                 loose_key(n.text) for n in cluster.notes

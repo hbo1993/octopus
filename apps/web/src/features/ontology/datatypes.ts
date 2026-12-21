@@ -66,6 +66,9 @@ export const COLOR_PRESETS = [
   { value: "#64748b", name: "Slate" },
 ]
 
+/** Node types can also have no colour: the node takes the graph's background, with an outline. */
+export const NODE_COLOR_PRESETS = [{ value: "none", name: "No color" }, ...COLOR_PRESETS]
+
 /** Whether a value (not just Empty/Not applicable) can be chosen as the default of `def`. */
 export function valueDefaultAllowed(def: PropertyDef): boolean {
   if (!VALUE_DEFAULT_DATATYPES.has(def.datatype)) return false

@@ -6,14 +6,14 @@ Octopus is a graph-first workspace for consulting teams. The current build is a 
 
 1. Follow the prerequisites in [README](README.md), then run `./start_octopus.sh` from the repository root. The script brings up local Postgres and mock sign-in, applies migrations, and starts the API and web app.
 2. At [localhost:5173](http://localhost:5173), sign in with a synthetic username such as `alice`. Create a workspace and select **Load DGE demo** on its empty graph.
-3. Ask Octopus AI **Who leads Education Ontology?** or **How many people are in this workspace?** (needs Claude configured). Click a source to focus the graph. **Follow answers on graph** controls automatic highlighting.
+3. Ask Octopilot, the assistant, **Who leads Education Ontology?** or **How many people are in this workspace?** (needs Claude configured). Click a source to focus the graph. **Follow answers on graph** controls automatic highlighting.
 4. Try **Create a task named Confirm buying process assigned to Demo FDE A**, then apply the prepared Change Set and check **Tasks**. Find full Change Set review under the user menu.
-5. Open **Time travel → Try replay demo** for the seven-step Project Atlas story. Play at different speeds, hover or select a histogram bar, and try **Summarize with Octopus AI** on April 13. The example is separate from workspace data.
+5. Open **Time travel → Try replay demo** for the seven-step Project Atlas story. Play at different speeds, hover or select a histogram bar, and try **Summarize with Octopilot** on April 13. The example is separate from workspace data.
 6. Ask in plain language about an opportunity or its tasks, or paste meeting notes and let Claude propose the changes. Open **Account → Roadmap** to see the pilot's current scope and priorities.
 
 To set up a new engagement from a spreadsheet or document, use **Import a file** (editors and administrators).
 
-The default `OCTOPUS_LLM=fake` runs the app without an AI provider: the Octopus AI panel then says Claude is not configured. Set `OCTOPUS_LLM=anthropic` with a key and model (see the README) to chat with Claude.
+The default `OCTOPUS_LLM=fake` runs the app without an AI provider: the Octopilot panel then says Claude is not configured. Set `OCTOPUS_LLM=anthropic` with a key and model (see the README) to chat with Claude.
 
 ## Find the implementation
 
@@ -22,7 +22,7 @@ The default `OCTOPUS_LLM=fake` runs the app without an AI provider: the Octopus 
 | Workspace, roles, data boundaries | [Workspace module](apps/api/octopus/modules/workspaces/), [command bus and policy](apps/api/octopus/modules/commands/), [security design](docs/SECURITY.md) |
 | Nodes, relationships, groups, and MEDPICC | [Graph module](apps/api/octopus/modules/graph/), [ontology](apps/api/octopus/modules/ontology/), [group and opportunity UI](apps/web/src/features/) |
 | Canvas, graph state, and inspectors | [Graph feature](apps/web/src/features/graph/), [canvas adapter](apps/web/src/graph/) |
-| Octopus AI agent, provider, and chat history | [AI API](apps/api/octopus/modules/ai/api.py), [agent loop](apps/api/octopus/modules/ai/agent.py), [read tools](apps/api/octopus/modules/ai/service.py), [change builders](apps/api/octopus/modules/ai/changes.py), [Claude adapter](apps/api/octopus/modules/ai/anthropic.py), [private chat history](apps/api/octopus/modules/ai/conversations.py), [replay recap](apps/api/octopus/modules/ai/timeline.py), [AI panel](apps/web/src/features/ai/), [ADR-0016](docs/decisions/0016-single-claude-agent.md) |
+| Octopilot agent, provider, and chat history | [AI API](apps/api/octopus/modules/ai/api.py), [agent loop](apps/api/octopus/modules/ai/agent.py), [read tools](apps/api/octopus/modules/ai/service.py), [change builders](apps/api/octopus/modules/ai/changes.py), [Claude adapter](apps/api/octopus/modules/ai/anthropic.py), [private chat history](apps/api/octopus/modules/ai/conversations.py), [replay recap](apps/api/octopus/modules/ai/timeline.py), [AI panel](apps/web/src/features/ai/), [ADR-0016](docs/decisions/0016-single-claude-agent.md) |
 | Workspace import from a file | [Bootstrap module](apps/api/octopus/modules/bootstrap/) (ingest, inference, schema, resolution, batch plan, service), [import page](apps/web/src/features/bootstrap/), [tests](apps/api/tests/test_bootstrap.py), [ADR-0015](docs/decisions/0015-workspace-bootstrap-from-a-file.md) |
 | Review, approval, and compensation | [Change Set service](apps/api/octopus/modules/changesets/service.py), [Change Set UI](apps/web/src/features/changesets/) |
 | Time travel | [Replay queries](apps/api/octopus/modules/graph/replay.py), [graph replay UI](apps/web/src/features/graph/GraphReplay.tsx), [Atlas demo](apps/web/src/features/graph/replayDemo.ts) |

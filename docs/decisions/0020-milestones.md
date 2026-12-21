@@ -20,3 +20,6 @@ Teams want to track goals with a target date and an owner, see how planned and c
 ## Consequences
 - Milestones reuse node, relationship, Change Set, search and audit mechanisms.
 - Turning `is_acyclic` on for an existing type, or editing the ownership flag later, is not supported yet (see BACKLOG).
+
+## Amendments
+- **Amended 2026-12-21:** Milestone is now a built-in node type in every workspace (migration 0042), not a flag administrators set on arbitrary types; a type's "Can have milestones" checkbox controls which records milestones may link to. Milestones are visible on the canvas. "Octopus AI" is now called Octopilot.

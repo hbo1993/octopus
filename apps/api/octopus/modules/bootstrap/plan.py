@@ -717,6 +717,7 @@ def build_plan(
                     body=note.text[:4000],
                     claim_type=note.claim_type,
                     personal=note.personal,
+                    important=note.important,
                     source_span=span,
                     rationale=rationale,
                 )
@@ -747,6 +748,8 @@ def _dated(
         and (channel_id := (channels or {}).get(key(cluster.channel)))
     ):
         out["event_channel_id"] = str(channel_id)
+    if node_type.is_event and cluster.important:
+        out["is_important"] = True
     if cluster.starts_on is not None:
         out["starts_on"] = cluster.starts_on.isoformat()
     if cluster.status is not None:

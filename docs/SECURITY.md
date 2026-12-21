@@ -28,7 +28,8 @@ Threats explicitly **out of scope** by product decision: protecting knowledge fr
 | Repudiation | "The AI did it" | Audit records actor, approver, source, AI conversation/tool-call reference and model version |
 | Information disclosure — cross-client | IDOR to another workspace's node; search index or AI cache bleed | Membership check + RLS + composite FKs; non-member → 404; caches keyed by workspace; no global indexes without workspace filter |
 | Information disclosure — egress | Export or handover leaks assessments | Egress service; client-facing handover hard-excludes assessments |
-| Information disclosure — AI provider | Content sent to unapproved model/region | Single provider adapter; channel/region from config; outbound allowlist; synthetic-only until approvals |
+| Information disclosure — AI provider | Content sent to unapproved model/region | Single provider adapter; channel/region from config; outbound allowlist; every workspace treated the same (ADR-0023): before production use, follow the organization's approval process |
+| Tampering / destruction — workspace deletion | A member other than the creator-administrator deletes a whole workspace, or rewrites `created_by` or roles first | Only an administrator who is `workspace.created_by` can delete, after typing the name; the handler and the `ws_delete_app` RLS delete policy enforce it; `created_by` is immutable and membership writes need an admin (migration 0045); manual only, never an AI tool; audit retained (ADR-0025) |
 | Denial of service | Runaway traversal or AI loop | Depth/size caps; query timeouts; AI step and token budgets; per-user and per-workspace rate limits |
 | Elevation of privilege | Viewer triggers write via AI; injection triggers direct write; editor runs admin command | Policy in command bus regardless of caller; server-assigned AI category; manual-only commands absent from AI registry |
 
@@ -102,7 +103,7 @@ never to client]
 | Context isolation | Conversation keyed by (workspace, user); switching workspace starts a new conversation; no cross-workspace memory; no shared retrieval index |
 | Profiling boundary | System policy + tool design: no tool can create assessments from inference; assessment tools require user-stated values; refusal-and-reframe tested |
 | Budgets | Max tool steps per turn, max tokens, per-user and per-workspace rate and cost limits |
-| Provider | Single adapter to the approved channel/region; outbound allowlist; provider data terms recorded (no training, retention); synthetic-only until approvals |
+| Provider | Single adapter to the approved channel/region; outbound allowlist; provider data terms recorded (no training, retention); before production use, follow the organization's approval process (ADR-0023) |
 | Logging | Prompts and completions not logged by default; usage metadata only (tokens, model, latency, cost, tool names) |
 
 ## 8. Audit, retention and deletion

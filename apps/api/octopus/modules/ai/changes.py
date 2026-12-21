@@ -114,8 +114,8 @@ class SetPowerInterest(_Action):
             description=(
                 "manage_closely = high power, high interest; keep_satisfied = high power, lower "
                 "interest; keep_informed = lower power, high interest; monitor = lower power, "
-                "lower interest; clear = remove the value. Only for entity types with power / "
-                "interest, and only as the user or their notes state it."
+                "lower interest; clear = remove the value. Only for entity types the Power & "
+                "interest category applies to, and only as the user or their notes state it."
             )
         ),
     ]
@@ -124,7 +124,7 @@ class SetPowerInterest(_Action):
 class AddToGroup(_Action):
     """Give an entity a group value. Groups are values in categories such as Company; a record
     has at most one value per category, so this replaces the entity's other value in the same
-    category. Power & interest is not a group: use set_power_interest."""
+    category. Power & interest is the built-in category: set it with set_power_interest."""
 
     kind: Literal["add_to_group"]
     name: Text
@@ -267,8 +267,9 @@ class AddNoteAction(_Action):
 
 
 class AddClientEntryAction(_Action):
-    """Workspace-level information about the client that belongs to no single entity: the
-    engagement overview, rules of engagement, the sponsor's stated priorities (ADR-0022)."""
+    """Workspace-level information about the client that belongs to no single entity, in at most
+    four sections: Engagement overview, Goals and priorities, Ways of working, Risks and
+    constraints (ADR-0022). Extend an existing section with edit_client_entry instead."""
 
     kind: Literal["add_client_entry"]
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]

@@ -94,13 +94,13 @@ test("loads the synthetic DGE demo and opens its graph", async ({ page, baseURL 
   await page.getByRole("button", { name: "Close inspector" }).click()
 
   await page.setViewportSize({ width: 390, height: 844 })
-  const toggle = page.getByRole("button", { name: "Octopus AI", exact: true })
-  const panel = page.getByRole("complementary", { name: "Octopus AI" })
+  const toggle = page.getByRole("button", { name: "Ask Octopilot", exact: true })
+  const panel = page.getByRole("complementary", { name: "Octopilot" })
   await expect(panel).toBeHidden()
   await toggle.click()
   await expect(panel).toBeVisible()
   await expect(page.getByRole("textbox", { name: "Message" })).toBeInViewport()
-  await page.getByRole("button", { name: "Close Octopus AI" }).click()
+  await page.getByRole("button", { name: "Close Octopilot" }).click()
   await expect(toggle).toBeFocused()
   await expect(graph).toBeVisible()
 

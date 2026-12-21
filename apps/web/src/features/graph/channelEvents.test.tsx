@@ -2,11 +2,11 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
-import { nodeData } from "@/graph/cytoscape/elements"
+import { associationEdgeData, nodeData } from "@/graph/cytoscape/elements"
 
 import type { NeighbourhoodEdge, NeighbourhoodNode } from "./api"
 import { GraphLegend } from "./GraphLegend"
-import { describeNode, filterView, hiddenByType, toCanvasElements, toggleNodeType, withEventDefault, type GraphFilters, type GraphView } from "./view"
+import { describeNode, eventGroups, filterView, hiddenByType, toCanvasElements, toggleNodeType, withEventDefault, type GraphFilters, type GraphView } from "./view"
 
 const EVENT_TYPE = "71717171-7171-4171-8171-717171717171"
 const PERSON_TYPE = "72727272-7272-4272-8272-727272727272"
@@ -59,13 +59,13 @@ describe("channel events on the graph", () => {
     expect(["call", "meeting", "plain"].some((id) => shown.nodes.has(id))).toBe(false)
   })
 
-  it("draws a channel event with two participants as a small icon node on the line between them", () => {
+  it("draws an event with two participants like an association: one line with ○ and the channel icon", () => {
     const { nodes, edges } = toCanvasElements(full, new Map(), { channels })
     const callNode = nodes.find((n) => n.id === "call")!
-    expect(callNode.association).toBeUndefined()
-    expect(callNode).toMatchObject({ hub: true, iconKey: "phone", label: "Kickoff", secondaryLabel: "Call · 3 Mar 2026" })
-    // Its two links stay, so the icon sits between the participants.
-    expect(edges.map((e) => e.id)).toEqual(expect.arrayContaining(["c1", "c2"]))
+    expect(callNode).toMatchObject({ iconKey: "phone", association: { sourceId: "p1", targetId: "p2", title: "Call · Kickoff · 3 Mar 2026" } })
+    expect(edges.map((e) => e.id)).not.toContain("c1")
+    const data = associationEdgeData(callNode as typeof callNode & { association: NonNullable<typeof callNode.association> })
+    expect(data).toMatchObject({ association: true, badgeIcon: expect.stringContaining("phone") })
   })
 
   it("draws a channel event with three participants as a hub with the channel icon and dotted links while planned", () => {
@@ -78,7 +78,7 @@ describe("channel events on the graph", () => {
     expect(describeNode(full, "meeting", false, channels)).toMatch(/^Meeting · Steering · 1 Apr 2026, Event/)
   })
 
-  it("keeps a channel event as an icon node when collapsing is off or it is the focus", () => {
+  it("keeps an event as a small icon node when collapsing is off or it is the focus", () => {
     expect(toCanvasElements(full, new Map(), { channels, collapseAssociations: false }).nodes.find((n) => n.id === "call")?.hub).toBe(true)
     expect(toCanvasElements(full, new Map(), { channels, focusId: "call" }).nodes.find((n) => n.id === "call")?.hub).toBe(true)
   })
@@ -127,7 +127,39 @@ describe("Important events only", () => {
 
 describe("Event links", () => {
   it("are marked so their label never shows", () => {
-    const { edges } = toCanvasElements(full, new Map(), { channels })
+    const { edges } = toCanvasElements(full, new Map(), { channels, collapseAssociations: false })
     expect(edges.find((e) => e.id === "c1")?.eventLink).toBe(true)
+  })
+})
+
+describe("Merge events", () => {
+  const call2 = node("call2", EVENT_TYPE, { event_channel_id: CALL, event_status: "confirmed", starts_on: "2026-05-10", display_name: "Follow-up" })
+  const call3 = node("call3", EVENT_TYPE, { event_channel_id: CALL, event_status: "confirmed", starts_on: "2026-01-15", display_name: "Intro" })
+  const meet2 = node("meet2", EVENT_TYPE, { event_channel_id: MEETING, event_status: "confirmed", starts_on: "2026-06-01", display_name: "Review" })
+  const many = viewOf([...people, call, call2, call3, meet2], [
+    link("c1", "p1", "call"), link("c2", "call", "p2"),
+    link("d1", "p2", "call2"), link("d2", "call2", "p1"),
+    link("e1", "p1", "call3"), link("e2", "call3", "p2"),
+    link("f1", "p1", "meet2"), link("f2", "meet2", "p2"),
+  ])
+
+  it("groups events between the same people with the same channel, latest first", () => {
+    expect([...eventGroups(many).entries()]).toEqual([["call2", ["call2", "call", "call3"]]])
+  })
+
+  it("draws one marker with the count, and keeps events with another channel apart", () => {
+    const { nodes, edges } = toCanvasElements(many, new Map(), { channels, mergeEvents: true })
+    const ids = nodes.map((n) => n.id)
+    expect(ids).toContain("call2")
+    expect(ids).not.toContain("call")
+    expect(ids).not.toContain("call3")
+    expect(ids).toContain("meet2")
+    expect(nodes.find((n) => n.id === "call2")).toMatchObject({ mergedCount: 3, association: { sourceId: "p2", targetId: "p1" } })
+    expect(edges.map((e) => e.id).filter((id) => /^[ce]\d$/.test(id))).toEqual([])
+  })
+
+  it("shows each event on its own when merging is off", () => {
+    const ids = toCanvasElements(many, new Map(), { channels }).nodes.map((n) => n.id)
+    expect(ids).toEqual(expect.arrayContaining(["call", "call2", "call3"]))
   })
 })

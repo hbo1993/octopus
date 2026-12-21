@@ -29,7 +29,7 @@ import {
   useRelationshipTypes,
   useUpdateNodeType,
 } from "./api"
-import { COLOR_PRESETS } from "./datatypes"
+import { NODE_COLOR_PRESETS } from "./datatypes"
 import { IconPicker } from "./IconPicker"
 import { MutationAlert } from "./MutationAlert"
 
@@ -267,7 +267,7 @@ function NodeTypeForm({
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Color</legend>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
-          {COLOR_PRESETS.map((c, i) => {
+          {NODE_COLOR_PRESETS.map((c, i) => {
             const checked = color === c.value
             // Roving tabindex: the checked swatch (or the first when none) is the tab stop.
             const tabStop = color === null ? i === 0 : checked
@@ -284,15 +284,18 @@ function NodeTypeForm({
                   const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
                   if (!delta) return
                   e.preventDefault()
-                  const next = (i + delta + COLOR_PRESETS.length) % COLOR_PRESETS.length
-                  setColor(COLOR_PRESETS[next].value)
+                  const next = (i + delta + NODE_COLOR_PRESETS.length) % NODE_COLOR_PRESETS.length
+                  setColor(NODE_COLOR_PRESETS[next].value)
                   ;(e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus()
                 }}
                 className={cn(
                   "size-6 rounded-full border border-black/10 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
                   checked && "ring-2 ring-ring ring-offset-2 ring-offset-background",
                 )}
-                style={{ backgroundColor: c.value }}
+                style={c.value === "none"
+                  ? { backgroundColor: "var(--bg)", backgroundImage: "linear-gradient(135deg, transparent 45%, var(--fg-muted) 45%, var(--fg-muted) 55%, transparent 55%)" }
+                  : { backgroundColor: c.value }}
+                title={c.name}
               />
             )
           })}

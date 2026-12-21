@@ -1,4 +1,5 @@
 import { Archive, ArrowDown, ArrowUp, ChevronRight, Pencil, Plus, RotateCcw, Shapes, Trash2 } from "lucide-react"
+import { isNoColor, typeBadgeStyle } from "@/graph/iconSet"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -46,7 +47,7 @@ function TypeChip({ nodeType }: { nodeType: NodeType }) {
     <span
       aria-hidden
       className="grid size-8 shrink-0 place-items-center rounded-md border text-sm font-semibold text-white"
-      style={{ backgroundColor: nodeType.color ?? "var(--muted-foreground)", color: iconInk(nodeType.color) }}
+      style={{ ...typeBadgeStyle(nodeType.color, "var(--muted-foreground)"), color: isNoColor(nodeType.color) ? "var(--fg)" : iconInk(nodeType.color) }}
     >
       {isKnownIcon(nodeType.icon) ? (
         <TypeIcon iconKey={nodeType.icon} />

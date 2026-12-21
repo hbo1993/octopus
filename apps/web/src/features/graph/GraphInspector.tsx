@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { ExternalLink, Pencil, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, ExternalLink, Pencil, X } from "lucide-react"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 
 import type { Member, Node, PropertyDef } from "@/api/types"
@@ -25,6 +25,7 @@ import { MedpiccTagsEditor } from "@/features/opportunities/OpportunityControls"
 import { ValidityText } from "@/features/relationships/ValidityText"
 import { useWorkspace } from "@/features/workspaces/api"
 import { iconUrl } from "@/graph/cytoscape/elements"
+import { typeBadgeStyle } from "@/graph/iconSet"
 import { isKnownIcon } from "@/lib/iconLabels"
 
 import { closeOnEscape } from "./panelKeys"
@@ -51,10 +52,15 @@ export function GraphInspector({
   focusToken,
   onClose,
   onSelect,
+  eventGroup,
+  onStep,
 }: {
   workspaceId: string
   view: GraphView
   nodeId: string
+  /** Merged events (latest first) this event belongs to: the header steps through them. */
+  eventGroup?: string[]
+  onStep?: (id: string) => void
   opportunityId?: string
   /** Changes when the user explicitly opens the panel: only then does focus move to the heading. */
   focusToken: number
@@ -98,6 +104,7 @@ export function GraphInspector({
   return (
     <aside aria-labelledby="graph-inspector-title" onKeyDown={(e) => closeOnEscape(e, onClose)} className="flex w-full flex-col gap-4 overflow-y-auto border-b bg-card p-4 [&>*+*]:border-t [&>*+*]:pt-4">
       <div className="flex flex-col gap-2">
+        {eventGroup && eventGroup.length > 1 && onStep ? <EventStepper ids={eventGroup} current={nodeId} onStep={onStep} /> : null}
         <div className="flex items-start gap-3">
           <TypeIcon color={color} icon={icon} className="size-10" iconClassName="size-5" />
           <div className="min-w-0 flex-1 pt-0.5">
@@ -201,10 +208,26 @@ export function GraphInspector({
   )
 }
 
+/** Merged events: "‹ 2 of 5 ›", the latest first. Arrows (and ←/→ on the buttons) step through the group. */
+function EventStepper({ ids, current, onStep }: { ids: string[]; current: string; onStep: (id: string) => void }) {
+  const index = Math.max(0, ids.indexOf(current))
+  return (
+    <div role="group" aria-label="Merged events" className="-mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+      <Button size="icon-sm" variant="ghost" aria-label="Newer event" disabled={index === 0} onClick={() => onStep(ids[index - 1]!)}>
+        <ChevronLeft aria-hidden />
+      </Button>
+      <span aria-live="polite">{index + 1} of {ids.length}{index === 0 ? " · latest" : ""}</span>
+      <Button size="icon-sm" variant="ghost" aria-label="Older event" disabled={index === ids.length - 1} onClick={() => onStep(ids[index + 1]!)}>
+        <ChevronRight aria-hidden />
+      </Button>
+    </div>
+  )
+}
+
 /** A node type's icon on its colour, as on the graph. Decorative: the type is named next to it. */
 function TypeIcon({ color, icon, className, iconClassName }: { color: string | null | undefined; icon: string | null | undefined; className: string; iconClassName: string }) {
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-full ${className}`} style={{ backgroundColor: color ?? "var(--ink)" }}>
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-full ${className}`} style={typeBadgeStyle(color)}>
       {isKnownIcon(icon) ? <img src={iconUrl(icon, color ?? null)} alt="" className={iconClassName} /> : null}
     </span>
   )
