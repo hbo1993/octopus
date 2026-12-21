@@ -42,6 +42,7 @@ from octopus.modules.ontology.schemas import (
     MAX_CONSTRAINT_KEYS,
     MAX_ENDPOINT_TYPES,
     MAX_PARTICIPANT_DEFS,
+    Appearance,
     CardinalityScope,
     Color,
     Constraints,
@@ -108,6 +109,7 @@ class CreateNodeType(Command):
     has_notes: bool = False
     can_have_events: bool = True
     can_have_milestones: bool = True
+    appearance: Appearance | None = None
 
 
 class UpdateNodeType(Command):
@@ -129,6 +131,7 @@ class UpdateNodeType(Command):
     has_notes: bool | None = None
     can_have_events: bool | None = None
     can_have_milestones: bool | None = None
+    appearance: Appearance | None = None
 
 
 class ArchiveNodeType(Command):
@@ -377,7 +380,14 @@ def _checked_default(spec: PropertyDefSpec, default: dict[str, Any] | None) -> s
 
 
 def _set_sql(name: str) -> str:
+    if name == "appearance":
+        return "appearance = CAST(:appearance AS jsonb)"
     return f"{name} = :{name}"
+
+
+def _appearance_json(appearance: Appearance | None) -> str | None:
+    """Stored as JSON; null means the defaults (and resets a type to them)."""
+    return appearance.model_dump_json() if appearance is not None else None
 
 
 def _build_options(options: list[OptionIn], existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -499,10 +509,10 @@ async def handle_create_node_type(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
             "is_association, is_context_capable, has_power_interest, is_event, is_milestone, "
-            "has_notes, can_have_events, can_have_milestones, created_by, updated_by) "
+            "has_notes, can_have_events, can_have_milestones, appearance, created_by, updated_by) "
             "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
             ":assoc, :ctx, :pi, :event, :milestone, :notes, :can_events, :can_milestones, "
-            ":uid, :uid)"
+            "CAST(:appearance AS jsonb), :uid, :uid)"
         ),
         {
             "ws": ws,
@@ -520,11 +530,12 @@ async def handle_create_node_type(
             "notes": cmd.has_notes,
             "can_events": cmd.can_have_events,
             "can_milestones": cmd.can_have_milestones,
+            "appearance": _appearance_json(cmd.appearance),
             "uid": ctx.user_id,
         },
     )
     fields = ["key", "label"] + [
-        f for f in ("description", "icon", "color") if getattr(cmd, f) is not None
+        f for f in ("description", "icon", "color", "appearance") if getattr(cmd, f) is not None
     ]
     fields += [
         f
@@ -566,6 +577,7 @@ async def handle_update_node_type(
             "has_notes",
             "can_have_events",
             "can_have_milestones",
+            "appearance",
         )
         if f in cmd.model_fields_set
     ]
@@ -618,7 +630,8 @@ async def handle_update_node_type(
             "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
         ),
         {
-            **{f: getattr(cmd, f) for f in changed},
+            **{f: getattr(cmd, f) for f in changed if f != "appearance"},
+            **({"appearance": _appearance_json(cmd.appearance)} if "appearance" in changed else {}),
             "uid": ctx.user_id,
             "ws": ws,
             "id": cmd.node_type_id,

@@ -2,7 +2,7 @@ import { Outlet, useRouterState } from "@tanstack/react-router"
 import { lazy, Suspense, useState } from "react"
 
 import { PageSkeleton } from "@/components/states/States"
-import { parsePath, type GraphSearch } from "@/features/graph/viewState"
+import { type GraphSearch } from "@/features/graph/viewState"
 
 import { AppShell } from "./AppShell"
 
@@ -25,7 +25,7 @@ export function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
             <Suspense fallback={<PageSkeleton />}>
               <WorkspaceGraph key={workspaceId} workspaceId={workspaceId} focus={remembered.focus} depth={remembered.depth ?? 1}
                 opportunityId={remembered.opportunity}
-                path={parsePath(remembered.path)} asOf={remembered.asOf} citation={remembered.citation}
+                citation={remembered.citation}
                 assistant={remembered.assistant} replayAt={remembered.replayAt} replayItem={remembered.replayItem} active={graphActive} />
             </Suspense>
           </div>

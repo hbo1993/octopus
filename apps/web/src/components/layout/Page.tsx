@@ -18,7 +18,7 @@ export function Page({ width = "default", className, children }: {
   )
 }
 
-/** One title style for every page (UI_DESIGN §1.2: 24 px, weight 600), with optional count, description and actions. */
+/** One title style for every page (UI_DESIGN §1.2: 20 px, weight 600), with optional count, description and actions. */
 export function PageHeader({ title, count, description, actions, icon }: {
   title: ReactNode
   count?: number
@@ -29,7 +29,7 @@ export function PageHeader({ title, count, description, actions, icon }: {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="flex min-w-0 items-center gap-2.5 text-2xl font-semibold tracking-tight">
+        <h1 className="flex min-w-0 items-center gap-2.5 text-[20px] leading-7 font-semibold tracking-tight">
           {icon}
           <span className="min-w-0 break-words">{title}</span>
           {count !== undefined ? <span className="tabular-nums text-sm font-normal text-muted-foreground">{count}</span> : null}

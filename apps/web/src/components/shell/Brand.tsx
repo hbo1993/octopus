@@ -8,10 +8,10 @@ export function Brand() {
   return (
     <Link
       to="/workspaces"
-      className="flex items-center gap-2 rounded-full px-1 font-heading text-base font-bold tracking-tight"
+      className="flex items-center gap-2 rounded-md px-1 font-heading text-[15px] leading-none font-bold tracking-tight"
       aria-label="Octopus — all workspaces"
     >
-      <span aria-hidden className="brand-logo size-6" />
+      <span aria-hidden className="brand-logo size-[22px]" />
       <span>Octopus</span>
     </Link>
   )

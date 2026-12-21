@@ -1,3 +1,5 @@
+import { Gauge } from "lucide-react"
+
 import type { Node } from "@/api/types"
 import { InlineChoice } from "@/components/layout/InlineChoice"
 import { useUpdateNode } from "@/features/entities/api"
@@ -20,6 +22,7 @@ export function PowerInterestField({ workspaceId, node }: { workspaceId: string;
   return (
     <InlineChoice<PowerInterest | "">
       label="Power / interest"
+      icon={Gauge}
       value={value ?? ""}
       display={value ? <PowerInterestBadge value={value} /> : <span className="text-sm text-muted-foreground">Not set</span>}
       choices={[

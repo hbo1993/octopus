@@ -70,9 +70,9 @@ export function UserMenu({ me, workspace }: { me: Me; workspace?: Pick<Workspace
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="rounded-full text-header-fg hover:bg-white/15 hover:text-white aria-expanded:bg-white/15" aria-label={`Account: ${me.display_name || me.email}, initials ${initials(me)}`}>
+        <Button variant="ghost" size="icon-sm" className="rounded-full text-header-fg hover:bg-white/10 hover:text-white aria-expanded:bg-white/10 aria-expanded:ring-2 aria-expanded:ring-white/25" aria-label={`Account: ${me.display_name || me.email}, initials ${initials(me)}`}>
           {/* The name includes the visible initials, so speech input can say them (WCAG 2.5.3; axe label-content-name-mismatch). */}
-          <span className="grid size-7 place-items-center rounded-full bg-white text-[11px] font-bold text-black">
+          <span className="grid size-[26px] place-items-center rounded-full bg-gradient-to-b from-white to-zinc-200 text-[10.5px] font-semibold tracking-wide text-black ring-1 ring-white/20">
             {initials(me)}
           </span>
         </Button>

@@ -18,7 +18,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useGroupCategories, useUpdateGroupCategory } from "@/features/groups/api"
-import { cn } from "@/lib/utils"
 
 import {
   contextInUseMessage,
@@ -29,8 +28,9 @@ import {
   useRelationshipTypes,
   useUpdateNodeType,
 } from "./api"
-import { NODE_COLOR_PRESETS } from "./datatypes"
 import { IconPicker } from "./IconPicker"
+import { AppearanceEditor } from "./AppearanceEditor"
+import { isDefaultAppearance, withDefaults, type NodeAppearance } from "@/graph/appearance"
 import { MutationAlert } from "./MutationAlert"
 
 export const ICON_UNRECOGNISED_NOTICE = "Stored icon is not supported; choose one"
@@ -85,6 +85,7 @@ function NodeTypeForm({
   const [color, setColor] = useState<string | null>(nodeType?.color ?? null)
   const [icon, setIcon] = useState<string | null>(nodeType?.icon ?? null)
   const [iconTouched, setIconTouched] = useState(false)
+  const [appearance, setAppearance] = useState<NodeAppearance>(() => withDefaults(nodeType?.appearance))
   const [contextCapable, setContextCapable] = useState(nodeType?.is_context_capable ?? (suggestedLabel?.trim().toLowerCase() === "project"))
   const [association, setAssociation] = useState(nodeType?.is_association ?? false)
   const [powerInterest, setPowerInterest] = useState(nodeType?.has_power_interest ?? false)
@@ -178,6 +179,8 @@ function NodeTypeForm({
       if (canHaveEvents !== nodeType.can_have_events) body.can_have_events = canHaveEvents
       if (canHaveMilestones !== nodeType.can_have_milestones) body.can_have_milestones = canHaveMilestones
       if (hasNotes !== nodeType.has_notes) body.has_notes = hasNotes
+      if (JSON.stringify(appearance) !== JSON.stringify(withDefaults(nodeType.appearance)))
+        body.appearance = isDefaultAppearance(appearance) ? null : appearance
       if (secondaryProperty !== (nodeType.secondary_display_property_id ?? ""))
         body.secondary_display_property_id = secondaryProperty || null
       update.mutate({ nodeType, body }, { onSuccess: (saved) => void done(saved) })
@@ -197,6 +200,7 @@ function NodeTypeForm({
           ...(icon ? { icon: icon as IconKey } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(color ? { color } : {}),
+          ...(isDefaultAppearance(appearance) ? {} : { appearance }),
         },
         { onSuccess: (saved) => void done(saved) },
       )
@@ -264,72 +268,44 @@ function NodeTypeForm({
         </div>
       ) : null}
 
-      <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium">Color</legend>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
-          {NODE_COLOR_PRESETS.map((c, i) => {
-            const checked = color === c.value
-            // Roving tabindex: the checked swatch (or the first when none) is the tab stop.
-            const tabStop = color === null ? i === 0 : checked
-            return (
-              <button
-                key={c.value}
-                type="button"
-                role="radio"
-                aria-checked={checked}
-                aria-label={c.name}
-                tabIndex={tabStop ? 0 : -1}
-                onClick={() => setColor(checked ? null : c.value)}
-                onKeyDown={(e) => {
-                  const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
-                  if (!delta) return
-                  e.preventDefault()
-                  const next = (i + delta + NODE_COLOR_PRESETS.length) % NODE_COLOR_PRESETS.length
-                  setColor(NODE_COLOR_PRESETS[next].value)
-                  ;(e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus()
-                }}
-                className={cn(
-                  "size-6 rounded-full border border-black/10 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
-                  checked && "ring-2 ring-ring ring-offset-2 ring-offset-background",
-                )}
-                style={c.value === "none"
-                  ? { backgroundColor: "var(--bg)", backgroundImage: "linear-gradient(135deg, transparent 45%, var(--fg-muted) 45%, var(--fg-muted) 55%, transparent 55%)" }
-                  : { backgroundColor: c.value }}
-                title={c.name}
-              />
-            )
-          })}
-        </div>
-      </fieldset>
-
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={ids.icon}>Icon</Label>
-        {editing && nodeType.icon_unrecognised && !iconTouched ? (
-          <Alert id={ids.iconNotice}>
-            <AlertDescription>{ICON_UNRECOGNISED_NOTICE}</AlertDescription>
-          </Alert>
-        ) : null}
-        <IconPicker
-          id={ids.icon}
-          value={icon}
-          onChange={(next) => {
-            setIcon(next)
-            setIconTouched(true)
-            if (server.icon) mutation.reset()
-          }}
-          invalid={Boolean(server.icon)}
-          describedBy={
-            [editing && nodeType.icon_unrecognised && !iconTouched ? ids.iconNotice : null, server.icon ? ids.iconError : null]
-              .filter(Boolean)
-              .join(" ") || undefined
-          }
-        />
-        {server.icon ? (
-          <p id={ids.iconError} className="text-xs text-destructive">
-            {server.icon}
-          </p>
-        ) : null}
-      </div>
+      <AppearanceEditor
+        label={label}
+        color={color}
+        onColorChange={setColor}
+        icon={icon}
+        appearance={appearance}
+        onAppearanceChange={setAppearance}
+        iconPicker={
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={ids.icon}>Icon</Label>
+            {editing && nodeType.icon_unrecognised && !iconTouched ? (
+              <Alert id={ids.iconNotice}>
+                <AlertDescription>{ICON_UNRECOGNISED_NOTICE}</AlertDescription>
+              </Alert>
+            ) : null}
+            <IconPicker
+              id={ids.icon}
+              value={icon}
+              onChange={(next) => {
+                setIcon(next)
+                setIconTouched(true)
+                if (server.icon) mutation.reset()
+              }}
+              invalid={Boolean(server.icon)}
+              describedBy={
+                [editing && nodeType.icon_unrecognised && !iconTouched ? ids.iconNotice : null, server.icon ? ids.iconError : null]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            />
+            {server.icon ? (
+              <p id={ids.iconError} className="text-xs text-destructive">
+                {server.icon}
+              </p>
+            ) : null}
+          </div>
+        }
+      />
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Flags</legend>

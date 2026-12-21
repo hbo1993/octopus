@@ -1,3 +1,4 @@
+import { shade } from "../appearance"
 import { ASSOCIATION_GLYPH, MAX_BADGES } from "../glyphs"
 import { graphIconFile, iconInkFor, iconKeyOrFallback, isNoColor } from "../iconSet"
 import type { CanvasClaimMark, CanvasEdge, CanvasNode } from "../types"
@@ -50,16 +51,28 @@ export function iconUrl(key: string, color: string | null): string {
 export function nodeData(n: CanvasNode): Record<string, unknown> {
   return {
     id: n.id,
-    label: n.secondaryLabel ? `${nodeLabel(n)}\n${compactLabel(n.secondaryLabel)}` : nodeLabel(n),
+    // The name only: Cytoscape cannot style one line of a label differently, so the secondary line is drawn
+    // smaller and muted by the canvas's HTML overlay (sublabels.ts) from `sublabel`.
+    label: nodeLabel(n),
+    ...(n.secondaryLabel ? { sublabel: compactLabel(n.secondaryLabel) } : {}),
     typeKey: n.typeKey,
     draft: n.isDraft,
+    ...(n.focus ? { focus: true } : {}),
     ...(n.color && !isNoColor(n.color) ? { color: n.color } : {}),
     ...(isNoColor(n.color) ? { noColor: true } : {}),
     ...(n.shape ? { shape: n.shape } : {}),
+    ...(n.look ? {
+      w: n.look.width, h: n.look.height, iconPx: n.look.iconPx,
+      ...(n.look.border !== "none" ? { border: n.look.border } : {}),
+      ...(n.look.fill !== "solid" ? { fill: n.look.fill } : {}),
+      ...(n.look.hideLabel ? { hideLabel: true } : {}),
+      // Borders and outlines use a darker shade of the type colour: never a harsh black line.
+      ...(n.color && !isNoColor(n.color) && (n.look.border !== "none" || n.look.fill !== "solid") ? { edgeColor: shade(n.color) } : {}),
+    } : {}),
     ...(n.claim ? { claim: n.claim } : {}),
     ...(n.iconKey ? { icon: n.iconKey, iconUrl: iconUrl(n.iconKey, n.color) } : {}),
     // No colour: the icon ink follows the canvas (light or dark), chosen by the stylesheet.
-    ...(n.iconKey && isNoColor(n.color) ? {
+    ...(n.iconKey && (isNoColor(n.color) || (n.look && n.look.fill !== "solid")) ? {
       iconUrlLight: `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(n.iconKey), "light")}`,
       iconUrlDark: `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(n.iconKey), "dark")}`,
     } : {}),

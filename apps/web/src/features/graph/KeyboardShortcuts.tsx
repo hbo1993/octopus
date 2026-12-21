@@ -12,7 +12,6 @@ const SHORTCUTS: { keys: string[]; action: string }[] = [
   { keys: ["E"], action: "Expand: show the selected record's neighbours" },
   { keys: ["Shift", "E"], action: "Collapse: hide the neighbours again" },
   { keys: ["F"], action: "Centre the graph on the selected record" },
-  { keys: ["P"], action: "Find a path to another record" },
   { keys: ["Space"], action: "Add or remove the record from the selection" },
   { keys: ["+", "−"], action: "Zoom in or out" },
   { keys: ["0"], action: "Fit the whole graph on screen" },
@@ -23,8 +22,9 @@ export function KeyboardShortcuts() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
-          <Keyboard aria-hidden /> Keyboard shortcuts
+        <Button type="button" size="icon-xs" variant="ghost" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"
+          className="ml-auto text-muted-foreground hover:text-foreground">
+          <Keyboard aria-hidden className="size-3.5" />
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">

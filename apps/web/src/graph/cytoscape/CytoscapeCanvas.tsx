@@ -13,6 +13,8 @@ import { fcoseProfile, seedMathRandom } from "./layoutProfiles"
 import { applyOverlays } from "./overlays"
 import { iconInkFor } from "../iconSet"
 import { buildStylesheet, readCanvasTheme } from "./style"
+import { zoomBand, type ZoomBand } from "./semanticZoom"
+import { syncSublabels } from "./sublabels"
 
 let registered = false
 function register() {
@@ -29,8 +31,8 @@ const HEXAGON = "polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)"
 
 type AssociationNode = CanvasNode & { association: NonNullable<CanvasNode["association"]> }
 
-function stylesheet(props: Pick<GraphCanvasProps, "lod" | "edgeLabels">) {
-  return buildStylesheet(readCanvasTheme(), { labelZoomThreshold: props.lod?.labelZoomThreshold, edgeLabels: props.edgeLabels ?? false })
+function stylesheet(props: Pick<GraphCanvasProps, "lod" | "edgeLabels">, band: ZoomBand) {
+  return buildStylesheet(readCanvasTheme(), { labelZoomThreshold: props.lod?.labelZoomThreshold, edgeLabels: props.edgeLabels ?? false, band })
 }
 
 function roundPos(p: Point) {
@@ -77,6 +79,8 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
   const lastRunToken = useRef<number | undefined>(undefined)
   const lastFitRevision = useRef<string | undefined>(undefined)
   const runningLayout = useRef<Layouts | null>(null)
+  /** Semantic zoom band (semanticZoom.ts); the stylesheet is rebuilt only when it changes. */
+  const band = useRef<ZoomBand>(zoomBand(1))
   const layoutRan = useRef(false)
 
   useEffect(() => {
@@ -91,7 +95,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     const cy = cytoscape({
       container: el,
       elements: [],
-      style: stylesheet(latest.current),
+      style: stylesheet(latest.current, band.current),
       minZoom: 0.15,
       maxZoom: 3,
       boxSelectionEnabled: false,
@@ -178,7 +182,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     cy.on("ehstop ehcancel", () => cy.batch(() => cy.nodes(".connect-invalid").forEach((node) => void node.removeClass("connect-invalid"))))
 
     // Theme: restyle (no re-layout) when the root's class/style changes.
-    const observer = new MutationObserver(() => cy.style(stylesheet(latest.current)))
+    const observer = new MutationObserver(() => cy.style(stylesheet(latest.current, band.current)))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] })
     // When a side panel opens or closes, keep the nodes where they are on screen, so a node the user just
     // clicked stays under the pointer (⌘-click a second one). Only when a selected node would end up hidden
@@ -268,7 +272,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
           Object.assign(bubble.style, {
             position: "absolute", pointerEvents: "none", minWidth: "15px", height: "15px", padding: "0 4px",
             borderRadius: "9999px", background: "#e11d48", color: "#fff", font: "600 10px/15px Inter Variable, ui-sans-serif, system-ui, sans-serif",
-            textAlign: "center", boxShadow: "0 0 0 1.5px var(--bg)",
+            textAlign: "center", boxShadow: "0 0 0 1.5px var(--canvas)",
           })
           layer.appendChild(bubble)
           badges.set(id, bubble)
@@ -293,6 +297,8 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
         bubble.style.top = `${y}px`
         bubble.style.opacity = ele.hasClass("ov-dim") ? "0.25" : "1"
       })
+      // Each node's secondary line, smaller and muted under its name (shown only while the name is).
+      syncSublabels(cy, layer, badges, seen, band.current)
       for (const [id, badge] of badges) {
         if (!seen.has(id)) {
           badge.remove()
@@ -304,6 +310,14 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       if (!frame) frame = requestAnimationFrame(syncBadges)
     }
     cy.on("render", scheduleBadges)
+    // Semantic zoom: restyle only when the zoom crosses into another band (with hysteresis, so no flicker).
+    band.current = zoomBand(cy.zoom())
+    cy.on("zoom", () => {
+      const next = zoomBand(cy.zoom(), band.current)
+      if (next === band.current) return
+      band.current = next
+      cy.style(stylesheet(latest.current, next))
+    })
 
     return () => {
       if (frame) cancelAnimationFrame(frame)
@@ -363,7 +377,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
     const styled = styledWith.current
     if (!cy || (styled.labelZoomThreshold === labelZoomThreshold && styled.edgeLabels === edgeLabels)) return
     styledWith.current = { labelZoomThreshold, edgeLabels }
-    cy.style(stylesheet(latest.current))
+    cy.style(stylesheet(latest.current, band.current))
   }, [labelZoomThreshold, edgeLabels])
 
   // Elements diff + layout.

@@ -12,8 +12,8 @@ describe("canvasKeyAction", () => {
   })
 
   it("maps P to path and ⇧E to collapse; plain E still expands", () => {
-    expect(key("p")).toEqual({ kind: "command", command: "path" })
-    expect(key("P")).toEqual({ kind: "command", command: "path" })
+    // Find Path was removed: P does nothing on the canvas.
+    expect(key("p")).toBeNull()
     expect(key("E", { shiftKey: true })).toEqual({ kind: "command", command: "collapse" })
     expect(key("e")).toEqual({ kind: "command", command: "expand" })
     expect(key("p", { metaKey: true })).toBeNull()

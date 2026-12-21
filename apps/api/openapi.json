@@ -760,6 +760,70 @@
         "title": "AnswerScope",
         "type": "object"
       },
+      "Appearance": {
+        "additionalProperties": false,
+        "description": "How records of a node type are drawn, beyond colour and icon. View configuration only:\nit never changes graph facts. Every field has a default that draws as before.",
+        "properties": {
+          "border": {
+            "default": "none",
+            "enum": [
+              "solid",
+              "dashed",
+              "none"
+            ],
+            "title": "Border",
+            "type": "string"
+          },
+          "fill": {
+            "default": "solid",
+            "enum": [
+              "solid",
+              "tinted",
+              "outline"
+            ],
+            "title": "Fill",
+            "type": "string"
+          },
+          "shape": {
+            "default": "circle",
+            "enum": [
+              "circle",
+              "square",
+              "rounded_square",
+              "rectangle",
+              "rounded_rectangle",
+              "diamond",
+              "hexagon",
+              "triangle",
+              "ellipse"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
+          "show_label": {
+            "default": true,
+            "title": "Show Label",
+            "type": "boolean"
+          },
+          "show_secondary_label": {
+            "default": true,
+            "title": "Show Secondary Label",
+            "type": "boolean"
+          },
+          "size": {
+            "default": "medium",
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "title": "Appearance",
+        "type": "object"
+      },
       "Application": {
         "additionalProperties": false,
         "properties": {
@@ -3119,6 +3183,16 @@
       "CreateNodeTypeIn": {
         "additionalProperties": false,
         "properties": {
+          "appearance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Appearance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "can_have_events": {
             "default": true,
             "title": "Can Have Events",
@@ -7284,6 +7358,10 @@
       },
       "NodeTypeOut": {
         "properties": {
+          "appearance": {
+            "$ref": "#/components/schemas/Appearance",
+            "description": "Shape, size, border, fill and label visibility; defaults when never set."
+          },
           "archived_at": {
             "anyOf": [
               {
@@ -11322,6 +11400,16 @@
       "UpdateNodeTypeIn": {
         "additionalProperties": false,
         "properties": {
+          "appearance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Appearance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "can_have_events": {
             "anyOf": [
               {

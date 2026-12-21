@@ -1,12 +1,12 @@
-import { Lock, Pencil, Plus, Star, Trash2 } from "lucide-react"
+import { Lock, Pencil, Plus, Star, StickyNote, Trash2 } from "lucide-react"
 import { ImportantToggle } from "@/features/graph/EventsSection"
 import { useId, useState } from "react"
 
 import { errorMessage } from "@/api/problem"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { RewriteButton } from "@/features/ai/RewriteButton"
+import { InspectorEmpty, InspectorSection } from "@/features/graph/InspectorSection"
 import { useWorkspace } from "@/features/workspaces/api"
 import { formatDate } from "@/lib/format"
 
@@ -18,6 +18,8 @@ const CLAIM_TYPES: { key: NoteClaimType; label: string }[] = [
   { key: "assumption", label: "Assumption" },
 ]
 const claimLabel = (key: NoteClaimType) => CLAIM_TYPES.find((c) => c.key === key)?.label ?? key
+
+const TAG = "inline-flex h-5 items-center rounded-[5px] bg-muted px-1.5 text-[11px] font-medium text-foreground/80 ring-1 ring-inset ring-border/60"
 
 type Draft = { body: string; claim_type: NoteClaimType; personal: boolean; important: boolean }
 
@@ -95,28 +97,28 @@ function NoteItem({ note, workspaceId, policy, canEdit }: { note: Note; workspac
     )
   }
   return (
-    <li className="flex flex-col gap-1 rounded-md border p-2">
-      <p className="whitespace-pre-wrap text-sm">
+    <li className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
+      <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
         {note.important ? <Star role="img" aria-label="Important" className="mr-1 inline size-3.5 fill-amber-400 align-[-2px] text-amber-500" /> : null}
         {note.body}
       </p>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-        <Badge variant="outline">{claimLabel(note.claim_type)}</Badge>
+        <span className={TAG}>{claimLabel(note.claim_type)}</span>
         {note.personal ? (
-          <Badge variant="outline" className="gap-1"><Lock aria-hidden className="size-3" />Personal</Badge>
+          <span className={`${TAG} gap-1`}><Lock aria-hidden className="size-3" />Personal</span>
         ) : null}
         <span>
           {note.author ? note.author.display_name : "A former member"}, {formatDate(note.created_at)}
           {note.edited ? " (edited)" : ""}
         </span>
         {canEdit ? (
-          <Button type="button" size="icon-sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={() => setEditing(true)}
+          <Button type="button" size="icon-sm" variant="ghost" className="ml-auto size-6 text-muted-foreground" onClick={() => setEditing(true)}
             aria-label={`Edit note from ${formatDate(note.created_at)}`} title="Edit note">
             <Pencil aria-hidden />
           </Button>
         ) : null}
         {canEdit ? (
-          <Button type="button" size="icon-sm" variant="ghost" className="text-muted-foreground" disabled={archive.isPending}
+          <Button type="button" size="icon-sm" variant="ghost" className="size-6 text-muted-foreground" disabled={archive.isPending}
             onClick={() => archive.mutate(note)} aria-label={`Remove note from ${formatDate(note.created_at)}`} title="Remove note">
             <Trash2 aria-hidden />
           </Button>
@@ -132,7 +134,6 @@ function NoteItem({ note, workspaceId, policy, canEdit }: { note: Note; workspac
  * and an optional personal marker. Editors add and edit them; viewers read them.
  */
 export function NotesSection({ workspaceId, nodeId }: { workspaceId: string; nodeId: string }) {
-  const id = useId()
   const workspace = useWorkspace(workspaceId)
   const notes = useNotes(workspaceId, nodeId)
   const add = useAddNote(workspaceId, nodeId)
@@ -141,17 +142,15 @@ export function NotesSection({ workspaceId, nodeId }: { workspaceId: string; nod
   if (!notes.data?.enabled) return null
   const { items, policy } = notes.data
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <h3 id={`${id}-title`} className="text-sm font-semibold">Notes{items.length ? <span className="ml-1 font-normal text-muted-foreground">{items.length}</span> : null}</h3>
-        {canEdit && !adding ? (
-          <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => setAdding(true)}>
-            <Plus aria-hidden /> Note
-          </Button>
-        ) : null}
-      </div>
-      {items.length === 0 && !adding ? <p className="text-xs text-muted-foreground">No notes yet.</p> : (
-        <ul className="flex flex-col gap-1.5">
+    // "Notes log", not "Notes": a type may also define its own property called Notes, which stays a property.
+    <InspectorSection title="Notes log" icon={StickyNote} count={items.length}
+      actions={canEdit && !adding ? (
+        <Button type="button" size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5" onClick={() => setAdding(true)}>
+          <Plus aria-hidden /> Note
+        </Button>
+      ) : null}>
+      {items.length === 0 && !adding ? <InspectorEmpty>No notes yet.</InspectorEmpty> : (
+        <ul className="flex flex-col divide-y divide-border/50">
           {items.map((note) => <NoteItem key={`${note.id}:${note.version}`} note={note} workspaceId={workspaceId} policy={policy} canEdit={canEdit} />)}
         </ul>
       )}
@@ -160,6 +159,6 @@ export function NotesSection({ workspaceId, nodeId }: { workspaceId: string; nod
           pending={add.isPending} error={add.error} submitLabel="Add note" onCancel={() => setAdding(false)}
           onSubmit={(draft) => add.mutate(draft, { onSuccess: () => setAdding(false) })} />
       ) : null}
-    </section>
+    </InspectorSection>
   )
 }

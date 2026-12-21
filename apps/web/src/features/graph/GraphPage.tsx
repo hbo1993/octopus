@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Crosshair, Expand, Grid2x2, Hexagon, History, Info, LayoutGrid, Maximize2, Network, Layers, Route, Scan, Tag, Undo2 } from "lucide-react"
+import { ChevronDown, Crosshair, Expand, Eye, Grid2x2, Hexagon, History, LayoutGrid, Maximize2, Minus, MoreHorizontal, Network, Layers, Plus, Scan, SlidersHorizontal, Sparkles, Tag, Undo2, X, type LucideIcon } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { createPortal } from "react-dom"
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { toast } from "sonner"
@@ -10,16 +11,16 @@ import { useWorkspace } from "@/features/workspaces/api"
 import type { MedpiccTag } from "@/features/opportunities/medpicc"
 import { ErrorState, PageSkeleton, RedirectingState } from "@/components/states/States"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useChannelMap } from "@/features/channels/api"
 import { useGroupCategories } from "@/features/groups/api"
 import { AiPanel } from "@/features/ai/AiPanel"
 import { useAnswerEvidence, type AnswerEvidence } from "@/features/ai/answerEvidence"
 import { OctopusAiIcon } from "@/features/ai/OctopusAiIcon"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
-import { nodeQuery, useNodesById, useSetNodeArchived } from "@/features/entities/api"
+import { nodeQuery, useSetNodeArchived } from "@/features/entities/api"
 import { DeleteEntityDialog } from "@/features/entities/DeleteEntityDialog"
 import { ConnectDialog } from "@/features/relationships/ConnectDialog"
 import { OpportunityPicker } from "@/features/opportunities/OpportunityControls"
@@ -36,25 +37,24 @@ import {
   useExpansions,
   useGraphEdges,
   useNeighbourhood,
-  usePaths,
+  useSnapshot,
 } from "./api"
-import { FocusPicker } from "./FocusPicker"
-import { GraphLegend } from "./GraphLegend"
+import { SpotlightSearch } from "./SpotlightSearch"
+import { FiltersButton, GraphKey } from "./GraphLegend"
+import { withDefaults } from "@/graph/appearance"
 import { EventCreateForm } from "./EventsSection"
 import { GraphInspector } from "./GraphInspector"
 import { KeyboardShortcuts } from "./KeyboardShortcuts"
 import { GroupedGraph, type ColumnLayout, type LaneRef } from "./GroupedGraph"
 import { laneOf } from "./lanes"
 import { useMoveNode, type NodeMove } from "./moveNode"
-import { GraphReplay } from "./GraphReplay"
+import { compareSnapshots } from "./replayChanges"
+import { TimeTravelBar } from "./TimeTravelBar"
 import { GraphStart } from "./GraphStart"
 import { NodeMenu } from "./NodeMenu"
-import { PathDialog } from "./PathDialog"
-import { PathPanel } from "./PathPanel"
 import { RelationshipInspector } from "./RelationshipInspector"
-import { NOT_FOUND_COPY, pathElementIds, pathPart, pathsAnnouncement } from "./paths"
 import { collapsible, describeNode, eventGroups, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
-import { pathParam, type GraphSearch } from "./viewState"
+import { type GraphSearch } from "./viewState"
 import { POWER_INTEREST, useEdgeLabelsShown, useMergeEvents, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
 import { PowerInterestBadge } from "./PowerInterestBadge"
@@ -90,7 +90,7 @@ function useGraphNavigate(workspaceId: string, opportunityId?: string) {
         to: "/w/$workspaceId/graph",
         params: { workspaceId },
         replace,
-        search: { opportunity: opportunityId, ...search, ...(search.depth === 2 ? {} : { depth: undefined }), ...(search.path ? {} : { path: undefined }) },
+        search: { opportunity: opportunityId, ...search, ...(search.depth === 2 ? {} : { depth: undefined }) },
       }),
     [navigate, workspaceId, opportunityId],
   )
@@ -109,8 +109,6 @@ export function GraphPage({
   opportunityId,
   focus,
   depth,
-  path,
-  asOf,
   citation,
   assistant,
   replayAt,
@@ -121,9 +119,6 @@ export function GraphPage({
   opportunityId?: string
   focus?: string
   depth: GraphDepth
-  /** `[from, to]` from the URL `path` (parsed by viewState.ts). */
-  path?: [string, string]
-  asOf?: string
   citation?: string
   assistant?: true
   replayAt?: string
@@ -131,8 +126,20 @@ export function GraphPage({
   active?: boolean
 }) {
   const go = useGraphNavigate(workspaceId, opportunityId)
-  const [replayWorkspace, setReplayWorkspace] = useState<string>()
-  const replay = !!replayAt || replayWorkspace === workspaceId
+  // Time travel is a mode of this same graph: `at` is the moment shown, `from` the one before (for the
+  // change halos). The graph, panels, filters and positions stay; only the data comes from the snapshot.
+  const [timeTravel, setTimeTravel] = useState<{ workspaceId: string; at: string; from?: string } | null>(() =>
+    replayAt ? { workspaceId, at: replayAt } : null)
+  const travel = timeTravel?.workspaceId === workspaceId ? timeTravel : null
+  const replay = Boolean(travel)
+  const [openRequest, setOpenRequest] = useState<{ id: string; token: number }>()
+  const moveTo = useCallback((at: string) => setTimeTravel((previous) => previous && previous.at !== at
+    ? { workspaceId: previous.workspaceId, at, from: previous.at } : previous), [])
+  const startTimeTravel = () => setTimeTravel({ workspaceId, at: new Date().toISOString() })
+  const exitTimeTravel = () => {
+    setTimeTravel(null)
+    if (replayAt) go({ focus, depth, citation, assistant }, true)
+  }
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
   const [filters, setFilters] = useState<GraphFilters>(() => ({ nodeTypes: new Set(), relationshipTypes: new Set() }))
   const [layoutChoice, setLayoutChoice] = useState<{ opportunityId?: string; layout?: ColumnLayout }>()
@@ -144,9 +151,23 @@ export function GraphPage({
   const [panelPreference, setPanelPreference] = useState<boolean | null>(() => assistant ?? null)
   const showAi = panelPreference ?? docked
   const aiToggle = useRef<HTMLButtonElement>(null)
-  const graphFocus = focus ?? opportunityId
+  // The black header's tool slot (TopBar): Search, Time travel and Octopilot live there while the graph is open.
+  const headerSlot = useSyncExternalStore(noSubscription, findHeaderSlot, () => null)
+  // Panel widths are shares of the whole workspace row (graph + inspector + Octopilot), so the graph keeps ~50%.
+  const workspaceRow = useRef<HTMLDivElement>(null)
+  const [rowWidth, setRowWidth] = useState(0)
+  useEffect(() => {
+    const row = workspaceRow.current
+    if (!row || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(([entry]) => entry.contentRect.width > 0 && setRowWidth(entry.contentRect.width))
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [])
+  const [inspectorOpen, setInspectorOpen] = useState(false)
+  const inspectorSize = useInspectorWidth(rowWidth, showAi)
+  const graphFocus = focus ?? opportunityId ?? (replay ? replayItem : undefined)
   const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
-  const evidenceContext = JSON.stringify([workspaceId, viewKey, path, asOf])
+  const evidenceContext = JSON.stringify([workspaceId, viewKey])
   const [evidenceView, setEvidenceView] = useState<{ context: string; answer: AnswerEvidence }>()
   const evidence = evidenceView?.context === evidenceContext ? evidenceView : undefined
   const [selection, setSelection] = useState<{ view: string; id?: string }>()
@@ -187,54 +208,51 @@ export function GraphPage({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="relative z-30 flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2 sm:gap-4">
-        <h1 className="sr-only text-base font-semibold sm:not-sr-only">Graph</h1>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button type="button" aria-label="About the graph" className="hidden shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:inline-flex">
-              <Info className="size-4" aria-hidden />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent className="max-w-xs">
-            Each dot is a record (a person, company, project…) and each line a relationship between two of them. Pick a record to focus on it and its neighbours, or use Time travel to see the graph as it was on an earlier date.
-          </TooltipContent>
-        </Tooltip>
-        {!replay ? <FocusPicker workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} /> : null}
-        {!replay && !graphFocus ? opportunityPicker() : null}
-        {!replay ? <Button type="button" size="sm" variant="outline" className="shrink-0"
-          onClick={() => setReplayWorkspace(workspaceId)}><History aria-hidden /> Time travel</Button> : null}
-        <Button ref={aiToggle} type="button" size="sm" variant="outline" className="ml-auto shrink-0 gap-1.5 pl-1.5"
-          aria-label="Ask Octopilot" aria-controls="octopus-ai" aria-expanded={showAi}
-          onClick={() => {
-            if (showAi) closeAi()
-            else {
-              setPanelPreference(true)
-              window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
-            }
-          }}>
-          <OctopusAiIcon className="size-[1.375rem]" />
-          <span>Ask Octopilot</span>
-        </Button>
-      </header>
-      <div className="relative flex min-h-0 flex-1">
-        {replay ? <div className="min-w-0 flex-1">
-          <GraphReplay initialFilters={filters} initialLayout={columnLayout === "medpicc" || columnLayout === "power_interest" ? undefined : columnLayout} key={`${replayAt ?? ""}:${replayItem ?? ""}`} workspaceId={workspaceId}
-            initialAt={replayAt} initialItem={replayItem} onExit={() => {
-              setReplayWorkspace(undefined)
-              if (replayAt) go({ focus, depth, path: path && pathParam(...path), asOf, citation, assistant }, true)
-            }} />
-        </div> : null}
-        <div className={cn("@container min-w-0 flex-1 flex-col", replay ? "hidden" : "flex")}>
+      <h1 className="sr-only">Graph</h1>
+      {headerSlot ? createPortal(
+        <>
+          <Button ref={aiToggle} type="button" size="sm" variant="ghost"
+            className={cn("ml-1 h-8 gap-1.5 rounded-[7px] pr-2.5 pl-1.5 text-[13px] text-header-fg/85 hover:bg-white/10 hover:text-header-fg",
+              "aria-expanded:bg-white/12 aria-expanded:text-header-fg")}
+            aria-label="Ask Octopilot" aria-controls="octopus-ai" aria-expanded={showAi}
+            onClick={() => {
+              if (showAi) closeAi()
+              else {
+                setPanelPreference(true)
+                window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
+              }
+            }}>
+            <OctopusAiIcon className="size-5" />
+            <span className="hidden md:inline">Octopilot</span>
+          </Button>
+        </>, headerSlot) : null}
+      <div ref={workspaceRow} className="relative flex min-h-0 flex-1">
+        <div className="@container flex min-w-0 flex-1 flex-col">
           {graphFocus ? (
-            <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} path={path} asOf={asOf} opportunityId={opportunityId}
-              citation={citation} answerEvidence={evidence?.answer} active={active && !replay} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
+            <GraphWorkspace key={viewKey} workspaceId={workspaceId} focus={graphFocus} depth={depth} opportunityId={opportunityId}
+              citation={citation} answerEvidence={replay ? undefined : evidence?.answer} active={active} filters={filters} setFilters={setFilters} columnLayout={columnLayout}
               opportunityPicker={opportunityPicker} groupCategoryId={groupCategoryId} setGroupCategoryId={setGroupCategoryId}
-              setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })} />
+              inspectorSize={inspectorSize} onInspectorOpenChange={setInspectorOpen} onTimeTravel={startTimeTravel}
+              asOf={travel?.at} asOfFrom={travel?.from} onExitTimeTravel={exitTimeTravel} openRequest={openRequest}
+              timeline={travel ? <TimeTravelBar workspaceId={workspaceId} at={travel.at} onAt={moveTo} onExit={exitTimeTravel}
+                onOpenChange={(change) => {
+                  moveTo(change.view_at)
+                  setOpenRequest((previous) => ({ id: change.id, token: (previous?.token ?? 0) + 1 }))
+                }} /> : null}
+              setColumnLayout={(layout) => setLayoutChoice({ opportunityId, layout })} onSelectForAi={(id) => setSelection({ view: viewKey, id })}
+              aiContextId={showAi ? aiFocus : undefined} />
           ) : (
-            <GraphStart workspaceId={workspaceId} onStart={start} />
+            <>
+              <div className="flex h-11 shrink-0 items-center gap-1 border-b bg-card px-3">
+                <SpotlightSearch workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} triggerClassName={toolbarIconClass} />
+                <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                {opportunityPicker()}
+              </div>
+              <GraphStart workspaceId={workspaceId} onStart={start} />
+            </>
           )}
         </div>
-        <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi}
+        <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi} withInspector={inspectorOpen}
           historical={replay} onAnswerEvidence={(answer) => { if (!replay) setEvidenceView({ context: evidenceContext, answer }) }} />
       </div>
     </div>
@@ -247,8 +265,22 @@ export function GraphPage({
  */
 type Inspecting = { kind: "node" | "relationship"; id: string; focusToken: number } | null
 
-function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answerEvidence, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker, groupCategoryId, setGroupCategoryId }: {
-  workspaceId: string; focus: string; depth: GraphDepth; path?: [string, string]; asOf?: string; citation?: string
+function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, active, filters, setFilters, columnLayout, setColumnLayout, onSelectForAi, opportunityId, opportunityPicker, groupCategoryId, setGroupCategoryId, aiContextId, inspectorSize, onInspectorOpenChange, onTimeTravel, asOf, asOfFrom, onExitTimeTravel, timeline, openRequest }: {
+  /** Time travel: the moment shown (read-only, data from the snapshot); `asOfFrom` is the previous moment. */
+  asOf?: string
+  asOfFrom?: string
+  onExitTimeTravel: () => void
+  /** The floating timeline, drawn over the bottom of the canvas while time travelling. */
+  timeline?: ReactNode
+  /** Select and inspect this record (a change picked in the timeline). */
+  openRequest?: { id: string; token: number }
+  /** Opens Time travel (the historical graph view). */
+  onTimeTravel: () => void
+  inspectorSize: InspectorSize
+  onInspectorOpenChange: (open: boolean) => void
+  /** The record Octopilot's Context shows, marked on the canvas when it isn't the selection. */
+  aiContextId?: string
+  workspaceId: string; focus: string; depth: GraphDepth; citation?: string
   active: boolean
   answerEvidence?: AnswerEvidence
   opportunityId?: string
@@ -284,9 +316,9 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const relationshipColor = useMemo(() => relationshipColorFor(relationshipTypes.data ?? []), [relationshipTypes.data])
   const medpiccOverview = !opportunityId && columnLayout === "medpicc"
   const [showAll, setShowAll, setShowAllLimit] = useShowAll(workspaceId)
-  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined, showAll ?? undefined)
-  const pathKey = path ? `${pathParam(...path)}${asOf ? `:${asOf}` : ""}` : ""
-  const paths = usePaths(workspaceId, path, asOf)
+  const base = useNeighbourhood(workspaceId, focus, depth, opportunityId, medpiccOverview || undefined, showAll ?? undefined, asOf)
+  const snapshot = useSnapshot(workspaceId, asOf)
+  const fromSnapshot = useSnapshot(workspaceId, asOfFrom)
 
   const [expanded, setExpanded] = useState<string[]>([])
   const [isolated, setIsolated] = useState<Isolation | null>(null)
@@ -299,14 +331,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const [menuAction, setMenuAction] = useState<{ kind: "connect" | "link" | "delete" | "event"; ids: string[] } | null>(null)
   const queryClient = useQueryClient()
   const [fitGrouped, setFitGrouped] = useState(true)
-  const expansions = useExpansions(workspaceId, expanded)
+  const expansions = useExpansions(workspaceId, expanded, asOf)
   const expandedView = expanded.filter((_, index) => expansions[index]?.isSuccess).join(",")
   const neighbourhoods = [base, ...expansions]
-  const dataKey = [pathKey, paths.dataUpdatedAt, ...neighbourhoods.map((q) => q.dataUpdatedAt)].join(",")
+  const dataKey = neighbourhoods.map((q) => q.dataUpdatedAt).join(",")
   const parts = useMemo(
     () => [
-      // Path elements are offered first, so the visible-node cap never hides a path node (decision 7).
-      ...(path ? [pathPart(paths.data)] : []),
       { data: base.data, mode: "all" as const },
       ...expansions.map((q) => ({ data: q.data, mode: "all" as const })),
     ],
@@ -315,7 +345,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   )
   // Include server relationships among nodes loaded from different neighbourhoods.
   const nodeIds = useMemo(() => [...mergeView(parts).nodes.keys()].sort(), [parts])
-  const edgeSet = useGraphEdges(workspaceId, nodeIds)
+  const edgeSet = useGraphEdges(workspaceId, nodeIds, asOf)
   const fullView = useMemo(() => {
     const edges = edgeSet.data && !edgeSet.isPlaceholderData
       ? edgeSet.data.edges
@@ -341,11 +371,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const menuOther = menuAction?.kind === "link" ? fullView.nodes.get(menuAction.ids[1]!) : undefined
   const setArchived = useSetNodeArchived(workspaceId)
   const workspace = useWorkspace(workspaceId)
-  const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
+  // Time travel is read-only: every edit control keys off canEdit.
+  const canEdit = !asOf && (workspace.data?.role === "admin" || workspace.data?.role === "editor")
   const move = useMoveNode(workspaceId)
   // Dragging a card to another column edits the record: editors only, and MEDPICC tags belong
   // to one opportunity, so that layout needs one selected.
-  const canMove = canEdit && !asOf && (columnLayout === "group" || columnLayout === "power_interest" || (columnLayout === "medpicc" && Boolean(opportunityId)))
+  const canMove = canEdit && (columnLayout === "group" || columnLayout === "power_interest" || (columnLayout === "medpicc" && Boolean(opportunityId)))
   const moveNode = (nodeId: string, from: LaneRef, to: LaneRef) => {
     const name = view.nodes.get(nodeId)?.display_name ?? "Record"
     const request: NodeMove =
@@ -373,12 +404,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     }
     return highlighted
   }, [answerEvidence, answerRecords, view])
-  // Path ends neither in view nor on a found path (nothing found, or an error): read their summaries so
-  // the path panel and the live region still name them.
-  const unnamedEnds = path && !base.isPending && !paths.isPending ? path.filter((id) => !view.nodes.has(id) && !paths.data?.nodes.some((n) => n.id === id)) : []
-  const endSummaries = useNodesById(workspaceId, unnamedEnds, { enabled: unnamedEnds.length > 0 })
-  const endNames = useMemo(() => new Map((endSummaries.data ?? []).map((n) => [n.id, n.display_name])), [endSummaries.data])
   const iconByTypeId = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
+  // Each type's configured look; the canvas reads it, so a change applies to every record at once.
+  const appearanceByTypeId = useMemo(
+    () => new Map((nodeTypes.data ?? []).map((t) => [t.id, withDefaults(t.appearance)])),
+    [nodeTypes.data],
+  )
   const secondaryProperties = useMemo(() => new Map((nodeTypes.data ?? []).flatMap((type) => {
     const property = type.secondary_display_property_id &&
       type.properties.find((prop) => prop.id === type.secondary_display_property_id)
@@ -393,8 +424,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const powerInterestEnabled = (nodeTypes.data ?? []).some((t) => t.has_power_interest && !t.archived_at)
   const layoutLabel = columnLayout === "group" && shownCategory ? `By ${shownCategory.name}` : layoutLabels[columnLayout ?? "free"]
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels, mergeEvents }),
-    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels, mergeEvents],
+    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels, mergeEvents, appearance: appearanceByTypeId }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels, mergeEvents, appearanceByTypeId],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
   const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown, channels }) : elements,
@@ -440,6 +471,16 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   useEffect(() => {
     savePositions(workspaceId, focus, positions)
   }, [workspaceId, focus, positions])
+  // Time travel moves nodes on its own copy of the positions: entering starts from the live layout (so the
+  // mental map stays), nodes that come and go keep their last place, and leaving drops the copy, so the
+  // live layout and saved positions are never touched by the past.
+  const [travelPositions, setTravelPositions] = useState<Positions | null>(null)
+  if (asOf && !travelPositions) setTravelPositions(positions)
+  if (!asOf && travelPositions) setTravelPositions(null)
+  const shownPositions = (asOf ? travelPositions : null) ?? positions
+  const moveShown = (delta: Positions) => asOf
+    ? setTravelPositions((previous) => ({ ...(previous ?? positions), ...delta }))
+    : setPositions((previous) => ({ ...previous, ...delta }))
 
   const [selection, setSelection] = useState<string[]>([focus])
   const [activeNodeId, setActiveNodeId] = useState(focus)
@@ -447,6 +488,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const [inspecting, setInspecting] = useState<Inspecting>(() =>
     citation ? { kind: "relationship", id: citation, focusToken: 0 } : null,
   )
+  // The page sizes Octopilot by whether the inspector is open too (graph keeps about half the space).
+  const hasInspector = Boolean(inspecting)
+  useEffect(() => {
+    onInspectorOpenChange(hasInspector)
+    return () => onInspectorOpenChange(false)
+  }, [hasInspector, onInspectorOpenChange])
   const [message, setMessageState] = useState("")
   const announceTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(announceTimer.current), [])
@@ -465,15 +512,21 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   }
   const [expandTargets, setExpandTargets] = useState<string[]>([])
   /** Which async result the live region announces when no explicit message is set. */
-  const [liveSource, setLiveSource] = useState<"expand" | "collapse" | "path" | null>(path ? "path" : null)
+  const [liveSource, setLiveSource] = useState<"expand" | "collapse" | null>(null)
   /** Name of the entity whose expansion ⇧E removed (it may leave the view itself). */
   const [collapsedName, setCollapsedName] = useState("")
-  const [pathFrom, setPathFrom] = useState<string | null>(null)
-  /** "Show only this path": the index within the current path's result. */
-  const [onlyPath, setOnlyPath] = useState<{ key: string; index: number | null }>({ key: "", index: null })
-  const only = onlyPath.key === pathKey ? onlyPath.index : null
   const canvas = useRef<GraphCanvasHandle>(null)
   const canvasArea = useRef<HTMLDivElement>(null)
+  // Below 30rem of canvas the Depth switch moves into the toolbar's More menu (the menu is portalled, so CSS can't tell).
+  const [narrowCanvas, setNarrowCanvas] = useState(false)
+  useEffect(() => {
+    const area = canvasArea.current
+    if (!area || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(([entry]) => setNarrowCanvas(entry.contentRect.width < 480))
+    observer.observe(area)
+    return () => observer.disconnect()
+    // The canvas area mounts once the neighbourhood has loaded (earlier renders return a skeleton).
+  }, [base.isPending, base.isError])
   /** Set while focus returns to the canvas from a panel, so its Tab-in announcement does not replace the outcome. */
   const quietFocus = useRef(false)
 
@@ -613,6 +666,13 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
   const focusTokens = useRef(0)
   /** An explicit open (click, Enter, Details): the panel takes focus. */
   const openInspector = (kind: "node" | "relationship", id: string) => setInspecting({ kind, id, focusToken: ++focusTokens.current })
+  // A change picked in the timeline: select and inspect it (the inspector explains if it isn't in this view).
+  const [handledOpen, setHandledOpen] = useState(openRequest?.token)
+  if (openRequest && openRequest.token !== handledOpen) {
+    setHandledOpen(openRequest.token)
+    setSelection([openRequest.id])
+    setInspecting({ kind: view.nodes.has(openRequest.id) || !view.edges.has(openRequest.id) ? "node" : "relationship", id: openRequest.id, focusToken: -openRequest.token })
+  }
 
   const edgeSentence = (id: string) => {
     const edge = view.edges.get(id)
@@ -718,32 +778,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     setLayout((l) => ({ ...l, strategy: "incremental" }))
   }
 
-  const showPath = (fromId: string, toId: string) => {
-    setMessage("")
-    setLiveSource("path")
-    setPathFrom(null)
-    // Path elements not in view are placed incrementally: existing nodes never move.
-    setLayout((l) => ({ ...l, strategy: "incremental" }))
-    go({ focus, depth, path: pathParam(fromId, toId) })
-  }
-
-  const clearPath = () => {
-    setMessage("Path cleared")
-    go({ focus, depth })
-  }
-
-  /** Clear path or Esc inside the path panel: the panel closes, so focus returns to the canvas (as for the inspectors). */
-  const closePath = () => {
-    clearPath()
-    setCanvasRefocus((n) => n + 1)
-  }
-
-  // Two selected entities: search between them (first selected = from). Otherwise ask for the other end.
-  const openPath = () => {
-    if (selectedNodes.length >= 2) showPath(selectedNodes[0], selectedNodes[1])
-    else if (target) setPathFrom(target)
-  }
-
   const refocus = (id: string) => {
     if (id === focus) {
       canvas.current?.center(id)
@@ -758,8 +792,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         return actionTargets.length && expandNodes(actionTargets)
       case "focus":
         return target && refocus(target)
-      case "path":
-        return openPath()
       case "collapse":
         return target && collapse(target)
       case "openRelationship":
@@ -798,27 +830,35 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         return
       }
       case "clear":
-        // Esc with an empty selection removes the path (the canvas forwards it while a path is shown).
-        if (selection.length === 0 && path) clearPath()
-        else select([])
+        select([])
         return
     }
   }
 
-  // Keyed by the path string: the parsed tuple is a new array on every render.
+  // A cited relationship is drawn as a highlighted run (source, edge, target); Octopilot's evidence is highlighted.
   const overlays = useMemo(() => {
     const highlight = answerHighlights.size ? [...answerHighlights] : undefined
-    if (!pathKey) {
-      const edge = citation && inspecting?.kind === "relationship" && inspecting.id === citation
-        ? view.edges.get(citation) : undefined
-      if (edge) return { paths: [[edge.source_id, edge.id, edge.target_id]], highlight }
-      return highlight ? { highlight } : undefined
-    }
-    const found = paths.data?.paths ?? []
-    if (found.length === 0) return { paths: [], highlight }
-    const shown = only !== null && found[only] ? [found[only]] : found
-    return { paths: shown.map(pathElementIds), dimOthers: true, highlight }
-  }, [pathKey, paths.data, only, citation, inspecting, view.edges, answerHighlights])
+    const edge = citation && inspecting?.kind === "relationship" && inspecting.id === citation
+      ? view.edges.get(citation) : undefined
+    if (edge) return { paths: [[edge.source_id, edge.id, edge.target_id]], highlight }
+    return highlight ? { highlight } : undefined
+  }, [citation, inspecting, view.edges, answerHighlights])
+  // Time travel: a brief halo on what appeared or changed since the previous moment (in the direction travelled).
+  const [haloFadedAt, setHaloFadedAt] = useState<string>()
+  useEffect(() => {
+    if (!asOf) return
+    const timer = window.setTimeout(() => setHaloFadedAt(asOf), 2400)
+    return () => window.clearTimeout(timer)
+  }, [asOf])
+  const travelHalos = useMemo(() => {
+    if (!asOf || !asOfFrom || haloFadedAt === asOf || !snapshot.data || snapshot.isPlaceholderData || !fromSnapshot.data || fromSnapshot.isPlaceholderData) return undefined
+    const ids = compareSnapshots(fromSnapshot.data, snapshot.data).filter((change) => change.action !== "Removed").map((change) => change.id)
+    return ids.length ? ids : undefined
+  }, [asOf, asOfFrom, haloFadedAt, snapshot.data, snapshot.isPlaceholderData, fromSnapshot.data, fromSnapshot.isPlaceholderData])
+  const canvasOverlays = useMemo(() => {
+    const withHalos = travelHalos ? { ...(overlays ?? {}), halos: travelHalos } : overlays
+    return aiContextId ? { ...(withHalos ?? {}), aiContext: aiContextId } : withHalos
+  }, [overlays, aiContextId, travelHalos])
 
   if (base.isPending) return <PageSkeleton />
   if (base.isError) return (
@@ -843,11 +883,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
     opportunity: { id: inspectedEdge.source_id, name: nodeName(inspectedEdge.source_id) },
     person: { id: inspectedEdge.target_id, name: nodeName(inspectedEdge.target_id) },
   } : undefined
-  const pathFiltered = path && view !== fullView && overlays?.paths?.some((ids) =>
-    ids.some((id) => (fullView.nodes.has(id) || fullView.edges.has(id)) && !view.nodes.has(id) && !view.edges.has(id)),
-  )
 
-  // Derived live-region text for expansions and paths (no state sync needed).
+  // Derived live-region text for expansions (no state sync needed).
   let live = message
   if (!message && liveSource === "expand" && expandTargets.length) {
     const queries = expandTargets.map((id) => expansions[expanded.indexOf(id)])
@@ -859,16 +896,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         : `Expanded ${name}. ${view.nodes.size} entities in view.`
   }
   if (!message && liveSource === "collapse" && collapsedName) live = `Collapsed ${collapsedName}. ${view.nodes.size} entities in view.`
-  if (!message && liveSource === "path" && path) {
-    const name = (id: string) => paths.data?.nodes.find((n) => n.id === id)?.display_name ?? view.nodes.get(id)?.display_name ?? endNames.get(id) ?? "this entity"
-    live = paths.isPending
-      ? `Finding connections between ${name(path[0])} and ${name(path[1])}…`
-      : paths.isError
-        ? classifyGraphError(paths.error) === "not_found"
-          ? NOT_FOUND_COPY
-          : `Couldn't find connections between ${name(path[0])} and ${name(path[1])}`
-        : pathsAnnouncement(paths.data, name(path[0]), name(path[1]))
-  }
   if (!live) live = `Graph of ${focusName}: ${view.nodes.size} entities, ${view.edges.size} relationships.`
 
   const failed = expanded.flatMap((id, i) => (expansions[i]?.isError ? [{ id, error: expansions[i].error }] : []))
@@ -886,182 +913,232 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         : null
 
   // Quiet toolbar: borderless buttons, a soft fill when pressed; colour stays on the graph itself.
-  const toolbarButton = "h-8 px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-expanded:text-foreground"
-  const toolbarDivider = <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+  const toolbarButton = "h-8 px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground aria-expanded:text-foreground"
+  const toolbarDivider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
   const viewRevision = visibilityRevision ? `${expandedView}:${visibilityRevision}` : expandedView
   const fitRevision = answerHighlights.size ? `${viewRevision}:${answerEvidence?.id}` : viewRevision
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-0.5 border-b bg-card px-3 py-1.5">
-        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!undoHistory.length}
-          onClick={undoGraphChange} aria-keyshortcuts="Meta+Z Control+Z" title="Undo (⌘Z / Ctrl+Z)">
-          <Undo2 aria-hidden /> Undo
-        </Button>
-        {toolbarDivider}
-        <div role="group" aria-label="Depth" className="mx-1 flex rounded-full bg-muted/60 p-0.5">
-          {([1, 2] as const).map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={depth === d}
-              onClick={() => d !== depth && go({ focus, depth: d, path: path && pathParam(...path), asOf })}
-              className={cn(
-                "h-7 rounded-full px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                depth === d ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Depth {d}
-            </button>
-          ))}
-        </div>
-        <div role="group" aria-label="Whole graph" className="flex items-center gap-0.5">
-          <Button size="sm" variant="ghost" aria-pressed={showAll !== null}
-            className={cn(toolbarButton, showAll !== null && "bg-muted text-foreground")}
-            title="Show the whole graph instead of the focus's neighbours"
-            onClick={() => {
-              rememberView(showAll !== null ? "showing the neighbourhood" : "showing the whole graph")
-              setShowAll(showAll === null)
-            }}>
-            <Network aria-hidden /> Whole graph
-          </Button>
-          {showAll !== null ? (
-            <select aria-label="Most nodes to show" value={showAll}
-              className="h-7 rounded-md border border-input bg-transparent px-1 text-xs text-muted-foreground"
-              onChange={(event) => {
-                rememberView("changing how many nodes to show")
-                setShowAllLimit(Number(event.target.value) as ShowAllLimit)
-              }}>
-              {SHOW_ALL_LIMITS.map((limit) => <option key={limit} value={limit}>Max {limit}</option>)}
-            </select>
-          ) : null}
-        </div>
-        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!actionTargets.length} onClick={() => expandNodes(actionTargets)} aria-keyshortcuts="E">
-          <Expand aria-hidden /> Expand
-        </Button>
-        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!actionTargets.length} onClick={() => restrictNodes(actionTargets, "isolate")}>
-          <Scan aria-hidden /> Isolate
-        </Button>
-        {isolated || hidden.size ? (
-          <Button size="sm" variant="ghost" className={toolbarButton} onClick={showAllNodes}>Show all nodes</Button>
-        ) : null}
-        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!target} onClick={() => target && refocus(target)} aria-keyshortcuts="F">
-          <Crosshair aria-hidden /> Focus
-        </Button>
-        <Button size="sm" variant="ghost" className={toolbarButton} disabled={!target} onClick={openPath} aria-keyshortcuts="P">
-          <Route aria-hidden /> Path
-        </Button>
-        {toolbarDivider}
-        <div role="group" aria-label="Graph layout and opportunity view" className="flex min-w-0 items-center gap-0.5">
+  const filterProps = {
+    nodes: legend, relationships: relLegend, icons: iconByTypeId, filters, onChange: applyFilters, eventTypeIds: eventTypeIdSet,
+    lanes: laneEntries, hiddenLanes, onToggleLane: toggleLane,
+    onShowAllLanes: () => columnLayout && setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: new Set<string>() })),
+  }
+  const legendNotes = <>
+    {!columnLayout && anyCollapsed ? <span>⬡ association drawn as an edge</span> : null}
+    {powerInterestShown && [...view.nodes.values()].some((n) => n.power_interest) ? (
+      <span role="group" aria-label="Power / interest badges" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+        {POWER_INTEREST.map((entry) => (
+          <PowerInterestBadge key={entry.key} value={entry.key} className="inline-flex items-center gap-1" />
+        ))}
+      </span>
+    ) : null}
+  </>
+  const hasNotes = (!columnLayout && anyCollapsed) || (powerInterestShown && [...view.nodes.values()].some((n) => n.power_interest))
+  const toggleWholeGraph = () => {
+    rememberView(showAll !== null ? "showing the neighbourhood" : "showing the whole graph")
+    setShowAll(showAll === null)
+  }
+  const maxNodesItems = (
+    <DropdownMenuRadioGroup value={String(showAll ?? "")} onValueChange={(value) => {
+      rememberView("changing how many nodes to show")
+      setShowAllLimit(Number(value) as ShowAllLimit)
+    }}>
+      {SHOW_ALL_LIMITS.map((limit) => <DropdownMenuRadioItem key={limit} value={String(limit)} className="tabular-nums">Max {limit}</DropdownMenuRadioItem>)}
+    </DropdownMenuRadioGroup>
+  )
+  const toolbar = (
+    <div role="group" aria-label="Graph tools"
+      className="float-surface pointer-events-auto flex max-w-full flex-nowrap items-center gap-px p-1">
+      <SpotlightSearch workspaceId={workspaceId} onPick={(id) => go({ focus: id, depth })} triggerClassName={toolbarIconClass} />
+      <FiltersButton {...filterProps} />
+      {asOf ? <AsOfChip asOf={asOf} onExit={onExitTimeTravel} /> : (
+        <ToolButton label="Time travel" tip="Time travel: see the graph as it was on an earlier date" icon={History} onClick={onTimeTravel} />
+      )}
+      {toolbarDivider}
+      <ToolButton label="Undo" tip="Undo" keys="⌘Z" shortcut="Meta+Z Control+Z" icon={Undo2} disabled={!undoHistory.length} onClick={undoGraphChange} />
+      {columnLayout ? (
+        <ToolButton label={fitGrouped ? "Actual size" : "Fit"} icon={Maximize2} onClick={() => setFitGrouped(!fitGrouped)} />
+      ) : (
+        <ToolButton label="Re-layout" tip="Re-layout the graph" icon={Sparkles} onClick={() => {
+          if (!asOf && view.nodes.size && Object.keys(positions).length) remember({ kind: "positions", label: "re-layout", positions })
+          setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1, seed: l.seed }))
+        }} />
+      )}
+      {toolbarDivider}
+      <div role="group" aria-label="Depth" className="hidden h-8 items-center gap-0.5 rounded-[7px] bg-muted/70 p-0.5 @min-[30rem]:flex">
+        <span aria-hidden className="hidden px-1 text-[11px] font-medium text-muted-foreground @min-[56rem]:inline">Depth</span>
+        {([1, 2] as const).map((d) => (
+          <Tooltip key={d}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-pressed={depth === d}
+                aria-label={`Depth ${d}`}
+                onClick={() => d !== depth && go({ focus, depth: d })}
+                className={cn(
+                  "h-7 min-w-7 rounded-[5px] px-1.5 text-xs font-semibold tabular-nums transition-colors duration-120 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                  depth === d ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {d}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{d === 1 ? "Depth 1: direct neighbours" : "Depth 2: neighbours of neighbours"}</TooltipContent>
+          </Tooltip>
+        ))}
+      </div>
+      <div role="group" aria-label="Explore" className="hidden items-center gap-0.5 @min-[40rem]:flex">
+        <ToolButton label="Whole graph" tip={showAll !== null ? "Show the focus's neighbours" : "Show the whole graph"} icon={Network}
+          pressed={showAll !== null} onClick={toggleWholeGraph} />
+        {showAll !== null ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" variant="ghost" className={toolbarButton}
-                aria-label={`Graph layout: ${layoutLabel}`}>
-                <LayoutGrid aria-hidden />
-                {layoutLabel}
-                <ChevronDown aria-hidden className="size-3" />
+              <Button type="button" size="sm" variant="ghost" className={cn(toolbarButton, "gap-1 px-1.5 tabular-nums")} aria-label={`Most nodes to show: ${showAll}`}>
+                Max {showAll}<ChevronDown aria-hidden className="size-3.5 opacity-60" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuRadioGroup value={columnLayout === "group" && shownCategory?.id ? `group:${shownCategory.id}` : columnLayout ?? "free"} onValueChange={(value) => {
-                const category = value.startsWith("group:") ? value.slice("group:".length) : undefined
-                const next = category ? "group" : value === "type" || value === "medpicc" || value === "power_interest" ? value : undefined
-                if (next === columnLayout && (!category || category === shownCategory?.id)) return
-                if (category) setGroupCategoryId(category)
-                rememberView("changing the layout")
-                if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
-                setFitGrouped(true)
-                setColumnLayout(next)
-              }}>
-                <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
-                {groupCategories.length || powerInterestEnabled ? <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">By group</DropdownMenuLabel>
-                  {groupCategories.map((category) => (
-                    <DropdownMenuRadioItem key={category.id} value={`group:${category.id}`}>By {category.name}</DropdownMenuRadioItem>
-                  ))}
-                  {/* The built-in Power & interest category keeps its own column layout. */}
-                  {powerInterestEnabled ? <DropdownMenuRadioItem value="power_interest">By power / interest</DropdownMenuRadioItem> : null}
-                </> : null}
-              </DropdownMenuRadioGroup>
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Most nodes to show</DropdownMenuLabel>
+              {maxNodesItems}
             </DropdownMenuContent>
           </DropdownMenu>
-          {opportunityPicker(true)}
-        </div>
-        {toolbarDivider}
-        {columnLayout ? (
-          <Button size="sm" variant="ghost" className={toolbarButton} onClick={() => setFitGrouped(!fitGrouped)}>
-            <Maximize2 aria-hidden /> {fitGrouped ? "Actual size" : "Fit"}
-          </Button>
-        ) : <>
-        <Button size="sm" variant="ghost" className={toolbarButton} onClick={() => canvas.current?.fit()} aria-keyshortcuts="0">
-          <Maximize2 aria-hidden /> Fit
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className={toolbarButton}
-          onClick={() => {
-            if (view.nodes.size && Object.keys(positions).length) remember({ kind: "positions", label: "re-layout", positions })
-            setLayout((l) => ({ strategy: "organic", runToken: (l.runToken ?? 0) + 1, seed: l.seed }))
-          }}
-        >
-          <LayoutGrid aria-hidden /> Re-layout
-        </Button>
-        </>}
-        {!columnLayout && hasAssociations ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className={toolbarButton}
-            aria-pressed={collapseAssociations}
-            onClick={() => {
-              rememberView("changing association display")
-              setCollapseAssociations((on) => !on)
-            }}
-          >
-            <Hexagon aria-hidden /> Collapse associations
-          </Button>
         ) : null}
-        {!columnLayout && hasEventGroups ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className={toolbarButton}
-            aria-pressed={mergeEvents}
-            title={mergeEvents ? "Show each event on its own" : "Merge events between the same people with the same channel"}
-            onClick={() => setMergeEvents(!mergeEvents)}
-          >
-            <Layers aria-hidden /> Merge events
-          </Button>
+        <ToolButton label="Expand" tip="Expand: show neighbours" keys="E" shortcut="E" icon={Expand} disabled={!actionTargets.length} onClick={() => expandNodes(actionTargets)} />
+        <ToolButton label="Isolate" tip="Isolate the selection" icon={Scan} disabled={!actionTargets.length} onClick={() => restrictNodes(actionTargets, "isolate")} />
+        {isolated || hidden.size ? (
+          <Button size="sm" variant="ghost" className={toolbarButton} onClick={showAllNodes}><Eye aria-hidden /> Show all nodes</Button>
         ) : null}
-        {!columnLayout ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className={toolbarButton}
-            aria-pressed={edgeLabelsShown}
-            title={edgeLabelsShown ? "Show relationship names only on hover" : "Show every relationship's name"}
-            onClick={() => setEdgeLabelsShown(!edgeLabelsShown)}
-          >
-            <Tag aria-hidden /> Edge labels
-          </Button>
-        ) : null}
-        {powerInterestEnabled ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className={toolbarButton}
-            aria-pressed={powerInterestShown}
-            title={powerInterestShown ? "Hide power / interest badges" : "Show power / interest badges"}
-            onClick={() => setPowerInterestShown(!powerInterestShown)}
-          >
-            <Grid2x2 aria-hidden /> Power / interest
-          </Button>
-        ) : null}
+        <ToolButton label="Focus" tip="Focus on the selection" keys="F" shortcut="F" icon={Crosshair} disabled={!target} onClick={() => target && refocus(target)} />
       </div>
-
+      {/* Narrow canvas (inspector and Octopilot open): the same actions in one overflow menu. */}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="icon-sm" variant="ghost" className={cn(toolbarButton, "size-8 px-0 @min-[40rem]:hidden")} aria-label="More graph tools">
+                <MoreHorizontal aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>More graph tools</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="start" className="w-72">
+          {narrowCanvas ? <>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Depth</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={String(depth)} onValueChange={(value) => Number(value) !== depth && go({ focus, depth: Number(value) as GraphDepth })}>
+              <DropdownMenuRadioItem value="1">Depth 1: direct neighbours</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="2">Depth 2: neighbours of neighbours</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+          </> : null}
+          <DropdownMenuCheckboxItem checked={showAll !== null} onSelect={(event) => event.preventDefault()} onCheckedChange={toggleWholeGraph}>
+            <Network aria-hidden /> Whole graph
+          </DropdownMenuCheckboxItem>
+          {showAll !== null ? <>
+            <DropdownMenuLabel className="pl-8 text-xs font-normal text-muted-foreground">Most nodes to show</DropdownMenuLabel>
+            {maxNodesItems}
+          </> : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={!actionTargets.length} onSelect={() => expandNodes(actionTargets)}>
+            <Expand aria-hidden /> Expand <DropdownMenuShortcut>E</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!actionTargets.length} onSelect={() => restrictNodes(actionTargets, "isolate")}>
+            <Scan aria-hidden /> Isolate
+          </DropdownMenuItem>
+          {isolated || hidden.size ? <DropdownMenuItem onSelect={showAllNodes}><Eye aria-hidden /> Show all nodes</DropdownMenuItem> : null}
+          <DropdownMenuItem disabled={!target} onSelect={() => target && refocus(target)}>
+            <Crosshair aria-hidden /> Focus <DropdownMenuShortcut>F</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {toolbarDivider}
+      <div role="group" aria-label="Graph layout and opportunity view" className="flex min-w-0 items-center gap-0.5">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" size="sm" variant="ghost" className={toolbarButton}
+              aria-label={`Graph layout: ${layoutLabel}`}>
+              <LayoutGrid aria-hidden />
+              <span className="hidden @min-[52rem]:inline">{layoutLabel}</span>
+              <ChevronDown aria-hidden className="size-3.5 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup value={columnLayout === "group" && shownCategory?.id ? `group:${shownCategory.id}` : columnLayout ?? "free"} onValueChange={(value) => {
+              const category = value.startsWith("group:") ? value.slice("group:".length) : undefined
+              const next = category ? "group" : value === "type" || value === "medpicc" || value === "power_interest" ? value : undefined
+              if (next === columnLayout && (!category || category === shownCategory?.id)) return
+              if (category) setGroupCategoryId(category)
+              rememberView("changing the layout")
+              if (next) setLayout((previous) => ({ ...previous, strategy: "incremental" }))
+              setFitGrouped(true)
+              setColumnLayout(next)
+            }}>
+              <DropdownMenuRadioItem value="free">Free layout</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="type">By node type</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="medpicc">By MEDPICC</DropdownMenuRadioItem>
+              {groupCategories.length || powerInterestEnabled ? <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">By group</DropdownMenuLabel>
+                {groupCategories.map((category) => (
+                  <DropdownMenuRadioItem key={category.id} value={`group:${category.id}`}>By {category.name}</DropdownMenuRadioItem>
+                ))}
+                {/* The built-in Power & interest category keeps its own column layout. */}
+                {powerInterestEnabled ? <DropdownMenuRadioItem value="power_interest">By power / interest</DropdownMenuRadioItem> : null}
+              </> : null}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {opportunityPicker(true)}
+      </div>
+      {!columnLayout || powerInterestEnabled ? <>
+        {toolbarDivider}
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" size="sm" variant="ghost" className={cn(toolbarButton, "gap-1 px-1.5")} aria-label="Display options">
+                  <SlidersHorizontal aria-hidden />
+                  <ChevronDown aria-hidden className="size-3.5 opacity-60" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>Display options</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Display</DropdownMenuLabel>
+            {!columnLayout && hasAssociations ? (
+              <DropdownMenuCheckboxItem checked={collapseAssociations} onSelect={(event) => event.preventDefault()}
+                onCheckedChange={() => {
+                  rememberView("changing association display")
+                  setCollapseAssociations((on) => !on)
+                }}>
+                <Hexagon aria-hidden /> Collapse associations
+              </DropdownMenuCheckboxItem>
+            ) : null}
+            {!columnLayout && hasEventGroups ? (
+              <DropdownMenuCheckboxItem checked={mergeEvents} onSelect={(event) => event.preventDefault()}
+                onCheckedChange={() => setMergeEvents(!mergeEvents)}>
+                <Layers aria-hidden /> Merge events
+              </DropdownMenuCheckboxItem>
+            ) : null}
+            {!columnLayout ? (
+              <DropdownMenuCheckboxItem checked={edgeLabelsShown} onSelect={(event) => event.preventDefault()}
+                onCheckedChange={() => setEdgeLabelsShown(!edgeLabelsShown)}>
+                <Tag aria-hidden /> Edge labels
+              </DropdownMenuCheckboxItem>
+            ) : null}
+            {powerInterestEnabled ? (
+              <DropdownMenuCheckboxItem checked={powerInterestShown} onSelect={(event) => event.preventDefault()}
+                onCheckedChange={() => setPowerInterestShown(!powerInterestShown)}>
+                <Grid2x2 aria-hidden /> Power / interest
+              </DropdownMenuCheckboxItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </> : null}
+    </div>
+  )
+  return (
+    <div className="flex h-full min-h-0 flex-col">
       {truncation ? (
         <Notice>
           Showing {truncation.shown} of {truncation.total}
@@ -1092,26 +1169,6 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
         </Alert>
       ) : null}
 
-      <GraphLegend nodes={legend} relationships={relLegend} icons={iconByTypeId} filters={filters} onChange={applyFilters}
-        eventTypeIds={eventTypeIdSet}
-        lanes={laneEntries} hiddenLanes={hiddenLanes} onToggleLane={toggleLane}
-        onShowAllLanes={() => columnLayout && setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: new Set<string>() }))}>
-        {!columnLayout && anyCollapsed ? <span>⬡ association drawn as an edge</span> : null}
-        {powerInterestShown && [...view.nodes.values()].some((n) => n.power_interest) ? (
-          <span role="group" aria-label="Power / interest badges" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-            {POWER_INTEREST.map((entry) => (
-              <PowerInterestBadge key={entry.key} value={entry.key} className="inline-flex items-center gap-1" />
-            ))}
-          </span>
-        ) : null}
-        {pathFiltered ? <span>Filters hide part of the highlighted path.</span> :
-          path ? <span>Highlighted: path; others dimmed</span> : null}
-        {!columnLayout ? (
-          <span className="hidden sm:inline">
-            <KeyboardShortcuts />
-          </span>
-        ) : null}
-      </GraphLegend>
 
       {opportunityId && base.data && Object.keys(base.data.medpicc ?? {}).length === 0 ? (
         <p className="border-b px-3 py-2 text-xs text-muted-foreground">
@@ -1120,7 +1177,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
       ) : null}
 
       <div className="relative flex min-h-0 flex-1">
-        <div ref={canvasArea} className="relative flex min-w-0 flex-1 flex-col">
+        <div ref={canvasArea} className="@container relative flex min-w-0 flex-1 flex-col">
           {columnLayout === "group" && categories.isPending ? <PageSkeleton /> :
           columnLayout === "group" && categories.isError ? <ErrorState error={categories.error} onRetry={() => void categories.refetch()} /> :
           columnLayout ? (
@@ -1141,13 +1198,13 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             key={canvasRevision}
             ref={canvas}
             label={`Graph of ${focusName}. Arrow keys move between entities; press Enter for details.`}
-            className="bg-background"
+            className="graph-canvas"
             elements={elements}
-            positions={positions}
+            positions={shownPositions}
             layout={{ ...layout, fitRevision }}
             selection={selection}
             activeId={activeEdgeId ?? activeNodeId}
-            overlays={overlays}
+            overlays={canvasOverlays}
             interaction={{ connect: false, dragPin: true, openOnTap: true }}
             edgeLabels={edgeLabelsShown}
             on={{
@@ -1155,14 +1212,14 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
               nodeMenu: openNodeMenu,
               activate: (id) => openInspector(view.nodes.has(id) ? "node" : "relationship", id),
               connectRequest: () => {},
-              positionsChanged: (delta) => setPositions((prev) => ({ ...prev, ...delta })),
+              positionsChanged: moveShown,
               nodesMoved: (delta) => {
                 if (!Object.entries(delta).some(([id, current]) => {
                   const previous = positions[id]
                   return !previous || previous.x !== current.x || previous.y !== current.y || previous.pinned !== current.pinned
                 })) return
-                remember({ kind: "positions", label: "moving nodes", positions })
-                setPositions((previous) => ({ ...previous, ...delta }))
+                if (!asOf) remember({ kind: "positions", label: "moving nodes", positions })
+                moveShown(delta)
               },
               expandRequest: expand,
               keyCommand: onKeyCommand,
@@ -1175,11 +1232,12 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             }}
           />}
           {view.nodes.size === 0 ? (
-            <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
-              {hidden.size || isolated ? "No nodes are visible." : "No entities match the current filters."}
+            <p className="pointer-events-none absolute inset-x-0 top-20 z-[4] mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground shadow-float">
+              {hidden.size || isolated ? "No nodes are visible." : asOf && !fullView.nodes.size
+                ? `${focusNode ? focusName : "The focused record"} wasn’t in the graph on ${asOfDay.format(new Date(asOf))}.` : "No entities match the current filters."}
             </p>
           ) : view.edges.size === 0 && !isolated && !columnLayout ? (
-            <p className="pointer-events-none absolute inset-x-0 top-4 mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground">
+            <p className="pointer-events-none absolute inset-x-0 top-20 z-[4] mx-auto w-fit rounded-full border bg-card px-4 py-1.5 text-sm text-muted-foreground shadow-float">
               {fullView.edges.size ? "No relationships match the current filters." : `No relationships recorded for ${focusName} yet.`}
             </p>
           ) : null}
@@ -1187,23 +1245,38 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
             <div key={answerEvidence.id} aria-hidden="true" data-ai-graph-frame
               className="ai-graph-frame pointer-events-none absolute inset-0 z-[1]" />
           ) : null}
+          <div className="pointer-events-none absolute inset-x-3 top-3 z-[5] flex">{toolbar}</div>
+          <div className="pointer-events-none absolute bottom-3 left-3 z-[5] flex max-w-[calc(100%-9rem)]">
+            <GraphKey nodes={legend} relationships={relLegend} icons={iconByTypeId}
+              notes={hasNotes ? legendNotes : undefined}
+              footer={!columnLayout ? <KeyboardShortcuts /> : undefined} />
+          </div>
+          {!columnLayout ? (
+            <div role="group" aria-label="Zoom" className="float-surface absolute right-3 bottom-3 z-[5] flex items-center gap-0.5 p-1">
+              <ToolButton label="Zoom out" keys="−" icon={Minus} onClick={() => canvas.current?.zoomBy(1 / 1.25)} />
+              <ToolButton label="Zoom in" keys="+" icon={Plus} onClick={() => canvas.current?.zoomBy(1.25)} />
+              <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
+              <ToolButton label="Fit" tip="Fit to screen" keys="0" shortcut="0" icon={Maximize2} onClick={() => canvas.current?.fit()} />
+            </div>
+          ) : null}
+          {timeline ? (
+            // Centred over the canvas, clear of the legend (left) and zoom controls (right); higher on narrow canvases.
+            <div className="pointer-events-none absolute bottom-3 left-1/2 z-[6] w-[min(56rem,calc(100%-17rem))] -translate-x-1/2 @max-[44rem]:bottom-14 @max-[44rem]:w-[calc(100%-1.5rem)]">
+              {timeline}
+            </div>
+          ) : null}
+          {asOf && base.isPlaceholderData ? (
+            <p role="status" className="pointer-events-none absolute top-16 left-1/2 z-[5] -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground shadow-float">
+              Loading the graph as of {asOfDay.format(new Date(asOf))}…
+            </p>
+          ) : null}
         </div>
 
-        {path || inspecting ? (
-          <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-[var(--octopilot-width,22rem)] flex-col border-l bg-card shadow-md @min-[54rem]:static @min-[54rem]:shrink-0 @min-[54rem]:shadow-none [&>*]:min-h-0 [&>*]:flex-1">
-            {path ? (
-              <PathPanel
-                paths={{ from: path[0], to: path[1], data: paths.data }}
-                view={view}
-                endNames={endNames}
-                only={only}
-                onOnly={(index) => setOnlyPath({ key: pathKey, index })}
-                onClear={closePath}
-                error={paths.isError ? paths.error : null}
-              />
-            ) : null}
-
-            {inspecting?.kind === "relationship" ? (
+        {inspecting ? (
+          <div style={{ "--inspector-width": `${inspectorSize.width}px` } as CSSProperties}
+            className="absolute inset-y-0 right-0 z-10 flex w-full max-w-(--inspector-width) flex-col border-l bg-card shadow-md @min-[44rem]:static @min-[44rem]:w-(--inspector-width) @min-[44rem]:shrink-0 @min-[44rem]:shadow-none [&>*]:min-h-0 [&>*]:flex-1">
+            <PanelResizeHandle label="Resize inspector" size={inspectorSize} />
+            {inspecting?.kind === "relationship" && !asOf ? (
               <RelationshipInspector
                 key={inspecting.id}
                 workspaceId={workspaceId}
@@ -1218,7 +1291,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 }}
               />
             ) : null}
-            {inspecting?.kind === "node" && view.nodes.has(inspecting.id) ? (
+            {inspecting?.kind === "node" && (asOf || view.nodes.has(inspecting.id)) ? (
               <GraphInspector
                 workspaceId={workspaceId}
                 view={view}
@@ -1227,6 +1300,8 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
                 onStep={(id) => openInspector("node", id)}
                 opportunityId={opportunityId !== inspecting.id ? opportunityId : undefined}
                 focusToken={inspecting.focusToken}
+                asOf={asOf}
+                pastValues={asOf ? snapshot.data?.attributes[inspecting.id] : undefined}
                 onClose={closeInspector}
                 onSelect={(id) => {
                   select([id])
@@ -1248,7 +1323,7 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           onExpand={() => expandNodes(nodeMenu.ids)}
           onIsolate={() => restrictNodes(nodeMenu.ids, "isolate")}
           onHide={() => restrictNodes(nodeMenu.ids, "hide")}
-          {...(canEdit && !asOf && nodeMenu.ids.length > 0 && nodeMenu.ids.every((id) => view.nodes.has(id)) ? {
+          {...(canEdit && nodeMenu.ids.length > 0 && nodeMenu.ids.every((id) => view.nodes.has(id)) ? {
             ...(nodeMenu.ids.length === 1 ? { onConnect: () => setMenuAction({ kind: "connect", ids: nodeMenu.ids }) } : {}),
             ...(nodeMenu.ids.length === 2 ? { onLinkTogether: () => setMenuAction({ kind: "link", ids: nodeMenu.ids }) } : {}),
             ...(nodeMenu.ids.every((id) => !view.nodes.get(id)?.event_status) ? { onAddEvent: () => setMenuAction({ kind: "event", ids: nodeMenu.ids }) } : {}),
@@ -1306,16 +1381,71 @@ function GraphWorkspace({ workspaceId, focus, depth, path, asOf, citation, answe
           }} />
       ) : null}
 
-      {pathFrom && view.nodes.has(pathFrom) ? (
-        <PathDialog
-          workspaceId={workspaceId}
-          from={view.nodes.get(pathFrom)!}
-          onPick={(toId) => showPath(pathFrom, toId)}
-          onClose={() => setPathFrom(null)}
-        />
-      ) : null}
 
     </div>
+  )
+}
+
+const asOfDay = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" })
+
+/** Time travel's toolbar state: an amber "As of <date>" (opens the date picker) and × back to live. */
+function AsOfChip({ asOf, onExit }: { asOf: string; onExit: () => void }) {
+  return (
+    <div className="mx-0.5 flex h-[30px] shrink-0 items-center rounded-[7px] border border-[#FDE68A] bg-[#FFFBEB] text-[13px] font-medium text-[#92400E] dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" aria-label={`Time travel: as of ${asOfDay.format(new Date(asOf))}. Pick a date`}
+            className="flex h-full items-center gap-1.5 rounded-l-[7px] pr-1.5 pl-2 hover:bg-amber-500/10"
+            onClick={() => document.querySelector<HTMLInputElement>("input[data-time-travel-date]")?.showPicker?.()}>
+            <History aria-hidden className="size-4" />
+            <span className="hidden whitespace-nowrap @min-[36rem]:inline">As of {asOfDay.format(new Date(asOf))}</span>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>As of {asOfDay.format(new Date(asOf))} (UTC). Pick a date</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" aria-label="Back to live graph" onClick={onExit}
+            className="grid h-full w-7 place-items-center rounded-r-[7px] hover:bg-amber-500/15">
+            <X aria-hidden className="size-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>Back to the live graph</TooltipContent>
+      </Tooltip>
+    </div>
+  )
+}
+
+/** Matches ToolButton, for icon triggers rendered by other components (the search). */
+const toolbarIconClass = cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "size-[30px] text-muted-foreground hover:text-foreground")
+
+/** An icon-only canvas control: square, ghost, with a tooltip naming it and its key. */
+function ToolButton({ label, tip, keys, shortcut, icon: Icon, pressed, disabled, onClick }: {
+  label: string
+  tip?: string
+  /** Key shown in the tooltip. */
+  keys?: string
+  /** aria-keyshortcuts value. */
+  shortcut?: string
+  icon: LucideIcon
+  pressed?: boolean
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label={label} aria-pressed={pressed} disabled={disabled}
+          aria-keyshortcuts={shortcut} onClick={onClick}
+          className="size-[30px] text-muted-foreground hover:text-foreground disabled:opacity-35">
+          <Icon aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {tip ?? label}
+        {keys ? <kbd className="ml-1 rounded-[4px] bg-background/15 px-1 font-sans text-[11px] leading-4">{keys}</kbd> : null}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -1403,5 +1533,80 @@ function GraphLoadError({
         ) : null}
       </div>
     </section>
+  )
+}
+
+const noSubscription = () => () => {}
+const findHeaderSlot = () => document.getElementById("topbar-tools")
+
+const INSPECTOR_MIN = 280
+const inspectorWidthKey = (withOctopilot: boolean) => `octopus.graph.inspector-width${withOctopilot ? ":with-octopilot" : ""}`
+type InspectorSize = { width: number; max: number; resize: (width: number) => void }
+
+/**
+ * The inspector's width: about 25% of the workspace by default (300–440 px), or the width the user dragged
+ * it to, remembered per layout (with or without Octopilot open). A view preference only, in this browser.
+ */
+function useInspectorWidth(rowWidth: number, withOctopilot: boolean): InspectorSize {
+  const [saved, setSaved] = useState<Record<string, number>>(() => {
+    const widths: Record<string, number> = {}
+    try {
+      for (const key of [inspectorWidthKey(false), inspectorWidthKey(true)]) {
+        const value = Number(localStorage.getItem(key))
+        if (value >= INSPECTOR_MIN) widths[key] = value
+      }
+    } catch {
+      // No storage: the default share applies.
+    }
+    return widths
+  })
+  const key = inspectorWidthKey(withOctopilot)
+  const max = rowWidth > 0 ? Math.max(INSPECTOR_MIN + 20, Math.floor(rowWidth * 0.4)) : 560
+  const fallback = rowWidth > 0 ? Math.max(300, Math.min(440, Math.round(rowWidth * 0.25))) : 352
+  const width = Math.min(saved[key] ?? fallback, max)
+  const resize = (next: number) => {
+    const chosen = Math.max(INSPECTOR_MIN, Math.min(max, Math.round(next)))
+    setSaved((previous) => ({ ...previous, [key]: chosen }))
+    try {
+      localStorage.setItem(key, String(chosen))
+    } catch {
+      // The width still applies for this session.
+    }
+  }
+  return { width, max, resize }
+}
+
+/** A drag and keyboard handle on a side panel's left edge (← wider, → narrower, Home / End). */
+function PanelResizeHandle({ label, size }: { label: string; size: InspectorSize }) {
+  const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+  return (
+    <div role="separator" tabIndex={0} aria-label={label} aria-orientation="vertical"
+      aria-valuemin={INSPECTOR_MIN} aria-valuemax={size.max} aria-valuenow={size.width}
+      className="group absolute inset-y-0 left-0 z-10 hidden w-3 flex-none! -translate-x-1/2 cursor-col-resize touch-none items-center justify-center focus-visible:outline-none @min-[44rem]:flex"
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return
+        event.preventDefault()
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: size.width }
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current
+        if (start?.pointerId === event.pointerId) size.resize(start.startWidth + start.startX - event.clientX)
+      }}
+      onLostPointerCapture={(event) => {
+        if (drag.current?.pointerId === event.pointerId) drag.current = null
+      }}
+      onKeyDown={(event) => {
+        const step = 24
+        if (event.key === "ArrowLeft") size.resize(size.width + step)
+        else if (event.key === "ArrowRight") size.resize(size.width - step)
+        else if (event.key === "Home") size.resize(INSPECTOR_MIN)
+        else if (event.key === "End") size.resize(size.max)
+        else return
+        event.preventDefault()
+        event.stopPropagation()
+      }}>
+      <span aria-hidden className="h-8 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary group-focus-visible:bg-primary" />
+    </div>
   )
 }

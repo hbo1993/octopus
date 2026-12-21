@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import { associationEdgeData, nodeData } from "@/graph/cytoscape/elements"
 
 import type { NeighbourhoodEdge, NeighbourhoodNode } from "./api"
-import { GraphLegend } from "./GraphLegend"
+import { FiltersPanel as GraphLegend } from "./GraphLegend"
 import { describeNode, eventGroups, filterView, hiddenByType, toCanvasElements, toggleNodeType, withEventDefault, type GraphFilters, type GraphView } from "./view"
 
 const EVENT_TYPE = "71717171-7171-4171-8171-717171717171"

@@ -99,6 +99,9 @@ describe("toCanvasElements association collapse", () => {
     expect(edges.map((e) => e.id).sort()).toEqual(["p1", "p2", "x"])
     expect(collapsible(view, "as1").size).toBe(0)
     expect(collapsible(view, "fde").size).toBe(1)
+    // The focus record is flagged, so its name stays on the canvas when zoomed far out.
+    expect(nodes.find((c) => c.id === "as1")?.focus).toBe(true)
+    expect(nodes.find((c) => c.id === "fde")?.focus).toBeUndefined()
   })
 
   it("keeps the association as a node when it has other relationships in view", () => {

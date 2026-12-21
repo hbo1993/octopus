@@ -277,6 +277,46 @@ describe("NodeTypesPage", () => {
       return dialog
     }
 
+    it("sets the appearance (shape, size, custom colour) and resets it to the defaults", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = mutatingFetch({ ...nodeType, version: 4 })
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByRole("radio", { name: "Circle" })).toBeChecked()
+      await user.click(within(dialog).getByRole("radio", { name: "Hexagon" }))
+      await user.click(within(dialog).getByRole("radio", { name: "Large" }))
+      await user.type(within(dialog).getByLabelText("Custom color (HEX)"), "#7c3aed")
+      expect(within(dialog).getByRole("figure", { name: /preview of organisation/i })).toBeInTheDocument()
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({
+        color: "#7c3aed",
+        appearance: { shape: "hexagon", size: "large", fill: "solid", border: "none", show_label: true, show_secondary_label: true },
+      })
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    })
+
+    it("Reset restores the default look and sends null", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const shaped: NodeType = { ...nodeType, appearance: { shape: "diamond", size: "small", border: "dashed", fill: "tinted", show_label: false, show_secondary_label: true } }
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...nodeType, version: 5 }) : jsonResponse([shaped]))
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [shaped]) })
+      await user.click(await screen.findByRole("button", { name: /edit organisation/i }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByRole("radio", { name: "Diamond" })).toBeChecked()
+      await user.click(within(dialog).getByRole("button", { name: /reset shape, size and style/i }))
+      expect(within(dialog).getByRole("radio", { name: "Circle" })).toBeChecked()
+      await user.click(within(dialog).getByRole("button", { name: /save changes/i }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect((await patchBodies(fetchMock))[0]).toMatchObject({ appearance: null })
+    })
+
     it("offers all twelve datatypes", async () => {
       const user = userEvent.setup()
       stubFetch(vi.fn(async () => jsonResponse([nodeType])))

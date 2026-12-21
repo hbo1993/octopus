@@ -20,10 +20,24 @@ export interface CanvasNode {
   /** Node type colour from the ontology; null falls back to the Unit8 accent. */
   color: string | null
   isDraft: boolean
+  /** The view's focus record: its name stays on the canvas when zoomed far out (semantic zoom). */
+  focus?: boolean
   /** Ontology icon key. Implementations without a CSP-safe icon renderer may ignore it. */
   iconKey?: string
   /** Shape from the node type; absent = the default circle. */
   shape?: CanvasNodeShape
+  /**
+   * The node type's configured look (size, border, fill, label). Absent = the defaults (medium circle, solid
+   * fill, no border, label shown). Implementations that cannot draw a setting may ignore it.
+   */
+  look?: {
+    width: number
+    height: number
+    iconPx: number
+    border: "solid" | "dashed" | "none"
+    fill: "solid" | "tinted" | "outline"
+    hideLabel?: boolean
+  }
   /** Badge glyphs (already resolved from badge definitions); at most two are drawn. */
   badges?: string[]
   /**
@@ -150,6 +164,8 @@ export interface GraphOverlays {
   paths?: string[][]
   /** Halo around recently changed elements (e.g. remote live updates). */
   halos?: string[]
+  /** The record Octopilot is talking about: a dashed indigo ring, so it reads apart from the selection. */
+  aiContext?: string
 }
 
 /** Imperative handle shared by the adapter and its library implementation. */
