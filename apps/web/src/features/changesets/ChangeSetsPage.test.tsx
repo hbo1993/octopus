@@ -21,6 +21,15 @@ const PERSON_T = {
   archived_at: null, version: 1, properties: [], participants: [],
 }
 
+const ROLE_DEF = {
+  id: "77777777-7777-4777-8777-000000000001", key: "job_title", label: "Job title", description: null, datatype: "short_text",
+  required_for_complete: false, is_personal_data: false, default_value: null, is_temporal: false, options: [],
+  constraints: {}, display_order: 1, version: 1,
+}
+const PERSON_WITH_ROLE = { ...PERSON_T, properties: [ROLE_DEF] }
+
+const EXISTING = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+
 const EVENT_T = { ...{
   id: "66666666-6666-4666-8666-666666666662", key: "event", label: "Event", color: null, description: null, icon: "calendar",
   icon_unrecognised: false, is_association: false, is_context_capable: false, has_power_interest: false, is_event: true, is_milestone: false, has_notes: false,
@@ -31,7 +40,7 @@ const UNDATED = {
   node: { display_name: "Steering review", node_type_key: "event", mode: "active", acknowledge_duplicates: false },
 }
 
-function serve(role: "editor" | "viewer", { refuse = false, items = ITEMS }: { refuse?: boolean; items?: unknown[] } = {}) {
+function serve(role: "editor" | "viewer", { refuse = false, items = ITEMS, types = [PERSON_T, EVENT_T] }: { refuse?: boolean; items?: unknown[]; types?: unknown[] } = {}) {
   setCsrfToken("csrf-synthetic-token")
   const proposal = {
     id: CS, title: "Import batch 1", status: "draft", created_at: "2026-12-17T09:00:00Z", reverts_id: null,
@@ -58,7 +67,9 @@ function serve(role: "editor" | "viewer", { refuse = false, items = ITEMS }: { r
       return jsonResponse(proposal)
     }
     if (path.endsWith("/change-sets")) return jsonResponse([proposal])
-    if (path.endsWith("/node-types")) return jsonResponse([PERSON_T, EVENT_T])
+    if (path.endsWith("/node-types")) return jsonResponse(types)
+    if (path.endsWith("/group-categories")) return jsonResponse([])
+    if (path.endsWith(`/nodes/${EXISTING}`)) return jsonResponse({ id: EXISTING, display_name: "Dana Ross", type: { id: PERSON_T.id, key: "person", label: "Person" } })
     return jsonResponse({ type: "not_found", title: "Not found", status: 404 }, 404)
   })
   vi.stubGlobal("fetch", fetchMock)
@@ -92,6 +103,60 @@ describe("Change set items", () => {
     const patch = fetchMock.mock.calls.map(([r]) => r as Request).find((r) => r.method === "PATCH")
     const body = (await patch!.clone().json()) as { items: { node: { starts_on?: string } }[] }
     expect(body.items[0].node.starts_on).toBe("2027-04-15")
+  })
+
+  it("lets the reviewer edit a new record's properties, not only its name", async () => {
+    const item = { ...ITEMS[0], node: { ...ITEMS[0].node, properties: { job_title: { state: "value", value: "Analyst" } } } }
+    const fetchMock = serve("editor", { items: [item], types: [PERSON_WITH_ROLE, EVENT_T] })
+    await render()
+    expect(await screen.findByText("Job title")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Edit item" }))
+    const field = screen.getByRole("textbox", { name: "Job title" })
+    expect(field).toHaveValue("Analyst")
+    await userEvent.clear(field)
+    await userEvent.type(field, "Head of Data")
+    await userEvent.click(screen.getByRole("button", { name: "Save edit" }))
+    const patch = fetchMock.mock.calls.map(([r]) => r as Request).find((r) => r.method === "PATCH")
+    const body = (await patch!.clone().json()) as { items: { node: { properties: Record<string, unknown> } }[] }
+    expect(body.items[0].node.properties.job_title).toEqual({ state: "value", value: "Head of Data" })
+  })
+
+  it("lets the reviewer edit a proposed change to an existing record", async () => {
+    const item = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-000000000005", action: "edit_node_fields", node: { kind: "node", id: EXISTING },
+      properties: { job_title: { state: "value", value: "Analyst" } }, power_interest: "monitor",
+    }
+    const fetchMock = serve("editor", { items: [item], types: [PERSON_WITH_ROLE, EVENT_T] })
+    await render()
+    await userEvent.click(await screen.findByRole("button", { name: "Edit item" }))
+    const field = await screen.findByRole("textbox", { name: "Job title" })
+    expect(field).toHaveValue("Analyst")
+    // Only what the proposal changes is offered: no name field, since the name isn't changing.
+    expect(screen.queryByRole("textbox", { name: "Proposed name" })).toBeNull()
+    expect(screen.getByRole("combobox", { name: "Power / interest" })).toHaveTextContent("Monitor")
+    await userEvent.clear(field)
+    await userEvent.type(field, "Head of Data")
+    await userEvent.click(screen.getByRole("button", { name: "Save edit" }))
+    const patch = fetchMock.mock.calls.map(([r]) => r as Request).find((r) => r.method === "PATCH")
+    const body = (await patch!.clone().json()) as { items: { properties: Record<string, unknown>; power_interest: string; display_name?: string }[] }
+    expect(body.items[0].properties.job_title).toEqual({ state: "value", value: "Head of Data" })
+    expect(body.items[0].power_interest).toBe("monitor")
+    expect(body.items[0].display_name).toBeUndefined()
+  })
+
+  it("lets the reviewer add aliases and power / interest to a new record", async () => {
+    const user = userEvent.setup()
+    const fetchMock = serve("editor", { items: [ITEMS[0]] })
+    await render()
+    await user.click(await screen.findByRole("button", { name: "Edit item" }))
+    await user.type(screen.getByLabelText("Add alias"), "Ali{Enter}")
+    await user.click(screen.getByRole("combobox", { name: "Power / interest" }))
+    await user.click(await screen.findByRole("option", { name: "Keep informed" }))
+    await user.click(screen.getByRole("button", { name: "Save edit" }))
+    const patch = fetchMock.mock.calls.map(([r]) => r as Request).find((r) => r.method === "PATCH")
+    const body = (await patch!.clone().json()) as { items: { node: { aliases?: string[]; power_interest?: string } }[] }
+    expect(body.items[0].node.aliases).toEqual(["Ali"])
+    expect(body.items[0].node.power_interest).toBe("keep_informed")
   })
 
   it("names the item a refused apply stopped on", async () => {
