@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { Archive, CheckCheck, Pencil, Plus } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
 import { useState, type FormEvent, type ReactNode } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
@@ -12,6 +13,16 @@ import { Input } from "@/components/ui/input"
 import { Page, PageHeader } from "@/components/layout/Page"
 import { TypeIcon } from "@/components/TypeIcon"
 import { useNodeTypes } from "@/features/ontology/api"
+import type { PropertyDef, PropertyInput } from "@/api/types"
+import { useMembers } from "@/features/admin/api"
+import { sortDefs } from "@/features/entities/defs"
+import { validateDraft, type Draft } from "@/features/entities/draft"
+import { PropertyField } from "@/features/entities/PropertyField"
+import { AliasesField } from "@/features/entities/AliasesField"
+import { nodeQuery } from "@/features/entities/api"
+import { categoriesFor, useGroupCategories } from "@/features/groups/api"
+import { CategoryValueSelect } from "@/features/groups/GroupPicker"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { clientClaimLabel } from "@/features/client/api"
 import { channelName, useChannelMap } from "@/features/channels/api"
 import { noteFields } from "@/features/opportunities/medpicc"
@@ -20,7 +31,7 @@ import { ValidityText } from "@/features/relationships/ValidityText"
 import { draftOf, formatValidity, toValidity, validityProblem } from "@/features/relationships/validity"
 import { useWorkspace } from "@/features/workspaces/api"
 import { taskStatuses } from "@/features/tasks/api"
-import { powerInterestLabel, type PowerInterest } from "@/features/graph/powerInterest"
+import { POWER_INTEREST, powerInterestLabel, type PowerInterest } from "@/features/graph/powerInterest"
 import { formatDate } from "@/lib/format"
 
 import { useChangeSet, useChangeSetActions, useChangeSets, type ChangeItem, type ChangeSet } from "./api"
@@ -189,8 +200,10 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
     if (item.node.groups?.length) data.push(field("Groups", item.node.groups.join(", ")))
     if (item.node.power_interest) data.push(field("Power / interest", powerInterestLabel(item.node.power_interest)))
     if (item.node.aliases?.length) data.push(field("Aliases", item.node.aliases.join(", ")))
+    const defs = nodeTypes.data?.find((t) => t.key === item.node.node_type_key)?.properties ?? []
     for (const [key, value] of Object.entries(item.node.properties ?? {})) {
-      data.push(field(key, "value" in value ? JSON.stringify(value.value) : value.state))
+      const def = defs.find((d) => d.key === key)
+      data.push(field(def?.label ?? key, "value" in value ? propertyValue(value) ?? JSON.stringify(value.value) : value.state))
     }
     for (const [key, value] of Object.entries(item.node.property_validity ?? {})) {
       data.push(field(`${key} validity`, <ValidityText validity={value} />))
@@ -282,36 +295,102 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
   return <dl className="grid gap-2 text-sm sm:grid-cols-2">{data}</dl>
 }
 
-type EditableItem = Extract<ChangeItem, { action: "create_node" | "create_relationship" | "rename_node" | "set_node_role" | "set_relationship_validity" }>
+type EditableItem = Extract<ChangeItem, { action: "create_node" | "create_relationship" | "rename_node" | "set_node_role" | "set_relationship_validity" | "edit_node_fields" }>
 const isEditableItem = (item: ChangeItem): item is EditableItem =>
-  item.action === "create_node" || item.action === "create_relationship" ||
+  item.action === "create_node" || item.action === "create_relationship" || item.action === "edit_node_fields" ||
   item.action === "rename_node" || item.action === "set_node_role" || item.action === "set_relationship_validity"
 
-function ItemEditor({ item, pending, onSave, onCancel, dateLabel }: {
+const NO_VALUE = "__none__"
+
+function PowerInterestSelect({ value, onChange }: { value: PowerInterest | undefined; onChange: (value: PowerInterest | undefined) => void }) {
+  return (
+    <label className="grid gap-1 text-sm">
+      Power / interest
+      <Select value={value ?? NO_VALUE} onValueChange={(next) => onChange(next === NO_VALUE ? undefined : next as PowerInterest)}>
+        <SelectTrigger className="w-56" aria-label="Power / interest"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_VALUE}>Not set</SelectItem>
+          {POWER_INTEREST.map((entry) => <SelectItem key={entry.key} value={entry.key}>{entry.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </label>
+  )
+}
+
+function ItemEditor({ workspaceId, item, pending, onSave, onCancel, dateLabel, nodeTypes }: {
+  workspaceId: string
   item: EditableItem
   pending: boolean
   onSave: (item: ChangeItem) => void
   onCancel: () => void
   /** "Date" or "Target date" when the new record is an event or milestone, which needs one. */
   dateLabel?: string
+  nodeTypes: NodeTypeList
 }) {
-  const [startsOn, setStartsOn] = useState(item.action === "create_node" ? item.node.starts_on ?? "" : "")
+  const isCreate = item.action === "create_node"
+  const isFields = item.action === "edit_node_fields"
+  // An edit to an existing record carries no type: read the record to find its property definitions.
+  const existing = useQuery({ ...nodeQuery(workspaceId, isFields ? item.node.id : ""), enabled: isFields && item.node.kind === "node" })
+  const typeKey = isCreate ? item.node.node_type_key : existing.data?.type.key
+  const nodeType = nodeTypes?.find((t) => t.key === typeKey)
+  const proposedKeys = isFields ? Object.keys(item.properties ?? {}) : []
+  const defs = sortDefs(nodeType?.properties ?? []).filter((def) => isCreate || proposedKeys.includes(def.key))
+  const categories = useGroupCategories(workspaceId, isCreate || (isFields && item.groups != null))
+  const groupCategories = categoriesFor(categories.data, nodeType?.id)
+
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
+    isCreate ? { ...(item.node.properties ?? {}) } as Record<string, Draft>
+      : isFields ? { ...(item.properties ?? {}) } as Record<string, Draft> : {})
+  const [groups, setGroups] = useState<string[]>(isCreate ? item.node.groups ?? [] : isFields ? item.groups ?? [] : [])
+  const [powerInterest, setPowerInterest] = useState<PowerInterest | undefined>(
+    isCreate ? item.node.power_interest ?? undefined
+      : isFields && item.power_interest && item.power_interest !== "clear" ? item.power_interest : undefined)
+  const [aliases, setAliases] = useState<string[]>(isCreate ? item.node.aliases ?? [] : [])
+  const [submitted, setSubmitted] = useState(false)
+  const membersQuery = useMembers(workspaceId, { enabled: defs.some((d) => d.datatype === "user_ref") })
+  const members = { data: membersQuery.data, error: Boolean(membersQuery.error) }
+  const memberIds = membersQuery.data?.map((m) => m.user_id)
+  const draftFor = (def: PropertyDef): Draft => drafts[def.key] ?? null
+  const propertyErrors = Object.fromEntries(defs.map((def) => [def.key, validateDraft(def, draftFor(def), undefined, memberIds)]))
+  const hasPropertyError = Object.values(propertyErrors).some(Boolean)
+  const [startsOn, setStartsOn] = useState(isCreate ? item.node.starts_on ?? "" : "")
   const isRole = item.action === "set_node_role"
-  const isText = item.action === "create_node" || item.action === "rename_node" || isRole
-  const [name, setName] = useState(item.action === "create_node" ? item.node.display_name ?? "" : item.action === "rename_node" ? item.display_name : isRole ? item.role : "")
+  const showsName = isCreate || item.action === "rename_node" || isRole || (isFields && item.display_name != null)
+  const isText = isCreate || item.action === "rename_node" || isRole || isFields
+  const [name, setName] = useState(isCreate ? item.node.display_name ?? "" : item.action === "rename_node" ? item.display_name
+    : isRole ? item.role : isFields ? item.display_name ?? "" : "")
   const [validity, setValidity] = useState(draftOf(isText ? undefined : item.validity))
-  const [duplicates, setDuplicates] = useState(item.action === "create_node" ? item.node.acknowledge_duplicates : item.action === "create_relationship" && item.acknowledge_duplicates)
+  const [duplicates, setDuplicates] = useState(isCreate ? item.node.acknowledge_duplicates : item.action === "create_relationship" && item.acknowledge_duplicates)
   const dateProblem = isText ? undefined : validityProblem(validity)
+  const showsGroups = groupCategories.length > 0 && (isCreate || (isFields && item.groups != null))
+  const showsPowerInterest = (isCreate && Boolean(nodeType?.has_power_interest)) || (isFields && item.power_interest != null)
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (dateProblem || (isText && !name.trim()) || (dateLabel && !startsOn)) return
+    setSubmitted(true)
+    if (hasPropertyError) return
+    if (dateProblem || (showsName && !name.trim()) || (dateLabel && !startsOn)) return
     switch (item.action) {
       case "create_node":
         onSave({ ...item, node: {
           ...item.node, display_name: name.trim(), acknowledge_duplicates: duplicates,
+          // Unknown (null) is left out, as in the New entity form; properties without a definition are kept.
+          properties: Object.fromEntries(Object.entries({ ...(item.node.properties ?? {}), ...drafts })
+            .filter((entry): entry is [string, PropertyInput] => entry[1] !== null)),
+          groups: groups.length ? groups : undefined, aliases: aliases.length ? aliases : undefined,
+          power_interest: powerInterest,
           ...(dateLabel ? { starts_on: startsOn } : {}),
         } })
+        break
+      case "edit_node_fields":
+        onSave({
+          ...item,
+          ...(item.display_name != null ? { display_name: name.trim() } : {}),
+          ...(item.groups != null ? { groups } : {}),
+          ...(item.power_interest != null ? { power_interest: powerInterest ?? "clear" } : {}),
+          // Each proposed property keeps its key; Unknown (null) clears the value, as the proposal can.
+          properties: { ...(item.properties ?? {}), ...drafts },
+        })
         break
       case "rename_node":
         onSave({ ...item, display_name: name.trim() })
@@ -328,21 +407,42 @@ function ItemEditor({ item, pending, onSave, onCancel, dateLabel }: {
     }
   }
 
+  if (isFields && existing.isPending && item.node.kind === "node") return <p role="status" className="text-sm text-muted-foreground">Loading the record…</p>
+
   return (
     <form className="grid gap-3 rounded-md border p-3" onSubmit={submit}>
-      {isText ? (
+      {showsName ? (
         <label className="grid gap-1 text-sm">
           {isRole ? "Proposed role" : "Proposed name"}
           <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={isRole ? 200 : 1000} required />
         </label>
-      ) : <ValidityField label="Proposed dates" value={validity} onChange={setValidity} error={dateProblem} />}
+      ) : null}
+      {!isText ? <ValidityField label="Proposed dates" value={validity} onChange={setValidity} error={dateProblem} /> : null}
       {dateLabel ? (
         <label className="grid gap-1 text-sm">
           {dateLabel}
           <Input type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} required className="w-44" />
         </label>
       ) : null}
-      {item.action === "create_node" || item.action === "create_relationship" ? (
+      {isCreate ? <AliasesField value={aliases} onChange={setAliases} /> : null}
+      {showsGroups ? groupCategories.map((category) => (
+        <div key={category.id} className="grid gap-1 text-sm">
+          <span>{category.name}</span>
+          <CategoryValueSelect category={category} value={groups} onChange={setGroups} className="w-56" />
+        </div>
+      )) : null}
+      {showsPowerInterest ? <PowerInterestSelect value={powerInterest} onChange={setPowerInterest} /> : null}
+      {defs.length ? (
+        <fieldset className="grid gap-3">
+          <legend className="mb-1 text-sm font-medium">Properties</legend>
+          {defs.map((def) => (
+            <PropertyField key={def.key} def={def} draft={draftFor(def)} members={members}
+              onChange={(draft) => setDrafts((current) => ({ ...current, [def.key]: draft }))}
+              error={propertyErrors[def.key]} showError={submitted} />
+          ))}
+        </fieldset>
+      ) : null}
+      {isCreate || item.action === "create_relationship" ? (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={duplicates} onChange={(event) => setDuplicates(event.target.checked)} />
           Allow a possible duplicate
@@ -517,8 +617,8 @@ function Review({ workspaceId, proposal, canEdit, reload }: {
                 </div>
               ) : null}
               {canReview && editing === item.id && isEditableItem(item) ? (
-                <ItemEditor key={item.id} item={item} pending={pending} onSave={saveItem} onCancel={() => setEditing(undefined)}
-                  dateLabel={dateLabelFor(nodeTypes.data, item)} />
+                <ItemEditor key={item.id} workspaceId={workspaceId} item={item} pending={pending} onSave={saveItem}
+                  onCancel={() => setEditing(undefined)} dateLabel={dateLabelFor(nodeTypes.data, item)} nodeTypes={nodeTypes.data} />
               ) : null}
             </li>
           )
