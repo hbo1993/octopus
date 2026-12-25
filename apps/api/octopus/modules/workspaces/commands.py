@@ -104,18 +104,28 @@ async def handle_create_workspace(
     team_group = get_settings().team_group_name
     # The default "Company" category holds the team group; the type of the members' own nodes
     # is added to it when that node is first created (import) or by an administrator.
-    company = await insert_category(session, workspace_id, DEFAULT_CATEGORY, [])
+    company = await insert_category(session, workspace_id, DEFAULT_CATEGORY, [], built_in="company")
     await insert_group(session, workspace_id, GroupDefinitionIn(name=team_group), company)
     await seed_default_channels(session, workspace_id)
     entry_ctx = ctx.model_copy(update={"workspace_id": workspace_id})
-    # Event and Milestone are built in: one type each, through the ordinary command.
+    # Event, Milestone and Person are built in: one type each, through the ordinary command.
     for built_in in (
         CreateNodeType(
             key="event", label="Event", icon="calendar", color="none", is_event=True, has_notes=True
         ),
         CreateNodeType(key="milestone", label="Milestone", icon="flag", is_milestone=True),
+        CreateNodeType(key="person", label="Person", icon="user", is_person=True),
     ):
-        await dispatch_nested(session, entry_ctx, built_in, handle_create_node_type)
+        created = await dispatch_nested(session, entry_ctx, built_in, handle_create_node_type)
+        if built_in.is_person:
+            # People take a Company (the built-in category, holding the team group).
+            await session.execute(
+                text(
+                    "UPDATE group_category SET node_type_ids = ARRAY[CAST(:nt AS uuid)] "
+                    "WHERE workspace_id = :ws AND id = :id"
+                ),
+                {"ws": workspace_id, "id": company, "nt": created.value.id},
+            )
     # Client entries given at creation: the same command as later edits, each with its own audit.
     for entry in cmd.client_entries:
         await dispatch_nested(

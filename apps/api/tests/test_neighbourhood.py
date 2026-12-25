@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 
 from tests.conftest import SignedInUser, create_test_session
-from tests.helpers import OwnerDB, group_category
+from tests.helpers import OwnerDB, builtin_person, group_category
 from tests.test_workspaces import create_ws
 
 
@@ -91,8 +91,7 @@ class Env:
 async def env(client: AsyncClient, owner_db: OwnerDB) -> Env:
     admin = await create_test_session("admin@synthetic.test")
     e = Env(client, admin, await create_ws(client, admin), owner_db)
-    r = await e.post("/node-types", {"label": "Person"})
-    e.person = r.json()
+    e.person = await builtin_person(client, e.root, admin)
     return e
 
 

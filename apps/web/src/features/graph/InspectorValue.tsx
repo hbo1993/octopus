@@ -64,6 +64,14 @@ export function InspectorValue({ def, value, members }: {
       )
     case "single_select":
       return <OptionTag def={def} optionKey={String(v)} />
+    case "text_list": {
+      const items = Array.isArray(v) ? (v as unknown[]).map(String) : []
+      return (
+        <ul className="list-disc space-y-0.5 pl-4" aria-label={def.label}>
+          {items.map((item, i) => <li key={i} className="break-words">{item}</li>)}
+        </ul>
+      )
+    }
     case "multi_select": {
       const keys = Array.isArray(v) ? (v as string[]) : []
       if (keys.length === 0) return <span className="italic text-fg-faint">None selected</span>

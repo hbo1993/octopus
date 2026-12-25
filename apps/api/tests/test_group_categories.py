@@ -1,5 +1,5 @@
-"""Group categories (one value per category per record), built-in Event and Milestone types,
-and the per-type "Can have events / milestones" flags."""
+"""Group categories (one value per category per record), built-in Event, Milestone and Person
+types, and the per-type "Can have events / milestones" flags."""
 
 from __future__ import annotations
 
@@ -17,8 +17,9 @@ from tests.test_workspaces import create_ws
 async def _setup(client: AsyncClient) -> tuple[str, SignedInUser, dict[str, Any]]:
     admin = await create_test_session("admin@synthetic.test")
     root = f"/api/v1/workspaces/{await create_ws(client, admin)}"
+    # An ordinary type (the workspace also has the built-in Person type).
     person = await client.post(
-        f"{root}/node-types", json={"label": "Person"}, headers=admin.headers
+        f"{root}/node-types", json={"label": "Contact"}, headers=admin.headers
     )
     assert person.status_code == 201, person.text
     return root, admin, person.json()
@@ -72,14 +73,18 @@ async def test_new_workspace_has_company_category_and_built_in_types(client: Asy
     categories = await _categories(client, root, admin)
     assert [c["name"] for c in categories] == ["Company", "Power & interest"]
     company, power = categories
-    assert company["built_in"] is None and company["node_type_ids"] == []
+    built_in_person = (await _types(client, root, admin))["person"]
+    assert built_in_person["is_person"] and built_in_person["label"] == "Person"
+    # Company is built in and always applies to the Person type.
+    assert company["built_in"] == "company"
+    assert company["node_type_ids"] == [built_in_person["id"]]
     assert [v["name"] for v in company["values"]] == ["Unit8"]
     assert company["values"][0]["key"] is None and company["values"][0]["id"]
     assert power == {
         "id": None,
         "built_in": "power_interest",
         "name": "Power & interest",
-        "node_type_ids": [],
+        "node_type_ids": [built_in_person["id"]],  # the Person type always has power / interest
         "version": 0,
         "values": [
             {"id": None, "key": k, "name": n, "orientation": "vertical", "version": 0}
@@ -120,7 +125,10 @@ async def test_new_workspace_has_company_category_and_built_in_types(client: Asy
         headers={**admin.headers, "If-Match": f'"{person["version"]}"'},
     )
     assert pi.status_code == 200, pi.text
-    assert (await _categories(client, root, admin))[-1]["node_type_ids"] == [person["id"]]
+    assert set((await _categories(client, root, admin))[-1]["node_type_ids"]) == {
+        built_in_person["id"],
+        person["id"],
+    }
 
 
 async def test_category_crud_roles_and_isolation(client: AsyncClient) -> None:

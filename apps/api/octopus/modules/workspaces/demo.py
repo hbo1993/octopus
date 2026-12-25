@@ -98,9 +98,11 @@ async def _seed_ontology(session: AsyncSession, ctx: WorkspaceContext, ontology:
         }
         built_in = await _built_in_type(session, ctx.workspace_id, definition)
         if built_in is not None:
-            # Event and Milestone are built in: the demo dresses the existing type.
+            # Event, Milestone and Person are built in: the demo dresses the existing type.
             changes = {
-                k: v for k, v in definition.items() if k not in {"key", "is_event", "is_milestone"}
+                k: v
+                for k, v in definition.items()
+                if k not in {"key", "is_event", "is_milestone", "is_person"}
             }
             update = UpdateNodeType.model_validate(
                 {"node_type_id": built_in.id, "expected_version": built_in.version, **changes}
@@ -152,11 +154,7 @@ async def _seed_ontology(session: AsyncSession, ctx: WorkspaceContext, ontology:
 async def _built_in_type(
     session: AsyncSession, ws: UUID, definition: dict[str, Any]
 ) -> NodeTypeOut | None:
-    flag = (
-        "is_event"
-        if definition.get("is_event")
-        else ("is_milestone" if definition.get("is_milestone") else None)
-    )
+    flag = next((f for f in ("is_event", "is_milestone", "is_person") if definition.get(f)), None)
     if flag is None:
         return None
     found = (
@@ -290,7 +288,7 @@ async def handle_seed_demo(
         await session.execute(
             text("""
             SELECT EXISTS (SELECT 1 FROM node_type WHERE workspace_id = :ws
-                           AND NOT (is_event OR is_milestone))
+                           AND NOT (is_event OR is_milestone OR is_person))
                 OR EXISTS (SELECT 1 FROM node WHERE workspace_id = :ws)
                 OR EXISTS (SELECT 1 FROM relationship_type WHERE workspace_id = :ws)
         """),

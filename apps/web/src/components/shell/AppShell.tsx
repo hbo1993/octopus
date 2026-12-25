@@ -11,7 +11,6 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import type { GraphSearch } from "@/features/graph/viewState"
 import { useMe } from "@/features/session/api"
-import { SelfNodeDialog } from "@/features/workspaces/SelfNodeDialog"
 import {
   isUuid,
   lastWorkspace,
@@ -198,7 +197,6 @@ export function AppShell({ workspaceId, children, graphSearch }: { workspaceId: 
   return (
     <ShellFrame topCenter={switcher} nav={nav} workspace={workspace.data}>
       {body}
-      {workspace.data && body === children ? <SelfNodeDialog key={workspace.data.id} workspace={workspace.data} /> : null}
     </ShellFrame>
   )
 }

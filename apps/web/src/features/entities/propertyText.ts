@@ -35,6 +35,8 @@ export function propertyText(def: PropertyDef, value: unknown): string {
       return Array.isArray(value)
         ? value.map((key) => def.options.find((option) => option.key === key)?.label ?? String(key)).join(", ")
         : ""
+    case "text_list":
+      return Array.isArray(value) ? value.map(String).join("; ") : String(value ?? "")
     default:
       return String(value ?? "")
   }

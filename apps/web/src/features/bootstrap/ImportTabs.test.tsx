@@ -23,7 +23,7 @@ function run(phase: "schema_review" | "staging") {
     proposal: {
       node_types: [{
         ref: "person", label: "Person", include: true, existing_key: staging ? "person" : null, has_power_interest: true,
-        is_event: false, is_milestone: false, has_notes: true, subtitle_ref: "job_title", icon: "user", mentions: 3, evidence: [],
+        is_event: false, is_milestone: false, is_person: false, has_notes: true, subtitle_ref: "job_title", icon: "user", mentions: 3, evidence: [],
         properties: [{ ref: "job_title", label: "Job title", datatype: "short_text", include: true, options: [], examples: [] }],
       }],
       relationship_types: [{

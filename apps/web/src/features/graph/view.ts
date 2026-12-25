@@ -8,7 +8,10 @@ import { seedFromString } from "@/graph/seed"
 import { isKnownIcon } from "@/lib/iconLabels"
 
 import { NODE_LIMIT, type Neighbourhood, type NeighbourhoodEdge, type NeighbourhoodNode } from "./api"
-import { powerInterestBadgeUrl, powerInterestLabel } from "./powerInterest"
+import { POWER_INTEREST, powerInterestBadgeUrl, powerInterestLabel } from "./powerInterest"
+
+/** Centred layout: manage closely innermost, then keep satisfied, keep informed, monitor (POWER_INTEREST order). */
+const POWER_INTEREST_RANK = new Map(POWER_INTEREST.map((entry, index) => [entry.key, index]))
 
 const relationshipPalette = [
   "#2563eb", "#bb4141", "#168068", "#a35715", "#8351ba",
@@ -186,6 +189,12 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
   return { nodes, edges, capped, total: offered.size }
 }
 
+/** The team look: deep indigo, with a gold star badge (public/graph-badges/team.svg). */
+export const TEAM_COLOR = "#3730A3"
+/** The team's own people show a person with a gear (the people who build the work), not their type's icon. */
+export const TEAM_ICON = "user-cog"
+export const TEAM_BADGE_URL = `${import.meta.env.BASE_URL}graph-badges/team.svg`
+
 export interface CanvasOptions {
   relationshipColor?: (typeKey: string) => string
   secondaryProperties?: ReadonlyMap<string, PropertyDef>
@@ -203,6 +212,8 @@ export interface CanvasOptions {
   mergeEvents?: boolean
   /** Each node type's configured appearance (shape, size, border, fill, labels), by type id. */
   appearance?: ReadonlyMap<string, NodeAppearance>
+  /** The team's own people (see teamMember.ts): drawn in the team look. */
+  teamIds?: ReadonlySet<string>
 }
 
 /**
@@ -360,6 +371,9 @@ export function toCanvasElements(
         ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
         ...(c ? { association: { sourceId: c.source_id, targetId: c.target_id } } : {}),
         ...(options.powerInterest && n.power_interest ? { cornerBadgeUrl: powerInterestBadgeUrl(n.power_interest) } : {}),
+        // The team's own people: a gold star where a stakeholder badge would be (they have none) and the team look.
+        ...(!c && options.teamIds?.has(n.id) ? { team: true, color: TEAM_COLOR, iconKey: TEAM_ICON, cornerBadgeUrl: TEAM_BADGE_URL } : {}),
+        ...(n.power_interest && POWER_INTEREST_RANK.has(n.power_interest) ? { layoutRank: POWER_INTEREST_RANK.get(n.power_interest) } : {}),
       }
     }),
     edges: [...view.edges.values()]

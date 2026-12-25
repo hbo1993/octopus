@@ -122,6 +122,30 @@ function rawValue(draft: Draft): unknown {
   return draft?.state === "value" ? draft.value : undefined
 }
 
+/** One item per line; blank lines are dropped from the value but kept while typing. */
+function TextListControl({ common, value, onChange }: {
+  common: { id: string; "aria-invalid"?: true; "aria-describedby"?: string; onBlur: () => void }
+  value: unknown
+  onChange: (items: string[]) => void
+}) {
+  const items = Array.isArray(value) ? (value as unknown[]).map(String) : []
+  const [text, setText] = useState(items.join("\n"))
+  const parsed = text.split("\n").filter((line) => line.trim() !== "")
+  // Follow outside changes (Reset, server refresh) without disturbing what's being typed.
+  const shown = parsed.join("\n") === items.join("\n") ? text : items.join("\n")
+  return (
+    <div className="grid gap-1">
+      <Textarea {...common} rows={Math.min(8, Math.max(3, items.length + 1))} value={shown}
+        placeholder="One per line"
+        onChange={(e) => {
+          setText(e.target.value)
+          onChange(e.target.value.split("\n").filter((line) => line.trim() !== ""))
+        }} />
+      <p className="text-xs text-muted-foreground">One item per line.</p>
+    </div>
+  )
+}
+
 function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, stored, members, workspaceId }: ControlProps) {
   const common = {
     id,
@@ -133,6 +157,8 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
   const setText = (text: string) => onChange(normalise({ state: "value", value: text }))
 
   switch (def.datatype) {
+    case "text_list":
+      return <TextListControl common={common} value={value} onChange={(items) => onChange(normalise({ state: "value", value: items }))} />
     case "long_text":
       return (
         <div className="grid gap-1">

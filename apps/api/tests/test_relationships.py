@@ -8,7 +8,7 @@ from httpx import AsyncClient
 
 from octopus.modules.graph.rules import anchor_key
 from tests.conftest import create_test_session
-from tests.helpers import Env, OwnerDB, race_on_anchor
+from tests.helpers import Env, OwnerDB, builtin_person, race_on_anchor
 from tests.test_workspaces import create_ws
 
 
@@ -29,7 +29,7 @@ async def env(client: AsyncClient) -> Env:
 
 
 async def test_editor_creates_relationship(env: Env) -> None:
-    person = await env.node_type("Person")
+    person = await builtin_person(env.client, env.root, env.admin)  # key "person"
     a, b = await env.node(person["key"], "Ada"), await env.node(person["key"], "Bo")
     rt = await env.rel_type()
     r = await env.create(rt["key"], a["id"], b["id"])

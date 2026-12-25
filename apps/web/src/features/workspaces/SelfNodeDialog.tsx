@@ -5,7 +5,7 @@ import { api, unwrap } from "@/api/client"
 import { errorMessage, isApiError } from "@/api/problem"
 import type { components } from "@/api/schema"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useCreateNode, useNodes } from "@/features/entities/api"
@@ -16,15 +16,6 @@ import { workspaceKeys } from "./api"
 
 type Workspace = components["schemas"]["WorkspaceOut"]
 
-const laterKey = (workspaceId: string) => `octopus.selfNode.later:${workspaceId}`
-
-function postponed(workspaceId: string): boolean {
-  try {
-    return window.sessionStorage.getItem(laterKey(workspaceId)) === "1"
-  } catch {
-    return false
-  }
-}
 
 type NodeType = components["schemas"]["NodeTypeOut"]
 
@@ -45,45 +36,16 @@ function useLinkSelfNode(workspaceId: string) {
           body: { node_id: nodeId },
         }),
       ),
-    onSuccess: (workspace) => queryClient.setQueryData(workspaceKeys.detail(workspaceId), workspace),
+    onSuccess: (workspace) => {
+      queryClient.setQueryData(workspaceKeys.detail(workspaceId), workspace)
+      // The "pick your record" task disappears once you have one.
+      void queryClient.invalidateQueries({ queryKey: ["w", workspaceId, "tasks"] })
+    },
   })
 }
 
-/**
- * First step in a workspace: say which node represents you, so tasks created for you (such as an event's
- * Confirm task) are assigned to you. Pick an existing person, or (editors) create your own in the team group.
- * "Later" hides it for this browser session only.
- */
-export function SelfNodeDialog({ workspace }: { workspace: Workspace }) {
-  const [open, setOpen] = useState(() => !workspace.self_node && !postponed(workspace.id))
-  // A new workspace has nobody to pick yet: ask only once it has people in it (after an import, say).
-  const nodeTypes = useNodeTypes(workspace.id)
-  const peopleType = personTypes(nodeTypes.data ?? [])[0]
-  const people = useNodes(
-    workspace.id,
-    { type: peopleType?.key ?? null, q: "", includeArchived: false, excludeOpportunities: true },
-    { enabled: open && !workspace.self_node && peopleType !== undefined },
-  )
-  const hasPeople = (people.data?.pages[0]?.items ?? []).some((n) => n.type.id === peopleType?.id)
-  if (workspace.self_node || !open || !hasPeople) return null
-  const later = () => {
-    try {
-      window.sessionStorage.setItem(laterKey(workspace.id), "1")
-    } catch {
-      // Storage can be unavailable; closing still works for this visit.
-    }
-    setOpen(false)
-  }
-  return (
-    <Dialog open onOpenChange={(next) => { if (!next) later() }}>
-      <DialogContent className="sm:max-w-lg">
-        <SelfNodePicker workspace={workspace} onLater={later} />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function SelfNodePicker({ workspace, onLater }: { workspace: Workspace; onLater: () => void }) {
+/** Pick (or, editors, create) the person record that is you. Used by the "Pick the person record that is you" task. */
+export function SelfNodePicker({ workspace, onLater, laterLabel = "Later" }: { workspace: Workspace; onLater: () => void; laterLabel?: string }) {
   const ids = { search: useId(), name: useId(), type: useId() }
   const me = useMe()
   const nodeTypes = useNodeTypes(workspace.id)
@@ -189,7 +151,7 @@ function SelfNodePicker({ workspace, onLater }: { workspace: Workspace; onLater:
       {link.isError ? <p role="alert" className="text-sm text-destructive">{errorMessage(link.error)}</p> : null}
 
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onLater}>Later</Button>
+        <Button type="button" variant="ghost" onClick={onLater}>{laterLabel}</Button>
       </DialogFooter>
     </>
   )

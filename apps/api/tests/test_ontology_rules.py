@@ -221,7 +221,7 @@ async def test_scope_per_context_node_on_update_needs_context(env: Env) -> None:
 
 
 async def test_is_temporal_set_on_create_only(env: Env) -> None:
-    nt = await env.node_type("Person")
+    nt = await env.node_type("Contact")  # not the built-in Person, which has its own fields
     r = await env.post(
         f"/node-types/{nt['id']}/properties",
         {"label": "Title", "datatype": "short_text", "is_temporal": True},
@@ -240,7 +240,7 @@ async def test_is_temporal_set_on_create_only(env: Env) -> None:
     assert r.json()["errors"][0]["code"] == "unknown_field"
     assert r.json()["errors"][0]["loc"] == ["body", "is_temporal"]
     listed = {t["key"]: t for t in await env.get("/node-types")}
-    assert {p["key"]: p["is_temporal"] for p in listed["person"]["properties"]} == {
+    assert {p["key"]: p["is_temporal"] for p in listed["contact"]["properties"]} == {
         "title": True,
         "email": False,
     }
@@ -418,6 +418,7 @@ async def test_non_admins_cannot_set_rule_fields(client: AsyncClient, env: Env, 
         assert r.json()["type"] == "forbidden_action"
     assert await env.rel_type_by_id(rt["id"]) == rt
     listed = {t["key"]: t for t in await env.get("/node-types")}
-    assert set(listed) == {"project", "event", "milestone"}  # Event and Milestone are built in
+    # Event, Milestone and Person are built in.
+    assert set(listed) == {"project", "event", "milestone", "person"}
     assert listed["project"]["is_context_capable"] is True
     assert listed["project"]["properties"] == []

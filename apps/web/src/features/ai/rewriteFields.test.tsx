@@ -64,3 +64,25 @@ describe("Rewrite with Octopilot on long texts", () => {
     expect(sent).toEqual([{ kind: "client", text: "so the goal is X", record_name: "Engagement" }])
   })
 })
+
+describe("Text list fields", () => {
+  const RESPONSIBILITIES: PropertyDef = { ...PROFILE, id: "77777777-7777-4777-8777-00000000000a", key: "responsibilities", label: "Responsibilities", datatype: "text_list" }
+
+  function ListField({ seen }: { seen: Draft[] }) {
+    const [draft, setDraft] = useState<Draft>({ state: "value", value: ["Owns the data platform"] })
+    return <PropertyField def={RESPONSIBILITIES} draft={draft} onChange={(next) => { seen.push(next); setDraft(next) }} showError={false} />
+  }
+
+  it("edits one item per line and drops blank lines from the value", async () => {
+    const seen: Draft[] = []
+    await renderWithProviders(<ListField seen={seen} />, { queryClient: createTestQueryClient() })
+    const box = screen.getByRole("textbox", { name: "Responsibilities" })
+    expect(box).toHaveValue("Owns the data platform")
+    await userEvent.type(box, "{Enter}{Enter}Runs the steering committee")
+    expect(box).toHaveValue("Owns the data platform\n\nRuns the steering committee")
+    expect(seen.at(-1)).toEqual({ state: "value", value: ["Owns the data platform", "Runs the steering committee"] })
+    await userEvent.clear(box)
+    expect(seen.at(-1)).toBeNull()
+  })
+})
+

@@ -1,5 +1,5 @@
 import {
-  AlignLeft, Calendar, CalendarRange, CircleDot, CircleUserRound, Coins, Hash, Link2, Percent, Tags, ToggleLeft, Type,
+  AlignLeft, Calendar, List, CalendarRange, CircleDot, CircleUserRound, Coins, Hash, Link2, Percent, Tags, ToggleLeft, Type,
   type LucideIcon,
 } from "lucide-react"
 
@@ -17,6 +17,7 @@ const DATATYPE_ICON: Record<string, LucideIcon> = {
   multi_select: Tags,
   url: Link2,
   user_ref: CircleUserRound,
+  text_list: List,
 }
 
 export function datatypeIcon(datatype: string): LucideIcon {

@@ -17,7 +17,7 @@ const ITEMS = ["Alice Martin", "Bob Lee", "Chen Wu"].map((name, i) => ({
 
 const PERSON_T = {
   id: "66666666-6666-4666-8666-666666666661", key: "person", label: "Person", color: null, description: null, icon: "user",
-  icon_unrecognised: false, is_association: false, is_context_capable: false, has_power_interest: true, is_event: false, is_milestone: false, has_notes: false,
+  icon_unrecognised: false, is_association: false, is_context_capable: false, has_power_interest: true, is_event: false, is_milestone: false, is_person: false, has_notes: false,
   archived_at: null, version: 1, properties: [], participants: [],
 }
 
@@ -32,7 +32,7 @@ const EXISTING = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 const EVENT_T = { ...{
   id: "66666666-6666-4666-8666-666666666662", key: "event", label: "Event", color: null, description: null, icon: "calendar",
-  icon_unrecognised: false, is_association: false, is_context_capable: false, has_power_interest: false, is_event: true, is_milestone: false, has_notes: false,
+  icon_unrecognised: false, is_association: false, is_context_capable: false, has_power_interest: false, is_event: true, is_milestone: false, is_person: false, has_notes: false,
   archived_at: null, version: 1, properties: [], participants: [],
 } }
 const UNDATED = {

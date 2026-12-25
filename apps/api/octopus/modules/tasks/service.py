@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 from typing import Annotated, Any, ClassVar, Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import text
@@ -16,7 +16,9 @@ from octopus.platform.errors import NotFound, ValidationFailed, VersionConflict
 from octopus.platform.text import NoControl
 
 type TaskStatus = Literal["open", "in_progress", "done", "archived"]
-type TaskKind = Literal["general", "confirm_event", "same_records", "missing_fields", "add_dated"]
+type TaskKind = Literal[
+    "general", "confirm_event", "same_records", "missing_fields", "add_dated", "pick_self_node"
+]
 # Kinds a creator may set; confirm_event belongs to the event commands only.
 type CreatedTaskKind = Literal["general", "same_records", "missing_fields", "add_dated"]
 type PropertyKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
@@ -96,13 +98,20 @@ class TaskOut(TaskInput):
             "general; confirm_event (a planned event's task); same_records (an import's possible "
             "duplicate: related_node_id is the file's record, other_node_id the record it may be "
             "the same as); missing_fields (related_node_id lacks the properties in missing_keys); "
-            "add_dated (an event or milestone to add with its date, described by draft)."
+            "add_dated (an event or milestone to add with its date, described by draft); "
+            "pick_self_node (you haven't said which person record is you: listed only to you, "
+            "never stored, and gone once you pick one with PUT /me/node)."
         )
     )
     other_node_id: UUID | None
     other_node_name: str | None
     missing_keys: list[str] = Field(description="Property keys (missing_fields tasks only).")
     draft: TaskDraftOut | None = Field(default=None, description="add_dated tasks only.")
+    assignee_user_id: UUID | None = Field(
+        default=None,
+        description="The workspace member the task is for, when it is not a person record "
+        "(pick_self_node tasks).",
+    )
 
 
 class CreateTask(Command):
@@ -164,7 +173,50 @@ async def list_tasks(
                 {"ws": ctx.workspace_id, "related": related_node_id, "limit": limit},
             )
         ).mappings()
-        return await _outs(session, ctx.workspace_id, [dict(row) for row in rows])
+        tasks = await _outs(session, ctx.workspace_id, [dict(row) for row in rows])
+        if related_node_id is None:
+            pick = await _pick_self_node_task(session, ctx.workspace_id, ctx.user_id)
+            if pick is not None:
+                tasks.insert(0, pick)
+        return tasks[:limit] if limit is not None else tasks
+
+
+PICK_SELF_NODE_TITLE = "Pick the person record that is you"
+
+
+async def _pick_self_node_task(session: AsyncSession, ws: UUID, user_id: UUID) -> TaskOut | None:
+    """Your own "pick your record" task while you have no person record linked as you. Computed,
+    never stored: only you see it, any role can complete it (PUT /me/node), and it disappears
+    once you have picked."""
+    row = (
+        (
+            await session.execute(
+                text(
+                    "SELECT u.display_name, EXISTS (SELECT 1 FROM member_node m "
+                    "WHERE m.workspace_id = :ws AND m.user_id = :uid) AS linked "
+                    "FROM user_account u WHERE u.id = :uid"
+                ),
+                {"ws": ws, "uid": user_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None or row["linked"]:
+        return None
+    return TaskOut(
+        id=uuid5(ws, f"pick_self_node:{user_id}"),
+        title=PICK_SELF_NODE_TITLE,
+        status="open",
+        version=0,
+        assignee_name=row["display_name"],
+        assignee_user_id=user_id,
+        related_node_name=None,
+        kind="pick_self_node",
+        other_node_id=None,
+        other_node_name=None,
+        missing_keys=[],
+    )
 
 
 async def _outs(session: AsyncSession, ws: UUID, rows: list[dict[str, Any]]) -> list[TaskOut]:

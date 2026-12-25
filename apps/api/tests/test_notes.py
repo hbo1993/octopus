@@ -58,10 +58,8 @@ async def test_notes_are_off_by_default_and_enabled_per_type(client: AsyncClient
     root, admin = await _seed(client)
     project = await _type(client, root, admin, "project")
     assert project["has_notes"] is False
-    pm = await _node_id(client, root, admin, "Demo PM")
-    person = await _type(client, root, admin, "person")
-    if person["has_notes"]:  # the demo template turns notes on for people; start from off
-        assert (await _set_notes(client, root, admin, "person", False)).status_code == 200
+    # The built-in Person type always has notes; a project shows the per-type switch.
+    pm = await _node_id(client, root, admin, "Service Operations")
     refused = await _add(client, root, admin, pm)
     assert refused.status_code == 422 and refused.json()["code"] == "notes_not_enabled"
     listed = (await _notes(client, root, admin, pm)).json()
@@ -69,16 +67,16 @@ async def test_notes_are_off_by_default_and_enabled_per_type(client: AsyncClient
     assert "harmful" in listed["policy"]
 
     viewer = await _viewer(client, root, admin)
-    assert (await _set_notes(client, root, viewer, "person")).status_code == 403  # admin only
-    assert (await _set_notes(client, root, admin, "person")).status_code == 200
+    assert (await _set_notes(client, root, viewer, "project")).status_code == 403  # admin only
+    assert (await _set_notes(client, root, admin, "project")).status_code == 200
     added = await _add(client, root, admin, pm)
     assert added.status_code == 201, added.text
     assert (await _notes(client, root, admin, pm)).json()["enabled"] is True
 
     # Turning notes off hides them without deleting them.
-    assert (await _set_notes(client, root, admin, "person", False)).status_code == 200
+    assert (await _set_notes(client, root, admin, "project", False)).status_code == 200
     assert (await _notes(client, root, admin, pm)).json()["items"] == []
-    assert (await _set_notes(client, root, admin, "person")).status_code == 200
+    assert (await _set_notes(client, root, admin, "project")).status_code == 200
     assert len((await _notes(client, root, admin, pm)).json()["items"]) == 1
 
 
@@ -262,8 +260,8 @@ async def test_removed_notes_and_disabled_types_are_refused_and_not_searched(
     client: AsyncClient, agent: Scripted
 ) -> None:
     root, admin = await _seed(client)
-    await _set_notes(client, root, admin, "person")
-    pm = await _node_id(client, root, admin, "Demo PM")
+    assert (await _set_notes(client, root, admin, "project")).status_code == 200
+    pm = await _node_id(client, root, admin, "Service Operations")  # Person notes stay on
     note = (await _add(client, root, admin, pm)).json()
     removed = await client.post(
         f"{root}/notes/{note['id']}/archive", json={"expected_version": 1}, headers=admin.headers
@@ -283,9 +281,15 @@ async def test_removed_notes_and_disabled_types_are_refused_and_not_searched(
         root,
         admin,
         "Note it",
-        [{"kind": "add_note", "name": "Demo PM", "text": "Staged before notes were turned off"}],
+        [
+            {
+                "kind": "add_note",
+                "name": "Service Operations",
+                "text": "Staged before notes were turned off",
+            }
+        ],
     )
-    await _set_notes(client, root, admin, "person", False)
+    await _set_notes(client, root, admin, "project", False)
     found = await client.get(f"{root}/nodes", params={"q": "zebra"}, headers=admin.cookies)
     assert found.json()["items"] == []  # notes of a type with notes off are not searched
     applied = await client.post(
@@ -294,6 +298,6 @@ async def test_removed_notes_and_disabled_types_are_refused_and_not_searched(
         headers=admin.headers,
     )
     assert applied.status_code in (409, 422), applied.text  # never written
-    await _set_notes(client, root, admin, "person")
+    await _set_notes(client, root, admin, "project")
     bodies = [n["body"] for n in (await _notes(client, root, admin, pm)).json()["items"]]
     assert bodies == ["Unique marker zebra"]

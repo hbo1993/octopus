@@ -55,7 +55,7 @@ function def(key: string, label: string) {
 
 const nodeType = {
   id: TYPE_ID, key: "organisation", label: "Organisation", description: null, icon: null, icon_unrecognised: false,
-  is_association: false, is_context_capable: false, has_power_interest: false, is_event: false, is_milestone: false,
+  is_association: false, is_context_capable: false, has_power_interest: false, is_event: false, is_milestone: false, is_person: false,
   has_notes: false, can_have_events: true, can_have_milestones: true, color: null, archived_at: null, version: 1,
   participants: [], properties: [def("sector", "Sector"), def("city", "City"), def("website", "Website")],
 } as unknown as NodeType
@@ -136,6 +136,17 @@ describe("TasksPage actions", () => {
     await screen.findByText("Call the sponsor")
     expect(screen.queryAllByRole("button")).toHaveLength(0)
     expect(screen.getAllByText("Open")).toHaveLength(3)
+  })
+
+  it("a viewer can open their own \"pick your record\" task; it offers no edit or done", async () => {
+    const pick = task("99999999-9999-4999-8999-999999999999", { title: "Pick the person record that is you", kind: "pick_self_node", assignee_name: "Demo Me" })
+    setup("viewer", [pick, GENERAL])
+    await renderWithProviders(<TasksPage workspaceId={WS} />)
+    await screen.findByText("Pick the person record that is you")
+    expect(screen.getAllByRole("button")).toHaveLength(1)
+    await userEvent.setup().click(screen.getByRole("button", { name: "Pick" }))
+    expect(await screen.findByRole("dialog", { name: "Who are you in this workspace?" })).toBeInTheDocument()
+    expect(screen.getByLabelText("Find yourself")).toBeInTheDocument()
   })
 
   it("Add event asks for the date, then adds it with the draft's links", async () => {

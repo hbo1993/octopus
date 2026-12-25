@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { setCsrfToken } from "@/api/client"
-import type { Workspace } from "@/api/types"
+import type { NodeType, Workspace } from "@/api/types"
 import { workspaceKeys } from "@/features/workspaces/api"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
@@ -79,6 +79,29 @@ describe("GroupsPage", () => {
     expect(within(card).queryByRole("button", { name: /add value/i })).not.toBeInTheDocument()
     expect(within(card).queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument()
     expect(within(card).getByRole("link", { name: "Node types" })).toBeInTheDocument()
+  })
+
+  it("Company is built in: its name is fixed and it always applies to the Person type", async () => {
+    const user = userEvent.setup()
+    const builtInCompany = { ...company, built_in: "company" as const }
+    const personType = { id: PERSON, key: "person", label: "Person", is_person: true, archived_at: null } as unknown as NodeType
+    const projectType = { id: "66666666-6666-4666-8666-666666666662", key: "project", label: "Project", is_person: false, archived_at: null } as unknown as NodeType
+    vi.stubGlobal("fetch", vi.fn(async (request: Request) =>
+      jsonResponse(request.url.includes("group-categories") ? [builtInCompany, team, powerInterest] : request.url.includes("node-types") ? [personType, projectType] : [])))
+    const queryClient = seeded("admin")
+    queryClient.setQueryData(["w", WS, "group-categories"], [builtInCompany, team, powerInterest])
+    queryClient.setQueryData(["w", WS, "node-types"], [personType, projectType])
+    await renderWithProviders(<GroupsPage workspaceId={WS} />, { queryClient })
+
+    const card = await screen.findByRole("listitem", { name: "Company" })
+    expect(within(card).getByText("Built-in")).toBeInTheDocument()
+    await user.click(within(card).getByRole("button", { name: "Edit Company" }))
+    const form = await screen.findByRole("form", { name: "Edit Company" })
+    expect(within(form).getByRole("textbox", { name: /category name/i })).toHaveAttribute("readonly")
+    const person = within(form).getByRole("checkbox", { name: "Person" })
+    expect(person).toBeChecked()
+    expect(person).toBeDisabled()
+    expect(within(form).getByRole("checkbox", { name: "Project" })).toBeEnabled()
   })
 
   it.each(["viewer", "editor"] as const)("a %s sees the categories read-only", async (role) => {

@@ -106,6 +106,7 @@ class CreateNodeType(Command):
     has_power_interest: bool = False
     is_event: bool = False
     is_milestone: bool = False
+    is_person: bool = False
     has_notes: bool = False
     can_have_events: bool = True
     can_have_milestones: bool = True
@@ -128,6 +129,7 @@ class UpdateNodeType(Command):
     has_power_interest: bool | None = None
     is_event: bool | None = None
     is_milestone: bool | None = None
+    is_person: bool | None = None
     has_notes: bool | None = None
     can_have_events: bool | None = None
     can_have_milestones: bool | None = None
@@ -442,8 +444,15 @@ def _event_association() -> ValidationFailed:
     )
 
 
-def _check_kind(*, is_event: bool, is_milestone: bool, is_association: bool) -> None:
-    """A type is at most one of association, event and milestone."""
+def _check_kind(
+    *, is_event: bool, is_milestone: bool, is_association: bool, is_person: bool = False
+) -> None:
+    """A type is at most one of association, event, milestone and person."""
+    if is_person and (is_event or is_milestone or is_association):
+        raise ValidationFailed(
+            "The Person type cannot also be an event, milestone or association type.",
+            code="person_kind",
+        )
     if is_event and is_association:
         raise _event_association()
     if is_milestone and (is_event or is_association):
@@ -453,7 +462,22 @@ def _check_kind(*, is_event: bool, is_milestone: bool, is_association: bool) -> 
         )
 
 
-_BUILT_IN_KINDS: Final[dict[str, str]] = {"is_event": "Event", "is_milestone": "Milestone"}
+_BUILT_IN_KINDS: Final[dict[str, str]] = {
+    "is_event": "Event",
+    "is_milestone": "Milestone",
+    "is_person": "Person",
+}
+# The Person type always has power / interest and notes (product owner, 2026-12-25).
+_PERSON_LOCKED: Final[tuple[str, ...]] = ("has_power_interest", "has_notes")
+# The built-in Person fields: (key, label, datatype). Title is shown under the name.
+PERSON_FIELDS: Final[tuple[tuple[str, str, str], ...]] = (
+    ("title", "Title", "short_text"),
+    ("responsibilities", "Responsibilities", "text_list"),
+    ("start_date", "Start date", "date"),
+    ("profile", "Profile", "long_text"),
+)
+# Short-text fields that already hold a person's job title, reused as the Title.
+TITLE_KEYS: Final[tuple[str, ...]] = ("title", "job_title", "role", "position", "function", "job")
 # Event types always take notes and can be a relationship context (product owner, 2026-12-25).
 _EVENT_LOCKED: Final[tuple[str, ...]] = ("has_notes", "is_context_capable")
 
@@ -461,9 +485,10 @@ _EVENT_LOCKED: Final[tuple[str, ...]] = ("has_notes", "is_context_capable")
 async def _check_built_in_unique(
     session: AsyncSession, ws: UUID, flag: str, exclude: UUID | None = None
 ) -> None:
-    """Event and Milestone are built in: one (active) type each per workspace. Existing
+    """Event, Milestone and Person are built in: one (active) type each per workspace. Existing
     duplicates are left alone; only a new one is refused."""
     label = _BUILT_IN_KINDS[flag]
+    article = "an" if label[0] in "AEIOU" else "a"
     found = (
         await session.execute(
             text(
@@ -477,7 +502,7 @@ async def _check_built_in_unique(
         raise _field_error(
             flag,
             "built_in_type_exists",
-            f"{label} is built in: this workspace already has an {label} type.",
+            f"{label} is built in: this workspace already has {article} {label} type.",
         )
 
 
@@ -496,7 +521,10 @@ async def handle_create_node_type(
     if len(keys) >= MAX_NODE_TYPES:
         raise ValidationFailed(f"A workspace can have at most {MAX_NODE_TYPES} node types")
     _check_kind(
-        is_event=cmd.is_event, is_milestone=cmd.is_milestone, is_association=cmd.is_association
+        is_event=cmd.is_event,
+        is_milestone=cmd.is_milestone,
+        is_association=cmd.is_association,
+        is_person=cmd.is_person,
     )
     for flag in _BUILT_IN_KINDS:
         if getattr(cmd, flag):
@@ -511,9 +539,9 @@ async def handle_create_node_type(
         text(
             "INSERT INTO node_type (workspace_id, id, key, label, description, icon, color, "
             "is_association, is_context_capable, has_power_interest, is_event, is_milestone, "
-            "has_notes, can_have_events, can_have_milestones, appearance, created_by, updated_by) "
-            "VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
-            ":assoc, :ctx, :pi, :event, :milestone, :notes, :can_events, :can_milestones, "
+            "is_person, has_notes, can_have_events, can_have_milestones, appearance, created_by, "
+            "updated_by) VALUES (:ws, :id, :key, :label, :description, :icon, :color, "
+            ":assoc, :ctx, :pi, :event, :milestone, :person, :notes, :can_events, :can_milestones, "
             "CAST(:appearance AS jsonb), :uid, :uid)"
         ),
         {
@@ -526,10 +554,11 @@ async def handle_create_node_type(
             "color": cmd.color,
             "assoc": cmd.is_association,
             "ctx": cmd.is_context_capable or cmd.is_event,
-            "pi": cmd.has_power_interest,
+            "pi": cmd.has_power_interest or cmd.is_person,
             "event": cmd.is_event,
             "milestone": cmd.is_milestone,
-            "notes": cmd.has_notes or cmd.is_event,
+            "person": cmd.is_person,
+            "notes": cmd.has_notes or cmd.is_event or cmd.is_person,
             "can_events": cmd.can_have_events,
             "can_milestones": cmd.can_have_milestones,
             "appearance": _appearance_json(cmd.appearance),
@@ -547,6 +576,7 @@ async def handle_create_node_type(
             "has_power_interest",
             "is_event",
             "is_milestone",
+            "is_person",
             "has_notes",
         )
         if getattr(cmd, f)
@@ -563,8 +593,65 @@ async def handle_create_node_type(
             {"ws": ws, "nt": type_id, "uid": ctx.user_id},
         )
         fields.append("properties")
+    if cmd.is_person:
+        await add_person_fields(session, ws, type_id, ctx.user_id)
+        fields += ["properties", "secondary_display_property_id"]
     return CommandResult(
         value=await fetch_node_type(session, ws, type_id), target_ids=[type_id], field_keys=fields
+    )
+
+
+async def add_person_fields(session: AsyncSession, ws: UUID, type_id: UUID, user_id: UUID) -> None:
+    """Add the built-in Person fields a type lacks (by key) and show the Title under the name when
+    no other attribute is shown there. A short-text job title or role field already on the type
+    is reused as the Title."""
+    title = (
+        await session.execute(
+            text(
+                "SELECT id FROM property_def WHERE workspace_id = :ws AND node_type_id = :nt "
+                "AND datatype = 'short_text' AND key = ANY(:keys) "
+                "ORDER BY array_position(CAST(:keys AS text[]), key) LIMIT 1"
+            ),
+            {"ws": ws, "nt": type_id, "keys": list(TITLE_KEYS)},
+        )
+    ).scalar_one_or_none()
+    count = (
+        await session.execute(
+            text(
+                "SELECT count(*) FROM property_def WHERE workspace_id = :ws AND node_type_id = :nt"
+            ),
+            {"ws": ws, "nt": type_id},
+        )
+    ).scalar_one()
+    for order, (key, label, datatype) in enumerate(PERSON_FIELDS, start=1):
+        if key == "title" and title is not None:
+            continue
+        await session.execute(
+            text(
+                "INSERT INTO property_def (workspace_id, node_type_id, key, label, datatype, "
+                "display_order, created_by, updated_by) "
+                "SELECT :ws, :nt, :key, :label, :dt, :order, :uid, :uid WHERE NOT EXISTS ("
+                "SELECT 1 FROM property_def WHERE workspace_id = :ws AND node_type_id = :nt "
+                "AND key = :key)"
+            ),
+            {
+                "ws": ws,
+                "nt": type_id,
+                "key": key,
+                "label": label,
+                "dt": datatype,
+                "order": count + order,
+                "uid": user_id,
+            },
+        )
+    await session.execute(
+        text(
+            "UPDATE node_type SET secondary_display_property_id = coalesce(CAST(:title AS uuid), "
+            "(SELECT id FROM property_def WHERE workspace_id = :ws AND node_type_id = :nt "
+            "AND key = 'title' AND datatype = 'short_text')) "
+            "WHERE workspace_id = :ws AND id = :nt AND secondary_display_property_id IS NULL"
+        ),
+        {"ws": ws, "nt": type_id, "title": title},
     )
 
 
@@ -587,6 +674,7 @@ async def handle_update_node_type(
             "has_power_interest",
             "is_event",
             "is_milestone",
+            "is_person",
             "has_notes",
             "can_have_events",
             "can_have_milestones",
@@ -603,6 +691,7 @@ async def handle_update_node_type(
         "has_power_interest",
         "is_event",
         "is_milestone",
+        "is_person",
         "has_notes",
         "can_have_events",
         "can_have_milestones",
@@ -618,6 +707,7 @@ async def handle_update_node_type(
         is_event=flag("is_event"),
         is_milestone=flag("is_milestone"),
         is_association=flag("is_association"),
+        is_person=flag("is_person"),
     )
     for kind in _BUILT_IN_KINDS:
         if kind in changed and getattr(cmd, kind) and not row[kind]:
@@ -627,6 +717,16 @@ async def handle_update_node_type(
             if not flag(locked):
                 raise _field_error(
                     locked, "event_flag_locked", "Event types always take notes and act as context."
+                )
+    becomes_person = "is_person" in changed and bool(cmd.is_person) and not row["is_person"]
+    if flag("is_person"):
+        for locked in _PERSON_LOCKED:
+            # Becoming the Person type turns them on; afterwards they can't be turned off.
+            if not flag(locked) and (locked in changed or not becomes_person):
+                raise _field_error(
+                    locked,
+                    "person_flag_locked",
+                    "The Person type always has power / interest and notes.",
                 )
     if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
         await _check_context_type_unused(session, ws, cmd.node_type_id)
@@ -656,6 +756,16 @@ async def handle_update_node_type(
             "id": cmd.node_type_id,
         },
     )
+    if becomes_person:
+        await session.execute(
+            text(
+                "UPDATE node_type SET has_power_interest = true, has_notes = true "
+                "WHERE workspace_id = :ws AND id = :id"
+            ),
+            {"ws": ws, "id": cmd.node_type_id},
+        )
+        await add_person_fields(session, ws, cmd.node_type_id, ctx.user_id)
+        changed += [f for f in (*_PERSON_LOCKED, "properties") if f not in changed]
     return CommandResult(
         value=await fetch_node_type(session, ws, cmd.node_type_id),
         target_ids=[cmd.node_type_id],

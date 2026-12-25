@@ -78,6 +78,7 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
     } : {}),
     ...(n.cornerBadgeUrl ? { badgeUrl: n.cornerBadgeUrl } : {}),
     ...(n.hub ? { hub: true } : {}),
+    ...(n.team ? { team: true } : {}),
     ...(n.mergedCount ? { mergedCount: n.mergedCount } : {}),
   }
 }

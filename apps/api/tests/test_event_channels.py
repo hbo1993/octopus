@@ -416,7 +416,8 @@ async def test_interaction_type_becomes_events_without_losing_data(
         admin,
         {"key": "topic", "label": "Topic number", "datatype": "number"},
     )
-    person_type = await _post(client, f"{root}/node-types", admin, {"label": "Person"})
+    # People are records of the built-in Person type ("me" must be a person).
+    (person_type,) = [t for t in types if t["is_person"]]
     interaction = await _post(
         client, f"{root}/node-types", admin, {"label": "Interaction", "has_notes": True}
     )
@@ -544,7 +545,8 @@ async def test_interaction_type_becomes_events_without_losing_data(
     other_types_after = (await client.get(f"{other_root}/node-types", headers=other.cookies)).json()
     assert other_types_after == other_types_before
     assert any(t["id"] == partner["id"] for t in other_types_after)
-    assert (await client.get(f"{other_root}/tasks", headers=other.cookies)).json() == []
+    other_tasks = (await client.get(f"{other_root}/tasks", headers=other.cookies)).json()
+    assert [t for t in other_tasks if t["kind"] != "pick_self_node"] == []
 
 
 def test_import_maps_channel_names_case_insensitively_and_drops_unknown_ones() -> None:

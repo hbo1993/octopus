@@ -45,6 +45,7 @@ from octopus.modules.graph.groups import (
     create_group_category,
 )
 from octopus.modules.ontology.commands import (
+    TITLE_KEYS,
     AddPropertyDef,
     CreateNodeType,
     CreateRelationshipType,
@@ -356,6 +357,12 @@ def merge_same_relationships(proposal: SchemaProposal, extractions: Iterable[Ext
     _rename(extractions, {}, renamed)
 
 
+# Proposed fields that hold a person's job title (keys and normalised labels).
+TITLE_LABELS: Final = frozenset(
+    {"title", "job title", "jobtitle", "role", "position", "function", "job"}
+)
+
+
 def reconcile(
     proposal: SchemaProposal,
     node_types: list[NodeTypeOut],
@@ -385,8 +392,20 @@ def reconcile(
         props = {key(p.label): p for p in found.properties} | {
             key(p.key): p for p in found.properties
         }
+        # On the built-in Person, a proposed job title or role is its Title, not a second field.
+        title = (
+            next((p for p in found.properties if p.id == found.secondary_display_property_id), None)
+            if found.is_person
+            else None
+        )
         for prop in node.properties:
             match = props.get(key(prop.label)) or props.get(prop.ref)
+            if (
+                match is None
+                and title is not None
+                and (key(prop.label) in TITLE_LABELS or prop.ref in TITLE_KEYS)
+            ):
+                match = title
             prop.existing_key = match.key if match else None
             if match is not None:
                 prop.datatype = match.datatype if match.datatype in _DATATYPES else prop.datatype  # type: ignore[assignment]

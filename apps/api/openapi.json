@@ -386,7 +386,8 @@
               "single_select",
               "multi_select",
               "url",
-              "user_ref"
+              "user_ref",
+              "text_list"
             ],
             "title": "Datatype",
             "type": "string"
@@ -3317,6 +3318,11 @@
             "title": "Is Milestone",
             "type": "boolean"
           },
+          "is_person": {
+            "default": false,
+            "title": "Is Person",
+            "type": "boolean"
+          },
           "key": {
             "anyOf": [
               {
@@ -5137,13 +5143,17 @@
           "built_in": {
             "anyOf": [
               {
-                "const": "power_interest",
+                "enum": [
+                  "power_interest",
+                  "company"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
+            "description": "`company`: the built-in Company category (can't be renamed; always applies to the Person type). `power_interest`: the built-in Power & interest category.",
             "title": "Built In"
           },
           "id": {
@@ -7507,6 +7517,12 @@
             "default": false,
             "description": "Records of this type are milestones: a target date (`starts_on`) and a status set by people (`not_started`, `in_progress`, `at_risk`, `achieved`). Listed on the Milestones tab; progress comes from linked events.",
             "title": "Is Milestone",
+            "type": "boolean"
+          },
+          "is_person": {
+            "default": false,
+            "description": "The built-in Person type: people who contribute to the engagement. Always has power / interest and notes, takes a Company, and comes with Title (shown under the name), Responsibilities, Start date and Profile.",
+            "title": "Is Person",
             "type": "boolean"
           },
           "key": {
@@ -10698,7 +10714,8 @@
           "confirm_event",
           "same_records",
           "missing_fields",
-          "add_dated"
+          "add_dated",
+          "pick_self_node"
         ],
         "type": "string"
       },
@@ -10727,6 +10744,19 @@
               }
             ],
             "title": "Assignee Name"
+          },
+          "assignee_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workspace member the task is for, when it is not a person record (pick_self_node tasks).",
+            "title": "Assignee User Id"
           },
           "draft": {
             "anyOf": [
@@ -10771,7 +10801,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/TaskKind",
-            "description": "general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys); add_dated (an event or milestone to add with its date, described by draft)."
+            "description": "general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys); add_dated (an event or milestone to add with its date, described by draft); pick_self_node (you haven't said which person record is you: listed only to you, never stored, and gone once you pick one with PUT /me/node)."
           },
           "missing_keys": {
             "description": "Property keys (missing_fields tasks only).",
@@ -11583,6 +11613,17 @@
               }
             ],
             "title": "Is Milestone"
+          },
+          "is_person": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Person"
           },
           "label": {
             "anyOf": [

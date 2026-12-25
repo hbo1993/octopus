@@ -52,10 +52,14 @@ async def load_dge_ontology(client: AsyncClient, ws: str, admin: SignedInUser) -
     for node_type in data["node_types"]:
         body = {k: v for k, v in node_type.items() if k not in ("properties", "participants")}
         built_in = existing.get(node_type["key"])
-        if built_in is not None and (body.get("is_event") or body.get("is_milestone")):
+        if built_in is not None and any(
+            body.get(f) for f in ("is_event", "is_milestone", "is_person")
+        ):
             # Event and Milestone are built in (seeded with the workspace): dress them instead.
             changes = {
-                k: v for k, v in body.items() if k not in ("key", "is_event", "is_milestone")
+                k: v
+                for k, v in body.items()
+                if k not in ("key", "is_event", "is_milestone", "is_person")
             }
             r = await client.patch(
                 f"{root}/node-types/{built_in['id']}",

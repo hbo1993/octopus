@@ -234,8 +234,10 @@ async def test_change_role_and_remove_are_audited_and_revoke_access(
         "membership.change_role",
         "membership.add",
     ]
-    # Workspace creation also creates the built-in Event and Milestone types (same timestamp).
+    # Workspace creation also creates the built-in Event, Milestone and Person types (same
+    # timestamp).
     assert sorted(i["command"] for i in items[3:]) == [
+        "ontology.create_node_type",
         "ontology.create_node_type",
         "ontology.create_node_type",
         "workspace.create",
@@ -271,8 +273,8 @@ async def test_audit_pagination_and_isolation(client: AsyncClient) -> None:
         cursor = page["next_cursor"]
         if not cursor:
             break
-    # 1 create + 2 built-in types + 4 adds; other workspace excluded
-    assert len(seen) == len(set(seen)) == 7
+    # 1 create + 3 built-in types + 4 adds; other workspace excluded
+    assert len(seen) == len(set(seen)) == 8
 
     r = await client.get(
         f"/api/v1/workspaces/{ws}/audit", params={"cursor": "garbage"}, headers=admin.cookies

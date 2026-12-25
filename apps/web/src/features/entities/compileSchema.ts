@@ -246,6 +246,15 @@ function valueSchema(def: PropertyDef, opts: CompileOptions): z.ZodType {
         })
     case "single_select":
       return z.string().superRefine((v, ctx) => selectIssue(def, v, ctx, opts.existing === v))
+    case "text_list":
+      return z.array(z.string()).superRefine((items, ctx) => {
+        if (items.length === 0) return ctx.addIssue({ code: "custom", message: EMPTY_STATE_MESSAGE, params: { code: "use_empty_state" } })
+        if (items.length > 50) return ctx.addIssue({ code: "custom", message: "Keep it to 50 items or fewer.", params: { code: "too_long" } })
+        for (const item of items) {
+          if (hasInvalidCharacters(item, false)) return ctx.addIssue({ code: "custom", message: "Remove control or unsupported characters.", params: { code: "invalid_characters" } })
+          if (item.length > 500) return ctx.addIssue({ code: "custom", message: "Keep each item to 500 characters or fewer.", params: { code: "too_long" } })
+        }
+      })
     case "multi_select":
       return z.array(z.string()).superRefine((keys, ctx) => {
         if (keys.length === 0) return ctx.addIssue({ code: "custom", message: EMPTY_STATE_MESSAGE, params: { code: "use_empty_state" } })
