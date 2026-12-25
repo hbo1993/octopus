@@ -189,6 +189,11 @@ def test_values_convert_to_property_inputs() -> None:
         "value": {"amount": "1200", "currency": "CHF"},
     }
     assert to_input("number", "2.5k") == {"state": "value", "value": "2500"}
+    assert to_input("text_list", "- Owns the platform\n• Runs steering; Hires") == {
+        "state": "value",
+        "value": ["Owns the platform", "Runs steering", "Hires"],
+    }
+    assert to_input("text_list", " \n - ") is None
     assert to_input("date", "Q3 2027") == {
         "state": "value",
         "value": {"date": "2027-07-01", "precision": "quarter"},

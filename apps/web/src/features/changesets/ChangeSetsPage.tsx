@@ -37,6 +37,7 @@ import { formatDate } from "@/lib/format"
 import { useChangeSet, useChangeSetActions, useChangeSets, type ChangeItem, type ChangeSet } from "./api"
 
 import { differsFromGraph } from "./captureReview"
+import { dateLabelFor, isEditableItem, type EditableItem, type NodeTypeList } from "./itemEditing"
 
 const statuses = { draft: "Awaiting review", applied: "Applied", rejected: "Rejected", undone: "Undone" }
 const actions = {
@@ -95,14 +96,6 @@ function propertyValue(value: NonNullable<ChangeSet["labels"]["role_values"]>[st
   return value.state === "empty" ? "Empty" : "None"
 }
 
-type NodeTypeList = ReturnType<typeof useNodeTypes>["data"]
-
-/** Events and milestones can't be created without a date: the label of the date a new one needs. */
-function dateLabelFor(types: NodeTypeList, item: ChangeItem): string | undefined {
-  if (item.action !== "create_node") return undefined
-  const type = types?.find((t) => t.key === item.node.node_type_key)
-  return type?.is_event ? "Date" : type?.is_milestone ? "Target date" : undefined
-}
 
 export function ProposalItemHeading({ workspaceId, item }: { workspaceId: string; item: ChangeItem }) {
   const types = useNodeTypes(workspaceId)
@@ -295,10 +288,6 @@ export function ItemDetails({ workspaceId, proposal, item, compact = false }: {
   return <dl className="grid gap-2 text-sm sm:grid-cols-2">{data}</dl>
 }
 
-type EditableItem = Extract<ChangeItem, { action: "create_node" | "create_relationship" | "rename_node" | "set_node_role" | "set_relationship_validity" | "edit_node_fields" }>
-const isEditableItem = (item: ChangeItem): item is EditableItem =>
-  item.action === "create_node" || item.action === "create_relationship" || item.action === "edit_node_fields" ||
-  item.action === "rename_node" || item.action === "set_node_role" || item.action === "set_relationship_validity"
 
 const NO_VALUE = "__none__"
 
@@ -317,7 +306,7 @@ function PowerInterestSelect({ value, onChange }: { value: PowerInterest | undef
   )
 }
 
-function ItemEditor({ workspaceId, item, pending, onSave, onCancel, dateLabel, nodeTypes }: {
+export function ItemEditor({ workspaceId, item, pending, onSave, onCancel, dateLabel, nodeTypes }: {
   workspaceId: string
   item: EditableItem
   pending: boolean
