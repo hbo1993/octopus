@@ -343,7 +343,7 @@ function FillFieldsForm({ workspaceId, task, node, defs, close }: {
     <form onSubmit={(e) => void submit(e)} className="grid gap-2">
       <div className="-mx-4 divide-y">
         {defs.map((d) => (
-          <PropertyField key={d.key} def={d} draft={drafts[d.key] ?? null} stored={node.properties[d.key]}
+          <PropertyField workspaceId={workspaceId} key={d.key} def={d} draft={drafts[d.key] ?? null} stored={node.properties[d.key]}
             onChange={(next) => setDrafts((prev) => ({ ...prev, [d.key]: next }))}
             error={errors[d.key]} showError={submitted} members={members} />
         ))}

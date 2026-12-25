@@ -265,7 +265,7 @@ describe("GraphPage", () => {
     await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Add event with 2…" }))
     const dialog = await screen.findByRole("dialog", { name: "Add event" })
     expect(dialog).toHaveTextContent("Linked to Demo PM, Demo FDE A")
-    expect(within(dialog).getByLabelText("Event title")).toBeInTheDocument()
+    expect(within(dialog).getByLabelText("Subject")).toBeInTheDocument()
   })
 
   it("loads the neighbourhood without the list control", async () => {
@@ -1394,7 +1394,7 @@ describe("GraphPage events", () => {
     const panel = await screen.findByRole("complementary", { name: "Demo PM" })
     const section = await within(panel).findByRole("region", { name: /^Events/ })
     await userEvent.click(await within(section).findByRole("button", { name: 'Edit the event "Visit DGE"' }))
-    const title = await within(section).findByRole("textbox", { name: "Event title" })
+    const title = await within(section).findByRole("textbox", { name: "Subject" })
     await userEvent.clear(title)
     await userEvent.type(title, "Visit DGE HQ")
     await userEvent.selectOptions(within(section).getByLabelText("Status"), "confirmed")

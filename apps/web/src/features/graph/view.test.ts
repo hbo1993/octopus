@@ -157,3 +157,39 @@ describe("power / interest", () => {
     expect(describeNode(view, INITIATIVE, false)).not.toContain("power / interest")
   })
 })
+
+describe("milestones are drawn like events", () => {
+  const MILESTONE_T = "64646464-6464-4646-8464-646464646464"
+  const link = (id: string, source: string, target: string): NeighbourhoodEdge => ({
+    id, type_key: "contributes_to", source_id: source, target_id: target, label: "contributes to",
+    inverse_label: "has contributor", is_symmetric: false,
+  })
+  const milestone: NeighbourhoodNode = {
+    ...n("m1", MILESTONE_T, "milestone"), display_name: "Budget approved",
+    milestone_status: "at_risk", starts_on: "2027-01-15",
+  }
+
+  it("puts a milestone linking two records on the line between them, with its type icon", () => {
+    const view = mergeView([{ mode: "all", data: {
+      focus_id: "a", nodes: [n("a", INITIATIVE, "initiative"), n("b", PERSON, "person"), milestone],
+      edges: [link("l1", "m1", "a"), link("l2", "m1", "b")], truncated: false, total: 3,
+    } as never }])
+    const out = toCanvasElements(view, new Map([[MILESTONE_T, "flag"]]))
+    const drawn = out.nodes.find((c) => c.id === "m1")!
+    expect(drawn.association).toMatchObject({ sourceId: "a", targetId: "b" })
+    expect(drawn.association?.title).toContain("Budget approved")
+    expect(drawn.association?.title).toContain("at risk")
+    expect(drawn.iconKey).toBe("flag")
+    expect(out.edges.map((e) => e.id)).toEqual([]) // its two links are drawn as the one marked line
+  })
+
+  it("keeps a milestone linked to one record as a small node", () => {
+    const view = mergeView([{ mode: "all", data: {
+      focus_id: "a", nodes: [n("a", INITIATIVE, "initiative"), milestone],
+      edges: [link("l1", "m1", "a")], truncated: false, total: 2,
+    } as never }])
+    const drawn = toCanvasElements(view).nodes.find((c) => c.id === "m1")!
+    expect(drawn.association).toBeUndefined()
+    expect(drawn.hub).toBe(true)
+  })
+})

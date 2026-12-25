@@ -10069,12 +10069,14 @@
       },
       "RewriteIn": {
         "additionalProperties": false,
-        "description": "A draft note or event text to rewrite; nothing is saved.",
+        "description": "A draft text to rewrite (note, event title, Client entry, long text); nothing is saved.",
         "properties": {
           "kind": {
             "enum": [
               "note",
-              "event"
+              "event",
+              "client",
+              "text"
             ],
             "title": "Kind",
             "type": "string"
@@ -10092,7 +10094,7 @@
             "title": "Record Name"
           },
           "text": {
-            "maxLength": 4000,
+            "maxLength": 8000,
             "minLength": 1,
             "title": "Text",
             "type": "string"
@@ -12532,7 +12534,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/ai/rewrite": {
       "post": {
-        "description": "Rewrite a draft note or event text, factual and concise. Returns text only: nothing is\nwritten to the graph, and the user saves (or undoes) it through the usual commands. Writing\nis an editor action, so viewers are refused. Not audited: no record changes, and the text\nis never logged.",
+        "description": "Rewrite a draft text (note, event title, Client entry, long text), factual and concise.\nReturns text only: nothing is written to the graph, and the user saves (or undoes) it through\nthe usual commands. Writing is an editor action, so viewers are refused. Not audited: no record changes, and the text\nis never logged.",
         "operationId": "rewrite_api_v1_workspaces__workspace_id__ai_rewrite_post",
         "parameters": [
           {

@@ -241,6 +241,30 @@ describe("NodeTypesPage", () => {
       expect(screen.queryByRole("heading", { name: "New node type" })).not.toBeInTheDocument()
     })
 
+    it("locks an event type's notes, context and association, and keeps its channels on the type", async () => {
+      const user = userEvent.setup()
+      const eventType: NodeType = {
+        ...nodeType, id: "66666666-6666-4666-8666-666666666667", key: "event", label: "Event", icon: "calendar",
+        is_event: true, has_notes: true, is_context_capable: true, color: "none", properties: [],
+      }
+      const channels = [{ id: "57575757-5757-4575-8575-575757575751", name: "Meeting", icon_key: "users", position: 0, archived: false, version: 1 }]
+      stubFetch(vi.fn(async (request: Request) => jsonResponse(request.url.includes("event-channels") ? channels : [eventType])))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [eventType]) })
+
+      await user.click(await screen.findByRole("button", { name: "Show properties of Event" }))
+      const section = await screen.findByRole("region", { name: "Event channels" })
+      expect(within(section).getByRole("listitem", { name: "Meeting" })).toBeInTheDocument()
+
+      await user.click(screen.getByRole("button", { name: "Edit Event" }))
+      const dialog = await screen.findByRole("dialog")
+      for (const name of ["Context-capable", "Association", "Notes"]) {
+        const box = within(dialog).getByRole("checkbox", { name })
+        expect(box).toBeChecked()
+        expect(box).toBeDisabled()
+      }
+      expect(within(dialog).getByText(/shows its channel’s icon/)).toBeInTheDocument()
+    })
+
     it("omits the personal-data checkbox", async () => {
       const user = userEvent.setup()
       stubFetch(vi.fn(async () => jsonResponse([nodeType])))

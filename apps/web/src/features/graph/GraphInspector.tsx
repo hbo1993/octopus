@@ -420,7 +420,7 @@ function PropertyRow({ def, node, workspaceId, canEdit, members }: {
     return (
       <form className="-mx-5 my-1 flex flex-col border-y border-border/60 bg-muted/40 py-1" onSubmit={(e) => { e.preventDefault(); save() }}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setDraft(undefined) } }}>
-        <PropertyField def={def} draft={draft} stored={value} onChange={setDraft} error={problem ?? (update.isError ? errorMessage(update.error) : undefined)}
+        <PropertyField workspaceId={workspaceId} def={def} draft={draft} stored={value} onChange={setDraft} error={problem ?? (update.isError ? errorMessage(update.error) : undefined)}
           showError members={{ data: members, error: false }} />
         <div className="flex gap-2 px-5 pb-3">
           <Button type="submit" size="sm" disabled={update.isPending || Boolean(problem)}>Save</Button>

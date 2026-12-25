@@ -352,7 +352,7 @@ function EntityView({
           className="flex flex-col gap-4"
         >
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={nameId}>Name</Label>
+            <Label htmlFor={nameId}>{node.event_status != null || node.milestone_status != null ? "Subject" : "Name"}</Label>
             <Input
               id={nameId}
               value={nameEdit ?? node.display_name}
@@ -389,7 +389,7 @@ function EntityView({
               const validity = validityFor(def)
               return (
                 <div key={def.id}>
-                  <PropertyField
+                  <PropertyField workspaceId={workspaceId}
                     def={def}
                     draft={draft}
                     stored={node.properties[def.key]}

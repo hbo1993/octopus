@@ -9,7 +9,7 @@ import { workspaceKeys } from "@/features/workspaces/api"
 
 import { OctopusAiIcon } from "./OctopusAiIcon"
 
-export type RewriteKind = "note" | "event"
+export type RewriteKind = "note" | "event" | "client" | "text"
 
 const LABEL = "Rewrite with Octopilot: factual and concise"
 

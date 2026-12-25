@@ -39,6 +39,7 @@ import { useNodeTypes, useReorderProperties, useSetNodeTypeArchived } from "./ap
 import { datatypeLabel } from "./datatypes"
 import { DeletePropertyDialog } from "./DeletePropertyDialog"
 import { NodeTypeDialog } from "./NodeTypeDialog"
+import { EventChannelsSection } from "@/features/channels/EventChannelsSection"
 import { ParticipantsEditor } from "./ParticipantsEditor"
 import { PropertyDefDialog } from "./PropertyDefDialog"
 
@@ -301,6 +302,7 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                     </div>
                   ) : null}
                   {nt.is_association ? <ParticipantsEditor workspaceId={workspaceId} nodeType={nt} /> : null}
+                  {nt.is_event ? <div className="border-t px-3 py-3"><EventChannelsSection workspaceId={workspaceId} admin={canEdit} /></div> : null}
                 </div>
               ) : null}
             </li>

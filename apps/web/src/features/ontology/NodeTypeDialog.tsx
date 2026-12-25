@@ -98,6 +98,8 @@ function NodeTypeForm({
   // Category ids (null = the built-in Power & interest) the admin ticked or unticked in this dialog.
   const [categoryChoice, setCategoryChoice] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
+  // Events: always notes-capable and context-capable, drawn as associations; the icon follows the channel.
+  const isEvent = Boolean(nodeType?.is_event)
   const builtIn = nodeType?.is_event ? "Built-in event type" : nodeType?.is_milestone ? "Built-in milestone type" : null
   const [errors, setErrors] = useState<{ label?: string }>({})
   const ids = {
@@ -283,21 +285,27 @@ function NodeTypeForm({
                 <AlertDescription>{ICON_UNRECOGNISED_NOTICE}</AlertDescription>
               </Alert>
             ) : null}
-            <IconPicker
-              id={ids.icon}
-              value={icon}
-              onChange={(next) => {
-                setIcon(next)
-                setIconTouched(true)
-                if (server.icon) mutation.reset()
-              }}
-              invalid={Boolean(server.icon)}
-              describedBy={
-                [editing && nodeType.icon_unrecognised && !iconTouched ? ids.iconNotice : null, server.icon ? ids.iconError : null]
-                  .filter(Boolean)
-                  .join(" ") || undefined
-              }
-            />
+            {isEvent ? (
+              <p id={ids.icon} className="text-sm text-muted-foreground">
+                Each event shows its channel’s icon (Meeting, Email…). Set the channels and their icons under Event channels on this type.
+              </p>
+            ) : (
+              <IconPicker
+                id={ids.icon}
+                value={icon}
+                onChange={(next) => {
+                  setIcon(next)
+                  setIconTouched(true)
+                  if (server.icon) mutation.reset()
+                }}
+                invalid={Boolean(server.icon)}
+                describedBy={
+                  [editing && nodeType.icon_unrecognised && !iconTouched ? ids.iconNotice : null, server.icon ? ids.iconError : null]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
+              />
+            )}
             {server.icon ? (
               <p id={ids.iconError} className="text-xs text-destructive">
                 {server.icon}
@@ -311,8 +319,9 @@ function NodeTypeForm({
         <legend className="mb-1 text-sm font-medium">Flags</legend>
         <FlagCheckbox
           label="Context-capable"
-          hint="Relationships can name this as their context, for example a project"
-          checked={contextCapable}
+          hint={isEvent ? "Always on for events: a relationship can name the event as its context" : "Relationships can name this as their context, for example a project"}
+          checked={isEvent || contextCapable}
+          disabled={isEvent}
           onChange={(next) => {
             setContextCapable(next)
             if (contextError) mutation.reset()
@@ -323,8 +332,9 @@ function NodeTypeForm({
         />
         <FlagCheckbox
           label="Association"
-          hint="Each item links other items in named roles, for example an assignment of a person to a project"
-          checked={association}
+          hint={isEvent ? "Always on for events: an event is drawn as a link between the records it involves" : "Each item links other items in named roles, for example an assignment of a person to a project"}
+          checked={isEvent || association}
+          disabled={isEvent}
           onChange={(next) => {
             setAssociation(next)
             if (server.rules.is_association) mutation.reset()
@@ -359,8 +369,9 @@ function NodeTypeForm({
         </>}
         <FlagCheckbox
           label="Notes"
-          hint="Entries with an author, a date and a claim type. Turning it off hides notes without deleting them"
-          checked={hasNotes}
+          hint={isEvent ? "Always on for events" : "Entries with an author, a date and a claim type. Turning it off hides notes without deleting them"}
+          checked={isEvent || hasNotes}
+          disabled={isEvent}
           onChange={setHasNotes}
           hintId={ids.notesHint}
           errorId={ids.notesError}
@@ -419,9 +430,11 @@ function FlagCheckbox({
   hintId,
   errorId,
   error,
+  disabled = false,
 }: {
   label: string
   hint: string
+  disabled?: boolean
   checked: boolean
   onChange: (next: boolean) => void
   hintId: string
@@ -435,6 +448,7 @@ function FlagCheckbox({
           type="checkbox"
           className="size-4 accent-primary"
           checked={checked}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
           aria-invalid={error ? true : undefined}
           aria-describedby={[hintId, error ? errorId : null].filter(Boolean).join(" ")}

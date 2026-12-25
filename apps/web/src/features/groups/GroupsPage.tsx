@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Page, PageHeader } from "@/components/layout/Page"
-import { EventChannelsSection } from "@/features/channels/EventChannelsSection"
 import { useNodeTypes } from "@/features/ontology/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
@@ -58,7 +57,6 @@ export function GroupsPage({ workspaceId }: { workspaceId: string }) {
             types={types} allTypes={nodeTypes.data ?? []} admin={admin} />
         ))}
       </ul>
-      <EventChannelsSection workspaceId={workspaceId} admin={admin} />
     </Page>
   )
 }

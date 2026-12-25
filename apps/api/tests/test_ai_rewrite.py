@@ -28,6 +28,16 @@ async def test_local_rewrite_is_deterministic_and_writes_nothing(client: AsyncCl
     assert audit_after == audit_before  # an assist, not a write
 
 
+async def test_client_entries_and_long_texts_keep_their_lines(client: AsyncClient) -> None:
+    root, admin = await _seed(client)
+    for kind in ("client", "text"):
+        out = await _rewrite(
+            client, root, admin.headers, kind=kind, text="so the goal is X\n\nbasically Y owns it"
+        )
+        assert out.status_code == 200, out.text
+        assert out.json() == {"text": "The goal is X.\nY owns it."}
+
+
 async def test_rewrite_roles_isolation_and_limits(client: AsyncClient) -> None:
     root, admin = await _seed(client)
     viewer = await _viewer(client, root, admin)
@@ -39,7 +49,7 @@ async def test_rewrite_roles_isolation_and_limits(client: AsyncClient) -> None:
     foreign = await _rewrite(client, root, stranger.headers, text=DRAFT)
     assert foreign.status_code == 404, foreign.text  # a foreign workspace does not exist
 
-    too_long = await _rewrite(client, root, admin.headers, text="x" * 4001)
+    too_long = await _rewrite(client, root, admin.headers, text="x" * 8001)
     assert too_long.status_code == 422, too_long.text
     blank = await _rewrite(client, root, admin.headers, text="   ")
     assert blank.status_code == 422, blank.text

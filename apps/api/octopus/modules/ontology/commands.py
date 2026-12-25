@@ -454,6 +454,8 @@ def _check_kind(*, is_event: bool, is_milestone: bool, is_association: bool) -> 
 
 
 _BUILT_IN_KINDS: Final[dict[str, str]] = {"is_event": "Event", "is_milestone": "Milestone"}
+# Event types always take notes and can be a relationship context (product owner, 2026-12-25).
+_EVENT_LOCKED: Final[tuple[str, ...]] = ("has_notes", "is_context_capable")
 
 
 async def _check_built_in_unique(
@@ -523,11 +525,11 @@ async def handle_create_node_type(
             "icon": cmd.icon,
             "color": cmd.color,
             "assoc": cmd.is_association,
-            "ctx": cmd.is_context_capable,
+            "ctx": cmd.is_context_capable or cmd.is_event,
             "pi": cmd.has_power_interest,
             "event": cmd.is_event,
             "milestone": cmd.is_milestone,
-            "notes": cmd.has_notes,
+            "notes": cmd.has_notes or cmd.is_event,
             "can_events": cmd.can_have_events,
             "can_milestones": cmd.can_have_milestones,
             "appearance": _appearance_json(cmd.appearance),
@@ -550,6 +552,17 @@ async def handle_create_node_type(
         if getattr(cmd, f)
     ]
     fields += [f for f in ("can_have_events", "can_have_milestones") if not getattr(cmd, f)]
+    if cmd.is_event or cmd.is_milestone:
+        # An event's or milestone's name is its subject; the details go in a built-in Description.
+        await session.execute(
+            text(
+                "INSERT INTO property_def (workspace_id, node_type_id, key, label, datatype, "
+                "display_order, created_by, updated_by) "
+                "VALUES (:ws, :nt, 'description', 'Description', 'long_text', 0, :uid, :uid)"
+            ),
+            {"ws": ws, "nt": type_id, "uid": ctx.user_id},
+        )
+        fields.append("properties")
     return CommandResult(
         value=await fetch_node_type(session, ws, type_id), target_ids=[type_id], field_keys=fields
     )
@@ -609,6 +622,12 @@ async def handle_update_node_type(
     for kind in _BUILT_IN_KINDS:
         if kind in changed and getattr(cmd, kind) and not row[kind]:
             await _check_built_in_unique(session, ws, kind, exclude=cmd.node_type_id)
+    if flag("is_event"):
+        for locked in _EVENT_LOCKED:
+            if not flag(locked):
+                raise _field_error(
+                    locked, "event_flag_locked", "Event types always take notes and act as context."
+                )
     if "is_context_capable" in changed and row["is_context_capable"] and not cmd.is_context_capable:
         await _check_context_type_unused(session, ws, cmd.node_type_id)
     if "is_association" in changed and row["is_association"] and not cmd.is_association:

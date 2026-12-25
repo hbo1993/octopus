@@ -67,6 +67,8 @@ day, propose create_event with that channel, linked to everyone who took part; n
 separate interaction entity. An ongoing collaboration with no date ("works closely with") is not \
 an event: propose a link between the people with the workspace's collaboration relationship type \
 (such as "collaborates with") when it has one.
+- An event's or milestone's title is its subject, the short label shown on the graph; put the \
+details (what it is about, decisions, context) in its description, factual and concise.
 - Milestones are goals with a target date and a status (not started, in progress, at risk, \
 achieved) that people set. When reporting progress, give the counts and cite each linked event, \
 saying which are planned and which are confirmed; progress never implies the status. Propose \

@@ -124,9 +124,9 @@ export interface paths {
         put?: never;
         /**
          * Rewrite
-         * @description Rewrite a draft note or event text, factual and concise. Returns text only: nothing is
-         *     written to the graph, and the user saves (or undoes) it through the usual commands. Writing
-         *     is an editor action, so viewers are refused. Not audited: no record changes, and the text
+         * @description Rewrite a draft text (note, event title, Client entry, long text), factual and concise.
+         *     Returns text only: nothing is written to the graph, and the user saves (or undoes) it through
+         *     the usual commands. Writing is an editor action, so viewers are refused. Not audited: no record changes, and the text
          *     is never logged.
          */
         post: operations["rewrite_api_v1_workspaces__workspace_id__ai_rewrite_post"];
@@ -5597,14 +5597,14 @@ export interface components {
         };
         /**
          * RewriteIn
-         * @description A draft note or event text to rewrite; nothing is saved.
+         * @description A draft text to rewrite (note, event title, Client entry, long text); nothing is saved.
          */
         RewriteIn: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "note" | "event";
+            kind: "note" | "event" | "client" | "text";
             /** Record Name */
             record_name?: string | null;
             /** Text */

@@ -383,7 +383,7 @@ describe("EntitiesPage", () => {
     const dialog = await screen.findByRole("dialog")
     await user.click(within(dialog).getByRole("combobox", { name: /type/i }))
     await user.click(await screen.findByRole("option", { name: "Event" }))
-    await user.type(within(dialog).getByRole("textbox", { name: /display name/i }), "Kickoff")
+    await user.type(within(dialog).getByRole("textbox", { name: "Subject" }), "Kickoff")
     const channel = within(dialog).getByLabelText(/channel/i)
     await waitFor(() => expect(within(channel).getByRole("option", { name: "Call" })).toBeInTheDocument())
     expect(within(channel).queryByRole("option", { name: /Fax/ })).not.toBeInTheDocument()

@@ -375,3 +375,11 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Octopilot answers from live data during Time travel (labelled "Live data"); historical AI querying is not built.
 - Time travel starts from a focused graph; the start screen (no focus) doesn't offer it. The replay demo (Project Atlas) was removed from the interface.
 - The timeline ticks are evenly spaced per recorded step, not proportional to time.
+
+### Events, milestones and rewrite pass (2026-12-25)
+- Event types show Association ticked and locked, but are not stored as association types (events link through ordinary relationships, not participant roles); the box states how they are drawn.
+- The built-in Description can still be deleted or renamed by an administrator; nothing protects it yet.
+- Import (Create graph from a file) does not yet fill event or milestone descriptions; only Octopilot does.
+- Milestones drawn as markers are not affected by the Events filter or the merge-events option.
+- Client entries typed while creating a workspace have no rewrite button (no workspace exists yet).
+- Migration 0049 (event "no colour") never ran on existing workspaces because of row security; 0051 lifts row security for its own backfill only.

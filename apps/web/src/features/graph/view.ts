@@ -272,7 +272,7 @@ export function collapsible(view: GraphView, focusId?: string): Map<string, NonN
  * be drawn as one line between them, like an association. event_status is set only on events.
  */
 function eventCollapse(view: GraphView, n: NeighbourhoodNode): NonNullable<NeighbourhoodNode["collapse"]> | null {
-  if (!n.event_status) return null
+  if (!isDated(n)) return null
   const links = [...view.edges.values()].filter((e) => e.source_id === n.id || e.target_id === n.id)
   const partners = [...new Set(links.map((e) => (e.source_id === n.id ? e.target_id : e.source_id)))]
   if (partners.length !== 2 || partners.some((id) => id === n.id || !view.nodes.has(id))) return null
@@ -309,14 +309,16 @@ export function toCanvasElements(
       const icon = configuredIcon ?? (opportunity ? OPPORTUNITY_ICON : undefined)
       const c = collapsed.get(n.id)
       const channel = n.event_channel_id ? options.channels?.get(n.event_channel_id) : undefined
-      if (n.event_status) {
+      if (isDated(n)) {
         // An event is a dated association: one line with ○ and its icon between two participants, otherwise
         // a small node showing its icon. Its title and date show on hover or selection.
+        // Events show their channel's icon; milestones (and events without a channel) their type's.
         const eventIcon = channel && isKnownIcon(channel.icon_key) ? channel.icon_key : isKnownIcon(icon) ? icon : undefined
         const count = groups.get(n.id)?.length
         const title = [
           ...(count ? [`${count} ${channel ? channel.name.toLowerCase() : "event"}s, latest`] : channel ? [channel.name] : []),
-          n.display_name, ...(n.starts_on ? [formatDateValue(n.starts_on, "day")] : []),
+          n.display_name, ...(n.starts_on ? [`${n.milestone_status ? "target " : ""}${formatDateValue(n.starts_on, "day")}`] : []),
+          ...(n.milestone_status ? [MILESTONE_STATUS_TEXT[n.milestone_status]] : []),
         ].join(" · ")
         return {
           id: n.id,
@@ -375,9 +377,22 @@ export function toCanvasElements(
   }
 }
 
-/** event_status is set only on events. */
+/**
+ * Events and milestones are dated records drawn like associations: a marker on the line between the two
+ * records they link, or a small node otherwise. event_status is set only on events, milestone_status only
+ * on milestones.
+ */
+function isDated(n: NeighbourhoodNode): boolean {
+  return Boolean(n.event_status || n.milestone_status)
+}
+
+const MILESTONE_STATUS_TEXT: Record<NonNullable<NeighbourhoodNode["milestone_status"]>, string> = {
+  not_started: "not started", in_progress: "in progress", at_risk: "at risk", achieved: "achieved",
+}
+
 function isEvent(view: GraphView, nodeId: string): boolean {
-  return Boolean(view.nodes.get(nodeId)?.event_status)
+  const node = view.nodes.get(nodeId)
+  return Boolean(node && isDated(node))
 }
 
 function isPlanned(view: GraphView, nodeId: string): boolean {

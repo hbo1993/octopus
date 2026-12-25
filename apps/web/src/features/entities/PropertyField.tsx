@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { RewriteButton } from "@/features/ai/RewriteButton"
 import { CURRENCY_CODES } from "@/lib/currencies"
 import { cn } from "@/lib/utils"
 
@@ -32,6 +33,7 @@ interface ControlProps {
   /** Option key currently stored on the entity, kept selectable even when deprecated. */
   stored: PropertyValue | undefined
   members: MembersState
+  workspaceId?: string
 }
 
 /** Workspace members for the user_ref picker: undefined while loading; `error` when they can't be read. */
@@ -120,7 +122,7 @@ function rawValue(draft: Draft): unknown {
   return draft?.state === "value" ? draft.value : undefined
 }
 
-function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, stored, members }: ControlProps) {
+function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, stored, members, workspaceId }: ControlProps) {
   const common = {
     id,
     "aria-invalid": invalid || undefined,
@@ -132,7 +134,16 @@ function Control({ id, def, draft, onChange, invalid, describedBy, onBlur, store
 
   switch (def.datatype) {
     case "long_text":
-      return <Textarea {...common} rows={4} value={typeof value === "string" ? value : ""} onChange={(e) => setText(e.target.value)} />
+      return (
+        <div className="grid gap-1">
+          <Textarea {...common} rows={4} value={typeof value === "string" ? value : ""} onChange={(e) => setText(e.target.value)} />
+          {workspaceId ? (
+            <div className="flex justify-end">
+              <RewriteButton workspaceId={workspaceId} kind="text" value={typeof value === "string" ? value : ""} onChange={setText} />
+            </div>
+          ) : null}
+        </div>
+      )
     case "number":
     case "percentage":
       return (
@@ -317,6 +328,7 @@ export function PropertyField({
   stored,
   members = {},
   unknownHint = "Unknown: nothing recorded yet.",
+  workspaceId,
 }: {
   def: PropertyDef
   draft: Draft
@@ -330,6 +342,8 @@ export function PropertyField({
   unknownHint?: string
   /** Members for user_ref fields (see useMembers). */
   members?: MembersState
+  /** When given, long-text fields offer "Rewrite with Octopilot". */
+  workspaceId?: string
 }) {
   const uid = useId()
   const controlId = `${uid}-control`
@@ -388,6 +402,7 @@ export function PropertyField({
           onBlur={() => setTouched(true)}
           stored={stored}
           members={members}
+          workspaceId={workspaceId}
         />
       ) : (
         <p className="text-sm italic text-muted-foreground">{state === "empty" ? STATE_LABEL.empty : STATE_LABEL.none}</p>
