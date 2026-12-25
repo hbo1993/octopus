@@ -72,6 +72,8 @@ function CategoryForm({ workspaceId, types, category, onDone }: {
   const mutation = category ? update : create
   const [name, setName] = useState(category?.name ?? "")
   const [typeIds, setTypeIds] = useState<string[]>(category?.node_type_ids ?? [])
+  // Company is built in: its name is fixed and the built-in Person type always takes it.
+  const company = category?.built_in === "company"
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -86,14 +88,17 @@ function CategoryForm({ workspaceId, types, category, onDone }: {
       className="grid gap-3 rounded-xl border bg-card p-4">
       <label className="grid gap-1.5 text-sm font-medium">
         Category name
-        <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} autoFocus />
+        <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} autoFocus={!company}
+          readOnly={company} aria-describedby={company ? "company-name-hint" : undefined} />
+        {company ? <span id="company-name-hint" className="text-xs font-normal text-muted-foreground">Company is built in: its name can't be changed.</span> : null}
       </label>
       <fieldset className="grid gap-1.5">
         <legend className="mb-1 text-sm font-medium">Applies to</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5">
           {types.map((type) => (
             <label key={type.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 accent-primary" checked={typeIds.includes(type.id)}
+              <input type="checkbox" className="size-4 accent-primary" checked={typeIds.includes(type.id) || (company && type.is_person)}
+                disabled={company && type.is_person}
                 onChange={(event) => setTypeIds((previous) =>
                   event.target.checked ? [...previous, type.id] : previous.filter((id) => id !== type.id))} />
               {type.label}
@@ -122,7 +127,7 @@ function CategoryCard({ workspaceId, category, types, allTypes, admin }: {
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
   const [editingValue, setEditingValue] = useState<GroupValue & { id: string }>()
-  const builtIn = category.built_in === "power_interest"
+  const builtIn = category.built_in !== null
   const appliesTo = category.node_type_ids
     .map((id) => allTypes.find((type) => type.id === id)?.label)
     .filter((label): label is string => Boolean(label))
@@ -139,13 +144,13 @@ function CategoryCard({ workspaceId, category, types, allTypes, admin }: {
         {builtIn ? <Badge variant="outline">Built-in</Badge> : null}
         <span className="flex-1" />
         {admin && id ? (
-          <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit ${category.name}`} title="Rename or change types"
+          <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit ${category.name}`} title={category.built_in === "company" ? "Change types" : "Rename or change types"}
             onClick={() => setEditing(true)}><Pencil aria-hidden /></Button>
         ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
         Applies to: {appliesTo.length ? appliesTo.join(", ") : "no types yet"}
-        {builtIn ? <>
+        {category.built_in === "power_interest" ? <>
           {". "}Fixed values. Turn it on per type with the Power & interest group in{" "}
           <Link to="/w/$workspaceId/admin/node-types" params={{ workspaceId }} className="underline underline-offset-2">Node types</Link>.
         </> : null}

@@ -1,6 +1,6 @@
 import type { Datatype, PropertyDef } from "@/api/types"
 
-/** The twelve MVP datatypes with human labels. The server is the authority on what is accepted. */
+/** The thirteen datatypes with human labels. The server is the authority on what is accepted. */
 export const DATATYPES: readonly { value: Datatype; label: string; hint: string }[] = [
   { value: "short_text", label: "Short text", hint: "Up to 500 characters" },
   { value: "long_text", label: "Long text", hint: "Up to 20,000 characters" },
@@ -14,6 +14,7 @@ export const DATATYPES: readonly { value: Datatype; label: string; hint: string 
   { value: "multi_select", label: "Multi select", hint: "Several options from a list" },
   { value: "url", label: "URL", hint: "Web address" },
   { value: "user_ref", label: "Workspace user", hint: "A member of this workspace" },
+  { value: "text_list", label: "Text list", hint: "Several short texts, one per line, such as responsibilities" },
 ]
 
 /**
@@ -32,6 +33,7 @@ export const VALUE_DEFAULT_DATATYPES: ReadonlySet<string> = new Set([
   "single_select",
   "multi_select",
   "url",
+  "text_list",
 ])
 
 export function datatypeLabel(datatype: string): string {

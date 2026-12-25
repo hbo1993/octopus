@@ -5,10 +5,11 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
 
 import type { Point } from "../geometry"
 import { placeIncremental } from "../incremental"
+import { ringLayout } from "../ringLayout"
 import { seededPositions } from "../seed"
 import type { StoredPosition } from "../positions"
 import type { CanvasNode, CanvasSnapshot, GraphCanvasHandle, GraphCanvasProps } from "../types"
-import { associationEdgeData, edgeData, nodeData, sameData, staleKeys } from "./elements"
+import { associationEdgeData, edgeData, nodeData, nodeLabel, sameData, staleKeys } from "./elements"
 import { fcoseProfile, seedMathRandom } from "./layoutProfiles"
 import { applyOverlays } from "./overlays"
 import { iconInkFor } from "../iconSet"
@@ -469,15 +470,47 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       // computed positions afterwards). Non-pinned nodes also start from seeded positions, so an animated run
       // tweens from a reproducible start instead of the origin.
       const fixedIds = new Set(fixed.map((f) => f.nodeId))
-      const start = seededPositions(
-        cy.nodes().map((n) => n.id()).filter((id) => !fixedIds.has(id)),
-        layout.seed ?? 0,
-      )
+      // Centred arrangement when the feature layer ranks nodes (e.g. power / interest): rank 0 in the middle,
+      // unranked records outermost, no overlap, deterministic. Pinned nodes keep their place. Without any rank
+      // the tuned fcose layout runs as before.
+      const ranked = [...wantNodes.values()].some((n) => n.layoutRank !== undefined)
+      const ring = ranked
+        ? ringLayout(
+            cy.nodes().filter((n) => !fixedIds.has(n.id())).map((n) => {
+              const source = wantNodes.get(n.id())
+              const showsLabel = source && !source.hub && !source.look?.hideLabel
+              return {
+                id: n.id(),
+                rank: source?.layoutRank,
+                width: n.width(),
+                height: n.height(),
+                // Rough one-line label width (labels are capped at MAX_LABEL_GRAPHEMES).
+                labelWidth: showsLabel ? nodeLabel(source).length * 6.5 : 0,
+              }
+            }),
+            cy.edges().map((e) => ({ source: e.source().id(), target: e.target().id() })),
+          )
+        : undefined
+      if (!ring) {
+        const start = seededPositions(
+          cy.nodes().map((n) => n.id()).filter((id) => !fixedIds.has(id)),
+          layout.seed ?? 0,
+        )
+        cy.batch(() => {
+          for (const [id, p] of Object.entries(start)) cy.getElementById(id).position(p)
+        })
+      }
       cy.batch(() => {
-        for (const [id, p] of Object.entries(start)) cy.getElementById(id).position(p)
         for (const f of fixed) cy.getElementById(f.nodeId).position(f.position)
       })
-      const run = cy.layout({
+      const run = ring ? cy.layout({
+        name: "preset",
+        positions: (n: cytoscape.NodeSingular) => ring[n.id()] ?? n.position(),
+        animate,
+        animationDuration: 400,
+        fit: true,
+        padding: FIT_PADDING,
+      } as unknown as cytoscape.LayoutOptions) : cy.layout({
         name: "fcose",
         ...fcoseProfile(cy.nodes().length),
         animate,

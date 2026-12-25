@@ -43,10 +43,11 @@ class Env:
         )
 
     async def list(self, **params: Any) -> list[dict[str, Any]]:
-        """The workspace's own types: the built-in Event and Milestone types are left out."""
+        """The workspace's own types: the built-in Event, Milestone and Person types are left
+        out."""
         r = await self.client.get(self.base, params=params, headers=self.admin.cookies)
         assert r.status_code == 200, r.text
-        return [t for t in r.json() if not (t["is_event"] or t["is_milestone"])]
+        return [t for t in r.json() if not (t["is_event"] or t["is_milestone"] or t["is_person"])]
 
 
 @pytest.fixture
@@ -353,7 +354,7 @@ async def test_limits_enforced(env: Env) -> None:
 
 
 async def test_node_type_limit_enforced(env: Env) -> None:
-    for i in range(98):  # the built-in Event and Milestone types count too
+    for i in range(97):  # the built-in Event, Milestone and Person types count too
         r = await env.post("", {"label": f"T {i}"})
         assert r.status_code == 201, (i, r.text)
     assert (await env.post("", {"label": "One too many"})).status_code == 422
@@ -552,7 +553,7 @@ async def test_foreign_ids_not_found(client: AsyncClient, env: Env) -> None:
     assert (await client.get(random_ws, headers=mallory.cookies)).status_code == 404
     assert (await env.list())[0]["label"] == "Key Stakeholder"
     own = (await client.get(base, headers=mallory.cookies)).json()
-    assert {t["key"] for t in own} == {"event", "milestone"}  # only the built-in types
+    assert {t["key"] for t in own} == {"event", "milestone", "person"}  # only the built-in types
 
 
 async def test_writes_require_csrf_and_auth(client: AsyncClient, env: Env) -> None:

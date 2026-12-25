@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { ChevronRight, ListChecks, Plus, X } from "lucide-react"
+import { ChevronRight, ListChecks, Plus, UserCheck, X } from "lucide-react"
 import { useId, useState, type FormEvent } from "react"
 
 import { errorMessage } from "@/api/problem"
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Page, PageHeader } from "@/components/layout/Page"
 import { useNodes } from "@/features/entities/api"
 import { useWorkspace } from "@/features/workspaces/api"
+import { SelfNodePicker } from "@/features/workspaces/SelfNodeDialog"
 
 import { isOpen, recordPair, taskStatuses, useSaveTask, useTasks, type Task, type TaskInput } from "./api"
 import { TaskActions } from "./TaskActions"
@@ -139,6 +140,23 @@ function TaskRecords({ workspaceId, task }: { workspaceId: string; task: Task })
   )
 }
 
+/** Your own "pick your record" task: any role can pick, since saying who you are is not an edit. */
+function PickSelfNode({ workspaceId }: { workspaceId: string }) {
+  const workspace = useWorkspace(workspaceId)
+  const [open, setOpen] = useState(false)
+  if (!workspace.data) return null
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}><UserCheck aria-hidden /> Pick</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <SelfNodePicker workspace={workspace.data} onLater={() => setOpen(false)} laterLabel="Cancel" />
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
 function TaskRow({ workspaceId, task, canEdit, onEdit }: {
   workspaceId: string
   task: Task
@@ -161,7 +179,8 @@ function TaskRow({ workspaceId, task, canEdit, onEdit }: {
           <p className="text-xs text-muted-foreground">Open both records to compare.</p>
         ) : null}
       </div>
-      {canEdit ? <TaskActions workspaceId={workspaceId} task={task} onEdit={onEdit} /> : null}
+      {task.kind === "pick_self_node" ? <PickSelfNode workspaceId={workspaceId} />
+        : canEdit ? <TaskActions workspaceId={workspaceId} task={task} onEdit={onEdit} /> : null}
     </li>
   )
 }

@@ -52,6 +52,7 @@ Datatype = Literal[
     "multi_select",
     "url",
     "user_ref",
+    "text_list",
 ]
 DEFAULT_MAX_LENGTH: Final = {"short_text": 500, "long_text": 20000}
 MAX_URL_LENGTH: Final = 2048
@@ -374,6 +375,32 @@ def _check_url(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
     return None
 
 
+MAX_LIST_ITEMS: Final = 50
+MAX_LIST_ITEM_LENGTH: Final = 500
+
+
+def _check_text_list(value: Any, _: Mapping[str, Any], __: _Ctx) -> str | None:
+    """A list of short single-line texts, such as responsibilities: 1 to 50 items, each
+    1 to 500 characters."""
+    if not isinstance(value, list):
+        return "invalid_type"
+    items: list[Any] = list(value)  # pyright: ignore[reportUnknownArgumentType]
+    if not items:
+        return "use_empty_state"
+    if len(items) > MAX_LIST_ITEMS:
+        return "too_long"
+    for item in items:
+        if not isinstance(item, str):
+            return "invalid_type"
+        if has_invalid_characters(item, multiline=False):
+            return "invalid_characters"
+        if not item.strip():
+            return "use_empty_state"
+        if len(item) > MAX_LIST_ITEM_LENGTH:
+            return "too_long"
+    return None
+
+
 _CHECKERS: Final[dict[str, Checker]] = {
     "short_text": _check_text("short_text"),
     "long_text": _check_text("long_text"),
@@ -387,6 +414,7 @@ _CHECKERS: Final[dict[str, Checker]] = {
     "multi_select": _check_multi,
     "url": _check_url,
     "user_ref": _check_user_ref,
+    "text_list": _check_text_list,
 }
 
 _MESSAGES: Final = {
@@ -494,6 +522,13 @@ def _value_schema(spec: PropertyDefSpec) -> dict[str, Any]:
         }
     if dt == "user_ref":
         return {"type": "string", "format": "uuid", "pattern": UUID_RE.pattern}
+    if dt == "text_list":
+        return {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1, "maxLength": MAX_LIST_ITEM_LENGTH},
+            "minItems": 1,
+            "maxItems": MAX_LIST_ITEMS,
+        }
     keys = [o.key for o in spec.options if not o.deprecated]
     if dt == "single_select":
         return {"type": "string", "enum": keys}

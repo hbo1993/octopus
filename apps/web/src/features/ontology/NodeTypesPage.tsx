@@ -207,10 +207,10 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
       </EmptyState>
     )
   else {
-    const isBuiltIn = (nt: NodeType) => nt.is_event || nt.is_milestone || nt.key === OPPORTUNITY_KEY
+    const isBuiltIn = (nt: NodeType) => nt.is_event || nt.is_milestone || nt.is_person || nt.key === OPPORTUNITY_KEY
     const builtIns = nodeTypes.data.filter(isBuiltIn)
     const own = nodeTypes.data.filter((nt) => !isBuiltIn(nt))
-    const kindOf = (nt: NodeType) => nt.is_event ? 0 : nt.is_milestone ? 1 : 2
+    const kindOf = (nt: NodeType) => nt.is_person ? 0 : nt.is_event ? 1 : nt.is_milestone ? 2 : 3
     builtIns.sort((a, b) => kindOf(a) - kindOf(b) || a.label.localeCompare(b.label))
     const hasOpportunity = nodeTypes.data.some((nt) => nt.key === OPPORTUNITY_KEY)
     const row = (nt: NodeType) => {

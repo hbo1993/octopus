@@ -126,8 +126,8 @@ export interface paths {
          * Rewrite
          * @description Rewrite a draft text (note, event title, Client entry, long text), factual and concise.
          *     Returns text only: nothing is written to the graph, and the user saves (or undoes) it through
-         *     the usual commands. Writing is an editor action, so viewers are refused. Not audited: no record changes, and the text
-         *     is never logged.
+         *     the usual commands. Writing is an editor action, so viewers are refused. Not audited: no
+         *     record changes, and the text is never logged.
          */
         post: operations["rewrite_api_v1_workspaces__workspace_id__ai_rewrite_post"];
         delete?: never;
@@ -1885,7 +1885,7 @@ export interface components {
              * Datatype
              * @enum {string}
              */
-            datatype: "short_text" | "long_text" | "number" | "percentage" | "money" | "boolean" | "date" | "date_range" | "single_select" | "multi_select" | "url" | "user_ref";
+            datatype: "short_text" | "long_text" | "number" | "percentage" | "money" | "boolean" | "date" | "date_range" | "single_select" | "multi_select" | "url" | "user_ref" | "text_list";
             /** Default Value */
             default_value?: (components["schemas"]["ValueInput"] | components["schemas"]["EmptyInput"] | components["schemas"]["NoneInput"]) | null;
             /** Description */
@@ -3011,6 +3011,11 @@ export interface components {
              * @default false
              */
             is_milestone: boolean;
+            /**
+             * Is Person
+             * @default false
+             */
+            is_person: boolean;
             /** Key */
             key?: string | null;
             /** Label */
@@ -3661,8 +3666,11 @@ export interface components {
         };
         /** GroupCategoryOut */
         GroupCategoryOut: {
-            /** Built In */
-            built_in: "power_interest" | null;
+            /**
+             * Built In
+             * @description `company`: the built-in Company category (can't be renamed; always applies to the Person type). `power_interest`: the built-in Power & interest category.
+             */
+            built_in: ("power_interest" | "company") | null;
             /**
              * Id
              * @description Null for the built-in Power & interest category.
@@ -4627,6 +4635,12 @@ export interface components {
              * @default false
              */
             is_milestone: boolean;
+            /**
+             * Is Person
+             * @description The built-in Person type: people who contribute to the engagement. Always has power / interest and notes, takes a Company, and comes with Title (shown under the name), Responsibilities, Start date and Profile.
+             * @default false
+             */
+            is_person: boolean;
             /** Key */
             key: string;
             /** Label */
@@ -5841,13 +5855,18 @@ export interface components {
             title: components["schemas"]["TaskTitle"];
         };
         /** @enum {string} */
-        TaskKind: "general" | "confirm_event" | "same_records" | "missing_fields" | "add_dated";
+        TaskKind: "general" | "confirm_event" | "same_records" | "missing_fields" | "add_dated" | "pick_self_node";
         /** TaskOut */
         TaskOut: {
             /** Assignee Id */
             assignee_id?: string | null;
             /** Assignee Name */
             assignee_name: string | null;
+            /**
+             * Assignee User Id
+             * @description The workspace member the task is for, when it is not a person record (pick_self_node tasks).
+             */
+            assignee_user_id?: string | null;
             /** @description add_dated tasks only. */
             draft?: components["schemas"]["TaskDraftOut"] | null;
             /** Due On */
@@ -5862,7 +5881,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** @description general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys); add_dated (an event or milestone to add with its date, described by draft). */
+            /** @description general; confirm_event (a planned event's task); same_records (an import's possible duplicate: related_node_id is the file's record, other_node_id the record it may be the same as); missing_fields (related_node_id lacks the properties in missing_keys); add_dated (an event or milestone to add with its date, described by draft); pick_self_node (you haven't said which person record is you: listed only to you, never stored, and gone once you pick one with PUT /me/node). */
             kind: components["schemas"]["TaskKind"];
             /**
              * Missing Keys
@@ -6105,6 +6124,8 @@ export interface components {
             is_event?: boolean | null;
             /** Is Milestone */
             is_milestone?: boolean | null;
+            /** Is Person */
+            is_person?: boolean | null;
             /** Label */
             label?: string | null;
             /** Secondary Display Property Id */

@@ -52,8 +52,9 @@ async def test_create_workspace_makes_creator_admin_and_audits(
     audits = await owner_db.fetch(
         "SELECT * FROM audit_event ORDER BY occurred_at, id", workspace_id=ws
     )
-    # The built-in Event and Milestone types are created through their own audited command.
+    # The built-in Event, Milestone and Person types are created through their own audited command.
     assert sorted(a["command"] for a in audits) == [
+        "ontology.create_node_type",
         "ontology.create_node_type",
         "ontology.create_node_type",
         "workspace.create",

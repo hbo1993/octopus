@@ -289,3 +289,11 @@ async def group_category(
         )
         assert created.status_code == 201, created.text
     return category
+
+
+async def builtin_person(client: AsyncClient, root: str, user: SignedInUser) -> dict[str, Any]:
+    """The workspace's built-in Person node type (every new workspace has one)."""
+    r = await client.get(f"{root}/node-types", headers=user.cookies)
+    assert r.status_code == 200, r.text
+    person: dict[str, Any] = next(t for t in r.json() if t["is_person"])
+    return person

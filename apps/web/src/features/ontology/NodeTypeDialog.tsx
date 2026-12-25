@@ -100,6 +100,8 @@ function NodeTypeForm({
   const [saving, setSaving] = useState(false)
   // Events: always notes-capable and context-capable, drawn as associations; the icon follows the channel.
   const isEvent = Boolean(nodeType?.is_event)
+  // The built-in Person always has power / interest, notes and a Company.
+  const isPerson = Boolean(nodeType?.is_person)
   const builtIn = nodeType?.is_event ? "Built-in event type" : nodeType?.is_milestone ? "Built-in milestone type" : null
   const [errors, setErrors] = useState<{ label?: string }>({})
   const ids = {
@@ -195,7 +197,7 @@ function NodeTypeForm({
           has_power_interest: powerInterest,
           // Event and Milestone are built in: new types are ordinary types.
           is_event: false,
-          is_milestone: false,
+          is_milestone: false, is_person: false,
           can_have_events: canHaveEvents,
           can_have_milestones: canHaveMilestones,
           has_notes: hasNotes,
@@ -346,6 +348,12 @@ function NodeTypeForm({
       </fieldset>
 
       {builtIn ? <p className="text-sm text-muted-foreground">{builtIn}</p> : null}
+      {isPerson ? (
+        <p className="text-sm text-muted-foreground">
+          Built-in person type: the people who work on the engagement. It always has Power & interest, Company and notes,
+          and comes with Title (shown under the name), Responsibilities, Start date and Profile.
+        </p>
+      ) : null}
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Can have</legend>
@@ -369,9 +377,9 @@ function NodeTypeForm({
         </>}
         <FlagCheckbox
           label="Notes"
-          hint={isEvent ? "Always on for events" : "Entries with an author, a date and a claim type. Turning it off hides notes without deleting them"}
-          checked={isEvent || hasNotes}
-          disabled={isEvent}
+          hint={isEvent ? "Always on for events" : isPerson ? "Always on for people" : "Entries with an author, a date and a claim type. Turning it off hides notes without deleting them"}
+          checked={isEvent || isPerson || hasNotes}
+          disabled={isEvent || isPerson}
           onChange={setHasNotes}
           hintId={ids.notesHint}
           errorId={ids.notesError}
@@ -384,15 +392,18 @@ function NodeTypeForm({
         {categories.isError ? <p role="alert" className="text-xs text-destructive">{errorMessage(categories.error)}</p> : null}
         {categories.data?.map((category) => {
           const key = category.id ?? "power_interest"
-          const checked = category.id === null
+          // The built-in Person always takes Power & interest and Company.
+          const locked = isPerson && (category.id === null || category.built_in === "company")
+          const checked = locked || (category.id === null
             ? powerInterest
-            : categoryChoice[category.id] ?? (nodeType ? category.node_type_ids.includes(nodeType.id) : false)
+            : categoryChoice[category.id] ?? (nodeType ? category.node_type_ids.includes(nodeType.id) : false))
           return (
             <label key={key} className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="size-4 accent-primary"
                 checked={checked}
+                disabled={locked}
                 onChange={(e) => {
                   const next = e.target.checked
                   if (category.id === null) setPowerInterest(next)

@@ -249,7 +249,7 @@ async def test_viewers_read_but_cannot_confirm_and_foreign_events_do_not_exist(
     )
     assert write.status_code == 404, write.text
     foreign_tasks = (await client.get(f"{other_root}/tasks", headers=stranger.cookies)).json()
-    assert foreign_tasks == []
+    assert [t for t in foreign_tasks if t["kind"] != "pick_self_node"] == []
 
 
 async def test_inspector_lists_upcoming_plans_first_then_the_latest(client: AsyncClient) -> None:

@@ -37,6 +37,7 @@ DATATYPES: Final = (
     "multi_select",
     "url",
     "user_ref",
+    "text_list",
 )
 
 
@@ -67,6 +68,7 @@ node_type = Table(
     Column("has_power_interest", Boolean, nullable=False),
     Column("is_event", Boolean, nullable=False),
     Column("is_milestone", Boolean, nullable=False),
+    Column("is_person", Boolean, nullable=False),
     Column("has_notes", Boolean, nullable=False),
     Column("can_have_events", Boolean, nullable=False),
     Column("can_have_milestones", Boolean, nullable=False),

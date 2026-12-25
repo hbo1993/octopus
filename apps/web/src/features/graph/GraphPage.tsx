@@ -53,7 +53,7 @@ import { TimeTravelBar } from "./TimeTravelBar"
 import { GraphStart } from "./GraphStart"
 import { NodeMenu } from "./NodeMenu"
 import { RelationshipInspector } from "./RelationshipInspector"
-import { collapsible, describeNode, eventGroups, filterView, incidentEdges, mergeView, relationshipColorFor, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
+import { collapsible, describeNode, eventGroups, filterView, incidentEdges, mergeView, relationshipColorFor, TEAM_BADGE_URL, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
 import { type GraphSearch } from "./viewState"
 import { POWER_INTEREST, useEdgeLabelsShown, useMergeEvents, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
@@ -367,6 +367,7 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
   const isTeam = useIsTeamMember(workspaceId)
   // The team's own people never carry a power / interest badge or lane (display only).
   const view = useMemo(() => withoutTeamPowerInterest(filterView(fullView, filters, visibility), isTeam), [fullView, filters, visibility, isTeam])
+  const teamIds = useMemo(() => new Set([...view.nodes.values()].filter((node) => isTeam(node)).map((node) => node.id)), [view, isTeam])
   const menuNode = menuAction ? fullView.nodes.get(menuAction.ids[0]!) : undefined
   const menuOther = menuAction?.kind === "link" ? fullView.nodes.get(menuAction.ids[1]!) : undefined
   const setArchived = useSetNodeArchived(workspaceId)
@@ -424,12 +425,12 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
   const powerInterestEnabled = (nodeTypes.data ?? []).some((t) => t.has_power_interest && !t.archived_at)
   const layoutLabel = columnLayout === "group" && shownCategory ? `By ${shownCategory.name}` : layoutLabels[columnLayout ?? "free"]
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels, mergeEvents, appearance: appearanceByTypeId }),
-    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels, mergeEvents, appearanceByTypeId],
+    () => toCanvasElements(view, iconByTypeId, { teamIds, collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels, mergeEvents, appearance: appearanceByTypeId }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels, mergeEvents, appearanceByTypeId, teamIds],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
-  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown, channels }) : elements,
-    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties, powerInterestShown, channels])
+  const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { teamIds, collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown, channels }) : elements,
+    [columnLayout, view, iconByTypeId, elements, relationshipColor, secondaryProperties, powerInterestShown, channels, teamIds])
   // Events merged on the canvas (same people, same channel): the inspector steps through each group.
   const eventGroupList = useMemo(
     () => [...eventGroups(view, { focusId: focus, keepVisible: answerHighlights }).values()],
@@ -931,8 +932,14 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
         ))}
       </span>
     ) : null}
+    {teamIds.size ? (
+      <span className="inline-flex items-center gap-1">
+        <img src={TEAM_BADGE_URL} alt="" aria-hidden className="size-3.5" />
+        {workspace.data?.team_group ? `${workspace.data.team_group} team` : "Your team"}
+      </span>
+    ) : null}
   </>
-  const hasNotes = (!columnLayout && anyCollapsed) || (powerInterestShown && [...view.nodes.values()].some((n) => n.power_interest))
+  const hasNotes = (!columnLayout && anyCollapsed) || (powerInterestShown && [...view.nodes.values()].some((n) => n.power_interest)) || teamIds.size > 0
   const toggleWholeGraph = () => {
     rememberView(showAll !== null ? "showing the neighbourhood" : "showing the whole graph")
     setShowAll(showAll === null)

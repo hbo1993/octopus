@@ -383,3 +383,11 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Milestones drawn as markers are not affected by the Events filter or the merge-events option.
 - Client entries typed while creating a workspace have no rewrite button (no workspace exists yet).
 - Migration 0049 (event "no colour") never ran on existing workspaces because of row security; 0051 lifts row security for its own backfill only.
+
+### Built-in Person, Company, pick task and layout (2026-12-26)
+- Import maps a proposed "Person" (and its job title or role) onto the built-in Person; a people type with another label (Contact, Stakeholder) is still created separately.
+- Import and Octopilot don't produce Text list values yet (responsibilities arrive as text only when typed).
+- The pick-your-record task is computed, not stored: it can't be assigned to someone else, given a due date or archived.
+- The centred layout runs only when some record has power / interest; otherwise the organic layout is used. Label widths are estimated, pinned records aren't avoided, only single-link markers sit beside their record, outer rings can be wide, and the layout seed is ignored.
+- The team look replaces the type colour and icon for team members; it can't be configured yet.
+

@@ -71,7 +71,10 @@ class GroupValueOut(BaseModel):
 
 class GroupCategoryOut(BaseModel):
     id: UUID | None = Field(description="Null for the built-in Power & interest category.")
-    built_in: Literal["power_interest"] | None
+    built_in: Literal["power_interest", "company"] | None = Field(
+        description="`company`: the built-in Company category (can't be renamed; always applies "
+        "to the Person type). `power_interest`: the built-in Power & interest category."
+    )
     name: str
     node_type_ids: list[UUID] = Field(description="The node types the category applies to.")
     version: int
@@ -161,7 +164,7 @@ async def fetch_group_categories(session: AsyncSession, ws: UUID) -> list[GroupC
         (
             await session.execute(
                 text(
-                    "SELECT id, name, node_type_ids, version FROM group_category "
+                    "SELECT id, name, node_type_ids, version, built_in FROM group_category "
                     "WHERE workspace_id = :ws ORDER BY position, lower(name), id"
                 ),
                 {"ws": ws},
@@ -184,7 +187,7 @@ async def fetch_group_categories(session: AsyncSession, ws: UUID) -> list[GroupC
     out = [
         GroupCategoryOut(
             id=row["id"],
-            built_in=None,
+            built_in=row["built_in"],
             name=row["name"],
             node_type_ids=list(row["node_type_ids"]),
             version=row["version"],
@@ -222,7 +225,7 @@ async def _category_row(session: AsyncSession, ws: UUID, category_id: UUID) -> d
         (
             await session.execute(
                 text(
-                    "SELECT id, name, node_type_ids, version FROM group_category "
+                    "SELECT id, name, node_type_ids, version, built_in FROM group_category "
                     "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
                 ),
                 {"ws": ws, "id": category_id},
@@ -297,19 +300,23 @@ async def _check_type_ids(session: AsyncSession, ws: UUID, ids: list[UUID]) -> l
 
 
 async def insert_category(
-    session: AsyncSession, ws: UUID, name: str, node_type_ids: list[UUID]
+    session: AsyncSession,
+    ws: UUID,
+    name: str,
+    node_type_ids: list[UUID],
+    built_in: Literal["company"] | None = None,
 ) -> UUID:
     return UUID(
         str(
             (
                 await session.execute(
                     text(
-                        "INSERT INTO group_category (workspace_id, name, node_type_ids, position) "
-                        "VALUES (:ws, :name, CAST(:types AS uuid[]), (SELECT coalesce(max("
-                        "position) + 1, 0) FROM group_category WHERE workspace_id = :ws)) "
-                        "RETURNING id"
+                        "INSERT INTO group_category (workspace_id, name, node_type_ids, position, "
+                        "built_in) VALUES (:ws, :name, CAST(:types AS uuid[]), (SELECT coalesce("
+                        "max(position) + 1, 0) FROM group_category WHERE workspace_id = :ws), "
+                        ":built_in) RETURNING id"
                     ),
-                    {"ws": ws, "name": name, "types": node_type_ids},
+                    {"ws": ws, "name": name, "types": node_type_ids, "built_in": built_in},
                 )
             ).scalar_one()
         )
@@ -360,12 +367,40 @@ async def update_group_category(
     changed: list[str] = []
     name = str(row["name"])
     types: list[UUID] = list(row["node_type_ids"])
+    if cmd.body.name is not None and cmd.body.name != name and row["built_in"] == "company":
+        raise ValidationFailed(
+            "Company is built in: it can't be renamed.",
+            code="built_in_category",
+            errors=[
+                {
+                    "loc": ["body", "name"],
+                    "code": "built_in_category",
+                    "msg": "Company is built in: it can't be renamed.",
+                }
+            ],
+        )
     if cmd.body.name is not None and cmd.body.name != name:
         await _check_category_name(session, ws, cmd.body.name, exclude=cmd.category_id)
         name = cmd.body.name
         changed.append("name")
     if cmd.body.node_type_ids is not None:
         wanted = await _check_type_ids(session, ws, cmd.body.node_type_ids)
+        if row["built_in"] == "company":
+            # People always take a Company: the Person type stays in it.
+            person = (
+                (
+                    await session.execute(
+                        text(
+                            "SELECT id FROM node_type WHERE workspace_id = :ws AND is_person "
+                            "AND archived_at IS NULL"
+                        ),
+                        {"ws": ws},
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            wanted += [p for p in person if p not in wanted]
         if wanted != types:
             types = wanted
             changed.append("node_type_ids")

@@ -91,7 +91,7 @@ def _cap_constraints(value: Any) -> Any:
 
 
 Constraints = Annotated[dict[str, Any], BeforeValidator(_cap_constraints)]
-# All twelve MVP datatypes (DATA_MODEL section 4; matches the DB CHECK).
+# The thirteen datatypes (DATA_MODEL section 4, plus text_list; matches the DB CHECK).
 Datatype = Literal[
     "short_text",
     "long_text",
@@ -105,6 +105,7 @@ Datatype = Literal[
     "multi_select",
     "url",
     "user_ref",
+    "text_list",
 ]
 
 
@@ -136,6 +137,7 @@ class CreateNodeTypeIn(_In):
     has_power_interest: bool = False
     is_event: bool = False
     is_milestone: bool = False
+    is_person: bool = False
     has_notes: bool = False
     can_have_events: bool = True
     can_have_milestones: bool = True
@@ -153,6 +155,7 @@ class UpdateNodeTypeIn(_In):
     has_power_interest: bool | None = None
     is_event: bool | None = None
     is_milestone: bool | None = None
+    is_person: bool | None = None
     has_notes: bool | None = None
     can_have_events: bool | None = None
     can_have_milestones: bool | None = None
@@ -170,6 +173,7 @@ class UpdateNodeTypeIn(_In):
                 "has_power_interest",
                 "is_event",
                 "is_milestone",
+                "is_person",
                 "has_notes",
                 "can_have_events",
                 "can_have_milestones",
@@ -280,6 +284,14 @@ class NodeTypeOut(BaseModel):
             "Records of this type are milestones: a target date (`starts_on`) and a status set "
             "by people (`not_started`, `in_progress`, `at_risk`, `achieved`). Listed on the "
             "Milestones tab; progress comes from linked events."
+        ),
+    )
+    is_person: bool = Field(
+        default=False,
+        description=(
+            "The built-in Person type: people who contribute to the engagement. Always has "
+            "power / interest and notes, takes a Company, and comes with Title (shown under the "
+            "name), Responsibilities, Start date and Profile."
         ),
     )
     is_event: bool = Field(

@@ -336,7 +336,7 @@ async def test_propose_attribute_and_group_changes_apply_and_undo(
             {
                 "kind": "set_attribute",
                 "name": "Demo PM",
-                "attribute": "Role",
+                "attribute": "Title",
                 "value": "Delivery Coordinator",
             },
             {"kind": "add_to_group", "name": "Demo PM", "group": "Delivery Partner A"},
@@ -346,7 +346,7 @@ async def test_propose_attribute_and_group_changes_apply_and_undo(
     node_url = f"{root}/nodes/{change['node']['id']}"
     applied = await _apply(client, root, admin, draft)
     changed = (await client.get(node_url, headers=admin.cookies)).json()
-    assert changed["properties"]["role"]["value"] == "Delivery Coordinator"
+    assert changed["properties"]["title"]["value"] == "Delivery Coordinator"
     # One value per category: the new Company value replaces Demo Client.
     assert changed["groups"] == ["Delivery Partner A"]
     undo = await client.post(
@@ -356,7 +356,7 @@ async def test_propose_attribute_and_group_changes_apply_and_undo(
     )
     assert undo.status_code == 200, undo.text
     restored = (await client.get(node_url, headers=admin.cookies)).json()
-    assert restored["properties"]["role"]["value"] == "Project Manager"
+    assert restored["properties"]["title"]["value"] == "Project Manager"
 
 
 async def test_propose_opportunity_task_and_status_changes(
@@ -396,9 +396,14 @@ async def test_propose_opportunity_task_and_status_changes(
     assert opportunity["notes"]["identify_pain"] == "Manual validation"
     assert task["related"] == {"kind": "temporary", "id": opportunity["id"]}
     assert date.fromisoformat(task["due_on"]).weekday() == 4
-    assert (await client.get(f"{root}/tasks", headers=admin.cookies)).json() == []
+    listed = (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+    assert [t for t in listed if t["kind"] != "pick_self_node"] == []
     await _apply(client, root, admin, draft)
-    [stored] = (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+    [stored] = [
+        t
+        for t in (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+        if t["kind"] != "pick_self_node"
+    ]
     assert stored["assignee_name"] == "Demo FDE A"
 
     status = await _stage(
@@ -410,7 +415,12 @@ async def test_propose_opportunity_task_and_status_changes(
         [{"kind": "set_task_status", "title": "Confirm buying process", "status": "done"}],
     )
     await _apply(client, root, admin, status)
-    assert (await client.get(f"{root}/tasks", headers=admin.cookies)).json()[0]["status"] == "done"
+    closed = [
+        t
+        for t in (await client.get(f"{root}/tasks", headers=admin.cookies)).json()
+        if t["kind"] != "pick_self_node"
+    ]
+    assert closed[0]["status"] == "done"
 
 
 async def test_bad_names_and_inputs_return_errors_to_claude_not_http_errors(

@@ -8,7 +8,7 @@
       "icon": "user",
       "has_power_interest": true,
       "has_notes": true,
-      "properties": [{ "key": "role", "label": "Role", "datatype": "short_text" }]
+      "is_person": true
     },
     {
       "key": "organization",

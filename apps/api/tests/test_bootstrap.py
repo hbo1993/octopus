@@ -33,9 +33,9 @@ from tests.test_workspaces import create_ws
 async def _own_types(
     client: httpx.AsyncClient, root: str, user: SignedInUser
 ) -> list[dict[str, Any]]:
-    """Node types other than the built-in Event and Milestone that every workspace has."""
+    """Node types other than the built-in Event, Milestone and Person that every workspace has."""
     types = (await client.get(f"{root}/node-types", headers=user.cookies)).json()
-    return [t for t in types if t["key"] not in ("event", "milestone")]
+    return [t for t in types if t["key"] not in ("event", "milestone", "person")]
 
 
 async def _apply(
@@ -398,7 +398,8 @@ async def test_bootstrap_from_spreadsheet_end_to_end(
     types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
     by_key = {t["key"]: t for t in types}
     assert {"account", "contact", "opportunity"} <= set(by_key)
-    assert not any(t["has_power_interest"] for t in types)  # review edit kept
+    # Review edit kept; only the built-in Person type always has power / interest.
+    assert not any(t["has_power_interest"] for t in types if not t["is_person"])
     account_props = {p["label"]: p["datatype"] for p in by_key["account"]["properties"]}
     assert account_props["Annual revenue (CHF)"] == "money" and "Website" not in account_props
     rel_types = (await client.get(f"{root}/relationship-types", headers=admin.cookies)).json()
@@ -871,6 +872,7 @@ async def test_schema_apply_is_single_use_and_writes_need_the_current_role(
         "event",
         "milestone",
         "opportunity",
+        "person",  # built in
     ]
 
     editor = await _member(client, root, admin, "editor")
@@ -1299,10 +1301,15 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
         t["label"]: t
         for t in (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
     }
+    # The proposed Person maps onto the built-in Person type, and its Job title onto the
+    # built-in Title (no second field), still the attribute shown under the name.
     person = types["Person"]
-    job_title = next(p for p in person["properties"] if p["label"] == "Job title")
+    assert person["is_person"] is True and person["key"] == "person"
+    assert [t["label"] for t in types.values()].count("Person") == 1
+    title = next(p for p in person["properties"] if p["key"] == "title")
+    assert not any(p["label"] == "Job title" for p in person["properties"])
     assert person["has_notes"] is True
-    assert person["secondary_display_property_id"] == job_title["id"]
+    assert person["secondary_display_property_id"] == title["id"]
     assert person["icon"] == "user" and types["Event"]["icon"] == "calendar"
     assert types["Event"]["is_event"] is True
     # Everything is applied in one go; nothing waits in a change set.
@@ -1311,6 +1318,8 @@ async def test_import_instructions_guide_claude_and_stage_events_and_notes(
         i for i in by_action["create_node"] if i["node"]["display_name"] == "Kickoff workshop"
     )
     assert workshop["node"]["starts_on"] == "2027-01-04"
+    alice = next(i for i in by_action["create_node"] if i["node"]["display_name"] == "Alice Martin")
+    assert alice["node"]["properties"]["title"]["value"] == "Head of Data"
     assert workshop["node"]["event_status"] == "planned"
     channels = (await client.get(f"{root}/event-channels", headers=admin.cookies)).json()
     workshop_channel = next(c["id"] for c in channels if c["name"] == "Workshop")

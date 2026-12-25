@@ -7,7 +7,7 @@ import pytest
 from httpx import AsyncClient
 
 from tests.conftest import SignedInUser, create_test_session
-from tests.helpers import OwnerDB
+from tests.helpers import OwnerDB, builtin_person
 from tests.test_workspaces import create_ws
 
 
@@ -59,7 +59,7 @@ async def revision(owner_db: OwnerDB, ws: str) -> int:
 
 
 async def test_admin_creates_relationship_type_with_derived_key(env: Env) -> None:
-    person = await env.node_type("Person")
+    person = await builtin_person(env.client, env.root, env.admin)  # key "person"
     org = await env.node_type("Org")
     first = await env.create(
         "Reports To", source_type_ids=[person["id"], person["id"]], target_type_ids=[org["id"]]

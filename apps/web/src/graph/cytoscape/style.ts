@@ -183,6 +183,19 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
         "bounds-expansion": 10,
       },
     },
+    // The team's own people: a deep indigo-to-violet sphere with a soft lighter rim, so "our people" read at a
+    // glance; the gold star badge comes from the corner badge.
+    {
+      selector: "node[?team]",
+      style: {
+        "background-fill": "radial-gradient",
+        "background-gradient-stop-colors": "#818CF8 #4F46E5 #312E81" as never,
+        "background-gradient-stop-positions": "0% 55% 100%" as never,
+        "border-width": 2,
+        "border-style": "solid",
+        "border-color": "#A5B4FC",
+      },
+    },
     { selector: 'node[claim = "pending"]', style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: 'node[claim = "disputed"]', style: { "border-color": theme.warn, "border-width": 3 } },
     { selector: "node[?hub][iconUrl]", style: { "background-width": "12px", "background-height": "12px" } },

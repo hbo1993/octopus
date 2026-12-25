@@ -11,7 +11,7 @@ from httpx import AsyncClient
 
 from tests.conftest import SignedInUser, create_test_session
 from tests.helpers import Env as GraphEnv
-from tests.helpers import OwnerDB
+from tests.helpers import OwnerDB, builtin_person
 from tests.test_associations import Scene
 from tests.test_neighbourhood import Env as NeighbourhoodEnv
 from tests.test_workspaces import create_ws
@@ -38,8 +38,7 @@ class Env(NeighbourhoodEnv):
 async def env(client: AsyncClient, owner_db: OwnerDB) -> Env:
     admin = await create_test_session("admin@synthetic.test")
     e = Env(client, admin, await create_ws(client, admin), owner_db)
-    r = await e.post("/node-types", {"label": "Person"})
-    e.person = r.json()
+    e.person = await builtin_person(client, e.root, admin)
     return e
 
 

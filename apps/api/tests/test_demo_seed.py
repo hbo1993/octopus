@@ -58,4 +58,5 @@ async def test_seed_demo_is_scoped_and_replay_safe(client: AsyncClient, owner_db
         "Event",
         "Existing type",
         "Milestone",
+        "Person",
     ]

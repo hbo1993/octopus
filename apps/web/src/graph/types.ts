@@ -45,6 +45,11 @@ export interface CanvasNode {
    * adding or removing it keeps the layout. Implementations that cannot draw it may ignore it.
    */
   cornerBadgeUrl?: string
+  /**
+   * One of the team's own people (the workspace's team group, e.g. Unit8, or a member's own node): drawn in
+   * the team look (deep indigo, a gold star badge). Implementations that cannot draw it may ignore it.
+   */
+  team?: boolean
   claim?: CanvasClaimMark
   /**
    * Present = an association node rendered collapsed as an edge between its two participants with a
@@ -60,6 +65,11 @@ export interface CanvasNode {
     /** Drawn dotted: an event that is still planned. */
     planned?: boolean
   }
+  /**
+   * Layout importance for the default centred arrangement: 0 = centre, higher = further out; absent = outermost.
+   * The feature layer derives it (e.g. from power / interest); the canvas never looks at type names.
+   */
+  layoutRank?: number
   /** A small hub (an event with a channel linking several participants): drawn smaller than a record. */
   hub?: boolean
   /** Several events merged into this one (same people, same channel): the count shown on its marker. */
