@@ -63,7 +63,7 @@ describe("ImportPage instructions for Claude", () => {
     const box = await screen.findByLabelText("Instructions for Claude (optional)")
     const value = () => (box as HTMLTextAreaElement).value
     expect(value()).toMatch(/^How to model this client\n\nBuilt-in types/)
-    expect(value()).toContain('node type "Person"')
+    expect(value()).toContain('the built-in "Person" type')
     expect(screen.queryByRole("button", { name: "Restore default instructions" })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Clear" }))
     expect(box).toHaveValue("")

@@ -9,6 +9,8 @@ Octopus is available as a pilot. You can try the graph and Octopilot in the DGE 
 
 ## Done
 
+- **Edit Octopilot's suggestions in the chat.** When Octopilot proposes a new record or a change, Edit opens its fields right in the chat (properties, groups, power / interest, dates); save, then Apply. No need to open the Change Set page.
+- **Import follows the new data model.** The default import instructions and Claude's import prompts use the built-in Person (Title, Responsibilities as a list, Start date, Profile), Company, event and milestone subjects with Descriptions, and the four Client sections.
 - **Built-in Person, Company and your team's look.** Every workspace has a built-in Person type with Title (shown under the name), Responsibilities (a new Text list field: one item per line), Start date and Profile; power / interest and notes are always on. Existing Person types were converted, keeping every record and reusing a job title or role field as Title. Company is a built-in group (one value per person, Unit8 by default) that always applies to Person. Your team's people (in the team group, or a member's own record) get a deep indigo node with a gold star badge, shown in the legend. An import's people and job titles land on the built-in Person and its Title.
 - **Pick your record from Tasks.** Until you say which person record is you, Tasks lists "Pick the person record that is you" for you alone; Pick opens the finder (editors can create their own). It replaces the popup.
 - **Clearer first layout.** With no saved positions, the graph places Manage closely people in the centre, then Keep satisfied and Keep informed, then Monitor and everyone else around, without overlaps. Re-layout applies it on demand.

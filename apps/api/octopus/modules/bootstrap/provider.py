@@ -211,14 +211,18 @@ Use singular, general labels ("Person", not "Head of IT"). Reuse a known type wh
 fits; otherwise propose a new one. A job title or seniority is a property of a person. A role
 someone plays on a project or opportunity is a relationship, never a node type. Do not make
 types from section headings, statuses or one-off mentions.
-Events, milestones and opportunities are built into Octopus, each as one type: Event, Milestone
-and Opportunity. Propose them with those labels and the matching kind; never propose other types
-for them (such as Meeting, Workshop, Visit, Goal, Deal or Pursuit). Notes are not a type: never
-propose Note, Comment or Remark types; set has_notes on the type the notes are about.
-Set is_person to true only for types whose records are individual people who contribute to or
-take part in the work: employees, contractors, consultants, client contacts, stakeholders. The
-Power & interest category applies to these types; people set each value later from evidence, so
-never propose one. Set it to false for everything else, including
+People, events, milestones and opportunities are built into Octopus, each as one type: Person,
+Event, Milestone and Opportunity. Propose them with those labels and the matching kind; never
+propose other types for them (such as Employee, Contact, Meeting, Workshop, Visit, Interaction,
+Goal, Deal or Pursuit). Person already has Title (job title or role, shown under the name),
+Responsibilities, Start date and Profile; Event and Milestone already have Description. Do not
+propose these fields again; propose only extra properties the document needs.
+Notes are not a type: never propose Note, Comment or Remark types; set has_notes on the type
+the notes are about.
+Set is_person to true only for the Person type: individual people who contribute to or take
+part in the work (employees, contractors, consultants, client contacts, stakeholders). The
+Power & interest category applies to it; people set each value later from evidence, so never
+propose one. Set it to false for everything else, including
 organizations, teams, projects, opportunities, systems, products, places and decisions.
 
 Properties are facts recorded about one thing of that type (title, industry, revenue, stage,
@@ -232,7 +236,7 @@ signatures, go-lives), milestone for goals with a target date, opportunity for p
 or new work, and record otherwise. Set
 has_notes to true for types whose records collect free-text notes, such as people and projects.
 Set subtitle_property to the label of one of the type's properties to show under its name on
-the graph (for example "Job title" for people), or null.
+the graph (for example "Title" for Person), or null.
 Set icon to the one key from this list that best fits the type, or null when none fits:
 {", ".join(ICON_KEYS_ORDERED)}.
 
@@ -322,7 +326,10 @@ otherwise null. For events, set channel to one of the schema's channels when the
 happened, otherwise null. Set important to true only when the text marks an event or a note as
 key, critical or a turning point; otherwise false. A meeting, call, email, chat or workshop on
 a given day is an event with that channel, linked to everyone who took part; never propose an
-Interaction type.
+Interaction type. Name each event or milestone with a short factual subject (a few words, shown
+on the graph) and put the details in its Description value when the text gives them.
+For a Person, put the job title or role in Title, and each stated responsibility on its own line
+in Responsibilities.
 An ongoing collaboration with no date ("works closely with", "works with every day") is not an
 event: link the people with a symmetric "collaborates with" relationship type.
 

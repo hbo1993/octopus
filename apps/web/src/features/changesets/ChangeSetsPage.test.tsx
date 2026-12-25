@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest"
 import { setCsrfToken } from "@/api/client"
 import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test/utils"
 
+import { InlineChangeSet } from "@/features/ai/InlineChangeSet"
+
 import { ChangeSetsPage } from "./ChangeSetsPage"
 
 const WS = "88888888-8888-4888-8888-888888888888"
@@ -195,3 +197,39 @@ describe("Approve all in a change set", () => {
     expect(screen.queryByRole("button", { name: /Approve all/ })).not.toBeInTheDocument()
   })
 })
+
+describe("Octopilot's proposal in the chat", () => {
+  it("edits a proposed record in place, then applies it from the chat", async () => {
+    const user = userEvent.setup()
+    const item = { ...ITEMS[0], node: { ...ITEMS[0].node, properties: { job_title: { state: "value", value: "Analyst" } } } }
+    const fetchMock = serve("editor", { items: [item], types: [PERSON_WITH_ROLE, EVENT_T] })
+    const onApplied = vi.fn()
+    await renderWithProviders(<InlineChangeSet workspaceId={WS} changeSetId={CS} canApply onApplied={onApplied} />, {
+      queryClient: createTestQueryClient(), initialPath: `/w/${WS}/graph`,
+    })
+    await user.click(await screen.findByRole("button", { name: "Edit this change" }))
+    const field = screen.getByRole("textbox", { name: "Job title" })
+    await user.clear(field)
+    await user.type(field, "Head of Data")
+    // Apply waits until the edit is saved.
+    expect(screen.getByRole("button", { name: "Apply all changes" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Save edit" }))
+    const patch = fetchMock.mock.calls.map(([r]) => r as Request).find((r) => r.method === "PATCH")
+    const body = (await patch!.clone().json()) as { items: { node: { properties: Record<string, unknown> } }[] }
+    expect(body.items[0].node.properties.job_title).toEqual({ state: "value", value: "Head of Data" })
+    await screen.findByRole("button", { name: "Edit this change" })
+    await user.click(screen.getByRole("button", { name: "Apply all changes" }))
+    await vi.waitFor(() => expect(onApplied).toHaveBeenCalled())
+  })
+
+  it("a viewer sees the proposal without Edit or Apply", async () => {
+    serve("viewer")
+    await renderWithProviders(<InlineChangeSet workspaceId={WS} changeSetId={CS} canApply={false} onApplied={() => {}} />, {
+      queryClient: createTestQueryClient(), initialPath: `/w/${WS}/graph`,
+    })
+    await screen.findAllByRole("heading", { name: "Create Person" })
+    expect(screen.queryByRole("button", { name: "Edit this change" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Apply/ })).toBeNull()
+  })
+})
+

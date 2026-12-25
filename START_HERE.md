@@ -7,11 +7,13 @@ Octopus is a graph-first workspace for consulting teams. The current build is a 
 1. Follow the prerequisites in [README](README.md), then run `./start_octopus.sh` from the repository root. The script brings up local Postgres and mock sign-in, applies migrations, and starts the API and web app.
 2. At [localhost:5173](http://localhost:5173), sign in with a synthetic username such as `alice`. Create a workspace and select **Load DGE demo** on its empty graph.
 3. Ask Octopilot, the assistant, **Who leads Education Ontology?** or **How many people are in this workspace?** (needs Claude configured). Click a source to focus the graph. **Follow answers on graph** controls automatic highlighting.
-4. Try **Create a task named Confirm buying process assigned to Demo FDE A**, then apply the prepared Change Set and check **Tasks**. Find full Change Set review under the user menu.
+4. Try **Create a task named Confirm buying process assigned to Demo FDE A**, then apply the prepared Change Set and check **Tasks**. You can edit a proposed change in the chat before applying it; full Change Set review is under the user menu.
 5. Open **Time travel** in the graph toolbar, then play or scrub the floating timeline: the same graph shows each recorded step, with a brief halo on what changed. Open **Changes** on the timeline for the day's changes and **Summarize this day with Octopilot**.
 6. Ask in plain language about an opportunity or its tasks, or paste meeting notes and let Claude propose the changes. Open **Account → Roadmap** to see the pilot's current scope and priorities.
 
 To set up a new engagement from a spreadsheet or document, use **Import a file** (editors and administrators).
+
+The data model has built-in kinds that every workspace shares: **Person** (Title, Responsibilities, Start date, Profile, power & interest, notes, Company), **Event** (subject, Description, date, status, channel) and **Milestone** (subject, Description, target date, owner, status), plus **Opportunity** (MEDPICC). **Company** and **Power & interest** are built-in group categories. Engagement-wide information lives in the **Client** tab, not in the graph. See [ADR-0026](docs/decisions/0026-events-as-interactions.md) and [ADR-0027](docs/decisions/0027-built-in-person-and-company.md).
 
 The default `OCTOPUS_LLM=fake` runs the app without an AI provider: the Octopilot panel then says Claude is not configured. Set `OCTOPUS_LLM=anthropic` with a key and model (see the README) to chat with Claude.
 

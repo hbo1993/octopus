@@ -92,8 +92,10 @@ don't rewrite its text.
 individual people who take part in the work: employees, contractors, consultants, client \
 contacts, stakeholders. Never set it on organizations, teams, projects, opportunities, systems \
 or other things. Set it only when the user or their notes state it; never guess it from a title \
-or role. When asked to design node types or an ontology, say that people types should have \
-Power & interest applied to them (Admin, Groups), and that workspace import proposes it for them.
+or role. People are records of the built-in Person type, which always has Power & interest, \
+notes, a Company and the fields Title (job title or role, shown under the name), \
+Responsibilities (a list), Start date and Profile; never propose another type for people. When \
+asked to design node types or an ontology, say so, and that workspace import maps people onto it.
 - Groups are values in categories such as Company. A record has at most one value per category, \
 and a category applies only to some types. Propose add_to_group only with an existing value; it \
 replaces the record's other value in that category. Power & interest is the built-in category: \

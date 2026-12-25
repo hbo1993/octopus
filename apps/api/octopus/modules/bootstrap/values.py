@@ -256,6 +256,16 @@ def to_input(
         if option is None:
             return None
         value = option
+    elif datatype == "text_list":
+        # One item per line; bullets and semicolons also separate items.
+        items = [
+            " ".join(part.lstrip("-*•· ").split())
+            for line in text.splitlines()
+            for part in line.split(";")
+        ]
+        value = list(dict.fromkeys(item[:500] for item in items if item))[:50]
+        if not value:
+            return None
     elif datatype == "multi_select":
         keys = [(options or {}).get(key(part)) for part in split_values(text)]
         if not keys or any(k is None for k in keys):
