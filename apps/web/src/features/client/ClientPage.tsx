@@ -34,7 +34,7 @@ function EntryItem({ entry, index, count, workspaceId, canEdit }: {
   if (editing) {
     return (
       <li className="rounded-lg border bg-card p-4">
-        <ClientEntryForm
+        <ClientEntryForm workspaceId={workspaceId}
           initial={{ title: entry.title, body: entry.body, claim_type: entry.claim_type }}
           pending={update.isPending}
           error={update.error}
@@ -103,7 +103,7 @@ export function ClientPage({ workspaceId }: { workspaceId: string }) {
   ) : null
   const form = adding ? (
     <div className="rounded-lg border bg-card p-4">
-      <ClientEntryForm
+      <ClientEntryForm workspaceId={workspaceId}
         pending={add.isPending}
         error={add.error}
         submitLabel="Add entry"

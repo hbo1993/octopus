@@ -126,10 +126,10 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
 
 @router.post("/rewrite", dependencies=[CsrfProtected])
 async def rewrite(body: RewriteIn, ctx: Member, request: Request, response: Response) -> RewriteOut:
-    """Rewrite a draft note or event text, factual and concise. Returns text only: nothing is
-    written to the graph, and the user saves (or undoes) it through the usual commands. Writing
-    is an editor action, so viewers are refused. Not audited: no record changes, and the text
-    is never logged."""
+    """Rewrite a draft text (note, event title, Client entry, long text), factual and concise.
+    Returns text only: nothing is written to the graph, and the user saves (or undoes) it through
+    the usual commands. Writing is an editor action, so viewers are refused. Not audited: no
+    record changes, and the text is never logged."""
     if not role_allows(ctx.role, "editor"):
         raise ForbiddenAction()
     text = body.text.strip()

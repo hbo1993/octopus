@@ -335,7 +335,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
           },
         })
       }}>
-      <label htmlFor={`${id}-title`} className="sr-only">Event title</label>
+      <label htmlFor={`${id}-title`} className="sr-only">Subject</label>
       <div className="flex items-center gap-1">
         <Input id={`${id}-title`} autoFocus className="h-8" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
@@ -441,7 +441,7 @@ export function EventCreateForm({ workspaceId, targets, onDone, className = "" }
         },
       })
     }}>
-      <label htmlFor={`${id}-title`} className="sr-only">Event title</label>
+      <label htmlFor={`${id}-title`} className="sr-only">Subject</label>
       <div className="flex items-center gap-1">
         <Input id={`${id}-title`} autoFocus className="h-8" placeholder={targets.length > 1 ? "What happened, or what is planned?" : "What is planned?"} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />

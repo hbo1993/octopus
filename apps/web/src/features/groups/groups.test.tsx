@@ -9,6 +9,7 @@ import { createTestQueryClient, jsonResponse, renderWithProviders } from "@/test
 
 import type { GroupCategory } from "./api"
 import { GroupPicker } from "./GroupPicker"
+import { EventChannelsSection } from "@/features/channels/EventChannelsSection"
 import { GroupsPage } from "./GroupsPage"
 
 const WS = "33333333-3333-4333-8333-333333333333"
@@ -90,6 +91,7 @@ describe("GroupsPage", () => {
   })
 })
 
+// Event channels now live on the Event type (Node types page); the section is tested on its own.
 describe("Event channels", () => {
   it("an administrator adds a channel with a name and an icon", async () => {
     const user = userEvent.setup()
@@ -98,7 +100,7 @@ describe("Event channels", () => {
       ? jsonResponse({ id: "57575757-5757-4575-8575-575757575753", name: "Site visit", icon_key: "circle", position: 2, archived: false, version: 1 }, 201)
       : jsonResponse(request.url.includes("event-channels") ? channels : categories))
     vi.stubGlobal("fetch", fetchMock)
-    await renderWithProviders(<GroupsPage workspaceId={WS} />, { queryClient: seeded("admin") })
+    await renderWithProviders(<EventChannelsSection workspaceId={WS} admin />, { queryClient: seeded("admin") })
 
     const section = await screen.findByRole("region", { name: "Event channels" })
     await user.click(within(section).getByRole("button", { name: /add channel/i }))
@@ -117,7 +119,7 @@ describe("Event channels", () => {
     const fetchMock = vi.fn(async (request: Request) => jsonResponse(
       request.method === "PATCH" ? { ...channels[0], archived: true, version: 4 } : request.method === "PUT" ? [...channels].reverse() : channels))
     vi.stubGlobal("fetch", fetchMock)
-    await renderWithProviders(<GroupsPage workspaceId={WS} />, { queryClient: seeded("admin") })
+    await renderWithProviders(<EventChannelsSection workspaceId={WS} admin />, { queryClient: seeded("admin") })
 
     const section = await screen.findByRole("region", { name: "Event channels" })
     expect(within(section).getByRole("listitem", { name: "Fax" })).toHaveTextContent("Archived")
@@ -138,7 +140,7 @@ describe("Event channels", () => {
 
   it.each(["viewer", "editor"] as const)("a %s sees the channels without actions", async (role) => {
     vi.stubGlobal("fetch", vi.fn(async (request: Request) => jsonResponse(request.url.includes("event-channels") ? channels : categories)))
-    await renderWithProviders(<GroupsPage workspaceId={WS} />, { queryClient: seeded(role) })
+    await renderWithProviders(<EventChannelsSection workspaceId={WS} admin={false} />, { queryClient: seeded(role) })
     const section = await screen.findByRole("region", { name: "Event channels" })
     expect(within(section).getByRole("listitem", { name: "Meeting" })).toBeInTheDocument()
     expect(within(section).queryByRole("button")).not.toBeInTheDocument()

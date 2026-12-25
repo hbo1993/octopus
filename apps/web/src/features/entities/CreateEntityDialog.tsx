@@ -268,7 +268,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={nameId}>Display name</Label>
+            <Label htmlFor={nameId}>{nodeType?.is_event || nodeType?.is_milestone ? "Subject" : "Display name"}</Label>
             <Input
               id={nameId}
               value={displayName}
@@ -384,7 +384,7 @@ function CreateForm({ workspaceId, defaultTypeKey, close }: { workspaceId: strin
                   const validity = validities[def.key] ?? draftOf(null)
                   return (
                     <div key={def.id}>
-                      <PropertyField
+                      <PropertyField workspaceId={workspaceId}
                         def={def}
                         draft={draftFor(def)}
                         onChange={(d) => {

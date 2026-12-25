@@ -4,6 +4,7 @@ import { errorMessage } from "@/api/problem"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { RewriteButton } from "@/features/ai/RewriteButton"
 
 import { CLIENT_CLAIM_TYPES, type ClientClaimType, type ClientEntryIn } from "./api"
 
@@ -17,6 +18,7 @@ export function ClientEntryForm({
   submitLabel,
   onSubmit,
   onCancel,
+  workspaceId,
 }: {
   initial?: ClientEntryIn
   pending?: boolean
@@ -24,6 +26,8 @@ export function ClientEntryForm({
   submitLabel: string
   onSubmit: (entry: ClientEntryIn) => void
   onCancel?: () => void
+  /** When given (an existing workspace), the text offers "Rewrite with Octopilot". */
+  workspaceId?: string
 }) {
   const id = useId()
   const [draft, setDraft] = useState(initial)
@@ -42,7 +46,13 @@ export function ClientEntryForm({
       <label htmlFor={`${id}-title`} className="text-xs font-medium text-muted-foreground">Title</label>
       <Input id={`${id}-title`} maxLength={120} value={draft.title} placeholder="For example: Rules of engagement"
         onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-      <label htmlFor={`${id}-body`} className="text-xs font-medium text-muted-foreground">Text</label>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={`${id}-body`} className="text-xs font-medium text-muted-foreground">Text</label>
+        {workspaceId ? (
+          <RewriteButton workspaceId={workspaceId} kind="client" value={draft.body} recordName={title || undefined}
+            onChange={(text) => setDraft((current) => ({ ...current, body: text.slice(0, 8000) }))} />
+        ) : null}
+      </div>
       <Textarea id={`${id}-body`} rows={4} maxLength={8000} value={draft.body}
         placeholder="What applies to the whole engagement"
         onChange={(e) => setDraft({ ...draft, body: e.target.value })} />

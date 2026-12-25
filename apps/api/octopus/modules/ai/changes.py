@@ -45,7 +45,7 @@ from octopus.modules.graph.schemas import (
 )
 from octopus.modules.ontology.compiler import PropertyInput, ValueInput
 from octopus.modules.ontology.queries import list_node_types, list_relationship_types
-from octopus.modules.ontology.schemas import PropertyDefOut, RelationshipTypeOut
+from octopus.modules.ontology.schemas import NodeTypeOut, PropertyDefOut, RelationshipTypeOut
 from octopus.modules.tasks.service import list_tasks
 from octopus.modules.workspaces.queries import get_workspace
 from octopus.platform.errors import ForbiddenAction, NotFound, ValidationFailed, VersionConflict
@@ -167,7 +167,19 @@ class CreateEvent(_Action):
     """
 
     kind: Literal["create_event"]
-    title: Text
+    title: Annotated[
+        Text, Field(description="The subject: a short title, the label shown on the graph.")
+    ]
+    description: Annotated[
+        str | None,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=4000),
+        Field(
+            description=(
+                "The details: what it is about, decisions, context, in a few factual sentences. "
+                "Fill it whenever the user or the notes give more than the subject."
+            )
+        ),
+    ] = None
     date: Annotated[str, Field(max_length=40, description="YYYY-MM-DD.")]
     involves: Annotated[
         list[Text],
@@ -220,7 +232,19 @@ class CreateMilestone(_Action):
     """
 
     kind: Literal["create_milestone"]
-    title: Text
+    title: Annotated[
+        Text, Field(description="The subject: a short title, the label shown on the graph.")
+    ]
+    description: Annotated[
+        str | None,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=4000),
+        Field(
+            description=(
+                "The details: what it is about, decisions, context, in a few factual sentences. "
+                "Fill it whenever the user or the notes give more than the subject."
+            )
+        ),
+    ] = None
     target_date: Annotated[str, Field(max_length=40, description="YYYY-MM-DD.")]
     owner: Text | None = Field(default=None, description="Exact name of the owning person.")
     depends_on: Annotated[
@@ -758,6 +782,7 @@ async def _create_milestone(
                 display_name=action.title,
                 starts_on=_event_date(action.target_date, "target date"),
                 milestone_status=action.status,
+                properties=_description(types[0], action.description),
                 mode="active",
             ),
         )
@@ -780,6 +805,15 @@ async def _create_milestone(
                 ctx, items, uuid5(item_id, f"depends_on:{index}"), action.title, other, depends
             )
         )
+
+
+def _description(node_type: NodeTypeOut, text: str | None) -> dict[str, PropertyInput]:
+    """The built-in Description of an event or milestone, when given and the type still has it."""
+    if not text or not any(
+        p.key == "description" and p.datatype == "long_text" for p in node_type.properties
+    ):
+        return {}
+    return {"description": ValueInput(state="value", value=text)}
 
 
 async def _channel(ctx: WorkspaceContext, name: str) -> UUID:
@@ -821,6 +855,7 @@ async def _create_event(
                 event_status=action.status,
                 is_important=action.important,
                 event_channel_id=await _channel(ctx, action.channel) if action.channel else None,
+                properties=_description(event_types[0], action.description),
                 mode="active",
             ),
         )

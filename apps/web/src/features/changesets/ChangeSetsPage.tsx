@@ -436,7 +436,7 @@ function ItemEditor({ workspaceId, item, pending, onSave, onCancel, dateLabel, n
         <fieldset className="grid gap-3">
           <legend className="mb-1 text-sm font-medium">Properties</legend>
           {defs.map((def) => (
-            <PropertyField key={def.key} def={def} draft={draftFor(def)} members={members}
+            <PropertyField workspaceId={workspaceId} key={def.key} def={def} draft={draftFor(def)} members={members}
               onChange={(draft) => setDrafts((current) => ({ ...current, [def.key]: draft }))}
               error={propertyErrors[def.key]} showError={submitted} />
           ))}
