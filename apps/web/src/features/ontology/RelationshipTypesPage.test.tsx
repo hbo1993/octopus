@@ -102,6 +102,25 @@ describe("RelationshipTypesPage", () => {
     })
   })
 
+  it("ticking a type while Any type is on narrows the end to that type", async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([leads])))
+    await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })
+
+    expect(await screen.findByText("Person")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /new relationship type/i }))
+    const dialog = await screen.findByRole("dialog")
+    const sourceGroup = within(dialog).getByRole("group", { name: /source types/i })
+    expect(within(sourceGroup).getByRole("checkbox", { name: /any type/i })).toBeChecked()
+    await user.click(within(sourceGroup).getByRole("checkbox", { name: "Person" }))
+    const targetGroup = within(dialog).getByRole("group", { name: /target types/i })
+    await user.click(within(targetGroup).getByRole("checkbox", { name: "Project" }))
+
+    expect(within(sourceGroup).getByRole("checkbox", { name: /any type/i })).not.toBeChecked()
+    expect(within(sourceGroup).getByRole("checkbox", { name: "Person" })).toBeChecked()
+    expect(within(dialog).getByTestId("relationship-sentence")).toHaveTextContent("Person … Project")
+  })
+
   it("lists the sentence with Any type for open ends", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([leads])))
     await renderWithProviders(<RelationshipTypesPage workspaceId={WS} />, { queryClient: seeded("admin") })

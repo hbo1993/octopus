@@ -57,7 +57,7 @@ describe("CytoscapeCanvas organic layout with real fcose", () => {
     expect(new Set(free).size).toBe(4)
   })
 
-  it("ranked nodes get the centred ring arrangement: rank 0 in the middle, unranked outermost, pins kept", () => {
+  it("ranked nodes get the centred grid: rank 0 in the middle, every node on its own cell, pins kept", () => {
     const ranked: CanvasNode[] = [
       { ...node("m"), layoutRank: 0 },
       { ...node("s1"), layoutRank: 1 },
@@ -90,11 +90,9 @@ describe("CytoscapeCanvas organic layout with real fcose", () => {
       return final
     }
     const final = run()
-    const r = (id: string) => Math.hypot(final[id].x, final[id].y)
     expect(final.m).toEqual({ x: 0, y: 0 })
-    expect(Math.min(r("s1"), r("s2"))).toBeGreaterThan(0)
-    expect(Math.max(r("s1"), r("s2"))).toBeLessThan(r("i"))
-    expect(r("i")).toBeLessThan(Math.min(r("p1"), r("p2")))
+    const others = ["s1", "s2", "i", "p1", "p2"].map((id) => `${final[id].x},${final[id].y}`)
+    expect(new Set([...others, "0,0"]).size).toBe(6)
     expect(final.pin).toEqual({ x: 999, y: 999 })
     // Same input, same arrangement.
     expect(run()).toEqual(final)

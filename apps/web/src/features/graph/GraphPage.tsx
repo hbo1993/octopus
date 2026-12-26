@@ -309,6 +309,11 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
   const answerRecords = useAnswerEvidence(workspaceId, answerEvidence, nodeTypes.data)
   const categories = useGroupCategories(workspaceId)
   const groupCategories = useMemo(() => (categories.data ?? []).filter((category) => category.id !== null), [categories.data])
+  // The default layout keeps members of the same company side by side (or the first category's values).
+  const layoutGroups = useMemo(() => {
+    const category = groupCategories.find((c) => c.name.toLowerCase() === "company") ?? groupCategories[0]
+    return category ? new Set(category.values.map((value) => value.name.toLowerCase())) : undefined
+  }, [groupCategories])
   const shownCategory = columnLayout === "group"
     ? groupCategories.find((category) => category.id === groupCategoryId) ?? groupCategories[0]
     : undefined
@@ -425,8 +430,8 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
   const powerInterestEnabled = (nodeTypes.data ?? []).some((t) => t.has_power_interest && !t.archived_at)
   const layoutLabel = columnLayout === "group" && shownCategory ? `By ${shownCategory.name}` : layoutLabels[columnLayout ?? "free"]
   const elements = useMemo(
-    () => toCanvasElements(view, iconByTypeId, { teamIds, collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels, mergeEvents, appearance: appearanceByTypeId }),
-    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels, mergeEvents, appearanceByTypeId, teamIds],
+    () => toCanvasElements(view, iconByTypeId, { teamIds, collapseAssociations: collapseAssociations && !isolated, focusId: focus, relationshipColor, secondaryProperties, keepVisible: answerHighlights, powerInterest: powerInterestShown, channels, mergeEvents, appearance: appearanceByTypeId, layoutGroups }),
+    [view, iconByTypeId, collapseAssociations, isolated, focus, relationshipColor, secondaryProperties, answerHighlights, powerInterestShown, channels, mergeEvents, appearanceByTypeId, teamIds, layoutGroups],
   )
   // Offered only when the client would actually collapse something (both ends in view, not the focus).
   const columnElements = useMemo(() => columnLayout ? toCanvasElements(view, iconByTypeId, { teamIds, collapseAssociations: false, relationshipColor, secondaryProperties, powerInterest: powerInterestShown, channels }) : elements,
