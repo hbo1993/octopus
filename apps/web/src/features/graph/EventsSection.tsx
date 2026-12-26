@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { RewriteButton } from "@/features/ai/RewriteButton"
 import { TypeIcon } from "@/components/TypeIcon"
@@ -305,6 +306,27 @@ function EditEventForm({ workspaceId, eventId, linkedTo, onDone }: { workspaceId
   return <EventForm key={`${record.data.id}:${record.data.version}`} workspaceId={workspaceId} node={record.data} linkedTo={linkedTo} onDone={onDone} />
 }
 
+/** The event type's Description field (a built-in long text, key "description"), when the type has one. */
+const DESCRIPTION_KEY = "description"
+function storedText(node: Node, key: string): string {
+  const stored = node.properties[key]
+  return stored?.state === "value" && typeof stored.value === "string" ? stored.value : ""
+}
+
+/** The description box under an event's subject, with Octopilot's rewrite. */
+function DescriptionField({ workspaceId, id, value, onChange }: { workspaceId: string; id: string; value: string; onChange: (text: string) => void }) {
+  return (
+    <>
+      <label htmlFor={id} className="sr-only">Description</label>
+      <div className="flex items-start gap-1">
+        <Textarea id={id} rows={2} className="min-h-14 text-sm" placeholder="Description (optional)" value={value} maxLength={10000}
+          onChange={(e) => onChange(e.target.value)} />
+        <RewriteButton workspaceId={workspaceId} kind="text" value={value} onChange={(text) => onChange(text.slice(0, 10000))} />
+      </div>
+    </>
+  )
+}
+
 function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: string; node: Node; linkedTo: string; onDone: () => void }) {
   const id = useId()
   const update = useUpdateNode(workspaceId)
@@ -314,6 +336,10 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
   const [status, setStatus] = useState<"planned" | "confirmed">(node.event_status ?? "planned")
   const [important, setImportant] = useState(node.is_important ?? false)
   const [channel, setChannel] = useState(node.event_channel_id ?? "")
+  const nodeTypes = useNodeTypes(workspaceId)
+  const hasDescription = Boolean(nodeTypes.data?.find((type) => type.id === node.type.id)?.properties.some((p) => p.key === DESCRIPTION_KEY))
+  const [description, setDescription] = useState(() => storedText(node, DESCRIPTION_KEY))
+  const descriptionChanged = hasDescription && description.trim() !== storedText(node, DESCRIPTION_KEY).trim()
   const ready = Boolean(title.trim() && day)
   return (
     <form className="flex flex-col gap-1.5 rounded-md bg-muted/50 p-2.5" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onDone() } }}
@@ -327,6 +353,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
           ...(status !== node.event_status ? { event_status: status } : {}),
           ...(important !== (node.is_important ?? false) ? { is_important: important } : {}),
           ...(channel !== (node.event_channel_id ?? "") ? { event_channel_id: channel || "clear" } : {}),
+          ...(descriptionChanged ? { properties: { [DESCRIPTION_KEY]: description.trim() ? { state: "value", value: description.trim() } : null } } : {}),
         } }, {
           onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, linkedTo) })
@@ -340,6 +367,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
         <Input id={`${id}-title`} autoFocus className="h-8" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
       </div>
+      {hasDescription ? <DescriptionField workspaceId={workspaceId} id={`${id}-description`} value={description} onChange={setDescription} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={`${id}-date`} className="sr-only">Date</label>
         <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />
@@ -390,9 +418,11 @@ export function EventCreateForm({ workspaceId, targets, onDone, className = "" }
   const [day, setDay] = useState(localTodayIso)
   const [important, setImportant] = useState(false)
   const [channel, setChannel] = useState("")
+  const [description, setDescription] = useState("")
   const [linkError, setLinkError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const eventType = nodeTypes.data?.find((type) => type.is_event && !type.archived_at)
+  const descriptionDef = eventType?.properties.find((p) => p.key === DESCRIPTION_KEY)
   const choices = targets.map((target) => ({
     target,
     choice: eventType ? relationshipChoices({ nodeTypeId: eventType.id, id: "new" }, { nodeTypeId: target.nodeTypeId, id: target.id }, relTypes.data ?? [])[0] : undefined,
@@ -412,7 +442,8 @@ export function EventCreateForm({ workspaceId, targets, onDone, className = "" }
       const hasRequired = eventType.properties.some((prop) => prop.required_for_complete)
       setLinkError(null)
       createNode.mutate({
-        node_type_key: eventType.key, display_name: title.trim(), properties: {},
+        node_type_key: eventType.key, display_name: title.trim(),
+        properties: descriptionDef && description.trim() ? { [DESCRIPTION_KEY]: { state: "value", value: description.trim() } } : {},
         mode: hasRequired ? "draft" : "active", event_status: targets.length > 1 ? status : "planned", ...(day ? { starts_on: day } : {}),
         ...(important ? { is_important: true } : {}),
         ...(channel ? { event_channel_id: channel } : {}),
@@ -446,6 +477,7 @@ export function EventCreateForm({ workspaceId, targets, onDone, className = "" }
         <Input id={`${id}-title`} autoFocus className="h-8" placeholder={targets.length > 1 ? "What happened, or what is planned?" : "What is planned?"} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
       </div>
+      {descriptionDef ? <DescriptionField workspaceId={workspaceId} id={`${id}-description`} value={description} onChange={setDescription} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={`${id}-date`} className="sr-only">Date</label>
         <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />

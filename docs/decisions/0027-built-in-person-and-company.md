@@ -24,7 +24,7 @@ and a task (not a popup) to pick one's own record.
   renamed and always applies to the Person type; other types may be added. A record still has at
   most one value per category.
 - **Team look:** records in the workspace's team group, or linked as a member's own record, are
-  drawn with a deep indigo node, a team icon and a gold star badge (legend entry). Presentation
+  drawn as the Unit8 mark itself: a black disc with a white rim and two white dots as its icon, no badge (legend entry). Presentation
   only; nothing is stored.
 - **Pick your record:** while a member has no own record, `GET /tasks` lists a computed
   `pick_self_node` task for that member only. It is never stored, so any role can complete it with

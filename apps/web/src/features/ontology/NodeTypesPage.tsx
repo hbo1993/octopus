@@ -1,4 +1,4 @@
-import { Archive, ArrowDown, ArrowUp, ChevronRight, Pencil, Plus, RotateCcw, Shapes, Trash2 } from "lucide-react"
+import { Archive, ArrowDown, ArrowUp, ChevronRight, Eye, Pencil, Plus, RotateCcw, Shapes, Trash2 } from "lucide-react"
 import { isNoColor, typeBadgeStyle } from "@/graph/iconSet"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
@@ -67,13 +67,39 @@ type RowActions = {
   moving: boolean
 }
 
-function PropertyRow({ property, actions, label }: { property: PropertyDef; actions?: RowActions; label: string }) {
+/** Which line of a record's label on the graph a field is shown on: 1 is the name, 2 the line under it. */
+function DisplayTag({ line }: { line: 1 | 2 }) {
+  const hint = line === 1 ? "Shown as the record's label on the graph" : "Shown under the label on the graph"
+  return (
+    <Badge variant="outline" title={hint} aria-label={`Display ${line}: ${hint}`} className="gap-1 border-primary/40 text-primary">
+      <Eye aria-hidden className="size-3" /> Display {line}
+    </Badge>
+  )
+}
+
+/** The record's own name (Subject for events and milestones): always there, always Display 1. */
+function NameRow({ nodeType }: { nodeType: NodeType }) {
+  const subject = nodeType.is_event || nodeType.is_milestone
+  return (
+    <li className="flex items-center gap-3 px-3 py-2 text-sm">
+      <div className="min-w-0 flex-1">
+        <span className="font-medium">{subject ? "Subject" : "Name"}</span>
+      </div>
+      <DisplayTag line={1} />
+      <span className="text-muted-foreground">Short text</span>
+      <Badge variant="secondary">Required</Badge>
+    </li>
+  )
+}
+
+function PropertyRow({ property, actions, label, display }: { property: PropertyDef; actions?: RowActions; label: string; display?: 2 }) {
   const options = property.options.filter((o) => !o.deprecated).length
   return (
     <li className="flex items-center gap-3 px-3 py-2 text-sm">
       <div className="min-w-0 flex-1">
         <span className="font-medium">{property.label}</span>{" "}
       </div>
+      {display ? <DisplayTag line={display} /> : null}
       <span className="text-muted-foreground">
         {datatypeLabel(property.datatype)}
         {property.options.length ? ` · ${options} option${options === 1 ? "" : "s"}` : ""}
@@ -270,15 +296,14 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                       ))}
                     </ul>
                   ) : null}
-                  {count === 0 ? (
-                    <p className="px-3 py-3 text-sm text-muted-foreground">No properties yet.</p>
-                  ) : (
-                    <ul className="divide-y" aria-label={`Properties of ${nt.label}`}>
+                  <ul className="divide-y" aria-label={`Properties of ${nt.label}`}>
+                    <NameRow nodeType={nt} />
                       {sortDefs(nt.properties).map((p, i) => (
                         <PropertyRow
                           key={p.id}
                           property={p}
                           label={nt.label}
+                          display={p.id === nt.secondary_display_property_id ? 2 : undefined}
                           actions={
                             canEdit
                               ? {
@@ -292,8 +317,8 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                           }
                         />
                       ))}
-                    </ul>
-                  )}
+                  </ul>
+                  {count === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">No other properties yet.</p> : null}
                   {canEdit ? (
                     <div className="border-t px-3 py-2">
                       <Button size="sm" variant="outline" aria-label={`Add property to ${nt.label}`} onClick={() => setAddingTo(nt)}>
