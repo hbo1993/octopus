@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 
 import type { NeighbourhoodNode } from "./api"
 import { laneOf } from "./lanes"
-import type { GraphView } from "./view"
+import { TEAM_BADGE_URL, type GraphView } from "./view"
 import { POWER_INTEREST, powerInterestBadgeUrl, powerInterestLabel } from "./powerInterest"
 
 const POWER_INTEREST_ORDER: readonly string[] = POWER_INTEREST.map((entry) => entry.key)
@@ -339,9 +339,14 @@ export function GroupedGraph({ elements, view, layout, groups, medpicc, selectio
                 const rect = event.currentTarget.getBoundingClientRect()
                 onNodeMenu(node.id, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
               }}>
-              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={typeBadgeStyle(node.color)}>
-                {node.iconKey ? <img src={iconUrl(node.iconKey, node.color)} alt="" className="size-5" /> : null}
-              </span>
+              {node.team ? (
+                // Unit8 people: the Unit8 mark itself, as on the graph canvas.
+                <img src={TEAM_BADGE_URL} alt="" aria-hidden data-testid="team-mark" className="size-8 shrink-0" />
+              ) : (
+                <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full" style={typeBadgeStyle(node.color)}>
+                  {node.iconKey ? <img src={iconUrl(node.iconKey, node.color)} alt="" className="size-5" /> : null}
+                </span>
+              )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{record?.display_name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{node.secondaryLabel ?? record?.type.label}</span>

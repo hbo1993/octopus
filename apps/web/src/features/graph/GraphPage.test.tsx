@@ -1218,6 +1218,12 @@ describe("GraphPage power / interest", () => {
     await waitFor(() => expect(canvas.props!.elements.nodes.find((n) => n.id === PM)).toMatchObject({ team: true, color: "#000000" }))
     expect(badge(PM)).toBeUndefined()
     expect(within(panel).queryByRole("group", { name: "Power / interest" })).toBeNull()
+    // The grouped layout draws the same Unit8 mark, not the type's icon.
+    await userEvent.click(screen.getByRole("button", { name: /^Graph layout:/ }))
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "By power / interest" }))
+    const grouped = await screen.findByRole("region", { name: "Graph grouped by power / interest" })
+    const pmCard = within(grouped).getByRole("button", { name: /demo pm/i })
+    expect(within(pmCard).getByTestId("team-mark")).toHaveAttribute("src", expect.stringContaining("graph-badges/team.svg"))
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
   })
 

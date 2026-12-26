@@ -58,8 +58,12 @@ export function EndpointPicker({
   const shown = filter
     ? options.filter((o) => lockedIds.includes(o.id) || (o.nodeType !== undefined && filter(o.nodeType)))
     : options
-  const toggle = (id: string, checked: boolean) =>
-    onChange({ any: false, ids: checked ? [...value.ids, id] : value.ids.filter((x) => x !== id) })
+  // Ticking a type while "Any type" is on narrows the end to that type (plus locked ones):
+  // the rows stay clickable rather than greyed out behind the "Any type" box.
+  const toggle = (id: string, checked: boolean) => {
+    const base = value.any ? lockedIds : value.ids
+    onChange({ any: false, ids: checked ? [...base.filter((x) => x !== id), id] : base.filter((x) => x !== id) })
+  }
   return (
     <fieldset id={id} tabIndex={-1} className="flex flex-col gap-1.5 outline-none" aria-describedby={[note ? noteId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}>
       <legend className="mb-1 text-sm font-medium">{legend}</legend>
@@ -103,7 +107,7 @@ export function EndpointPicker({
                     type="checkbox"
                     className="size-4 accent-primary"
                     checked={!value.any && value.ids.includes(o.id)}
-                    disabled={locked || value.any}
+                    disabled={locked}
                     onChange={(e) => toggle(o.id, e.target.checked)}
                   />
                   <span>{o.label}</span>

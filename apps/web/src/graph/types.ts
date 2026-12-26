@@ -70,6 +70,8 @@ export interface CanvasNode {
    * The feature layer derives it (e.g. from power / interest); the canvas never looks at type names.
    */
   layoutRank?: number
+  /** Group used by the default layout to keep members of the same group next to each other. */
+  layoutGroup?: string
   /** A small hub (an event with a channel linking several participants): drawn smaller than a record. */
   hub?: boolean
   /** Several events merged into this one (same people, same channel): the count shown on its marker. */

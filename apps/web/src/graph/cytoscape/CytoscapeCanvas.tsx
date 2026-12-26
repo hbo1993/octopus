@@ -5,7 +5,7 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
 
 import type { Point } from "../geometry"
 import { placeIncremental } from "../incremental"
-import { ringLayout } from "../ringLayout"
+import { gridLayout } from "../gridLayout"
 import { seededPositions } from "../seed"
 import type { StoredPosition } from "../positions"
 import type { CanvasNode, CanvasSnapshot, GraphCanvasHandle, GraphCanvasProps } from "../types"
@@ -470,18 +470,19 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       // computed positions afterwards). Non-pinned nodes also start from seeded positions, so an animated run
       // tweens from a reproducible start instead of the origin.
       const fixedIds = new Set(fixed.map((f) => f.nodeId))
-      // Centred arrangement when the feature layer ranks nodes (e.g. power / interest): rank 0 in the middle,
-      // unranked records outermost, no overlap, deterministic. Pinned nodes keep their place. Without any rank
-      // the tuned fcose layout runs as before.
-      const ranked = [...wantNodes.values()].some((n) => n.layoutRank !== undefined)
-      const ring = ranked
-        ? ringLayout(
+      // Centred grid when the feature layer ranks or groups nodes (power / interest, company): the most
+      // important in the middle, the rest around them with each group's members side by side; no overlap,
+      // deterministic. Pinned nodes keep their place. Without any rank or group the tuned fcose layout runs.
+      const arranged = [...wantNodes.values()].some((n) => n.layoutRank !== undefined || n.layoutGroup !== undefined)
+      const grid = arranged
+        ? gridLayout(
             cy.nodes().filter((n) => !fixedIds.has(n.id())).map((n) => {
               const source = wantNodes.get(n.id())
               const showsLabel = source && !source.hub && !source.look?.hideLabel
               return {
                 id: n.id(),
                 rank: source?.layoutRank,
+                group: source?.layoutGroup,
                 width: n.width(),
                 height: n.height(),
                 // Rough one-line label width (labels are capped at MAX_LABEL_GRAPHEMES).
@@ -491,7 +492,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
             cy.edges().map((e) => ({ source: e.source().id(), target: e.target().id() })),
           )
         : undefined
-      if (!ring) {
+      if (!grid) {
         const start = seededPositions(
           cy.nodes().map((n) => n.id()).filter((id) => !fixedIds.has(id)),
           layout.seed ?? 0,
@@ -503,9 +504,9 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
       cy.batch(() => {
         for (const f of fixed) cy.getElementById(f.nodeId).position(f.position)
       })
-      const run = ring ? cy.layout({
+      const run = grid ? cy.layout({
         name: "preset",
-        positions: (n: cytoscape.NodeSingular) => ring[n.id()] ?? n.position(),
+        positions: (n: cytoscape.NodeSingular) => grid[n.id()] ?? n.position(),
         animate,
         animationDuration: 400,
         fit: true,

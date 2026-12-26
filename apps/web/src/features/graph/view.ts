@@ -215,6 +215,13 @@ export interface CanvasOptions {
   appearance?: ReadonlyMap<string, NodeAppearance>
   /** The team's own people (see teamMember.ts): drawn in the team look. */
   teamIds?: ReadonlySet<string>
+  /** Values (lower case) of the group category the default layout clusters by, e.g. Company. */
+  layoutGroups?: ReadonlySet<string>
+}
+
+function layoutGroupOf(n: NeighbourhoodNode, values: ReadonlySet<string> | undefined): { layoutGroup?: string } {
+  const group = values ? n.groups?.find((g) => values.has(g.toLowerCase())) : undefined
+  return group ? { layoutGroup: group.toLowerCase() } : {}
 }
 
 /**
@@ -375,6 +382,7 @@ export function toCanvasElements(
         // The team's own people: the node is drawn as the Unit8 mark, with no stakeholder badge.
         ...(!c && options.teamIds?.has(n.id) ? { team: true, color: TEAM_COLOR, iconKey: TEAM_ICON } : {}),
         ...(n.power_interest && POWER_INTEREST_RANK.has(n.power_interest) ? { layoutRank: POWER_INTEREST_RANK.get(n.power_interest) } : {}),
+        ...layoutGroupOf(n, options.layoutGroups),
       }
     }),
     edges: [...view.edges.values()]
