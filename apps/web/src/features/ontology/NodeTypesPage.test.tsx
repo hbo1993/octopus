@@ -1084,6 +1084,18 @@ describe("NodeTypesPage", () => {
     const two: NodeType = { ...nodeType, properties: [second, nodeType.properties[0]!] } // unsorted on purpose
     const FINGERPRINT = "a".repeat(64)
 
+    it("lists the record's name as Display 1 and tags the secondary property Display 2", async () => {
+      const user = userEvent.setup()
+      const tagged: NodeType = { ...two, secondary_display_property_id: second.id }
+      stubFetch(vi.fn(async () => jsonResponse([tagged])))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [tagged]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      const rows = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` })).getAllByRole("listitem")
+      expect(rows[0]).toHaveTextContent(/^Name.*Display 1/)
+      expect(within(rows[2]!).getByLabelText(/^Display 2/)).toBeInTheDocument()
+      expect(within(rows[1]!).queryByLabelText(/^Display/)).not.toBeInTheDocument()
+    })
+
     it("shows properties in their saved order and moves one with one request", async () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")
@@ -1093,7 +1105,7 @@ describe("NodeTypesPage", () => {
       await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [two]) })
       await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
       const list = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` }))
-      expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Sector"), expect.stringContaining("Size")])
+      expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Display 1"), expect.stringContaining("Sector"), expect.stringContaining("Size")])
       expect(list.getByRole("button", { name: "Move Sector up" })).toBeDisabled()
       expect(list.getByRole("button", { name: "Move Size down" })).toBeDisabled()
 

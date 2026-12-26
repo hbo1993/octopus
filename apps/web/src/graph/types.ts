@@ -47,7 +47,7 @@ export interface CanvasNode {
   cornerBadgeUrl?: string
   /**
    * One of the team's own people (the workspace's team group, e.g. Unit8, or a member's own node): drawn in
-   * the team look (deep indigo, a gold star badge). Implementations that cannot draw it may ignore it.
+   * the team look (the Unit8 mark: two white dots on a black disc). Implementations that cannot draw it may ignore it.
    */
   team?: boolean
   claim?: CanvasClaimMark

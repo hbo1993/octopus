@@ -1214,10 +1214,9 @@ describe("GraphPage power / interest", () => {
     })
     const panel = await screen.findByRole("complementary", { name: "Demo PM" })
     await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => new URL(r.url).pathname.endsWith("/members"))).toBe(true))
-    // The team look replaces the stakeholder badge: a gold star, the team colour and icon.
-    await waitFor(() => expect(badge(PM)).toBe("/graph-badges/team.svg"))
-    const drawn = canvas.props!.elements.nodes.find((n) => n.id === PM)
-    expect(drawn).toMatchObject({ team: true, color: "#3730A3", iconKey: "user-cog" })
+    // The team look: the node is the Unit8 mark (black, the dots as its icon), with no stakeholder badge.
+    await waitFor(() => expect(canvas.props!.elements.nodes.find((n) => n.id === PM)).toMatchObject({ team: true, color: "#000000" }))
+    expect(badge(PM)).toBeUndefined()
     expect(within(panel).queryByRole("group", { name: "Power / interest" })).toBeNull()
     expect(fetchMock.mock.calls.filter(([request]) => request.method !== "GET")).toEqual([])
   })
@@ -1431,5 +1430,42 @@ describe("GraphPage events", () => {
     await within(refused).findByRole("heading", { name: "Connected to" })
     expect(within(refused).queryByRole("region", { name: /^Events/ })).not.toBeInTheDocument()
     expect(within(refused).queryByRole("button", { name: "Event" })).not.toBeInTheDocument()
+  })
+
+  it("an editor adds an event with its subject and description from the record's panel", async () => {
+    const DESCRIPTION = {
+      id: "77777771-7777-4777-8777-777777777771", key: "description", label: "Description", description: null, datatype: "long_text",
+      required_for_complete: false, is_personal_data: false, default_value: null, is_temporal: false,
+      options: [], constraints: {}, display_order: 0, version: 1,
+    }
+    const eventType = { ...EVENT_T, properties: [DESCRIPTION] }
+    const fetchMock = setup({ role: "editor", hood: eventHood, handler: (request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith("/node-types")) return jsonResponse([PERSON_T, PROJECT_T, eventType])
+      if (path.endsWith("/relationship-types")) return jsonResponse([{
+        ...peers, id: "88888881-8888-4888-8888-888888888881", key: "involves", label: "Involves", forward_label: "involves",
+        inverse_label: "involved in", is_symmetric: false, source_types: null, target_types: null,
+      }])
+      if (request.method === "POST" && path.endsWith("/nodes")) return jsonResponse({ ...pmRecord, id: EVENT, display_name: "Visit DGE" }, 201)
+      return withEvents(request)
+    } })
+    await mount(PM)
+    await canvasWidget()
+    act(() => {
+      canvas.props!.on.select([PM])
+      canvas.props!.on.activate(PM)
+    })
+    const panel = await screen.findByRole("complementary", { name: "Demo PM" })
+    await userEvent.click(await within(panel).findByRole("button", { name: "Event" }))
+    const section = await within(panel).findByRole("region", { name: /^Events/ })
+    await userEvent.type(within(section).getByRole("textbox", { name: "Subject" }), "Visit DGE")
+    await userEvent.type(await within(section).findByRole("textbox", { name: "Description" }), "Walk through the ontology with the sponsor.")
+    await userEvent.click(within(section).getByRole("button", { name: "Add event" }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([r]) => r.method === "POST" && new URL(r.url).pathname.endsWith("/nodes"))).toBe(true))
+    const [create] = fetchMock.mock.calls.find(([r]) => r.method === "POST" && new URL(r.url).pathname.endsWith("/nodes"))!
+    expect(await create.clone().json()).toMatchObject({
+      node_type_key: "event", display_name: "Visit DGE",
+      properties: { description: { state: "value", value: "Walk through the ontology with the sponsor." } },
+    })
   })
 })

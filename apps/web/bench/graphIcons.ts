@@ -49,11 +49,15 @@ export function powerInterestBadgeSvgs(): Record<string, string> {
       `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">` +
       `<circle cx="12" cy="12" r="11" fill="${color}" stroke="#ffffff" stroke-width="2"/>${glyph}</svg>\n`
   }
-  // The team's own people: a filled deep-indigo star on a gold disc (see TEAM_BADGE_URL in features/graph/view.ts).
-  const star = renderToStaticMarkup(createElement(lucide.Star, { size: 14, x: 5, y: 5, color: "#312E81", fill: "#312E81", strokeWidth: 2 }))
+  // The team's own people: the Unit8 mark, two white dots on a black disc (see TEAM_BADGE_URL in features/graph/view.ts).
   out["team.svg"] =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">` +
-    `<circle cx="12" cy="12" r="11" fill="#F5B83D" stroke="#ffffff" stroke-width="2"/>${star}</svg>\n`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">` +
+    `<circle cx="16" cy="16" r="14.75" fill="#000000" stroke="#FFFFFF" stroke-width="2.5"/>` +
+    `<circle cx="16" cy="10.8" r="5.2" fill="#FFFFFF"/><circle cx="16" cy="21.2" r="5.2" fill="#FFFFFF"/></svg>\n`
+  // The same two dots alone: the icon drawn inside the team's nodes, whose black disc and white rim come from the stylesheet.
+  out["team-mark.svg"] =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">` +
+    `<circle cx="16" cy="10.8" r="5.2" fill="#FFFFFF"/><circle cx="16" cy="21.2" r="5.2" fill="#FFFFFF"/></svg>\n`
   return out
 }
 

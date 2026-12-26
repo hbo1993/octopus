@@ -47,6 +47,9 @@ export function iconUrl(key: string, color: string | null): string {
   return `${import.meta.env.BASE_URL}graph-icons/${graphIconFile(iconKeyOrFallback(key), iconInkFor(color))}`
 }
 
+/** The Unit8 mark's two white dots, drawn as the icon of the team's own people (bench/graphIcons.ts). */
+export const TEAM_MARK_URL = `${import.meta.env.BASE_URL}graph-badges/team-mark.svg`
+
 /** Optional display fields only appear when set, so production nodes keep exactly their CP3 data. */
 export function nodeData(n: CanvasNode): Record<string, unknown> {
   return {
@@ -78,7 +81,8 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
     } : {}),
     ...(n.cornerBadgeUrl ? { badgeUrl: n.cornerBadgeUrl } : {}),
     ...(n.hub ? { hub: true } : {}),
-    ...(n.team ? { team: true } : {}),
+    // The team's own people: the node is the Unit8 mark (black disc from the stylesheet, white dots here), in every theme.
+    ...(n.team ? { team: true, iconUrl: TEAM_MARK_URL, iconUrlLight: TEAM_MARK_URL, iconUrlDark: TEAM_MARK_URL } : {}),
     ...(n.mergedCount ? { mergedCount: n.mergedCount } : {}),
   }
 }

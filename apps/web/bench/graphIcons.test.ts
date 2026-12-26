@@ -30,12 +30,12 @@ describe("graph icon files (Cytoscape node images)", () => {
 
   it("power / interest and team badges match the generator, one distinct glyph per value, static markup only", () => {
     const expected = powerInterestBadgeSvgs()
-    expect(Object.keys(expected).sort()).toEqual(["keep_informed.svg", "keep_satisfied.svg", "manage_closely.svg", "monitor.svg", "team.svg"])
+    expect(Object.keys(expected).sort()).toEqual(["keep_informed.svg", "keep_satisfied.svg", "manage_closely.svg", "monitor.svg", "team-mark.svg", "team.svg"])
     expect(readdirSync(badgesDir).filter((f) => f.endsWith(".svg")).sort()).toEqual(Object.keys(expected).sort())
     for (const [file, svg] of Object.entries(expected)) {
       expect(readFileSync(path.join(badgesDir, file), "utf8"), file).toBe(svg)
       expect(svg).not.toMatch(/<script|\son\w+=|href=|data:|url\(/i)
     }
-    expect(new Set(Object.values(expected)).size).toBe(5)
+    expect(new Set(Object.values(expected)).size).toBe(6)
   })
 })

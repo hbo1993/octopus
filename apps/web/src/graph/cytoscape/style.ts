@@ -183,17 +183,19 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
         "bounds-expansion": 10,
       },
     },
-    // The team's own people: a deep indigo-to-violet sphere with a soft lighter rim, so "our people" read at a
-    // glance; the gold star badge comes from the corner badge.
+    // The team's own people: the node itself is the Unit8 mark, a black disc with a white rim (the two white
+    // dots are its icon), so "our people" read at a glance in light and dark themes.
     {
       selector: "node[?team]",
       style: {
-        "background-fill": "radial-gradient",
-        "background-gradient-stop-colors": "#818CF8 #4F46E5 #312E81" as never,
-        "background-gradient-stop-positions": "0% 55% 100%" as never,
-        "border-width": 2,
+        "background-color": "#000000",
+        "background-opacity": 1,
+        "border-width": 2.5,
         "border-style": "solid",
-        "border-color": "#A5B4FC",
+        "border-color": "#FFFFFF",
+        // The dots fill the node in the mark's own proportions (its 32px box spans the whole disc).
+        "background-width": "100%",
+        "background-height": "100%",
       },
     },
     { selector: 'node[claim = "pending"]', style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },

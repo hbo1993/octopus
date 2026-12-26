@@ -189,10 +189,11 @@ export function mergeView(parts: ViewPart[], extras: ViewExtras = { nodes: [], e
   return { nodes, edges, capped, total: offered.size }
 }
 
-/** The team look: deep indigo, with a gold star badge (public/graph-badges/team.svg). */
-export const TEAM_COLOR = "#3730A3"
-/** The team's own people show a person with a gear (the people who build the work), not their type's icon. */
+/** The team look: the node itself is the Unit8 mark, two white dots on a black disc (public/graph-badges/team.svg). */
+export const TEAM_COLOR = "#000000"
+/** Kept so the node carries an icon; the canvas draws the Unit8 dots in its place (TEAM_MARK_URL in elements.ts). */
 export const TEAM_ICON = "user-cog"
+/** The full mark, for the legend. */
 export const TEAM_BADGE_URL = `${import.meta.env.BASE_URL}graph-badges/team.svg`
 
 export interface CanvasOptions {
@@ -370,9 +371,9 @@ export function toCanvasElements(
         ...(n.id === options.focusId ? { focus: true } : {}),
         ...(isKnownIcon(icon) ? { iconKey: icon } : {}),
         ...(c ? { association: { sourceId: c.source_id, targetId: c.target_id } } : {}),
-        ...(options.powerInterest && n.power_interest ? { cornerBadgeUrl: powerInterestBadgeUrl(n.power_interest) } : {}),
-        // The team's own people: a gold star where a stakeholder badge would be (they have none) and the team look.
-        ...(!c && options.teamIds?.has(n.id) ? { team: true, color: TEAM_COLOR, iconKey: TEAM_ICON, cornerBadgeUrl: TEAM_BADGE_URL } : {}),
+        ...(options.powerInterest && n.power_interest && !options.teamIds?.has(n.id) ? { cornerBadgeUrl: powerInterestBadgeUrl(n.power_interest) } : {}),
+        // The team's own people: the node is drawn as the Unit8 mark, with no stakeholder badge.
+        ...(!c && options.teamIds?.has(n.id) ? { team: true, color: TEAM_COLOR, iconKey: TEAM_ICON } : {}),
         ...(n.power_interest && POWER_INTEREST_RANK.has(n.power_interest) ? { layoutRank: POWER_INTEREST_RANK.get(n.power_interest) } : {}),
       }
     }),
