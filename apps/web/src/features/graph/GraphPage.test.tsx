@@ -418,7 +418,7 @@ describe("GraphPage", () => {
     await canvasWidget()
     act(() => canvas.props!.on.positionsChanged({ [PM]: { x: 12, y: 34, pinned: true } }))
     await waitFor(() =>
-      expect(JSON.parse(window.sessionStorage.getItem(`octopus.graph.positions:${WS}:${PM}`)!)).toEqual({ [PM]: { x: 12, y: 34, pinned: true } }),
+      expect(JSON.parse(window.sessionStorage.getItem(`octopus.graph.positions.v2:${WS}:${PM}`)!)).toEqual({ [PM]: { x: 12, y: 34, pinned: true } }),
     )
     expect(canvas.props!.positions[PM]).toEqual({ x: 12, y: 34, pinned: true })
 
@@ -428,7 +428,7 @@ describe("GraphPage", () => {
       expect(request.method).toBe("GET")
       expect(request.url).not.toMatch(/"x"|pinned|positions/)
     }
-    expect(window.localStorage.getItem(`octopus.graph.positions:${WS}:${PM}`)).toBeNull()
+    expect(window.localStorage.getItem(`octopus.graph.positions.v2:${WS}:${PM}`)).toBeNull()
   })
 
   it("undoes the last view actions without intercepting undo in search", async () => {
@@ -473,7 +473,7 @@ describe("GraphPage", () => {
   })
 
   it("restores session positions without re-running layout", async () => {
-    window.sessionStorage.setItem(`octopus.graph.positions:${WS}:${PM}`, JSON.stringify({ [PM]: { x: 5, y: 6 } }))
+    window.sessionStorage.setItem(`octopus.graph.positions.v2:${WS}:${PM}`, JSON.stringify({ [PM]: { x: 5, y: 6 } }))
     setup()
     await mount(PM)
     await canvasWidget()

@@ -3,7 +3,7 @@ import type { Point } from "./geometry"
 /**
  * Centred block layout for the default (organic) graph view. The most important nodes (the lowest rank present,
  * e.g. "Manage closely") form a small grid in the middle; every group (e.g. a company) forms its own compact
- * grid block, and the blocks sit around the middle, each pushed out just far enough not to overlap. Inside a
+ * grid block, and the blocks are laid out in rows (a grid of blocks), the middle block in the middle row. Inside a
  * block, the members linked to the middle take the cells nearest to it, so links stay short. Ontology-agnostic:
  * callers derive the rank and the group; the layout only looks at ranks, groups, sizes and graph structure.
  *
@@ -40,10 +40,6 @@ const LABEL_HEIGHT = 40
 const LABEL_SLOT_MAX = 240
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-
-interface Rect { x: number; y: number; w: number; h: number }
-const overlaps = (a: Rect, b: Rect) =>
-  Math.abs(a.x - b.x) * 2 < a.w + b.w + BLOCK_GAP && Math.abs(a.y - b.y) * 2 < a.h + b.h + BLOCK_GAP
 
 /** Cell offsets of a near-square grid of `count` cells, centred on (0, 0). */
 function blockCells(count: number, cellW: number, cellH: number): { cells: { x: number; y: number }[]; w: number; h: number } {
@@ -115,7 +111,6 @@ export function gridLayout(nodes: GridNode[], edges: GridEdge[]): Record<string,
     || cmp(a.id, b.id)
 
   const out: Record<string, Point> = {}
-  const placed: Rect[] = []
   /** Lay `members` on a block centred at (cx, cy); the first members take the cells nearest the origin. */
   const fill = (members: GridNode[], cx: number, cy: number, cells: { x: number; y: number }[]) => {
     const spots = cells.map((c) => ({ x: cx + c.x, y: cy + c.y }))
@@ -123,15 +118,8 @@ export function gridLayout(nodes: GridNode[], edges: GridEdge[]): Record<string,
     members.forEach((n, i) => { out[n.id] = { x: Math.round(spots[i].x), y: Math.round(spots[i].y) } })
   }
 
-  const centre = nodes.filter((n) => centreIds.has(n.id)).sort(memberOrder)
-  if (centre.length) {
-    const block = blockCells(centre.length, cellW, cellH)
-    fill(centre, 0, 0, block.cells)
-    placed.push({ x: 0, y: 0, w: block.w, h: block.h })
-  }
-
-  // Order the blocks around the middle so groups linked to each other end up side by side: start with the
-  // largest group, then always take the remaining group with the most links to the previous one.
+  // Order the group blocks so groups linked to each other end up side by side: start with the largest group,
+  // then always take the remaining group with the most links to the previous one.
   const links = (a: string, b: string) => {
     let count = 0
     for (const n of buckets.get(a)!) for (const o of neighbours.get(n.id)!) if (groupOf.get(o) === b && !centreIds.has(o)) count++
@@ -144,27 +132,46 @@ export function gridLayout(nodes: GridNode[], edges: GridEdge[]): Record<string,
     remaining.sort((a, b) => links(last, b) - links(last, a) || buckets.get(b)!.length - buckets.get(a)!.length || cmp(a, b))
     groups.push(remaining.shift()!)
   }
-  groups.forEach((key, i) => {
-    const members = buckets.get(key)!.sort(memberOrder)
-    const block = blockCells(members.length, cellW, cellH)
-    if (!placed.length) {
-      fill(members, 0, 0, block.cells)
-      placed.push({ x: 0, y: 0, w: block.w, h: block.h })
-      return
+
+  // Blocks in rows (a grid of blocks, not a ring): the group blocks fill rows, then the centre block is put in
+  // the middle of the middle row; every row is centred, and the layout is shifted so the centre sits at (0, 0).
+  type Block = { members: GridNode[]; cells: { x: number; y: number }[]; w: number; h: number; x: number; y: number }
+  const block = (members: GridNode[]): Block => ({ members, ...blockCells(members.length, cellW, cellH), x: 0, y: 0 })
+  const sequence: Block[] = groups.map((key) => block(buckets.get(key)!.sort(memberOrder)))
+  const centre = nodes.filter((n) => centreIds.has(n.id)).sort(memberOrder)
+  const centreBlock = centre.length ? block(centre) : undefined
+  const all = centreBlock ? [...sequence, centreBlock] : sequence
+  if (all.length) {
+    const area = all.reduce((t, b) => t + (b.w + BLOCK_GAP) * (b.h + BLOCK_GAP), 0)
+    const rowWidth = Math.max(...all.map((b) => b.w), Math.sqrt(area) * 1.4)
+    const rows: Block[][] = [[]]
+    let used = 0
+    for (const b of sequence) {
+      if (rows[rows.length - 1].length && used + b.w > rowWidth) { rows.push([]); used = 0 }
+      rows[rows.length - 1].push(b)
+      used += b.w + BLOCK_GAP
     }
-    // Spread the blocks evenly around the middle, starting at the top, and push each one out until it is clear.
-    const angle = -Math.PI / 2 + (2 * Math.PI * i) / groups.length
-    const dx = Math.cos(angle)
-    const dy = Math.sin(angle)
-    let r = 0
-    let rect: Rect = { x: 0, y: 0, w: block.w, h: block.h }
-    while (placed.some((p) => overlaps(p, rect))) {
-      r += Math.min(cellW, cellH) / 4
-      rect = { x: dx * r, y: dy * r, w: block.w, h: block.h }
+    if (centreBlock) {
+      const middle = rows[Math.floor((rows.length - (rows[0].length ? 0 : 1)) / 2)]
+      middle.splice(Math.floor(middle.length / 2), 0, centreBlock)
     }
-    fill(members, rect.x, rect.y, block.cells)
-    placed.push(rect)
-  })
+    let top = 0
+    for (const row of rows) {
+      const height = Math.max(...row.map((b) => b.h))
+      const width = row.reduce((t, b) => t + b.w, 0) + BLOCK_GAP * (row.length - 1)
+      let left = -width / 2
+      for (const b of row) {
+        b.x = left + b.w / 2
+        b.y = top + height / 2
+        left += b.w + BLOCK_GAP
+      }
+      top += height + BLOCK_GAP
+    }
+    const origin = centreBlock ?? all[0]
+    const ox = origin.x
+    const oy = origin.y
+    for (const b of all) fill(b.members, b.x - ox, b.y - oy, b.cells)
+  }
 
   // Ungrouped nodes: the free cell nearest to the records they link to (most connected first), or nearest to
   // the middle when they link to nothing placed yet.
