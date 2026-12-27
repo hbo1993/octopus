@@ -9,7 +9,8 @@ Octopus is available as a pilot. You can try the graph and Octopilot in the DGE 
 
 ## Done
 
-- **Grid first layout.** With no saved positions (or on Re-layout), the graph puts Manage closely people in the middle and lays everyone else out on a grid around them, with people from the same company next to each other. Events and other records without a company sit next to the people they involve.
+- **Filter by group.** The graph's Filters panel lists every group category on the graph (Company, Power & interest and any you create) with its values; untick a value, such as Unit8, to hide every record that has it. Clear filters brings them back.
+- **Grid first layout.** With no saved positions (or on Re-layout), the graph puts Manage closely people in the middle. Each company with several people forms its own compact block around them, with the people linked to the middle on the side facing it, and companies linked to each other side by side. Records without a company (projects, opportunities, events) take the free spot nearest to what they link to, so links stay short.
 - **Unit8 mark in grouped layouts.** When the graph is laid out by group, power / interest or type, Unit8 people show the Unit8 mark, as on the free graph, instead of the person icon.
 - **Picking types for a new relationship type.** Ticking a source or target type now works straight away: it switches "Any type" off instead of staying greyed out until you untick it.
 - **Clearer types and event details.** Under Types, every type lists its Name (Subject for events and milestones) first, tagged Display 1, and the field shown under it on the graph is tagged Display 2. Adding or editing an event from a record's panel or from the graph takes its subject and an optional description, with Octopilot's rewrite.

@@ -486,7 +486,7 @@ export function CytoscapeCanvas({ ref, ...props }: GraphCanvasProps & { ref?: Re
                 width: n.width(),
                 height: n.height(),
                 // Rough one-line label width (labels are capped at MAX_LABEL_GRAPHEMES).
-                labelWidth: showsLabel ? nodeLabel(source).length * 6.5 : 0,
+                labelWidth: showsLabel ? nodeLabel(source).length * 7.5 : 0,
               }
             }),
             cy.edges().map((e) => ({ source: e.source().id(), target: e.target().id() })),

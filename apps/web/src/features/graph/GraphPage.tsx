@@ -40,7 +40,7 @@ import {
   useSnapshot,
 } from "./api"
 import { SpotlightSearch } from "./SpotlightSearch"
-import { FiltersButton, GraphKey } from "./GraphLegend"
+import { FiltersButton, GraphKey, type GroupFilterSection } from "./GraphLegend"
 import { withDefaults } from "@/graph/appearance"
 import { EventCreateForm } from "./EventsSection"
 import { GraphInspector } from "./GraphInspector"
@@ -53,7 +53,7 @@ import { TimeTravelBar } from "./TimeTravelBar"
 import { GraphStart } from "./GraphStart"
 import { NodeMenu } from "./NodeMenu"
 import { RelationshipInspector } from "./RelationshipInspector"
-import { collapsible, describeNode, eventGroups, filterView, incidentEdges, mergeView, relationshipColorFor, TEAM_BADGE_URL, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
+import { collapsible, describeNode, eventGroups, filterView, groupFilterKey, incidentEdges, mergeView, relationshipColorFor, TEAM_BADGE_URL, toCanvasElements, type GraphFilters, toggleSet, withEventDefault } from "./view"
 import { type GraphSearch } from "./viewState"
 import { POWER_INTEREST, useEdgeLabelsShown, useMergeEvents, usePowerInterestShown, type PowerInterest } from "./powerInterest"
 import { SHOW_ALL_LIMITS, useShowAll, type ShowAllLimit } from "./showAll"
@@ -461,6 +461,24 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
     }
     return [...counts.values()].sort((a, b) => a.key === "" ? 1 : b.key === "" ? -1 : a.label.localeCompare(b.label))
   }, [columnLayout, columnElements, view, laneMedpicc, shownCategory])
+  // Filters for every group category on the graph (counted on the unfiltered view, so a hidden value stays listed).
+  const groupSections = useMemo<GroupFilterSection[]>(() => {
+    const records = [...fullView.nodes.values()]
+    const sections: GroupFilterSection[] = groupCategories.map((category) => ({
+      title: category.name,
+      values: category.values.flatMap((value) => {
+        const name = value.name.toLowerCase()
+        const count = records.filter((n) => (n.groups ?? []).some((g) => g.toLowerCase() === name)).length
+        return count ? [{ key: groupFilterKey("group", value.name), label: value.name, count }] : []
+      }),
+    }))
+    const power = POWER_INTEREST.flatMap((entry) => {
+      const count = records.filter((n) => n.power_interest === entry.key && !isTeam(n)).length
+      return count ? [{ key: groupFilterKey("power", entry.key), label: entry.label, count }] : []
+    })
+    if (power.length) sections.push({ title: "Power & interest", values: power })
+    return sections
+  }, [fullView, groupCategories, isTeam])
   const toggleLane = (key: string) => {
     if (!columnLayout) return
     setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: toggleSet(previous[columnLayout] ?? new Set<string>(), key) }))
@@ -925,7 +943,7 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
   const fitRevision = answerHighlights.size ? `${viewRevision}:${answerEvidence?.id}` : viewRevision
   const filterProps = {
     nodes: legend, relationships: relLegend, icons: iconByTypeId, filters, onChange: applyFilters, eventTypeIds: eventTypeIdSet,
-    lanes: laneEntries, hiddenLanes, onToggleLane: toggleLane,
+    lanes: laneEntries, hiddenLanes, onToggleLane: toggleLane, groupSections,
     onShowAllLanes: () => columnLayout && setHiddenLanesByLayout((previous) => ({ ...previous, [columnLayout]: new Set<string>() })),
   }
   const legendNotes = <>
