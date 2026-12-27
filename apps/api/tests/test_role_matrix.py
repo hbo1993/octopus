@@ -248,6 +248,25 @@ async def _relationship_cell(
             json={"validity": {"from": {"status": "unknown"}, "to": {"status": "unknown"}}},
             headers={**actor.headers, "If-Match": f'"{rel["version"]}"'},
         )
+    if command == "graph.add_relationship_note":
+        return await client.post(
+            f"{root}/relationships/{rel['id']}/notes",
+            json={"body": "Fixture"},
+            headers=actor.headers,
+        )
+    if command == "graph.archive_relationship_note":
+        r = await client.post(
+            f"{root}/relationships/{rel['id']}/notes",
+            json={"body": "Fixture"},
+            headers=admin.headers,
+        )
+        assert r.status_code == 201, r.text
+        note = r.json()
+        return await client.post(
+            f"{root}/relationship-notes/{note['id']}/archive",
+            json={"expected_version": note["version"]},
+            headers=actor.headers,
+        )
     if command == "graph.delete_relationship":
         return await client.post(
             f"{root}/relationships/{rel['id']}/delete",
@@ -387,7 +406,7 @@ async def test_graph_role_matrix_api_cells(
     )
     node = r.json()
     if_match = {"If-Match": '"1"'}
-    if command.endswith("_relationship"):
+    if command.endswith("_relationship") or command.endswith("_relationship_note"):
         r = await _relationship_cell(client, command, root, nt["key"], node["id"], admin, actor)
     elif command.endswith("_opportunity") or command == "graph.set_medpicc_tags":
         r = await _opportunity_cell(client, command, root, node["id"], admin, actor)

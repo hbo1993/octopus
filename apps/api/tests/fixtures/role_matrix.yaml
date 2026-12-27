@@ -144,6 +144,18 @@ commands:
     viewer: deny
     editor: allow
     admin: allow
+  graph.add_relationship_note:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: allow
+    admin: allow
+  graph.archive_relationship_note:
+    requires: workspace_role
+    ai: manual_only
+    viewer: deny
+    editor: allow
+    admin: allow
   client.add_entry:
     requires: workspace_role
     ai: confirmation
