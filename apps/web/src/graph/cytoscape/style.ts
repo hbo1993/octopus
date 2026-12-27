@@ -146,7 +146,10 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     // An event hub (a channel event with several participants): smaller than a record, its channel icon inside.
     // A channel event (meeting, call, email…): a small node showing only its channel icon, on the line between
     // its participants; its title and date show on hover, selection or keyboard focus.
-    { selector: "node[?hub]", style: { width: 20, height: 20, "font-size": NODE_FONT_SIZE - 1, "text-opacity": 0, "text-background-opacity": 0 } },
+    // Drawn like the collapsed marker on a line: the icon in a small hexagon, details on hover only.
+    { selector: "node[?hub]", style: { shape: "hexagon", width: 19, height: 17, "font-size": NODE_FONT_SIZE - 1, "text-opacity": 0, "text-background-opacity": 0 } },
+    // Events expanded (Filters): regular nodes, a little smaller, with their subject shown.
+    { selector: "node[?eventNode]", style: { width: 26, height: 26, "font-size": NODE_FONT_SIZE - 1, "text-margin-y": 7 } },
     { selector: "node[?hub].hover, node[?hub].is-selected, node[?hub].is-active", style: { "text-opacity": 1, "text-background-opacity": 0.9 } },
     // Ontology encodings (optional CanvasNode fields; absent on CP3 production nodes).
     // cytoscape typings omit data() mappers for `shape`; the runtime supports them.
@@ -200,7 +203,8 @@ export function buildStylesheet(theme: CanvasTheme, options: StyleOptions = {}):
     },
     { selector: 'node[claim = "pending"]', style: { "border-style": "dashed", "border-color": theme.fgMuted, "border-width": 2.5 } },
     { selector: 'node[claim = "disputed"]', style: { "border-color": theme.warn, "border-width": 3 } },
-    { selector: "node[?hub][iconUrl]", style: { "background-width": "12px", "background-height": "12px" } },
+    { selector: "node[?hub][iconUrl]", style: { "background-width": "10px", "background-height": "10px" } },
+    { selector: "node[?eventNode][iconUrl]", style: { "background-width": "14px", "background-height": "14px" } },
     {
       selector: "edge",
       style: {

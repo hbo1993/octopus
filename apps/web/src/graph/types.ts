@@ -74,6 +74,8 @@ export interface CanvasNode {
   layoutGroup?: string
   /** A small hub (an event with a channel linking several participants): drawn smaller than a record. */
   hub?: boolean
+  /** An event or milestone drawn as a regular, slightly smaller node with its subject (associations expanded). */
+  eventNode?: boolean
   /** Several events merged into this one (same people, same channel): the count shown on its marker. */
   mergedCount?: number
 }

@@ -366,7 +366,10 @@ export function toCanvasElements(
           isDraft: n.is_draft,
           ...(eventIcon ? { iconKey: eventIcon } : {}),
           ...(count ? { mergedCount: count } : {}),
-          ...(c ? {
+          // Expanded (Filters → associations not collapsed): a regular, slightly smaller node showing its subject.
+          // Collapsed (the default): only its icon in a hexagon, on the line between its two records or, when it
+          // links one or several others, on its own; the details show on hover.
+          ...(options.collapseAssociations === false ? { eventNode: true } : c ? {
             association: {
               sourceId: c.source_id, targetId: c.target_id, title,
               ...(n.event_status === "planned" ? { planned: true } : {}),

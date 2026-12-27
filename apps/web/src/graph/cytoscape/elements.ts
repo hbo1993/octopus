@@ -81,6 +81,7 @@ export function nodeData(n: CanvasNode): Record<string, unknown> {
     } : {}),
     ...(n.cornerBadgeUrl ? { badgeUrl: n.cornerBadgeUrl } : {}),
     ...(n.hub ? { hub: true } : {}),
+    ...(n.eventNode ? { eventNode: true } : {}),
     // The team's own people: the node is the Unit8 mark (black disc from the stylesheet, white dots here), in every theme.
     ...(n.team ? { team: true, iconUrl: TEAM_MARK_URL, iconUrlLight: TEAM_MARK_URL, iconUrlDark: TEAM_MARK_URL } : {}),
     ...(n.mergedCount ? { mergedCount: n.mergedCount } : {}),
