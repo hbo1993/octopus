@@ -49,6 +49,21 @@ describe("gridLayout", () => {
     expect(pos.hub).not.toEqual(ungrouped.hub)
   })
 
+  it("lays many groups out in rows of blocks, not around a ring", () => {
+    const many: GridNode[] = [node("boss", 0, "c0")]
+    for (let g = 0; g < 10; g++) for (let i = 0; i < 2 + (g % 4); i++) many.push(node(`g${g}-${i}`, 2, `company${g}`))
+    const pos = gridLayout(many, [])
+    expect(pos.boss).toEqual({ x: 0, y: 0 })
+    // Every block's first member sits in one of a few rows: the blocks line up on shared row heights.
+    const rows = new Set(Array.from({ length: 10 }, (_, g) => {
+      const ys = many.filter((n) => n.group === `company${g}`).map((n) => pos[n.id].y)
+      return Math.round((Math.min(...ys) + Math.max(...ys)) / 2)
+    }))
+    expect(rows.size).toBeLessThanOrEqual(4)
+    // No two nodes share a spot.
+    expect(new Set(Object.values(pos).map((p) => `${p.x},${p.y}`)).size).toBe(many.length)
+  })
+
   it("is deterministic and ignores input order", () => {
     expect(gridLayout([...nodes].reverse(), [])).toEqual(gridLayout(nodes, []))
     expect(gridLayout([], [])).toEqual({})

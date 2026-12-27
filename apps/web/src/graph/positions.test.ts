@@ -15,7 +15,7 @@ describe("positions", () => {
     savePositions(WS, FOCUS, { n1: { x: 10, y: 20, pinned: true }, n2: { x: -5, y: 3 } })
     expect(loadPositions(WS, FOCUS)).toEqual({ n1: { x: 10, y: 20, pinned: true }, n2: { x: -5, y: 3 } })
     expect(window.localStorage.length).toBe(0)
-    expect(Object.keys(window.sessionStorage)).toEqual([`octopus.graph.positions:${WS}:${FOCUS}`])
+    expect(Object.keys(window.sessionStorage)).toEqual([`octopus.graph.positions.v2:${WS}:${FOCUS}`])
   })
 
   it("keys by workspace and focus", () => {
@@ -25,10 +25,10 @@ describe("positions", () => {
   })
 
   it("ignores corrupt or non-finite entries", () => {
-    window.sessionStorage.setItem(`octopus.graph.positions:${WS}:${FOCUS}`, "{not json")
+    window.sessionStorage.setItem(`octopus.graph.positions.v2:${WS}:${FOCUS}`, "{not json")
     expect(loadPositions(WS, FOCUS)).toEqual({})
     window.sessionStorage.setItem(
-      `octopus.graph.positions:${WS}:${FOCUS}`,
+      `octopus.graph.positions.v2:${WS}:${FOCUS}`,
       JSON.stringify({ ok: { x: 1, y: 2 }, bad: { x: "1", y: 2 }, nan: { x: null, y: 2 }, junk: 3 }),
     )
     expect(loadPositions(WS, FOCUS)).toEqual({ ok: { x: 1, y: 2 } })

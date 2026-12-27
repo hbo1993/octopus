@@ -10,7 +10,8 @@ export interface StoredPosition {
 }
 export type Positions = Record<string, StoredPosition>
 
-const PREFIX = "octopus.graph.positions:"
+// v2: positions saved by the older ring and spiral layouts are dropped once, so the block layout shows.
+const PREFIX = "octopus.graph.positions.v2:"
 
 function storageKey(workspaceId: string, focusId: string) {
   return `${PREFIX}${workspaceId}:${focusId}`
