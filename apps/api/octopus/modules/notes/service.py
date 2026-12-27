@@ -349,3 +349,198 @@ async def handle_archive_note(
         target_ids=[cmd.note_id, row["node_id"]],
         field_keys=["lifecycle"],
     )
+
+
+# --- Notes on relationships -------------------------------------------------------------------
+# The same note (text, claim type, author, dates) on one relationship instance, for anything worth
+# keeping about how two records relate. Members read, editors write; the audit records IDs and
+# field keys only. Removing a note archives it. Adding or removing a note bumps the relationship's
+# version, so a delete confirmed on an older preview (which takes the notes with it) is refused.
+
+
+class RelationshipNoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: NoteBody
+    claim_type: NoteClaimType = "observation"
+
+
+class RelationshipNoteOut(BaseModel):
+    id: UUID
+    relationship_id: UUID
+    body: str
+    claim_type: NoteClaimType
+    author: UserRef | None = Field(description="Who wrote the note; null if the account is gone.")
+    created_at: datetime
+    version: int
+
+
+class RelationshipNoteList(BaseModel):
+    policy: str = Field(description="The one-line notes policy to show on the note form.")
+    items: list[RelationshipNoteOut] = Field(description="Active notes, newest first.")
+
+
+class AddRelationshipNote(Command):
+    name: ClassVar[str] = "graph.add_relationship_note"
+    relationship_id: UUID
+    body: RelationshipNoteIn
+
+
+class ArchiveRelationshipNote(Command):
+    name: ClassVar[str] = "graph.archive_relationship_note"
+    note_id: UUID
+    expected_version: int
+
+
+_REL_SELECT = """
+    SELECT rn.id, rn.relationship_id, rn.body, rn.claim_type, rn.created_by,
+        u.display_name AS author_name, rn.created_at, rn.version, rn.lifecycle
+    FROM relationship_note rn
+    LEFT JOIN user_account u ON u.id = rn.created_by
+    WHERE rn.workspace_id = :ws
+"""
+
+
+def _rel_out(row: Any) -> RelationshipNoteOut:
+    author = (
+        UserRef(id=row["created_by"], display_name=row["author_name"])
+        if row["author_name"] is not None
+        else None
+    )
+    return RelationshipNoteOut(
+        id=row["id"],
+        relationship_id=row["relationship_id"],
+        body=row["body"],
+        claim_type=row["claim_type"],
+        author=author,
+        created_at=row["created_at"],
+        version=row["version"],
+    )
+
+
+async def _relationship_lifecycle(
+    session: AsyncSession, ws: UUID, relationship_id: UUID, *, lock: bool = False
+) -> str:
+    lifecycle = (
+        await session.execute(
+            text(
+                "SELECT lifecycle FROM relationship WHERE workspace_id = :ws AND id = :id"  # noqa: S608
+                + (" FOR UPDATE" if lock else "")  # fixed fragment only
+            ),
+            {"ws": ws, "id": relationship_id},
+        )
+    ).scalar_one_or_none()
+    if lifecycle is None:
+        raise NotFound()
+    return str(lifecycle)
+
+
+async def _bump_relationship(session: AsyncSession, ws: UUID, relationship_id: UUID) -> None:
+    await session.execute(
+        text("UPDATE relationship SET version = version + 1 WHERE workspace_id = :ws AND id = :id"),
+        {"ws": ws, "id": relationship_id},
+    )
+
+
+async def fetch_relationship_note(
+    session: AsyncSession, ws: UUID, note_id: UUID
+) -> RelationshipNoteOut:
+    row = (
+        (await session.execute(text(_REL_SELECT + " AND rn.id = :id"), {"ws": ws, "id": note_id}))
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    return _rel_out(row)
+
+
+async def list_relationship_notes(
+    ctx: WorkspaceContext, relationship_id: UUID
+) -> RelationshipNoteList:
+    ws = ctx.workspace_id
+    assert ws is not None
+    async with workspace_session(ws, ctx.user_id) as session:
+        await _relationship_lifecycle(session, ws, relationship_id)  # NotFound when foreign
+        rows = (
+            await session.execute(
+                text(
+                    _REL_SELECT + " AND rn.relationship_id = :rel AND rn.lifecycle = 'active' "
+                    "ORDER BY rn.created_at DESC, rn.id"
+                ),
+                {"ws": ws, "rel": relationship_id},
+            )
+        ).mappings()
+        items = [_rel_out(r) for r in rows]
+    return RelationshipNoteList(policy=NOTES_POLICY, items=items)
+
+
+async def handle_add_relationship_note(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: AddRelationshipNote
+) -> CommandResult:
+    ws = ctx.workspace_id
+    assert ws is not None
+    if await _relationship_lifecycle(session, ws, cmd.relationship_id, lock=True) != "active":
+        raise ValidationFailed(
+            "Restore the relationship before adding notes.", code="relationship_archived"
+        )
+    note_id = (
+        await session.execute(
+            text(
+                "INSERT INTO relationship_note (workspace_id, relationship_id, body, claim_type, "
+                "created_by, updated_by) VALUES (:ws, :rel, :body, :claim_type, :uid, :uid) "
+                "RETURNING id"
+            ),
+            {"ws": ws, "rel": cmd.relationship_id, "uid": ctx.user_id, **cmd.body.model_dump()},
+        )
+    ).scalar_one()
+    await _bump_relationship(session, ws, cmd.relationship_id)
+    return CommandResult(
+        value=await fetch_relationship_note(session, ws, note_id),
+        target_ids=[note_id, cmd.relationship_id],
+        field_keys=["body", "claim_type"],
+    )
+
+
+async def handle_archive_relationship_note(
+    session: AsyncSession, ctx: WorkspaceContext, cmd: ArchiveRelationshipNote
+) -> CommandResult:
+    ws = ctx.workspace_id
+    assert ws is not None
+    row = (
+        (
+            await session.execute(
+                text(
+                    "SELECT relationship_id, lifecycle, version FROM relationship_note "
+                    "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                ),
+                {"ws": ws, "id": cmd.note_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise NotFound()
+    if row["version"] != cmd.expected_version:
+        raise VersionConflict("This note changed. Reload before removing it.")
+    if row["lifecycle"] == "archived":
+        return CommandResult(
+            value=await fetch_relationship_note(session, ws, cmd.note_id),
+            target_ids=[cmd.note_id],
+            audit=False,
+        )
+    await _relationship_lifecycle(session, ws, row["relationship_id"], lock=True)
+    await _bump_relationship(session, ws, row["relationship_id"])
+    await session.execute(
+        text(
+            "UPDATE relationship_note SET lifecycle = 'archived', version = version + 1, "
+            "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+        ),
+        {"ws": ws, "id": cmd.note_id, "uid": ctx.user_id},
+    )
+    return CommandResult(
+        value=await fetch_relationship_note(session, ws, cmd.note_id),
+        target_ids=[cmd.note_id, row["relationship_id"]],
+        field_keys=["lifecycle"],
+    )

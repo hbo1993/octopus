@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router"
-import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronLeft, ChevronRight, CircleAlert, ExternalLink, History, ListTree, Pencil, Waypoints, X } from "lucide-react"
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronLeft, ChevronRight, CircleAlert, ExternalLink, History, ListTree, Pencil, Trash2, Waypoints, X } from "lucide-react"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 
 import type { Member, Node, NodeType, PropertyDef } from "@/api/types"
 import { errorMessage, isApiError } from "@/api/problem"
 import { Input } from "@/components/ui/input"
+import { DeleteRelationshipByIdDialog } from "@/features/relationships/DeleteRelationshipByIdDialog"
 import { FieldRow } from "@/components/layout/FieldRow"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
@@ -93,6 +94,7 @@ export function GraphInspector({
   const categories = useGroupCategories(workspaceId)
   const isTeam = useIsTeamMember(workspaceId)
   const canEdit = !asOf && (workspace.data?.role === "admin" || workspace.data?.role === "editor")
+  const [deletingRelationship, setDeletingRelationship] = useState<string | null>(null)
   const summary = useEntitySummary(workspaceId, nodeId, record.data?.display_name ?? node?.display_name ?? "")
   // A summary belongs to one record: clear it when the inspector moves to another.
   const resetSummary = summary.summary.reset
@@ -226,9 +228,14 @@ export function GraphInspector({
           ) : (
             groups.map(([label, rows]) => (
               <ConnectionGroup key={label} nodeId={nodeId} label={label} rows={rows} color={relColor(rows[0]!.edge.type_key)} showCount={groups.length > 1}
-                typeOf={(id) => nodeTypes.data?.find((t) => t.id === id)} onSelect={onSelect} />
+                typeOf={(id) => nodeTypes.data?.find((t) => t.id === id)} onSelect={onSelect}
+                onDelete={canEdit ? setDeletingRelationship : undefined} />
             ))
           )}
+          {deletingRelationship ? (
+            <DeleteRelationshipByIdDialog workspaceId={workspaceId} relationshipId={deletingRelationship}
+              onClose={() => setDeletingRelationship(null)} />
+          ) : null}
         </InspectorSection>
         {asOf && nodeType && (nodeType.has_notes || nodeType.can_have_events || nodeType.is_milestone) ? (
           <p className="text-xs leading-5 text-muted-foreground">Events, notes and milestone details show on the live graph only.</p>
@@ -274,7 +281,7 @@ function pastRecord(node: GraphView["nodes"] extends Map<string, infer N> ? N : 
 const GROUP_PREVIEW = 8
 
 /** Connected entities under one relationship label: colour marker, label, count and direction, then rows. */
-function ConnectionGroup({ nodeId, label, rows, color, showCount, typeOf, onSelect }: {
+function ConnectionGroup({ nodeId, label, rows, color, showCount, typeOf, onSelect, onDelete }: {
   nodeId: string
   label: string
   rows: Incident[]
@@ -283,6 +290,8 @@ function ConnectionGroup({ nodeId, label, rows, color, showCount, typeOf, onSele
   showCount: boolean
   typeOf: (typeId: string) => NodeType | undefined
   onSelect: (id: string) => void
+  /** Editors: delete one relationship (asks first). */
+  onDelete?: (relationshipId: string) => void
 }) {
   const [all, setAll] = useState(false)
   const first = rows[0]!.edge
@@ -302,7 +311,14 @@ function ConnectionGroup({ nodeId, label, rows, color, showCount, typeOf, onSele
           const opp = r.other.type.key === OPPORTUNITY_KEY
           const type = typeOf(r.other.type.id)
           return (
-            <li key={r.edge.id}>
+            <li key={r.edge.id} className="group/link relative">
+              {onDelete && !r.edge.stakeholder_role && !r.edge.id.includes(":") ? (
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Delete the link to ${r.other.display_name}`} title="Delete relationship"
+                  className="absolute top-1 right-4 z-[1] size-6 text-muted-foreground opacity-0 group-hover/link:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                  onClick={() => onDelete(r.edge.id)}>
+                  <Trash2 aria-hidden />
+                </Button>
+              ) : null}
               <button type="button" onClick={() => onSelect(r.other.id)}
                 className="group/row -mx-2 flex w-[calc(100%+1rem)] items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors duration-100 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
                 <EntityGlyph color={opp ? OPPORTUNITY_COLOR : r.other.type.color} icon={opp ? OPPORTUNITY_ICON : type?.icon}

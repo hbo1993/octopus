@@ -114,6 +114,13 @@ POLICY: Final[dict[str, Policy]] = {
     "graph.add_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.update_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
     "graph.archive_note": Policy(required_role="editor", ai_exposure="confirmation", lock="share"),
+    # Notes on a relationship instance: written by hand only (no AI tool yet).
+    "graph.add_relationship_note": Policy(
+        required_role="editor", ai_exposure="manual_only", lock="share"
+    ),
+    "graph.archive_relationship_note": Policy(
+        required_role="editor", ai_exposure="manual_only", lock="share"
+    ),
     # Client entries (ADR-0022): workspace-level context, not graph facts; independent of the
     # ontology, so the lightest workspace lock. Row locks on the entries serialize edits.
     # Adds take the workspace row lock so the 50-entry limit and positions hold under concurrency.

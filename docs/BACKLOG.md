@@ -391,3 +391,9 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - The centred layout runs only when some record has power / interest; otherwise the organic layout is used. Label widths are estimated, pinned records aren't avoided, only single-link markers sit beside their record, outer rings can be wide, and the layout seed is ignored.
 - The team look replaces the type colour and icon for team members; it can't be configured yet.
 
+
+### Relationship notes (2026-12-27)
+- Relationship notes can be added and removed, not edited (no revision history yet), and have no Important flag or personal marker; Octopilot does not read or propose them yet. Add when pilots ask.
+- Merging two records re-creates the duplicate's relationships on the kept record but leaves their notes on the archived relationships (nothing lost, but harder to find). Move them on merge.
+- Deleting a record cascades the notes of its relationships; the record's delete preview counts relationships but not their notes.
+- If relationship notes become editable, add an append-only revision table like node_note_revision.

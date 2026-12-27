@@ -640,7 +640,7 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(within(panel).queryByText("Possible duplicate")).not.toBeInTheDocument()
   })
 
-  it("an editor inspects relationships on the graph and manages them on the entity page", async () => {
+  it("an editor inspects relationships on the graph, can delete one there, and edits them on the entity page", async () => {
     setupRelationship({ role: "editor" })
     await mount(PM)
     await canvasWidget()
@@ -649,7 +649,10 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(await within(panel).findByText("Mar 2026 → open")).toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /edit/i })).not.toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /end relationship/i })).not.toBeInTheDocument()
-    expect(within(panel).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument()
+    // Delete (asks first) is here too; editing and ending stay on the entity page.
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete" }))
+    expect(await screen.findByRole("alertdialog", { name: "Delete this relationship?" })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(within(panel).getByRole("link", { name: "Open on entity page" })).toHaveAttribute("href", `/w/${WS}/entities/${PM}#relationship-e1`)
   })
 
