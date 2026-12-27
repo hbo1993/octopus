@@ -164,13 +164,15 @@ export function useRecentFocusNodes(workspaceId: string, ids: string[]) {
 export type LinkedEvents = components["schemas"]["LinkedEvents"]
 
 /** The latest events linked to a node: upcoming planned ones first, at most 5. */
-export function useLinkedEvents(workspaceId: string, nodeId: string) {
+/** Events linked to a record: the first 5, or all of them (up to 500) with `all`. */
+export function useLinkedEvents(workspaceId: string, nodeId: string, { all = false }: { all?: boolean } = {}) {
   return useQuery({
-    queryKey: graphKeys.events(workspaceId, nodeId),
+    // The full list sits under the short list's key, so invalidating one refreshes both.
+    queryKey: all ? [...graphKeys.events(workspaceId, nodeId), "all"] : graphKeys.events(workspaceId, nodeId),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/workspaces/{workspace_id}/nodes/{node_id}/events", {
-          params: { path: { workspace_id: workspaceId, node_id: nodeId } },
+          params: { path: { workspace_id: workspaceId, node_id: nodeId }, ...(all ? { query: { all: true } } : {}) },
         }),
       ),
   })

@@ -972,9 +972,20 @@ class DeletedNodeOut(BaseModel):
 NodeOut.model_rebuild()
 
 
+class EventParticipant(BaseModel):
+    id: UUID
+    display_name: str
+    node_type_id: UUID
+
+
 class LinkedEvent(BaseModel):
     id: UUID
     display_name: str
+    description: str | None = Field(default=None, description="The event's Description, if set.")
+    participants: list[EventParticipant] = Field(
+        default_factory=list,
+        description="The other active records linked to the event, not the one asked about.",
+    )
     starts_on: date | None
     event_status: EventStatus
     is_important: bool = False
@@ -985,8 +996,8 @@ class LinkedEvent(BaseModel):
 class LinkedEvents(BaseModel):
     items: list[LinkedEvent] = Field(
         description=(
-            "At most 5: upcoming planned events first (soonest first), then the rest, latest "
-            "business date first."
+            "At most 5 (or all, up to 500, with all=true): upcoming planned events first "
+            "(soonest first), then the rest, latest business date first."
         )
     )
     total: int = Field(description="All active events linked to the node.")

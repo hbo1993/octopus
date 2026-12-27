@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 
 import type { Member, Node, NodeType, PropertyDef } from "@/api/types"
 import { errorMessage, isApiError } from "@/api/problem"
+import { Input } from "@/components/ui/input"
 import { FieldRow } from "@/components/layout/FieldRow"
 import { Button } from "@/components/ui/button"
 import { useMembers } from "@/features/admin/api"
@@ -128,7 +129,10 @@ export function GraphInspector({
           <div className="min-w-0 flex-1 pt-0.5">
             <h2 id="graph-inspector-title" ref={heading} tabIndex={-1}
               className={`${isEvent ? "text-base" : "text-[19px]"} leading-6 font-semibold tracking-tight [overflow-wrap:anywhere] outline-none`}>
-              {node.display_name}
+              {canEdit && record.data ? (
+                <EditableTitle key={`${record.data.id}:${record.data.version}`} workspaceId={workspaceId} node={record.data}
+                  label={isEvent ? "subject" : "name"} />
+              ) : node.display_name}
             </h2>
             <div className="flex min-h-5 flex-wrap items-center gap-x-2">
               <p className={`${isEvent ? "text-xs" : "mt-0.5 text-[13px]"} leading-5 text-muted-foreground [overflow-wrap:anywhere]`}>
@@ -441,5 +445,43 @@ function PropertyRow({ def, node, workspaceId, canEdit, members }: {
       <InspectorValue def={def} value={value} members={members} />
       {def.is_temporal && value?.validity ? <span className="mt-0.5 block text-xs text-muted-foreground"><ValidityText validity={value.validity} /></span> : null}
     </FieldRow>
+  )
+}
+
+/**
+ * The inspector's title, editable in place by editors: click it (or its pencil), type, Enter or blur saves
+ * through the ordinary node update; Escape cancels. For an event this is its subject, its label on the graph.
+ */
+function EditableTitle({ workspaceId, node, label }: { workspaceId: string; node: Node; label: string }) {
+  const update = useUpdateNode(workspaceId)
+  const [draft, setDraft] = useState<string | null>(null)
+  const save = () => {
+    const next = (draft ?? "").trim()
+    if (!next || next === node.display_name) return setDraft(null)
+    update.mutate({ node, body: { display_name: next.slice(0, 200), mode: node.saved_as_draft ? "draft" : "active" } },
+      { onSuccess: () => setDraft(null) })
+  }
+  if (draft !== null) {
+    return (
+      <span className="flex flex-col gap-1">
+        <Input autoFocus aria-label={`Edit the ${label}`} value={draft} maxLength={200} disabled={update.isPending}
+          className="h-8 text-[15px] font-semibold"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); save() }
+            else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); update.reset(); setDraft(null) }
+          }} />
+        {update.isError ? <span role="alert" className="text-xs font-normal text-destructive">{errorMessage(update.error)}</span> : null}
+      </span>
+    )
+  }
+  return (
+    <button type="button" title={`Edit the ${label}`} aria-label={`${node.display_name}. Edit the ${label}`}
+      className="group/title -mx-1 inline-flex max-w-full items-start gap-1.5 rounded px-1 text-left hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      onClick={() => setDraft(node.display_name)}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{node.display_name}</span>
+      <Pencil aria-hidden className="mt-1 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100" />
+    </button>
   )
 }

@@ -32,6 +32,7 @@ import { taskKey } from "@/features/tasks/api"
 import { useWorkspace } from "@/features/workspaces/api"
 
 import { graphKeys, useLinkedEvents } from "./api"
+import { useOpenEventsPanel } from "./eventsPanelContext"
 import { InspectorEmpty, InspectorSection } from "./InspectorSection"
 import { MissingValue } from "./InspectorValue"
 
@@ -69,7 +70,7 @@ export function ImportantStar({ className = "" }: { className?: string }) {
   return <Star role="img" aria-label="Important" className={`size-3.5 shrink-0 fill-amber-400 text-amber-500 ${className}`} />
 }
 
-function StatusText({ status, upcoming }: { status: "planned" | "confirmed"; upcoming?: boolean }) {
+export function StatusText({ status, upcoming }: { status: "planned" | "confirmed"; upcoming?: boolean }) {
   // Text, not colour alone: "Planned" or "Confirmed", with an icon for scanning.
   const Icon = status === "planned" ? CalendarClock : CalendarCheck
   return (
@@ -241,6 +242,7 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
   const [editingId, setEditingId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<{ id: string; display_name: string } | null>(null)
   const queryClient = useQueryClient()
+  const openPanel = useOpenEventsPanel()
   const total = events.data?.total ?? 0
   if (!total && !canEdit) return null
   const more = total - (events.data?.items.length ?? 0)
@@ -268,16 +270,25 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
                 <span aria-hidden className={`relative z-[1] mt-0.5 grid size-5 place-items-center rounded-full bg-card ring-1 ring-inset ${event.event_status === "planned" ? "ring-border text-fg-faint" : "ring-border text-muted-foreground"}`}>
                   {channel ? <TypeIcon iconKey={channel.icon_key} className="size-3" /> : <span className={`size-1.5 rounded-full ${event.event_status === "planned" ? "border border-fg-faint" : "bg-muted-foreground/70"}`} />}
                 </span>
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1">
-                    {event.is_important ? <ImportantStar /> : null}
-                    <span className="truncate text-[13px] leading-5 font-medium">{event.display_name}</span>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-x-2 leading-5">
-                    {channel ? <span className="text-xs text-muted-foreground">{channelName(channel)}</span> : null}
-                    <StatusText status={event.event_status} upcoming={event.upcoming} />
-                  </span>
-                </span>
+                <Tooltip delayDuration={250}>
+                  <TooltipTrigger asChild>
+                    <button type="button" className={`min-w-0 rounded text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${openPanel ? "cursor-pointer" : "cursor-default"}`}
+                      aria-label={openPanel ? `${event.display_name}: show all events with details` : event.display_name}
+                      onClick={() => openPanel?.({ nodeId, nodeTypeId, focusEventId: event.id })}>
+                      <span className="flex items-center gap-1">
+                        {event.is_important ? <ImportantStar /> : null}
+                        <span className="truncate text-[13px] leading-5 font-medium">{event.display_name}</span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-x-2 leading-5">
+                        {channel ? <span className="text-xs text-muted-foreground">{channelName(channel)}</span> : null}
+                        <StatusText status={event.event_status} upcoming={event.upcoming} />
+                      </span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="left" align="start" className="max-w-80 p-3 text-left">
+                    <EventHoverDetails event={event} channelLabel={channel ? channelName(channel) : undefined} clickable={Boolean(openPanel)} />
+                  </TooltipContent>
+                </Tooltip>
                 <span className="flex shrink-0 items-center gap-0.5">
                   <span className="text-xs leading-5 tabular-nums text-muted-foreground">{eventDate(event.starts_on)}</span>
                   {canEdit ? (
@@ -300,7 +311,19 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
           })}
         </ul>
       ) : null}
-      {more > 0 ? <p className="pl-[1.875rem] text-xs text-fg-faint">{more} older {more === 1 ? "event" : "events"} not shown.</p> : null}
+      {more > 0 ? (
+        openPanel ? (
+          <button type="button" className="pl-[1.875rem] text-left text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            onClick={() => openPanel({ nodeId, nodeTypeId })}>
+            Show all {total} events
+          </button>
+        ) : <p className="pl-[1.875rem] text-xs text-fg-faint">{more} older {more === 1 ? "event" : "events"} not shown.</p>
+      ) : total > 0 && openPanel ? (
+        <button type="button" className="pl-[1.875rem] text-left text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          onClick={() => openPanel({ nodeId, nodeTypeId })}>
+          Open events
+        </button>
+      ) : null}
       {deleting ? (
         <DeleteEntityDialog workspaceId={workspaceId} node={deleting} open
           onOpenChange={(next) => { if (!next) setDeleting(null) }}
@@ -318,7 +341,7 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
  * Edit a linked event in place: title, date, status and Important, saved together through the ordinary
  * node update (validated and audited; confirming closes its Confirm task, a new date moves its due date).
  */
-function EditEventForm({ workspaceId, eventId, linkedTo, onDone }: { workspaceId: string; eventId: string; linkedTo: string; onDone: () => void }) {
+export function EditEventForm({ workspaceId, eventId, linkedTo, onDone }: { workspaceId: string; eventId: string; linkedTo: string; onDone: () => void }) {
   const record = useNode(workspaceId, eventId)
   if (record.isPending) return <p className="text-xs text-muted-foreground">Loading the event…</p>
   if (record.isError) return <p role="alert" className="text-xs text-destructive">{errorMessage(record.error)}</p>
@@ -532,5 +555,29 @@ export function EventCreateForm({ workspaceId, targets, onDone, className = "" }
       {error ? <p role="alert" className="text-xs text-destructive">{errorMessage(error)}</p> : null}
       {linkError ? <p role="alert" className="text-xs text-destructive">{linkError}</p> : null}
     </form>
+  )
+}
+
+type LinkedEventItem = NonNullable<ReturnType<typeof useLinkedEvents>["data"]>["items"][number]
+
+/** An event's hover card: subject, date, channel, status, description and the others involved. */
+function EventHoverDetails({ event, channelLabel, clickable }: { event: LinkedEventItem; channelLabel?: string; clickable: boolean }) {
+  return (
+    <span className="flex flex-col gap-1.5">
+      <span className="flex items-start gap-1 text-[13px] leading-5 font-semibold">
+        {event.is_important ? <ImportantStar className="mt-0.5" /> : null}
+        {event.display_name}
+      </span>
+      <span className="text-xs opacity-80">
+        {eventDate(event.starts_on)}
+        {channelLabel ? ` · ${channelLabel}` : ""}
+        {` · ${event.event_status === "planned" ? (event.upcoming ? "Planned" : "Planned, date passed") : "Confirmed"}`}
+      </span>
+      {event.description ? <span className="line-clamp-6 text-xs leading-[1.125rem] whitespace-pre-line">{event.description}</span> : null}
+      {event.participants?.length ? (
+        <span className="text-xs opacity-80">With {event.participants.map((p) => p.display_name).join(", ")}</span>
+      ) : null}
+      {clickable ? <span className="text-[11px] opacity-60">Click to see all events with details</span> : null}
+    </span>
   )
 }

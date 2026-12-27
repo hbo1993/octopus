@@ -32,6 +32,7 @@ from octopus.modules.graph.schemas import (
     DuplicateCandidate,
     DuplicateCandidates,
     EndpointRef,
+    EventParticipant,
     GraphEdges,
     GraphPath,
     GraphPaths,
@@ -1939,9 +1940,13 @@ async def find_paths(
 
 
 LINKED_EVENTS_LIMIT = 5
+LINKED_EVENTS_ALL_LIMIT = 500
+EVENT_PARTICIPANTS_LIMIT = 20
 
 
-async def linked_events(ctx: WorkspaceContext, node_id: UUID) -> LinkedEvents:
+async def linked_events(
+    ctx: WorkspaceContext, node_id: UUID, *, all_events: bool = False
+) -> LinkedEvents:
     """Active events linked to a node by a shown relationship, either direction."""
     ws = ctx.workspace_id
     assert ws is not None
@@ -1969,24 +1974,73 @@ async def linked_events(ctx: WorkspaceContext, node_id: UUID) -> LinkedEvents:
                             AS upcoming
                         FROM linked
                     )
-                    SELECT *, count(*) OVER () AS total FROM ranked
+                    SELECT ranked.*, count(*) OVER () AS total,
+                        (SELECT pv.value #>> '{{}}' FROM property_value pv
+                            JOIN property_def pd ON pd.workspace_id = pv.workspace_id
+                                AND pd.id = pv.property_def_id
+                            WHERE pv.workspace_id = :ws AND pv.node_id = ranked.id
+                                AND pd.key = 'description' AND pd.deprecated_at IS NULL
+                                AND pv.lifecycle = 'active' AND pv.value_state = 'value'
+                            ORDER BY pv.created_at DESC LIMIT 1) AS description
+                    FROM ranked
                     ORDER BY upcoming DESC,
                         CASE WHEN upcoming THEN starts_on END ASC,
                         starts_on DESC NULLS LAST, id
                     LIMIT :limit
                     """  # noqa: S608 - fixed fragments only
                     ),
-                    {"ws": ws, "id": node_id, "limit": LINKED_EVENTS_LIMIT},
+                    {
+                        "ws": ws,
+                        "id": node_id,
+                        "limit": LINKED_EVENTS_ALL_LIMIT if all_events else LINKED_EVENTS_LIMIT,
+                    },
                 )
             )
             .mappings()
             .all()
         )
+        people: dict[UUID, list[EventParticipant]] = {}
+        if rows:
+            linked = (
+                (
+                    await s.execute(
+                        text(
+                            f"""
+                        SELECT DISTINCT ON (ev.id, p.id) ev.id AS event_id, p.id,
+                            p.display_name, p.node_type_id
+                        FROM unnest(CAST(:events AS uuid[])) AS ev(id)
+                        JOIN relationship r ON r.workspace_id = :ws
+                            AND (r.source_id = ev.id OR r.target_id = ev.id)
+                        JOIN node p ON p.workspace_id = r.workspace_id
+                            AND p.id = CASE WHEN r.source_id = ev.id THEN r.target_id
+                                            ELSE r.source_id END
+                        WHERE p.id <> :id AND p.lifecycle = 'active' AND {_SHOWN}
+                        ORDER BY ev.id, p.id
+                        """  # noqa: S608 - fixed fragments only
+                        ),
+                        {"ws": ws, "id": node_id, "events": [r["id"] for r in rows]},
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            for p in sorted(linked, key=lambda p: p["display_name"].lower()):
+                group = people.setdefault(p["event_id"], [])
+                if len(group) < EVENT_PARTICIPANTS_LIMIT:
+                    group.append(
+                        EventParticipant(
+                            id=p["id"],
+                            display_name=p["display_name"],
+                            node_type_id=p["node_type_id"],
+                        )
+                    )
     return LinkedEvents(
         items=[
             LinkedEvent(
                 id=r["id"],
                 display_name=r["display_name"],
+                description=r["description"] or None,
+                participants=people.get(r["id"], []),
                 starts_on=r["starts_on"],
                 event_status=r["event_status"],
                 is_important=r["is_important"],
