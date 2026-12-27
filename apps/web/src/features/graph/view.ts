@@ -48,6 +48,24 @@ export interface GraphFilters {
   channelEvents?: ReadonlySet<string>
   /** Events: show only those marked important (every other event hidden, whatever its type's toggle). */
   importantEventsOnly?: boolean
+  /**
+   * Hidden group values: `groupFilterKey("group", value)` for a group value (e.g. a company) and
+   * `groupFilterKey("power", key)` for a power / interest value. A record with any hidden value is hidden.
+   */
+  hiddenGroups?: ReadonlySet<string>
+}
+
+/** The key a group value has in `GraphFilters.hiddenGroups` (group names compare case-insensitively). */
+export function groupFilterKey(kind: "group" | "power", value: string): string {
+  return kind === "group" ? `group:${value.toLowerCase()}` : `power:${value}`
+}
+
+/** True when the group filter hides this record. */
+export function hiddenByGroup(filters: GraphFilters, node: Pick<NeighbourhoodNode, "groups" | "power_interest">): boolean {
+  const hidden = filters.hiddenGroups
+  if (!hidden?.size) return false
+  if (node.power_interest && hidden.has(groupFilterKey("power", node.power_interest))) return true
+  return (node.groups ?? []).some((g) => hidden.has(groupFilterKey("group", g)))
 }
 
 /** Channel fields the graph needs to draw an event (a subset of EventChannelOut). */
@@ -119,9 +137,9 @@ export function filterView(
   filters: GraphFilters,
   visibility?: { hidden: ReadonlySet<string>; allowed: ReadonlySet<string> | null },
 ): GraphView {
-  if (!filters.nodeTypes.size && !filters.relationshipTypes.size && !visibility?.hidden.size && !visibility?.allowed) return view
+  if (!filters.nodeTypes.size && !filters.relationshipTypes.size && !filters.hiddenGroups?.size && !visibility?.hidden.size && !visibility?.allowed) return view
   const nodes = new Map([...view.nodes].filter(([id, node]) =>
-    !hiddenByType(filters, node) && !visibility?.hidden.has(id) && (!visibility?.allowed || visibility.allowed.has(id)),
+    !hiddenByType(filters, node) && !hiddenByGroup(filters, node) && !visibility?.hidden.has(id) && (!visibility?.allowed || visibility.allowed.has(id)),
   ))
   const edges = new Map([...view.edges].filter(([, edge]) =>
     nodes.has(edge.source_id) && nodes.has(edge.target_id) && !filters.relationshipTypes.has(edge.type_key),

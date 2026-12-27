@@ -98,6 +98,8 @@ function EventFilter({ label, typeId, typeIds, filters, onChange, children }: {
 }
 
 export type LaneEntry = { key: string; label: string; count: number }
+/** One group category (Company, Power & interest...) whose values can be hidden; keys as in `groupFilterKey`. */
+export type GroupFilterSection = { title: string; values: LaneEntry[] }
 
 type FilterProps = {
   nodes: NeighbourhoodNode["type"][]
@@ -112,6 +114,8 @@ type FilterProps = {
   hiddenLanes?: ReadonlySet<string>
   onToggleLane?: (key: string) => void
   onShowAllLanes?: () => void
+  /** Group categories present on the graph; hiding a value hides every record that has it. */
+  groupSections?: GroupFilterSection[]
 }
 
 /** The node type's marker: its colour and icon, as on the canvas. */
@@ -152,11 +156,11 @@ function activeFilterCount(filters: GraphFilters, eventTypeIds?: ReadonlySet<str
   const events = [...(eventTypeIds ?? [])]
   const typeCount = [...filters.nodeTypes].filter((id) => !eventTypeIds?.has(id)).length
   const eventChanged = events.length > 0 && eventShowMode(filters, events[0]!) !== "channel" ? 1 : 0
-  return typeCount + filters.relationshipTypes.size + (hiddenLanes?.size ?? 0) + eventChanged
+  return typeCount + filters.relationshipTypes.size + (hiddenLanes?.size ?? 0) + (filters.hiddenGroups?.size ?? 0) + eventChanged
 }
 
 /** Every filter in one panel: node types, columns, relationship types. Changes apply at once. */
-export function FiltersPanel({ nodes, relationships, icons, filters, onChange, lanes, hiddenLanes, onToggleLane, onShowAllLanes, eventTypeIds }: FilterProps) {
+export function FiltersPanel({ nodes, relationships, icons, filters, onChange, lanes, hiddenLanes, onToggleLane, onShowAllLanes, eventTypeIds, groupSections }: FilterProps) {
   const hiddenTypes = nodes.filter((type) => filters.nodeTypes.has(type.id) && !eventTypeIds?.has(type.id)).length
   const anyFilter = activeFilterCount(filters, eventTypeIds, hiddenLanes) > 0
   return (
@@ -194,6 +198,23 @@ export function FiltersPanel({ nodes, relationships, icons, filters, onChange, l
             ))}
           </Section>
         ) : null}
+        {(groupSections ?? []).filter((section) => section.values.length > 0).map((section) => {
+          const hiddenHere = section.values.filter((value) => filters.hiddenGroups?.has(value.key))
+          return (
+            <Section key={section.title} title={section.title} count={section.values.length}
+              action={hiddenHere.length ? <button type="button" className={linkButton}
+                onClick={() => onChange({ ...filters, hiddenGroups: new Set([...(filters.hiddenGroups ?? [])].filter((key) => !hiddenHere.some((v) => v.key === key))) })}>Show all</button> : null}>
+              {section.values.map((value) => {
+                const shown = !filters.hiddenGroups?.has(value.key)
+                return (
+                  <LegendPill key={value.key} label={value.label} shown={shown}
+                    title={shown ? `Hide ${value.label} (${value.count})` : `Show ${value.label} (${value.count})`}
+                    onClick={() => onChange({ ...filters, hiddenGroups: toggleSet(filters.hiddenGroups ?? new Set<string>(), value.key) })}>{null}</LegendPill>
+                )
+              })}
+            </Section>
+          )
+        })}
         {relationships.length > 0 ? (
           <Section title="Relationship types" count={relationships.length}
             action={filters.relationshipTypes.size ? <button type="button" className={linkButton}

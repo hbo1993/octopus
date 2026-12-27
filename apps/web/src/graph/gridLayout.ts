@@ -1,10 +1,11 @@
 import type { Point } from "./geometry"
 
 /**
- * Centred grid layout for the default (organic) graph view. The most important nodes (the lowest rank present,
- * e.g. "Manage closely") take the middle cells; every other node fills the cells around them along a square
- * spiral, ordered by group so members of the same group sit next to each other. Ontology-agnostic: callers
- * derive the rank and the group; the layout only looks at ranks, groups, sizes and graph structure.
+ * Centred block layout for the default (organic) graph view. The most important nodes (the lowest rank present,
+ * e.g. "Manage closely") form a small grid in the middle; every group (e.g. a company) forms its own compact
+ * grid block, and the blocks sit around the middle, each pushed out just far enough not to overlap. Inside a
+ * block, the members linked to the middle take the cells nearest to it, so links stay short. Ontology-agnostic:
+ * callers derive the rank and the group; the layout only looks at ranks, groups, sizes and graph structure.
  *
  * - No overlap: every cell is as large as the largest node footprint (node plus its labels).
  * - Ungrouped, unranked nodes (e.g. an event hub) join the group most of their neighbours belong to, so they
@@ -31,33 +32,28 @@ export interface GridEdge {
 
 /** Gap between neighbouring cells. */
 const GAP = 28
+/** Space kept between two blocks. */
+const BLOCK_GAP = 40
 /** Height reserved under a node for its label and secondary label. */
-const LABEL_HEIGHT = 34
-/** Long labels may overhang their cell a little; nodes themselves never overlap. */
-const LABEL_SLOT_MAX = 150
+const LABEL_HEIGHT = 40
+/** Very long labels may overhang their cell a little; nodes themselves never overlap. */
+const LABEL_SLOT_MAX = 240
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
-/** Cells along a square spiral from (0, 0): every cell is next to the one before it. */
-function spiral(count: number): { col: number; row: number }[] {
-  const out: { col: number; row: number }[] = []
-  let col = 0
-  let row = 0
-  let dc = 1
-  let dr = 0
-  let run = 1
-  while (out.length < count) {
-    for (let turn = 0; turn < 2 && out.length < count; turn++) {
-      for (let i = 0; i < run && out.length < count; i++) {
-        out.push({ col, row })
-        col += dc
-        row += dr
-      }
-      ;[dc, dr] = [-dr, dc]
-    }
-    run++
+interface Rect { x: number; y: number; w: number; h: number }
+const overlaps = (a: Rect, b: Rect) =>
+  Math.abs(a.x - b.x) * 2 < a.w + b.w + BLOCK_GAP && Math.abs(a.y - b.y) * 2 < a.h + b.h + BLOCK_GAP
+
+/** Cell offsets of a near-square grid of `count` cells, centred on (0, 0). */
+function blockCells(count: number, cellW: number, cellH: number): { cells: { x: number; y: number }[]; w: number; h: number } {
+  const cols = Math.ceil(Math.sqrt(count))
+  const rows = Math.ceil(count / cols)
+  const cells: { x: number; y: number }[] = []
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    cells.push({ x: (c - (cols - 1) / 2) * cellW, y: (r - (rows - 1) / 2) * cellH })
   }
-  return out
+  return { cells, w: cols * cellW, h: rows * cellH }
 }
 
 export function gridLayout(nodes: GridNode[], edges: GridEdge[]): Record<string, Point> {
@@ -66,14 +62,14 @@ export function gridLayout(nodes: GridNode[], edges: GridEdge[]): Record<string,
   const rankOf = (n: GridNode) => (typeof n.rank === "number" && Number.isFinite(n.rank) ? n.rank : undefined)
   const groupOf = new Map<string, string | undefined>(nodes.map((n) => [n.id, n.group || undefined]))
 
-  // Unranked, ungrouped nodes borrow their neighbours' most common group.
   const neighbours = new Map<string, string[]>(nodes.map((n) => [n.id, []]))
   for (const e of edges) {
     if (e.source === e.target || !byId.has(e.source) || !byId.has(e.target)) continue
     neighbours.get(e.source)!.push(e.target)
     neighbours.get(e.target)!.push(e.source)
   }
-  for (const n of nodes) {
+  // Unranked, ungrouped nodes borrow their neighbours' most common group.
+  for (const n of [...nodes].sort((a, b) => cmp(a.id, b.id))) {
     if (groupOf.get(n.id) || rankOf(n) !== undefined) continue
     const counts = new Map<string, number>()
     for (const other of neighbours.get(n.id)!) {
@@ -87,13 +83,8 @@ export function gridLayout(nodes: GridNode[], edges: GridEdge[]): Record<string,
   const ranks = nodes.map(rankOf).filter((r): r is number => r !== undefined)
   const top = ranks.length ? Math.min(...ranks) : undefined
   const isCentre = (n: GridNode) => top !== undefined && rankOf(n) === top
-  // Ungrouped nodes go after every group; within a group, more important first.
-  const groupKey = (n: GridNode) => groupOf.get(n.id) ?? "￿"
-  const order = [...nodes].sort((a, b) =>
-    Number(isCentre(b)) - Number(isCentre(a))
-    || cmp(groupKey(a), groupKey(b))
-    || (rankOf(a) ?? Infinity) - (rankOf(b) ?? Infinity)
-    || cmp(a.id, b.id))
+  const centreIds = new Set(nodes.filter(isCentre).map((n) => n.id))
+  const linksToCentre = (id: string) => neighbours.get(id)!.filter((o) => centreIds.has(o)).length
 
   const footprint = (n: GridNode) => ({
     w: Math.max(n.width, Math.min(n.labelWidth ?? 0, LABEL_SLOT_MAX)),
@@ -102,11 +93,102 @@ export function gridLayout(nodes: GridNode[], edges: GridEdge[]): Record<string,
   const cellW = Math.max(...nodes.map((n) => footprint(n).w)) + GAP
   const cellH = Math.max(...nodes.map((n) => footprint(n).h)) + GAP
 
-  const cells = spiral(order.length)
+  // One block per group; ungrouped nodes are placed afterwards, next to what they link to.
+  const buckets = new Map<string, GridNode[]>()
+  const loose: GridNode[] = []
+  for (const n of nodes) {
+    if (centreIds.has(n.id)) continue
+    const key = groupOf.get(n.id)
+    if (key === undefined) loose.push(n)
+    else buckets.set(key, [...(buckets.get(key) ?? []), n])
+  }
+  // A group of one has no one to sit next to: place it next to what it links to instead.
+  for (const [key, members] of [...buckets]) {
+    if (members.length > 1) continue
+    loose.push(...members)
+    buckets.delete(key)
+  }
+  const memberOrder = (a: GridNode, b: GridNode) =>
+    linksToCentre(b.id) - linksToCentre(a.id)
+    || (rankOf(a) ?? Infinity) - (rankOf(b) ?? Infinity)
+    || neighbours.get(b.id)!.length - neighbours.get(a.id)!.length
+    || cmp(a.id, b.id)
+
   const out: Record<string, Point> = {}
-  order.forEach((n, i) => {
-    const { col, row } = cells[i]
-    out[n.id] = { x: Math.round(col * cellW), y: Math.round(row * cellH) }
+  const placed: Rect[] = []
+  /** Lay `members` on a block centred at (cx, cy); the first members take the cells nearest the origin. */
+  const fill = (members: GridNode[], cx: number, cy: number, cells: { x: number; y: number }[]) => {
+    const spots = cells.map((c) => ({ x: cx + c.x, y: cy + c.y }))
+      .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y) || a.y - b.y || a.x - b.x)
+    members.forEach((n, i) => { out[n.id] = { x: Math.round(spots[i].x), y: Math.round(spots[i].y) } })
+  }
+
+  const centre = nodes.filter((n) => centreIds.has(n.id)).sort(memberOrder)
+  if (centre.length) {
+    const block = blockCells(centre.length, cellW, cellH)
+    fill(centre, 0, 0, block.cells)
+    placed.push({ x: 0, y: 0, w: block.w, h: block.h })
+  }
+
+  // Order the blocks around the middle so groups linked to each other end up side by side: start with the
+  // largest group, then always take the remaining group with the most links to the previous one.
+  const links = (a: string, b: string) => {
+    let count = 0
+    for (const n of buckets.get(a)!) for (const o of neighbours.get(n.id)!) if (groupOf.get(o) === b && !centreIds.has(o)) count++
+    return count
+  }
+  const remaining = [...buckets.keys()].sort((a, b) => buckets.get(b)!.length - buckets.get(a)!.length || cmp(a, b))
+  const groups: string[] = remaining.length ? [remaining.shift()!] : []
+  while (remaining.length) {
+    const last = groups[groups.length - 1]
+    remaining.sort((a, b) => links(last, b) - links(last, a) || buckets.get(b)!.length - buckets.get(a)!.length || cmp(a, b))
+    groups.push(remaining.shift()!)
+  }
+  groups.forEach((key, i) => {
+    const members = buckets.get(key)!.sort(memberOrder)
+    const block = blockCells(members.length, cellW, cellH)
+    if (!placed.length) {
+      fill(members, 0, 0, block.cells)
+      placed.push({ x: 0, y: 0, w: block.w, h: block.h })
+      return
+    }
+    // Spread the blocks evenly around the middle, starting at the top, and push each one out until it is clear.
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / groups.length
+    const dx = Math.cos(angle)
+    const dy = Math.sin(angle)
+    let r = 0
+    let rect: Rect = { x: 0, y: 0, w: block.w, h: block.h }
+    while (placed.some((p) => overlaps(p, rect))) {
+      r += Math.min(cellW, cellH) / 4
+      rect = { x: dx * r, y: dy * r, w: block.w, h: block.h }
+    }
+    fill(members, rect.x, rect.y, block.cells)
+    placed.push(rect)
   })
+
+  // Ungrouped nodes: the free cell nearest to the records they link to (most connected first), or nearest to
+  // the middle when they link to nothing placed yet.
+  const free = (x: number, y: number) =>
+    Object.values(out).every((p) => Math.abs(p.x - x) >= cellW - 0.5 || Math.abs(p.y - y) >= cellH - 0.5)
+  const pending = [...loose]
+  while (pending.length) {
+    const placedLinks = (n: GridNode) => neighbours.get(n.id)!.filter((o) => out[o]).length
+    pending.sort((a, b) => placedLinks(b) - placedLinks(a) || memberOrder(a, b))
+    const n = pending.shift()!
+    const anchors = neighbours.get(n.id)!.map((o) => out[o]).filter(Boolean)
+    const ax = anchors.length ? anchors.reduce((t, p) => t + p.x, 0) / anchors.length : 0
+    const ay = anchors.length ? anchors.reduce((t, p) => t + p.y, 0) / anchors.length : 0
+    let best: Point | undefined
+    for (let ring = 0; !best; ring++) {
+      const spots: Point[] = []
+      for (let c = -ring; c <= ring; c++) for (let r = -ring; r <= ring; r++) {
+        if (Math.max(Math.abs(c), Math.abs(r)) !== ring) continue
+        spots.push({ x: Math.round(ax + c * cellW), y: Math.round(ay + r * cellH) })
+      }
+      best = spots.filter((p) => free(p.x, p.y))
+        .sort((a, b) => Math.hypot(a.x - ax, a.y - ay) - Math.hypot(b.x - ax, b.y - ay) || a.y - b.y || a.x - b.x)[0]
+    }
+    out[n.id] = best
+  }
   return out
 }

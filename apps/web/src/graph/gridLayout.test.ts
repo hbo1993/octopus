@@ -25,17 +25,22 @@ describe("gridLayout", () => {
     expect(new Set(Object.values(pos).map((p) => p.x)).size).toBeLessThan(nodes.length)
   })
 
-  it("keeps a group's members next to each other", () => {
+  it("keeps each group in its own block, apart from other groups", () => {
     const pos = gridLayout(nodes, [])
-    const step = Math.min(...Object.values(pos).filter((p) => p.x !== 0).map((p) => Math.abs(p.x)))
-    // Each non-centre member of a group touches another member of that group (sides or corners).
-    for (const group of ["acme", "globex"]) {
-      const members = nodes.filter((n) => n.group === group && n.rank !== 0).map((n) => pos[n.id])
-      for (const a of members) {
-        const near = members.some((b) => b !== a && Math.abs(a.x - b.x) <= step * 1.01 && Math.abs(a.y - b.y) <= 200)
-        expect(near).toBe(true)
-      }
+    const outer = nodes.filter((n) => n.rank !== 0)
+    // The closest other non-centre node to every member is a member of the same group (or bucket).
+    for (const a of outer) {
+      const nearest = outer.filter((b) => b !== a)
+        .sort((x, y) => Math.hypot(pos[x.id].x - pos[a.id].x, pos[x.id].y - pos[a.id].y)
+          - Math.hypot(pos[y.id].x - pos[a.id].x, pos[y.id].y - pos[a.id].y))[0]
+      if (a.group) expect(nearest.group, a.id).toBe(a.group)
     }
+  })
+
+  it("puts the member linked to the middle on the side facing it", () => {
+    const pos = gridLayout(nodes, [{ source: "p7", target: "p2" }])
+    const acme = ["p1", "p6", "p7"].map((id) => dist(pos[id]))
+    expect(dist(pos.p7)).toBe(Math.min(...acme))
   })
 
   it("puts an ungrouped hub with its neighbours' group", () => {
