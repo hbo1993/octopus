@@ -1591,7 +1591,7 @@ function useInspectorWidth(rowWidth: number, withOctopilot: boolean): InspectorS
     return widths
   })
   const key = inspectorWidthKey(withOctopilot)
-  const max = rowWidth > 0 ? Math.max(INSPECTOR_MIN + 20, Math.floor(rowWidth * 0.4)) : 560
+  const max = rowWidth > 0 ? Math.max(INSPECTOR_MIN + 20, Math.floor(rowWidth * 0.6)) : 720
   const fallback = rowWidth > 0 ? Math.max(300, Math.min(440, Math.round(rowWidth * 0.25))) : 352
   const width = Math.min(saved[key] ?? fallback, max)
   const resize = (next: number) => {
@@ -1610,7 +1610,7 @@ function useInspectorWidth(rowWidth: number, withOctopilot: boolean): InspectorS
 function PanelResizeHandle({ label, size }: { label: string; size: InspectorSize }) {
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   return (
-    <div role="separator" tabIndex={0} aria-label={label} aria-orientation="vertical"
+    <div role="separator" tabIndex={0} aria-label={label} title={`${label}: drag to make it wider or narrower`} aria-orientation="vertical"
       aria-valuemin={INSPECTOR_MIN} aria-valuemax={size.max} aria-valuenow={size.width}
       className="group absolute inset-y-0 left-0 z-10 hidden w-3 flex-none! -translate-x-1/2 cursor-col-resize touch-none items-center justify-center focus-visible:outline-none @min-[44rem]:flex"
       onPointerDown={(event) => {
@@ -1636,7 +1636,7 @@ function PanelResizeHandle({ label, size }: { label: string; size: InspectorSize
         event.preventDefault()
         event.stopPropagation()
       }}>
-      <span aria-hidden className="h-8 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary group-focus-visible:bg-primary" />
+      <span aria-hidden className="h-10 w-1 rounded-full bg-border transition-colors group-hover:bg-primary group-focus-visible:bg-primary group-active:bg-primary" />
     </div>
   )
 }

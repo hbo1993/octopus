@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { localTodayIso } from "@/features/relationships/validity"
-import { CalendarCheck, CalendarClock, CalendarDays, ChevronDown, CircleDot, Pencil, Plus, Radio, Star } from "lucide-react"
+import { CalendarCheck, CalendarClock, CalendarDays, ChevronDown, CircleDot, Pencil, Plus, Radio, Star, Trash2 } from "lucide-react"
 import { useId, useState } from "react"
 
 import type { Node } from "@/api/types"
@@ -18,10 +18,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { RewriteButton } from "@/features/ai/RewriteButton"
+import { EventRewriteButton } from "@/features/ai/RewriteButton"
 import { TypeIcon } from "@/components/TypeIcon"
 import { channelName, useChannelMap, useEventChannels } from "@/features/channels/api"
 import { ChannelLabel, ChannelSelect } from "@/features/channels/ChannelParts"
+import { DeleteEntityDialog } from "@/features/entities/DeleteEntityDialog"
 import { useCreateNode, useNode, useUpdateNode } from "@/features/entities/api"
 import { useNodeTypes, useRelationshipTypes } from "@/features/ontology/api"
 import { useCreateRelationship } from "@/features/relationships/api"
@@ -238,6 +239,8 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
   const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{ id: string; display_name: string } | null>(null)
+  const queryClient = useQueryClient()
   const total = events.data?.total ?? 0
   if (!total && !canEdit) return null
   const more = total - (events.data?.items.length ?? 0)
@@ -284,6 +287,13 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
                       <Pencil aria-hidden />
                     </Button>
                   ) : null}
+                  {canEdit ? (
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Delete the event "${event.display_name}"`} title="Delete event"
+                      className="size-6 text-muted-foreground opacity-0 group-hover/event:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                      onClick={() => setDeleting({ id: event.id, display_name: event.display_name })}>
+                      <Trash2 aria-hidden />
+                    </Button>
+                  ) : null}
                 </span>
               </li>
             )
@@ -291,6 +301,15 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
         </ul>
       ) : null}
       {more > 0 ? <p className="pl-[1.875rem] text-xs text-fg-faint">{more} older {more === 1 ? "event" : "events"} not shown.</p> : null}
+      {deleting ? (
+        <DeleteEntityDialog workspaceId={workspaceId} node={deleting} open
+          onOpenChange={(next) => { if (!next) setDeleting(null) }}
+          onDeleted={() => {
+            setDeleting(null)
+            void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, nodeId) })
+            void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
+          }} />
+      ) : null}
     </InspectorSection>
   )
 }
@@ -313,16 +332,39 @@ function storedText(node: Node, key: string): string {
   return stored?.state === "value" && typeof stored.value === "string" ? stored.value : ""
 }
 
-/** The description box under an event's subject, with Octopilot's rewrite. */
-function DescriptionField({ workspaceId, id, value, onChange }: { workspaceId: string; id: string; value: string; onChange: (text: string) => void }) {
+/**
+ * An event's subject (its label on the graph) and, when the type has one, its description, with one
+ * Octopilot button that writes both.
+ */
+function EventTextFields({ workspaceId, id, title, setTitle, description, setDescription, placeholder, autoFocus = true }: {
+  workspaceId: string
+  id: string
+  title: string
+  setTitle: (text: string) => void
+  /** null when the event type has no description field. */
+  description: string | null
+  setDescription: (text: string) => void
+  placeholder?: string
+  autoFocus?: boolean
+}) {
   return (
     <>
-      <label htmlFor={id} className="sr-only">Description</label>
-      <div className="flex items-start gap-1">
-        <Textarea id={id} rows={2} className="min-h-14 text-sm" placeholder="Description (optional)" value={value} maxLength={10000}
-          onChange={(e) => onChange(e.target.value)} />
-        <RewriteButton workspaceId={workspaceId} kind="text" value={value} onChange={(text) => onChange(text.slice(0, 10000))} />
+      <label htmlFor={`${id}-title`} className="sr-only">Subject</label>
+      <div className="flex items-center gap-1">
+        <Input id={`${id}-title`} autoFocus={autoFocus} className="h-8" placeholder={placeholder ?? "Subject"} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+        <EventRewriteButton workspaceId={workspaceId} subject={title} description={description}
+          onChange={(subject, text) => {
+            setTitle(subject.slice(0, 200))
+            if (text !== null) setDescription(text.slice(0, 10000))
+          }} />
       </div>
+      {description !== null ? (
+        <>
+          <label htmlFor={`${id}-description`} className="sr-only">Description</label>
+          <Textarea id={`${id}-description`} rows={2} className="min-h-14 text-sm" placeholder="Description (optional)" value={description} maxLength={10000}
+            onChange={(e) => setDescription(e.target.value)} />
+        </>
+      ) : null}
     </>
   )
 }
@@ -362,12 +404,8 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
           },
         })
       }}>
-      <label htmlFor={`${id}-title`} className="sr-only">Subject</label>
-      <div className="flex items-center gap-1">
-        <Input id={`${id}-title`} autoFocus className="h-8" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
-        <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
-      </div>
-      {hasDescription ? <DescriptionField workspaceId={workspaceId} id={`${id}-description`} value={description} onChange={setDescription} /> : null}
+      <EventTextFields workspaceId={workspaceId} id={id} title={title} setTitle={setTitle}
+        description={hasDescription ? description : null} setDescription={setDescription} />
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={`${id}-date`} className="sr-only">Date</label>
         <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />
@@ -472,12 +510,9 @@ export function EventCreateForm({ workspaceId, targets, onDone, className = "" }
         },
       })
     }}>
-      <label htmlFor={`${id}-title`} className="sr-only">Subject</label>
-      <div className="flex items-center gap-1">
-        <Input id={`${id}-title`} autoFocus className="h-8" placeholder={targets.length > 1 ? "What happened, or what is planned?" : "What is planned?"} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
-        <RewriteButton workspaceId={workspaceId} kind="event" value={title} onChange={(text) => setTitle(text.slice(0, 200))} />
-      </div>
-      {descriptionDef ? <DescriptionField workspaceId={workspaceId} id={`${id}-description`} value={description} onChange={setDescription} /> : null}
+      <EventTextFields workspaceId={workspaceId} id={id} title={title} setTitle={setTitle}
+        placeholder={targets.length > 1 ? "What happened, or what is planned?" : "What is planned?"}
+        description={descriptionDef ? description : null} setDescription={setDescription} />
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={`${id}-date`} className="sr-only">Date</label>
         <Input id={`${id}-date`} type="date" className="h-8 w-40" value={day} onChange={(e) => setDay(e.target.value)} />
