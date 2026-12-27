@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { CalendarDays, Pencil, Plus, Trash2, X } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import type { components } from "@/api/schema"
 import { TypeIcon } from "@/components/TypeIcon"
@@ -216,9 +216,7 @@ export function EventsPanel({ workspaceId, target, onClose }: {
                             </span>
                           ) : null}
                         </div>
-                        {event.description ? (
-                          <p className="mt-2 text-[13px] leading-5 whitespace-pre-line text-foreground/85">{event.description}</p>
-                        ) : null}
+                        {event.description ? <ClampedDescription text={event.description} /> : null}
                         {event.participants?.length ? (
                           <div className="mt-2 flex flex-wrap items-center gap-1">
                             <span className="text-xs text-muted-foreground">With</span>
@@ -246,5 +244,34 @@ export function EventsPanel({ workspaceId, target, onClose }: {
           onDeleted={() => { setDeleting(null); refresh() }} />
       ) : null}
     </aside>
+  )
+}
+
+/** A description cut to 3 lines, with Show more / Show less when it is longer, so more events fit on screen. */
+function ClampedDescription({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [overflows, setOverflows] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || expanded) return
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [text, expanded])
+  return (
+    <div className="mt-2">
+      <p ref={ref} className={cn("text-[13px] leading-5 whitespace-pre-line text-foreground/85", expanded ? "" : "line-clamp-3")}>{text}</p>
+      {overflows || expanded ? (
+        <button type="button" aria-expanded={expanded}
+          className="mt-0.5 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          onClick={() => setExpanded((open) => !open)}>
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      ) : null}
+    </div>
   )
 }

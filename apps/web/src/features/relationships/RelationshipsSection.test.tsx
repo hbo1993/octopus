@@ -259,6 +259,61 @@ describe("RelationshipsSection", () => {
     expect(await bodyOf(posts[0])).toEqual({ relationship_type_key: "leads", source_id: PM_ID, target_id: PROJECT_ID })
   })
 
+  it("an administrator creates a missing relationship type from the link dialog, then links with it", async () => {
+    const typePosts: Request[] = []
+    const linkPosts: Request[] = []
+    const created: RelationshipType = { ...leads, id: "77777777-7777-4777-8777-777777777779", key: "sponsors", label: "Sponsors",
+      forward_label: "sponsors", inverse_label: "is sponsored by" }
+    let types = [peers]
+    setup([], (request) => {
+      const path = new URL(request.url).pathname
+      if (path === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Engagement", role: "admin", version: 1 })
+      if (path.endsWith("/relationship-types") && request.method === "GET") return jsonResponse(types)
+      if (path.endsWith("/relationship-types") && request.method === "POST") {
+        typePosts.push(request)
+        types = [peers, created]
+        return jsonResponse(created, 201)
+      }
+      if (path.endsWith("/relationships") && request.method === "POST") {
+        linkPosts.push(request)
+        return jsonResponse({ id: REL_ID }, 201)
+      }
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "Edu")
+    await user.click(await screen.findByRole("button", { name: /Education Ontology/ }))
+    await user.click(await screen.findByRole("button", { name: "New relationship type" }))
+    await user.type(screen.getByLabelText(/^Demo PM … Education Ontology/), "sponsors")
+    await user.type(screen.getByLabelText(/^Education Ontology … Demo PM/), "is sponsored by")
+    await user.click(screen.getByRole("button", { name: "Create type" }))
+    await waitFor(() => expect(typePosts).toHaveLength(1))
+    expect(await bodyOf(typePosts[0])).toMatchObject({
+      label: "Sponsors", forward_label: "sponsors", inverse_label: "is sponsored by", is_symmetric: false,
+      source_type_ids: [PERSON.id], target_type_ids: [PROJECT.id],
+    })
+    expect(await screen.findByRole("radio", { name: /Demo PM sponsors Education Ontology/ })).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Connect" }))
+    await waitFor(() => expect(linkPosts).toHaveLength(1))
+    expect(await bodyOf(linkPosts[0])).toEqual({ relationship_type_key: "sponsors", source_id: PM_ID, target_id: PROJECT_ID })
+  })
+
+  it("editors are told to ask an administrator when no type fits", async () => {
+    setup([], (request) => {
+      const path = new URL(request.url).pathname
+      if (path === `/api/v1/workspaces/${WS}`) return jsonResponse({ id: WS, name: "Engagement", role: "editor", version: 1 })
+      if (path.endsWith("/relationship-types")) return jsonResponse([peers])
+    })
+    const user = userEvent.setup()
+    await mount(pm, true)
+    await user.click(await screen.findByRole("button", { name: /connect/i }))
+    await user.type(await screen.findByRole("searchbox"), "Edu")
+    await user.click(await screen.findByRole("button", { name: /Education Ontology/ }))
+    expect(await screen.findByText(/An administrator can add one under Relationship types/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "New relationship type" })).not.toBeInTheDocument()
+  })
+
   it("a link to a past event starts on the event's date", async () => {
     const posts: Request[] = []
     const meeting = { ...project, starts_on: "2026-01-04" }
