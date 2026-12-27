@@ -76,7 +76,7 @@ export function EntitiesPage({ workspaceId }: { workspaceId: string }) {
   else
     body = (
       <>
-        <EntityTable workspaceId={workspaceId} typeKey={typeKey} rows={items} />
+        <EntityTable workspaceId={workspaceId} typeKey={typeKey} rows={items} canEdit={canEdit} />
         {nodes.error ? <ErrorState error={nodes.error} onRetry={() => void nodes.fetchNextPage()} /> : null}
         {nodes.hasNextPage ? (
           <div className="flex justify-center">

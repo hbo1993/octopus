@@ -40,6 +40,8 @@ import { useIsTeamMember } from "@/features/graph/teamMember"
 import { useNodeTypes } from "@/features/ontology/api"
 import { MutationAlert } from "@/features/ontology/MutationAlert"
 import { RelationshipsSection } from "@/features/relationships/RelationshipsSection"
+import { LinkedEventsList } from "@/features/graph/EventsSection"
+import { NotesSection } from "@/features/notes/NotesSection"
 import { draftOf, sameValidity, toValidity, validityProblem, type Validity, type ValidityDraft } from "@/features/relationships/validity"
 import { ValidityField } from "@/features/relationships/ValidityField"
 import { ValidityText } from "@/features/relationships/ValidityText"
@@ -56,7 +58,7 @@ import { PropertyField } from "./PropertyField"
 import { incompleteParticipantsText } from "./participants"
 import { PropertyValueView } from "./PropertyValueView"
 
-export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeId: string }) {
+export function EntityPage({ workspaceId, nodeId, startEditing = false }: { workspaceId: string; nodeId: string; startEditing?: boolean }) {
   const workspace = useWorkspace(workspaceId)
   const node = useNode(workspaceId, nodeId)
   const types = useNodeTypes(workspaceId, { includeArchived: true })
@@ -83,6 +85,9 @@ export function EntityPage({ workspaceId, nodeId }: { workspaceId: string; nodeI
       hasPowerInterest={(nodeType?.has_power_interest ?? false) && !isTeam(node.data)}
       canEdit={workspace.data?.role === "editor" || workspace.data?.role === "admin"}
       reload={() => void node.refetch()}
+      canHaveEvents={Boolean(nodeType && !nodeType.is_event && nodeType.can_have_events)}
+      hasNotes={nodeType?.has_notes ?? false}
+      startEditing={startEditing}
     />
   )
 }
@@ -96,6 +101,9 @@ function EntityView({
   hasPowerInterest,
   canEdit,
   reload: refetch,
+  canHaveEvents = false,
+  hasNotes = false,
+  startEditing = false,
 }: {
   workspaceId: string
   node: Node
@@ -107,12 +115,18 @@ function EntityView({
   hasPowerInterest: boolean
   canEdit: boolean
   reload: () => void
+  /** Its type can have events linked to it (and is not an event itself). */
+  canHaveEvents?: boolean
+  /** Its type has notes. */
+  hasNotes?: boolean
+  /** Open in edit mode (an editor's Edit from the Entities list). */
+  startEditing?: boolean
 }) {
   const categories = useGroupCategories(workspaceId)
   const nodeCategories = categoriesFor(categories.data, node.type.id).filter((category) => category.id !== null)
   const update = useUpdateNode(workspaceId)
   const archive = useSetNodeArchived(workspaceId)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(() => startEditing && canEdit && node.lifecycle !== "archived")
   /** Only fields the user changed; everything else keeps tracking the latest server value. */
   const [edits, setEdits] = useState<Record<string, Draft>>({})
   const [nameEdit, setNameEdit] = useState<string | null>(null)
@@ -480,6 +494,13 @@ function EntityView({
       {roles.length > 0 || node.participants.length > 0 ? <ParticipantsBlock workspaceId={workspaceId} node={node} roles={roles} /> : null}
 
       <RelationshipsSection workspaceId={workspaceId} node={node} canEdit={canEdit} />
+
+      {(canHaveEvents || hasNotes) && node.lifecycle !== "archived" ? (
+        <div className="grid gap-6 rounded-xl border bg-card p-4 md:grid-cols-2">
+          {canHaveEvents ? <LinkedEventsList workspaceId={workspaceId} nodeId={node.id} nodeTypeId={node.type.id} /> : null}
+          {hasNotes ? <NotesSection workspaceId={workspaceId} nodeId={node.id} /> : null}
+        </div>
+      ) : null}
 
       <EvidenceSection workspaceId={workspaceId} node={node} defs={defs} />
 

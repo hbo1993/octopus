@@ -9,6 +9,10 @@ Octopus is available as a pilot. You can try the graph and Octopilot in the DGE 
 
 ## Done
 
+- **One Octopilot button for events.** Adding or editing an event has a single Octopilot button that writes both the subject (its label on the graph) and the description; Undo restores both.
+- **Edit from the Entities list.** Each row has an Edit button that opens the record ready to edit.
+- **Events and notes on the entity page.** A record's page lists its events and notes, like the graph panel; events can be edited or deleted there and in the graph panel, and notes deleted.
+- **Wider or narrower inspector.** The graph's side panel has a visible handle on its left edge: drag it (or use the arrow keys) to make the panel wider, up to 60% of the screen, or narrower. The width is remembered.
 - **Filter by group.** The graph's Filters panel lists every group category on the graph (Company, Power & interest and any you create) with its values; untick a value, such as Unit8, to hide every record that has it. Clear filters brings them back.
 - **Grid first layout.** With no saved positions (or on Re-layout), the graph puts Manage closely people in the middle. Each company with several people forms its own compact block, and the blocks are laid out in rows (a grid, not a circle) with the Manage closely block in the middle of the middle row; people linked to the middle sit on the side facing it, and companies linked to each other sit side by side. Positions saved by the older ring layout are dropped once, so the new layout shows on the next load. Records without a company (projects, opportunities, events) take the free spot nearest to what they link to, so links stay short.
 - **Unit8 mark in grouped layouts.** When the graph is laid out by group, power / interest or type, Unit8 people show the Unit8 mark, as on the free graph, instead of the person icon.

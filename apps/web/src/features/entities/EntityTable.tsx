@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router"
+import { Pencil } from "lucide-react"
 import { useMemo } from "react"
 
 import { errorMessage } from "@/api/problem"
@@ -16,13 +17,13 @@ import { sortDefs } from "./defs"
 import { PropertyValueView } from "./PropertyValueView"
 
 /**
- * Read-only entity table (plan M1.3 decision 6). With `typeKey` set, one column per property definition of that
+ * Entity table (plan M1.3 decision 6). With `typeKey` set, one column per property definition of that
  * type in display order (the server lists only non-deprecated definitions), each cell rendered by
  * PropertyValueView so Unknown, Empty and Not applicable stay distinct. Rows must then come from
  * `with_properties=true`. Without a type the table shows the shared columns only. While the type's definitions
  * load, or when they fail to load, the rows stay readable with the shared columns and a status or error says so.
  */
-export function EntityTable({ workspaceId, typeKey, rows }: { workspaceId: string; typeKey: string | null; rows: readonly NodeSummary[] }) {
+export function EntityTable({ workspaceId, typeKey, rows, canEdit = false }: { workspaceId: string; typeKey: string | null; rows: readonly NodeSummary[]; canEdit?: boolean }) {
   const types = useNodeTypes(workspaceId, { includeArchived: true })
   const iconByType = useMemo(() => new Map((types.data ?? []).map((t) => [t.id, t.icon])), [types.data])
   const nodeType = (typeKey !== null && types.data?.find((t) => t.key === typeKey)) || null
@@ -46,7 +47,7 @@ export function EntityTable({ workspaceId, typeKey, rows }: { workspaceId: strin
           </AlertDescription>
         </Alert>
       ) : null}
-      <EntityRows workspaceId={workspaceId} nodeType={nodeType} defs={defs} rows={rows} iconByType={iconByType} members={membersQuery.data} />
+      <EntityRows workspaceId={workspaceId} nodeType={nodeType} defs={defs} rows={rows} iconByType={iconByType} members={membersQuery.data} canEdit={canEdit} />
     </div>
   )
 }
@@ -58,6 +59,7 @@ function EntityRows({
   rows,
   iconByType,
   members,
+  canEdit,
 }: {
   workspaceId: string
   nodeType: NodeType | null
@@ -65,6 +67,7 @@ function EntityRows({
   rows: readonly NodeSummary[]
   iconByType: Map<string, string | null>
   members: readonly Member[] | undefined
+  canEdit: boolean
 }) {
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
@@ -78,6 +81,7 @@ function EntityRows({
               <TableHead key={d.id}>{d.label}</TableHead>
             ))}
             <TableHead className="text-right">Updated</TableHead>
+            {canEdit ? <TableHead className="w-10"><span className="sr-only">Actions</span></TableHead> : null}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -115,6 +119,18 @@ function EntityRows({
                 </TableCell>
               ))}
               <TableCell className="tabular text-right text-muted-foreground">{formatDate(n.updated_at)}</TableCell>
+              {canEdit ? (
+                <TableCell className="w-10 text-right">
+                  {n.lifecycle !== "archived" ? (
+                    <Button asChild size="icon-sm" variant="ghost" className="text-muted-foreground hover:text-foreground">
+                      <Link to="/w/$workspaceId/entities/$nodeId" params={{ workspaceId, nodeId: n.id }} search={{ edit: true }}
+                        aria-label={`Edit ${n.display_name}`} title="Edit">
+                        <Pencil aria-hidden />
+                      </Link>
+                    </Button>
+                  ) : null}
+                </TableCell>
+              ) : null}
             </TableRow>
           ))}
         </TableBody>

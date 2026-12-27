@@ -85,3 +85,73 @@ export function RewriteButton({
     </span>
   )
 }
+
+const EVENT_LABEL = "Write the subject and description with Octopilot: factual and concise"
+
+/**
+ * One Octopilot button for an event's subject and description: the description (or, without one, the
+ * subject) becomes a short title-like subject, and the description is rewritten factual and concise.
+ * Only text comes back; "Undo" restores both fields, and nothing is saved until the form is saved.
+ */
+export function EventRewriteButton({
+  workspaceId,
+  subject,
+  description,
+  onChange,
+}: {
+  workspaceId: string
+  subject: string
+  /** null when the event type has no description field. */
+  description: string | null
+  onChange: (subject: string, description: string | null) => void
+}) {
+  const available = useRewriteAvailable(workspaceId)
+  const [original, setOriginal] = useState<{ subject: string; description: string | null } | null>(null)
+  const call = (kind: RewriteKind, text: string) =>
+    unwrap(api.POST("/api/v1/workspaces/{workspace_id}/ai/rewrite", {
+      params: { path: { workspace_id: workspaceId } },
+      body: { kind, text },
+    })).then((out) => out.text)
+  const rewrite = useMutation({
+    mutationFn: async ({ subjectSource, body }: { subjectSource: string; body: string }) => {
+      const [nextSubject, nextBody] = await Promise.all([call("event", subjectSource), body ? call("text", body) : Promise.resolve(null)])
+      return { subject: nextSubject, description: nextBody }
+    },
+    gcTime: 0,
+  })
+  if (!available) return null
+  const body = description?.trim() ?? ""
+  const source = body || subject.trim()
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button type="button" size="icon-sm" variant="ghost" aria-label={EVENT_LABEL} disabled={!source || rewrite.isPending}
+            onClick={() => {
+              const before = { subject, description }
+              rewrite.mutate({ subjectSource: source, body }, {
+                onSuccess: (out) => {
+                  setOriginal((kept) => kept ?? before)
+                  onChange(out.subject, out.description ?? description)
+                },
+              })
+            }}>
+            <OctopusAiIcon className={`size-4${rewrite.isPending ? " animate-pulse" : ""}`} />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{EVENT_LABEL}</TooltipContent>
+      </Tooltip>
+      {rewrite.isPending ? <span role="status" className="text-xs text-muted-foreground">Writing…</span> : null}
+      {original !== null && !rewrite.isPending ? (
+        <button type="button" className="text-xs underline underline-offset-2 hover:text-foreground"
+          onClick={() => {
+            onChange(original.subject, original.description)
+            setOriginal(null)
+          }}>
+          Undo
+        </button>
+      ) : null}
+      {rewrite.isError ? <span role="alert" className="text-xs text-destructive">{errorMessage(rewrite.error)}</span> : null}
+    </span>
+  )
+}

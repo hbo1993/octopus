@@ -190,9 +190,13 @@ const opportunityRoute = createRoute({
 const entityRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "entities/$nodeId",
+  // ?edit=1 opens the record in edit mode (the Entities list's Edit action).
+  validateSearch: (search: Record<string, unknown>): { edit?: boolean } =>
+    search.edit === true || search.edit === 1 || search.edit === "1" || search.edit === "true" ? { edit: true } : {},
   component: function EntityRouteComponent() {
     const { workspaceId, nodeId } = entityRoute.useParams()
-    return <EntityPage workspaceId={workspaceId} nodeId={nodeId} />
+    const { edit } = entityRoute.useSearch()
+    return <EntityPage workspaceId={workspaceId} nodeId={nodeId} startEditing={edit === true} />
   },
 })
 
