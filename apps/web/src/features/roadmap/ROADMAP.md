@@ -9,6 +9,7 @@ Octopus is available as a pilot. You can try the graph and Octopilot in the DGE 
 
 ## Done
 
+- **Delete relationships and add notes to them.** Editors delete a relationship from the graph (click the edge, then Delete) or from a record's panel (the bin on each Connected-to row), after confirming. A relationship's panel also lists its notes: editors add a note (fact, observation or assumption, with Octopilot's rewrite) or remove one; members read them.
 - **New relationship type while linking.** When linking two records (from the graph or a record's page), an administrator can create the relationship type right there: the wording each way, or the same both ways. It is allowed between the two records' types and is picked for the link. Editors are told to ask an administrator.
 - **Events panel.** Hovering an event in a record's panel shows its subject, date, channel, status, description and who else was involved. Clicking it (or Show all) opens an Events panel in place of Octopilot: every event the record is involved in, grouped by month on a timeline, with details (descriptions cut to 3 lines with Show more, so more events fit), filters (All, Upcoming, Past, Important), and edit, delete and + Event. Closing it brings Octopilot back.
 - **Edit the title in the panel.** Editors click the title in the graph's side panel to rename the record; for an event this is its subject, its label on the graph.

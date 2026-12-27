@@ -8,17 +8,25 @@ from octopus.modules.commands.bus import dispatch
 from octopus.modules.identity.deps import CsrfProtected
 from octopus.modules.notes.service import (
     AddNote,
+    AddRelationshipNote,
     ArchiveNote,
+    ArchiveRelationshipNote,
     NoteArchiveIn,
     NoteIn,
     NoteList,
     NoteOut,
     NoteUpdateIn,
+    RelationshipNoteIn,
+    RelationshipNoteList,
+    RelationshipNoteOut,
     UpdateNote,
     handle_add_note,
+    handle_add_relationship_note,
     handle_archive_note,
+    handle_archive_relationship_note,
     handle_update_note,
     list_notes,
+    list_relationship_notes,
 )
 from octopus.modules.workspaces.api import Member
 
@@ -52,3 +60,28 @@ async def archive_note(note_id: UUID, body: NoteArchiveIn, ctx: Member) -> NoteO
             handle_archive_note,
         )
     ).value
+
+
+@router.get("/relationships/{relationship_id}/notes")
+async def get_relationship_notes(relationship_id: UUID, ctx: Member) -> RelationshipNoteList:
+    """A relationship's active notes, newest first. Viewers can read them."""
+    return await list_relationship_notes(ctx, relationship_id)
+
+
+@router.post(
+    "/relationships/{relationship_id}/notes", status_code=201, dependencies=[CsrfProtected]
+)
+async def add_relationship_note(
+    relationship_id: UUID, body: RelationshipNoteIn, ctx: Member
+) -> RelationshipNoteOut:
+    cmd = AddRelationshipNote(relationship_id=relationship_id, body=body)
+    return (await dispatch(ctx, cmd, handle_add_relationship_note)).value
+
+
+@router.post("/relationship-notes/{note_id}/archive", dependencies=[CsrfProtected])
+async def archive_relationship_note(
+    note_id: UUID, body: NoteArchiveIn, ctx: Member
+) -> RelationshipNoteOut:
+    """Remove a relationship note: archived, not deleted."""
+    cmd = ArchiveRelationshipNote(note_id=note_id, expected_version=body.expected_version)
+    return (await dispatch(ctx, cmd, handle_archive_relationship_note)).value

@@ -9009,6 +9009,98 @@
         "title": "ReferenceLabels",
         "type": "object"
       },
+      "RelationshipNoteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/NoteBody"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/NoteClaimType",
+            "default": "observation"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "RelationshipNoteIn",
+        "type": "object"
+      },
+      "RelationshipNoteList": {
+        "properties": {
+          "items": {
+            "description": "Active notes, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/RelationshipNoteOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "policy": {
+            "description": "The one-line notes policy to show on the note form.",
+            "title": "Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "items"
+        ],
+        "title": "RelationshipNoteList",
+        "type": "object"
+      },
+      "RelationshipNoteOut": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who wrote the note; null if the account is gone."
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "claim_type": {
+            "$ref": "#/components/schemas/NoteClaimType"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "relationship_id": {
+            "format": "uuid",
+            "title": "Relationship Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "relationship_id",
+          "body",
+          "claim_type",
+          "author",
+          "created_at",
+          "version"
+        ],
+        "title": "RelationshipNoteOut",
+        "type": "object"
+      },
       "RelationshipOut": {
         "properties": {
           "claim": {
@@ -17759,6 +17851,70 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/relationship-notes/{note_id}/archive": {
+      "post": {
+        "description": "Remove a relationship note: archived, not deleted.",
+        "operationId": "archive_relationship_note_api_v1_workspaces__workspace_id__relationship_notes__note_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteArchiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Relationship Note",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/relationship-types": {
       "get": {
         "operationId": "list_relationship_types_api_v1_workspaces__workspace_id__relationship_types_get",
@@ -18497,6 +18653,121 @@
         "summary": "Get Relationship History",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/notes": {
+      "get": {
+        "description": "A relationship's active notes, newest first. Viewers can read them.",
+        "operationId": "get_relationship_notes_api_v1_workspaces__workspace_id__relationships__relationship_id__notes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipNoteList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Relationship Notes",
+        "tags": [
+          "notes"
+        ]
+      },
+      "post": {
+        "operationId": "add_relationship_note_api_v1_workspaces__workspace_id__relationships__relationship_id__notes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relationship_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Relationship Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelationshipNoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Relationship Note",
+        "tags": [
+          "notes"
         ]
       }
     },

@@ -1376,6 +1376,26 @@ export interface paths {
         patch: operations["set_medpicc_api_v1_workspaces__workspace_id__opportunities__opportunity_id__medpicc__node_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/relationship-notes/{note_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Relationship Note
+         * @description Remove a relationship note: archived, not deleted.
+         */
+        post: operations["archive_relationship_note_api_v1_workspaces__workspace_id__relationship_notes__note_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/relationship-types": {
         parameters: {
             query?: never;
@@ -1579,6 +1599,27 @@ export interface paths {
         get: operations["get_relationship_history_api_v1_workspaces__workspace_id__relationships__relationship_id__history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/relationships/{relationship_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Relationship Notes
+         * @description A relationship's active notes, newest first. Viewers can read them.
+         */
+        get: operations["get_relationship_notes_api_v1_workspaces__workspace_id__relationships__relationship_id__notes_get"];
+        put?: never;
+        /** Add Relationship Note */
+        post: operations["add_relationship_note_api_v1_workspaces__workspace_id__relationships__relationship_id__notes_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5233,6 +5274,50 @@ export interface components {
             tasks?: {
                 [key: string]: components["schemas"]["TaskOut"];
             };
+        };
+        /** RelationshipNoteIn */
+        RelationshipNoteIn: {
+            body: components["schemas"]["NoteBody"];
+            /** @default observation */
+            claim_type: components["schemas"]["NoteClaimType"];
+        };
+        /** RelationshipNoteList */
+        RelationshipNoteList: {
+            /**
+             * Items
+             * @description Active notes, newest first.
+             */
+            items: components["schemas"]["RelationshipNoteOut"][];
+            /**
+             * Policy
+             * @description The one-line notes policy to show on the note form.
+             */
+            policy: string;
+        };
+        /** RelationshipNoteOut */
+        RelationshipNoteOut: {
+            /** @description Who wrote the note; null if the account is gone. */
+            author: components["schemas"]["UserRef"] | null;
+            /** Body */
+            body: string;
+            claim_type: components["schemas"]["NoteClaimType"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Relationship Id
+             * Format: uuid
+             */
+            relationship_id: string;
+            /** Version */
+            version: number;
         };
         /** RelationshipOut */
         RelationshipOut: {
@@ -9468,6 +9553,42 @@ export interface operations {
             };
         };
     };
+    archive_relationship_note_api_v1_workspaces__workspace_id__relationship_notes__note_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteArchiveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipNoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_relationship_types_api_v1_workspaces__workspace_id__relationship_types_get: {
         parameters: {
             query?: {
@@ -9894,6 +10015,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_relationship_notes_api_v1_workspaces__workspace_id__relationships__relationship_id__notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipNoteList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_relationship_note_api_v1_workspaces__workspace_id__relationships__relationship_id__notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                relationship_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelationshipNoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipNoteOut"];
                 };
             };
             /** @description Validation Error */

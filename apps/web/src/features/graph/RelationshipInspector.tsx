@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
-import { ExternalLink, X } from "lucide-react"
-import { useEffect, useId, useRef } from "react"
+import { ExternalLink, Trash2, X } from "lucide-react"
+import { useEffect, useId, useRef, useState } from "react"
 
 import { errorMessage, isApiError } from "@/api/problem"
 import { Badge } from "@/components/ui/badge"
@@ -12,6 +12,9 @@ import { useDisclosure } from "@/features/claims/useDisclosure"
 import { MEDPICC } from "@/features/opportunities/medpicc"
 import { useRelationship } from "@/features/relationships/api"
 import { ValidityText } from "@/features/relationships/ValidityText"
+import { DeleteRelationshipByIdDialog } from "@/features/relationships/DeleteRelationshipByIdDialog"
+import { RelationshipNotes } from "@/features/notes/RelationshipNotes"
+import { useWorkspace } from "@/features/workspaces/api"
 
 import { closeOnEscape } from "./panelKeys"
 
@@ -40,6 +43,9 @@ export function RelationshipInspector({
   const heading = useRef<HTMLHeadingElement>(null)
   const titleId = useId()
   const claimDetail = useDisclosure()
+  const workspace = useWorkspace(workspaceId)
+  const canEdit = workspace.data?.role === "admin" || workspace.data?.role === "editor"
+  const [deleting, setDeleting] = useState(false)
   useEffect(() => {
     heading.current?.focus()
   }, [focusToken])
@@ -155,7 +161,17 @@ export function RelationshipInspector({
                 <ExternalLink aria-hidden /> Open on entity page
               </Link>
             </Button>
+            {canEdit ? (
+              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setDeleting(true)}>
+                <Trash2 aria-hidden /> Delete
+              </Button>
+            ) : null}
           </div>
+
+          <RelationshipNotes workspaceId={workspaceId} relationshipId={rel.id} canEdit={canEdit && rel.lifecycle === "active"} />
+          {deleting ? (
+            <DeleteRelationshipByIdDialog workspaceId={workspaceId} relationshipId={rel.id} onClose={() => setDeleting(false)} onDeleted={onClose} />
+          ) : null}
         </>
       ) : null}
     </aside>
