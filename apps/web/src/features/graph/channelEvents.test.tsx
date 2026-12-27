@@ -78,8 +78,11 @@ describe("channel events on the graph", () => {
     expect(describeNode(full, "meeting", false, channels)).toMatch(/^Meeting · Steering · 1 Apr 2026, Event/)
   })
 
-  it("keeps an event as a small icon node when collapsing is off or it is the focus", () => {
-    expect(toCanvasElements(full, new Map(), { channels, collapseAssociations: false }).nodes.find((n) => n.id === "call")?.hub).toBe(true)
+  it("shows an event as a smaller node with its subject when collapsing is off, and as its icon when it is the focus", () => {
+    const expanded = toCanvasElements(full, new Map(), { channels, collapseAssociations: false }).nodes.find((n) => n.id === "call")
+    expect(expanded?.eventNode).toBe(true)
+    expect(expanded?.hub).toBeUndefined()
+    expect(expanded?.association).toBeUndefined()
     expect(toCanvasElements(full, new Map(), { channels, focusId: "call" }).nodes.find((n) => n.id === "call")?.hub).toBe(true)
   })
 })
