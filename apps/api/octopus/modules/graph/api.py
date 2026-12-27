@@ -230,8 +230,11 @@ async def get_important(
 
 
 @router.get("/nodes/{node_id}/events")
-async def get_linked_events(node_id: UUID, ctx: Member) -> LinkedEvents:
-    return await queries.linked_events(ctx, node_id)
+async def get_linked_events(
+    node_id: UUID, ctx: Member, all_events: Annotated[bool, Query(alias="all")] = False
+) -> LinkedEvents:
+    """Events linked to a node: the first 5, or all of them (up to 500) with all=true."""
+    return await queries.linked_events(ctx, node_id, all_events=all_events)
 
 
 @router.get("/groups")

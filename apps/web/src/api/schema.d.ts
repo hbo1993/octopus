@@ -1153,7 +1153,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Linked Events */
+        /**
+         * Get Linked Events
+         * @description Events linked to a node: the first 5, or all of them (up to 500) with all=true.
+         */
         get: operations["get_linked_events_api_v1_workspaces__workspace_id__nodes__node_id__events_get"];
         put?: never;
         post?: never;
@@ -3481,6 +3484,21 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /** EventParticipant */
+        EventParticipant: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Node Type Id
+             * Format: uuid
+             */
+            node_type_id: string;
+        };
         /** EvidenceList */
         EvidenceList: {
             /**
@@ -3913,6 +3931,11 @@ export interface components {
         };
         /** LinkedEvent */
         LinkedEvent: {
+            /**
+             * Description
+             * @description The event's Description, if set.
+             */
+            description?: string | null;
             /** Display Name */
             display_name: string;
             /** Event Channel Id */
@@ -3932,6 +3955,11 @@ export interface components {
              * @default false
              */
             is_important: boolean;
+            /**
+             * Participants
+             * @description The other active records linked to the event, not the one asked about.
+             */
+            participants?: components["schemas"]["EventParticipant"][];
             /** Starts On */
             starts_on: string | null;
             /**
@@ -3944,7 +3972,7 @@ export interface components {
         LinkedEvents: {
             /**
              * Items
-             * @description At most 5: upcoming planned events first (soonest first), then the rest, latest business date first.
+             * @description At most 5 (or all, up to 500, with all=true): upcoming planned events first (soonest first), then the rest, latest business date first.
              */
             items: components["schemas"]["LinkedEvent"][];
             /**
@@ -8931,7 +8959,9 @@ export interface operations {
     };
     get_linked_events_api_v1_workspaces__workspace_id__nodes__node_id__events_get: {
         parameters: {
-            query?: never;
+            query?: {
+                all?: boolean;
+            };
             header?: never;
             path: {
                 node_id: string;

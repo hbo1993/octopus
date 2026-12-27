@@ -9,6 +9,8 @@ Octopus is available as a pilot. You can try the graph and Octopilot in the DGE 
 
 ## Done
 
+- **Events panel.** Hovering an event in a record's panel shows its subject, date, channel, status, description and who else was involved. Clicking it (or Show all) opens an Events panel in place of Octopilot: every event the record is involved in, grouped by month on a timeline, with full details, filters (All, Upcoming, Past, Important), and edit, delete and + Event. Closing it brings Octopilot back.
+- **Edit the title in the panel.** Editors click the title in the graph's side panel to rename the record; for an event this is its subject, its label on the graph.
 - **One Octopilot button for events.** Adding or editing an event has a single Octopilot button that writes both the subject (its label on the graph) and the description; Undo restores both.
 - **Edit from the Entities list.** Each row has an Edit button that opens the record ready to edit.
 - **Events and notes on the entity page.** A record's page lists its events and notes, like the graph panel; events can be edited or deleted there and in the graph panel, and notes deleted.

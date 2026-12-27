@@ -4733,6 +4733,31 @@
         "title": "EventChannelUpdateIn",
         "type": "object"
       },
+      "EventParticipant": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "node_type_id": {
+            "format": "uuid",
+            "title": "Node Type Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "node_type_id"
+        ],
+        "title": "EventParticipant",
+        "type": "object"
+      },
       "EvidenceList": {
         "properties": {
           "items": {
@@ -5707,6 +5732,18 @@
       },
       "LinkedEvent": {
         "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The event's Description, if set.",
+            "title": "Description"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -5741,6 +5778,14 @@
             "title": "Is Important",
             "type": "boolean"
           },
+          "participants": {
+            "description": "The other active records linked to the event, not the one asked about.",
+            "items": {
+              "$ref": "#/components/schemas/EventParticipant"
+            },
+            "title": "Participants",
+            "type": "array"
+          },
           "starts_on": {
             "anyOf": [
               {
@@ -5772,7 +5817,7 @@
       "LinkedEvents": {
         "properties": {
           "items": {
-            "description": "At most 5: upcoming planned events first (soonest first), then the rest, latest business date first.",
+            "description": "At most 5 (or all, up to 500, with all=true): upcoming planned events first (soonest first), then the rest, latest business date first.",
             "items": {
               "$ref": "#/components/schemas/LinkedEvent"
             },
@@ -16807,6 +16852,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/nodes/{node_id}/events": {
       "get": {
+        "description": "Events linked to a node: the first 5, or all of them (up to 500) with all=true.",
         "operationId": "get_linked_events_api_v1_workspaces__workspace_id__nodes__node_id__events_get",
         "parameters": [
           {
@@ -16827,6 +16873,16 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All",
+              "type": "boolean"
             }
           }
         ],

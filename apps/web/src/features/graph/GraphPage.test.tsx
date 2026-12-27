@@ -1377,7 +1377,9 @@ describe("GraphPage events", () => {
     expect(items).toHaveLength(2)
     expect(items[0]).toHaveTextContent(/Visit DGE.*Planned.*4 Jan 2027/)
     expect(items[1]).toHaveTextContent(/Kick-off.*Confirmed.*2 Nov 2026/)
-    expect(section).toHaveTextContent("5 older events not shown.")
+    // Total 7, two shown: the rest open in the Events panel, in place of Octopilot.
+    await userEvent.click(within(section).getByRole("button", { name: "Show all 7 events" }))
+    expect(await screen.findByRole("complementary", { name: "Events" })).toBeInTheDocument()
     // Viewers read: no add-event button and no property edit buttons.
     expect(within(section).queryByRole("button", { name: "Event" })).not.toBeInTheDocument()
     expect(within(panel).queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument()

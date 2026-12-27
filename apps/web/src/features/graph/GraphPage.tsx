@@ -1,4 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
+import { EventsPanel } from "./EventsPanel"
+import { EventsPanelContext, type EventsPanelTarget } from "./eventsPanelContext"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ChevronDown, Crosshair, Expand, Eye, Grid2x2, Hexagon, History, LayoutGrid, Maximize2, Minus, MoreHorizontal, Network, Layers, Plus, Scan, SlidersHorizontal, Sparkles, Tag, Undo2, X, type LucideIcon } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -164,7 +166,9 @@ export function GraphPage({
     return () => observer.disconnect()
   }, [])
   const [inspectorOpen, setInspectorOpen] = useState(false)
-  const inspectorSize = useInspectorWidth(rowWidth, showAi)
+  // The Events panel takes Octopilot's place while open; closing it brings Octopilot back if it was open.
+  const [eventsPanel, setEventsPanel] = useState<EventsPanelTarget | null>(null)
+  const inspectorSize = useInspectorWidth(rowWidth, showAi || eventsPanel !== null)
   const graphFocus = focus ?? opportunityId ?? (replay ? replayItem : undefined)
   const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
   const evidenceContext = JSON.stringify([workspaceId, viewKey])
@@ -207,6 +211,7 @@ export function GraphPage({
   )
 
   return (
+    <EventsPanelContext.Provider value={setEventsPanel}>
     <div className="flex h-full min-h-0 flex-col">
       <h1 className="sr-only">Graph</h1>
       {headerSlot ? createPortal(
@@ -214,9 +219,12 @@ export function GraphPage({
           <Button ref={aiToggle} type="button" size="sm" variant="ghost"
             className={cn("ml-1 h-8 gap-1.5 rounded-[7px] pr-2.5 pl-1.5 text-[13px] text-header-fg/85 hover:bg-white/10 hover:text-header-fg",
               "aria-expanded:bg-white/12 aria-expanded:text-header-fg")}
-            aria-label="Ask Octopilot" aria-controls="octopus-ai" aria-expanded={showAi}
+            aria-label="Ask Octopilot" aria-controls="octopus-ai" aria-expanded={showAi && !eventsPanel}
             onClick={() => {
-              if (showAi) closeAi()
+              if (eventsPanel) {
+                setEventsPanel(null)
+                setPanelPreference(true)
+              } else if (showAi) closeAi()
               else {
                 setPanelPreference(true)
                 window.requestAnimationFrame(() => document.getElementById("octopus-ai-title")?.focus())
@@ -252,10 +260,12 @@ export function GraphPage({
             </>
           )}
         </div>
-        <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi} onClose={closeAi} withInspector={inspectorOpen}
+        {eventsPanel ? <EventsPanel key={`${eventsPanel.nodeId}:${eventsPanel.focusEventId ?? ""}`} workspaceId={workspaceId} target={eventsPanel} onClose={() => setEventsPanel(null)} /> : null}
+        <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi && !eventsPanel} onClose={closeAi} withInspector={inspectorOpen}
           historical={replay} onAnswerEvidence={(answer) => { if (!replay) setEvidenceView({ context: evidenceContext, answer }) }} />
       </div>
     </div>
+    </EventsPanelContext.Provider>
   )
 }
 

@@ -280,6 +280,46 @@ async def test_inspector_lists_upcoming_plans_first_then_the_latest(client: Asyn
         ("Missed call", "planned", False),
         ("Last workshop", "confirmed", False),
     ]
+    everything = (
+        await client.get(
+            f"{root}/nodes/{pm}/events", params={"all": "true"}, headers=viewer.cookies
+        )
+    ).json()
+    assert everything["total"] == 6 and len(everything["items"]) == 6
+    assert everything["items"][-1]["display_name"] == "Old review"
+
+
+async def test_event_list_carries_description_and_the_others_involved(
+    client: AsyncClient,
+) -> None:
+    root, admin = await _seed(client)
+    pm = await _node_id(client, root, admin, "Demo PM")
+    other = (await client.get(f"{root}/nodes", headers=admin.cookies)).json()["items"]
+    colleague = next(n for n in other if n["id"] != pm and n["type"]["key"] != "event")
+    created = await _event(
+        client,
+        root,
+        admin,
+        "Kick-off",
+        "2026-11-02",
+        event_status="confirmed",
+        properties={"description": {"state": "value", "value": "Scope agreed."}},
+    )
+    assert created.status_code == 201, created.text
+    event_id = created.json()["id"]
+    await _involves(client, root, admin, event_id, pm)
+    await _involves(client, root, admin, event_id, colleague["id"])
+
+    listed = (await client.get(f"{root}/nodes/{pm}/events", headers=admin.cookies)).json()
+    (item,) = [e for e in listed["items"] if e["id"] == event_id]
+    assert item["description"] == "Scope agreed."
+    assert [p["id"] for p in item["participants"]] == [colleague["id"]]
+    # From the colleague's side, Demo PM is the other one involved.
+    theirs = (
+        await client.get(f"{root}/nodes/{colleague['id']}/events", headers=admin.cookies)
+    ).json()
+    (mirror,) = [e for e in theirs["items"] if e["id"] == event_id]
+    assert [p["id"] for p in mirror["participants"]] == [pm]
 
 
 async def test_ai_proposes_events_and_describes_plans_as_plans(
