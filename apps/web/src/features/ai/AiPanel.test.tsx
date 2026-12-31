@@ -92,8 +92,9 @@ describe("AiPanel (single Claude agent)", () => {
     expect(link).toHaveAttribute("href", expect.stringContaining(`citation=${REL}`))
     expect(link.closest("p")).toHaveTextContent("Demo PM leads Education Ontology.")
     expect(within(reply).queryByRole("list", { name: "Sources" })).not.toBeInTheDocument()
-    expect(Object.keys(bodies[0]).sort()).toEqual(["history_generation", "model", "request", "request_id"])
+    expect(Object.keys(bodies[0]).sort()).toEqual(["history_generation", "model", "request", "request_id", "web"])
     expect(bodies[0].model).toBe("auto")
+    expect(bodies[0].web).toBe(false)
     expect(bodies[0].history_generation).toBe(1)
     expect(onAnswerEvidence).toHaveBeenCalledWith(expect.objectContaining({ citations: [{ kind: "relationship", id: REL }] }))
   })
@@ -110,6 +111,42 @@ describe("AiPanel (single Claude agent)", () => {
     await ask("Who leads Education Ontology?")
     await screen.findByRole("region", { name: "Claude's answer" })
     expect(bodies[0].model).toBe("opus")
+  })
+
+  it("searches the web only for the message it was turned on for, with a notice", async () => {
+    const { mount, bodies } = setup()
+    await mount()
+    const globe = await screen.findByRole("button", { name: "Search the web for this message" })
+    expect(globe).toHaveAttribute("aria-pressed", "false")
+    await userEvent.click(globe)
+    expect(globe).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByText(/sent to the search provider/)).toBeInTheDocument()
+    await ask("Who leads Education Ontology?")
+    await screen.findByRole("region", { name: "Claude's answer" })
+    expect(bodies[0].web).toBe(true)
+    // Off again after that message.
+    expect(screen.getByRole("button", { name: "Search the web for this message" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.queryByText(/sent to the search provider/)).not.toBeInTheDocument()
+  })
+
+  it("shows web sources as external links that open in a new tab", async () => {
+    const { mount } = setup({
+      chat: () => jsonResponse({
+        kind: "message",
+        message: "It is [a delivery office](https://example.org/about), [not this](https://other.example/x).",
+        web_sources: ["https://example.org/about"],
+      }),
+    })
+    await mount()
+    await ask("Look it up")
+    // A link the server did not vet shows as its words only.
+    expect(await screen.findByText(/not this/)).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /not this/ })).not.toBeInTheDocument()
+    const link = await screen.findByRole("link", { name: /a delivery office/ })
+    expect(link).toHaveAttribute("href", "https://example.org/about")
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(link).toHaveAttribute("rel", "noopener noreferrer nofollow")
+    expect(link).toHaveAccessibleName(/external source: example\.org/)
   })
 
   it("falls back to a Sources list when an answer has findings but no inline links", async () => {

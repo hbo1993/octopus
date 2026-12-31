@@ -9,6 +9,7 @@ Octopus is available as a pilot. You can try the graph and Octopilot in the DGE 
 
 ## Done
 
+- **Octopilot searches the web when you ask.** A globe button in Octopilot's message box turns on web search for the next message (off again after). Octopilot then looks up public information, links each web fact to its page (only pages its search actually returned), and can prepare changes from it for your review. A notice explains that search queries go to the search provider (ADR-0028).
 - **Events look the same everywhere on the graph.** With associations collapsed (the default), every event shows only its icon in a small hexagon, on the line between its two records or on its own when it involves one or several others; its details show on hover. With associations not collapsed (Display options), every event is a regular node, slightly smaller, with its subject and date shown.
 - **Delete relationships and add notes to them.** Editors delete a relationship from the graph (click the edge, then Delete) or from a record's panel (the bin on each Connected-to row), after confirming. A relationship's panel also lists its notes: editors add a note (fact, observation or assumption, with Octopilot's rewrite) or remove one; members read them.
 - **New relationship type while linking.** When linking two records (from the graph or a record's page), an administrator can create the relationship type right there: the wording each way, or the same both ways. It is allowed between the two records' types and is picked for the link. Editors are told to ask an administrator.

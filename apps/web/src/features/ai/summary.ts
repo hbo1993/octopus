@@ -27,7 +27,7 @@ export function useEntitySummary(workspaceId: string, nodeId: string, name: stri
     mutationKey: ["entity-summary", workspaceId, nodeId],
     mutationFn: () => unwrap(api.POST("/api/v1/workspaces/{workspace_id}/ai/chat", {
       params: scope,
-      body: { request: prompt(name), request_id: crypto.randomUUID(), focus_node_id: nodeId, selection_id: nodeId, model: "auto" },
+      body: { request: prompt(name), request_id: crypto.randomUUID(), focus_node_id: nodeId, selection_id: nodeId, model: "auto", web: false },
     })),
     gcTime: 0,
   })

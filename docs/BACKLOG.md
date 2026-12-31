@@ -397,3 +397,11 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Merging two records re-creates the duplicate's relationships on the kept record but leaves their notes on the archived relationships (nothing lost, but harder to find). Move them on merge.
 - Deleting a record cascades the notes of its relationships; the record's delete preview counts relationships but not their notes.
 - If relationship notes become editable, add an append-only revision table like node_note_revision.
+
+### Octopilot web search (2026-12-31)
+- Change Set items prepared from web facts are not marked unverified automatically, and their web source is only in the description or note text. Carry origin "web" and the URL as evidence when claims gain a source field.
+- No web fetch (reading a full page): only search results. Add web_fetch if search snippets prove too thin.
+- No per-workspace administrator switch to disable web search; the per-message opt-in is the only control.
+- Residual risk (ADR-0028): injected text could make Octopilot put workspace content in a search query. A stronger control would offer only search and name-level read tools in web mode, or split web lookup and graph work into separate turns.
+- A chat retry saved before the web flag existed now hashes differently and gets a version conflict; edge case for in-flight requests during the deploy only.
+

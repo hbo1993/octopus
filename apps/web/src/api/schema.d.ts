@@ -2590,6 +2590,8 @@ export interface components {
              * @enum {string}
              */
             kind: "answer";
+            /** Web Sources */
+            web_sources?: string[];
         };
         /** ChatDraft */
         ChatDraft: {
@@ -2601,6 +2603,8 @@ export interface components {
             kind: "draft";
             /** Message */
             message?: string | null;
+            /** Web Sources */
+            web_sources?: string[];
         };
         /** ChatHistory */
         ChatHistory: {
@@ -2626,6 +2630,11 @@ export interface components {
             request_id: string;
             /** Selection Id */
             selection_id?: string | null;
+            /**
+             * Web
+             * @default false
+             */
+            web: boolean;
         };
         /** ChatMessage */
         ChatMessage: {
@@ -2636,6 +2645,8 @@ export interface components {
             kind: "message";
             /** Message */
             message: string;
+            /** Web Sources */
+            web_sources?: string[];
         };
         /** @enum {string} */
         ChatModel: "auto" | "sonnet" | "opus" | "haiku";

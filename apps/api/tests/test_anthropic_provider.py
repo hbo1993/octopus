@@ -274,3 +274,96 @@ def test_strict_schemas_keep_fields_named_like_schema_keywords() -> None:
         for obj in objects(schema):
             assert sorted(obj["required"]) == sorted(obj["properties"])
             assert all(isinstance(v, dict) for v in obj["properties"].values())
+
+
+async def test_web_search_blocks_are_echoed_and_pause_turn_is_returned() -> None:
+    from octopus.modules.ai.anthropic import WEB_SEARCH_TOOL
+
+    result = {
+        "type": "web_search_tool_result",
+        "tool_use_id": "srvtoolu_1",
+        "content": [
+            {
+                "type": "web_search_result",
+                "url": "https://example.org/a",
+                "title": "A",
+                "encrypted_content": "abc",
+                "page_age": None,
+            },
+            {
+                "type": "web_search_result",
+                "url": "http://insecure.example/b",
+                "title": "B",
+                "encrypted_content": "def",
+            },
+        ],
+    }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "pause_turn",
+                "content": [
+                    {
+                        "type": "server_tool_use",
+                        "id": "srvtoolu_1",
+                        "name": "web_search",
+                        "input": {"query": "Demo"},
+                        "caller": {"type": "direct"},
+                    },
+                    result,
+                ],
+            },
+        )
+
+    provider, client = _provider(respond)
+    async with client:
+        turn = await provider.converse(
+            system="s", tools=[*TOOLS, WEB_SEARCH_TOOL], messages=MESSAGES
+        )
+    assert turn.paused and not turn.calls
+    assert turn.content == [
+        {
+            "type": "server_tool_use",
+            "id": "srvtoolu_1",
+            "name": "web_search",
+            "input": {"query": "Demo"},
+        },
+        {
+            "type": "web_search_tool_result",
+            "tool_use_id": "srvtoolu_1",
+            "content": result["content"],
+        },
+    ]
+    # Only https result URLs may be linked in the answer.
+    assert list(turn.web_urls) == ["https://example.org/a"]
+
+
+async def test_web_blocks_without_the_web_tool_are_ignored() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "stop_reason": "end_turn",
+                "content": [
+                    {"type": "web_search_tool_result", "tool_use_id": "x", "content": []},
+                    {"type": "text", "text": "Hi."},
+                ],
+            },
+        )
+
+    provider, client = _provider(respond)
+    async with client:
+        turn = await _converse(provider)
+    assert turn.content == [{"type": "text", "text": "Hi."}] and not turn.web_urls
+
+
+async def test_pause_turn_without_the_web_tool_is_refused() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"stop_reason": "pause_turn", "content": []})
+
+    provider, client = _provider(respond)
+    async with client:
+        with pytest.raises(ProviderUnavailable):
+            await _converse(provider)

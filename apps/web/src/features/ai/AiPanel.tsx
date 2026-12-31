@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowUp, ArrowUpRight, ChevronDown, X, CirclePlus, FileText, GitPullRequestDraft, Hash, LocateFixed, MessageSquareText, Mic, PanelRightClose, Paperclip, SquarePen, Waypoints } from "lucide-react"
+import { ArrowUp, ArrowUpRight, ChevronDown, X, CirclePlus, FileText, GitPullRequestDraft, Globe, Hash, LocateFixed, MessageSquareText, Mic, PanelRightClose, Paperclip, SquarePen, Waypoints } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
 
 import { api, unwrap } from "@/api/client"
@@ -145,31 +145,59 @@ function AnswerSources({ workspaceId, findings }: { workspaceId: string; finding
 }
 
 const INLINE_SOURCE = /\[([^\]\n]+)\]\(cite:(\d+)\)/g
+const WEB_LINK = /\[([^\]\n]+)\]\((https:\/\/[^\s()<>]+)\)/g
+
+/**
+ * Web links in Octopilot's text, [words](https://…). Only the URLs the server vetted for this reply
+ * (`web_sources`: pages its web search returned, ADR-0028) become links, opening in a new tab as an
+ * external source; any other link shows as its words only.
+ */
+function withWebLinks(text: string, sources: readonly string[] = []): ReactNode[] {
+  const parts: ReactNode[] = []
+  let last = 0
+  for (const match of text.matchAll(WEB_LINK)) {
+    parts.push(text.slice(last, match.index))
+    let host = ""
+    if (sources.includes(match[2]!)) {
+      try { host = new URL(match[2]!).hostname } catch { /* plain text below */ }
+    }
+    parts.push(host
+      ? <a key={`${match.index}-${match[2]}`} href={match[2]} target="_blank" rel="noopener noreferrer nofollow"
+          title={`External source: ${host}`}
+          className="inline-flex items-baseline gap-0.5 font-medium text-ink-text underline decoration-ink-text/40 underline-offset-2 hover:decoration-ink-text">
+          {match[1]}<Globe aria-hidden className="size-3 self-center" /><span className="sr-only"> (external source: {host}, opens in a new tab)</span>
+        </a>
+      : match[1])
+    last = match.index + match[0].length
+  }
+  parts.push(text.slice(last))
+  return parts
+}
 
 function sourceCitation(finding: Answer["findings"][number]) {
   return finding.citations.find((citation) => citation.label === finding.statement) ?? finding.citations[0]
 }
 
 // Claude links the words a fact supports as [text](cite:N); N indexes the answer's findings.
-function renderAnswerText({ workspaceId, answer }: { workspaceId: string; answer: Answer }) {
+function renderAnswerText({ workspaceId, answer, webSources }: { workspaceId: string; answer: Answer; webSources: readonly string[] }) {
   const parts: ReactNode[] = []
   let last = 0
   let linked = 0
   for (const match of answer.summary.matchAll(INLINE_SOURCE)) {
     const citation = answer.findings[Number(match[2])] && sourceCitation(answer.findings[Number(match[2])])
-    parts.push(answer.summary.slice(last, match.index))
+    parts.push(...withWebLinks(answer.summary.slice(last, match.index), webSources))
     parts.push(citation
       ? <SourceLink key={match.index} workspaceId={workspaceId} citation={{ ...citation, label: match[1] }} inline />
       : match[1])
     if (citation) linked += 1
     last = match.index + match[0].length
   }
-  parts.push(answer.summary.slice(last))
+  parts.push(...withWebLinks(answer.summary.slice(last), webSources))
   return { linked, node: <p className="whitespace-pre-wrap text-sm leading-[1.6]">{parts}</p> }
 }
 
-export function AnswerCard({ workspaceId, answer }: { workspaceId: string; answer: Answer }) {
-  const text = answer.summary ? renderAnswerText({ workspaceId, answer }) : null
+export function AnswerCard({ workspaceId, answer, webSources = [] }: { workspaceId: string; answer: Answer; webSources?: readonly string[] }) {
+  const text = answer.summary ? renderAnswerText({ workspaceId, answer, webSources }) : null
   return (
     <section aria-label="Claude's answer" className="grid gap-3">
       {text?.node}
@@ -179,8 +207,9 @@ export function AnswerCard({ workspaceId, answer }: { workspaceId: string; answe
   )
 }
 
-function DraftCard({ workspaceId, draft, message, canApply, onApplied }: {
+function DraftCard({ workspaceId, draft, message, webSources, canApply, onApplied }: {
   workspaceId: string
+  webSources: readonly string[]
   draft: components["schemas"]["ProposalReceipt"]
   message?: string | null
   canApply: boolean
@@ -188,7 +217,7 @@ function DraftCard({ workspaceId, draft, message, canApply, onApplied }: {
 }) {
   return (
     <section aria-label="Draft result" className="grid gap-3">
-      {message ? <p className="whitespace-pre-wrap text-sm leading-[1.6]">{message}</p> : null}
+      {message ? <p className="whitespace-pre-wrap text-sm leading-[1.6]">{withWebLinks(message, webSources)}</p> : null}
       <div className="grid gap-2.5 rounded-xl border bg-card p-3 shadow-xs">
         <h3 className="flex items-center gap-2 text-[13px] font-semibold">
           <span aria-hidden className="grid size-5 place-items-center rounded-md bg-ink-soft text-ink-text"><GitPullRequestDraft className="size-3" /></span>
@@ -228,6 +257,8 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
   const [input, setInput] = useState("")
   const dictation = useDictation(input, setInput)
   const [model, setModel] = useChatModel()
+  // Web search for the next message only (ADR-0028): off again once that message is answered.
+  const [web, setWeb] = useState(false)
   const modelLabel = CHAT_MODELS.find((choice) => choice.key === model)?.label ?? "Auto"
   const [followGraph, setFollowGraph] = useState(readFollowGraph)
   const followGraphRef = useRef(followGraph)
@@ -381,7 +412,7 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
     // A retry after an error reuses the request id so the server can deduplicate it.
     const retryId = chat.isError && previous?.request === message &&
       previous.focus_node_id === focus && previous.history_generation === generation &&
-      previous.selection_id === focus
+      previous.selection_id === focus && Boolean(previous.web) === web
       ? previous.request_id : undefined
     chat.mutate({
       request: message,
@@ -390,7 +421,8 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
       history_generation: generation,
       selection_id: focus,
       model,
-    })
+      web,
+    }, { onSuccess: () => setWeb(false) })
   }
 
   return (
@@ -549,10 +581,10 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                 <div className="flex min-w-0 gap-2.5">
                 <div data-ai-reply className="min-w-0 flex-1">
                   {result.kind === "answer" ? (
-                    <AnswerCard workspaceId={workspaceId} answer={result.answer} />
+                    <AnswerCard workspaceId={workspaceId} answer={result.answer} webSources={result.web_sources ?? []} />
                   ) : result.kind === "draft" ? (
                     latestDraftTurns.get(result.draft.change_set_id) === id ? (
-                      <DraftCard workspaceId={workspaceId} canApply={canDraft} draft={result.draft} message={result.message}
+                      <DraftCard workspaceId={workspaceId} canApply={canDraft} draft={result.draft} message={result.message} webSources={result.web_sources ?? []}
                         onApplied={(proposal) => {
                           const citations = (proposal.application?.effects ?? []).flatMap(({ kind, id }) =>
                             kind === "task" || kind === "note" ? [] : [{ kind, id }],
@@ -560,10 +592,10 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                           if (followGraphRef.current && citations.length) onAnswerEvidence({ id: proposal.id, citations })
                         }} />
                     ) : result.message ? (
-                      <p className="whitespace-pre-wrap text-sm leading-[1.6]">{result.message}</p>
+                      <p className="whitespace-pre-wrap text-sm leading-[1.6]">{withWebLinks(result.message, result.web_sources ?? [])}</p>
                     ) : null
                   ) : (
-                    <p className="whitespace-pre-wrap text-sm leading-[1.6]">{result.message}</p>
+                    <p className="whitespace-pre-wrap text-sm leading-[1.6]">{withWebLinks(result.message, result.web_sources ?? [])}</p>
                   )}
                 </div>
                 </div>
@@ -616,6 +648,12 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                 rows={2} maxLength={2000} required disabled={pending}
                 className="max-h-[30svh] min-h-14 resize-none overflow-y-auto border-0 bg-transparent px-3 pt-2.5 pb-1 font-normal leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent" />
             </label>
+            {web ? (
+              <p className="flex items-start gap-1.5 px-3 pb-1 text-xs text-muted-foreground">
+                <Globe aria-hidden className="mt-0.5 size-3 shrink-0" />
+                Web search is on for this message. What Octopilot searches for, including names, is sent to the search provider. Web facts are unverified.
+              </p>
+            ) : null}
             <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
             {canDraft ? (
               <Tooltip>
@@ -639,6 +677,20 @@ export function AiPanel({ workspaceId, selection, open, onClose, onAnswerEvidenc
                 </TooltipTrigger>
                 <TooltipContent className="max-w-60">
                   {dictation.listening ? "Listening… click to stop" : "Dictate. Your browser's speech service (Google in Chrome) hears the audio."}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
+            {provider === "anthropic" ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon-sm" variant="ghost" aria-label="Search the web for this message"
+                    aria-pressed={web} disabled={pending} onClick={() => setWeb(!web)}
+                    className={cn(web ? "bg-ink-soft text-ink-text hover:bg-ink-soft hover:text-ink-text" : "text-muted-foreground hover:text-foreground")}>
+                    <Globe aria-hidden className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-60">
+                  {web ? "Web search is on for this message" : "Search the web for this message"}
                 </TooltipContent>
               </Tooltip>
             ) : null}

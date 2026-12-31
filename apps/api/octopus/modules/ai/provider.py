@@ -27,6 +27,10 @@ class AgentTurn:
     content: Sequence[dict[str, object]]
     calls: Sequence[ToolCall] = ()
     text: str = ""
+    # Web search (server tool): the turn paused mid-search and must be resumed by sending it back,
+    # and the page URLs the search returned (the only web links an answer may keep).
+    paused: bool = False
+    web_urls: Sequence[str] = ()
 
 
 class LLMProvider(Protocol):
