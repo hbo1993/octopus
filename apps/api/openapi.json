@@ -2184,6 +2184,15 @@
             "default": "answer",
             "title": "Kind",
             "type": "string"
+          },
+          "web_sources": {
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Web Sources",
+            "type": "array"
           }
         },
         "required": [
@@ -2213,6 +2222,15 @@
               }
             ],
             "title": "Message"
+          },
+          "web_sources": {
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Web Sources",
+            "type": "array"
           }
         },
         "required": [
@@ -2296,6 +2314,11 @@
               }
             ],
             "title": "Selection Id"
+          },
+          "web": {
+            "default": false,
+            "title": "Web",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2318,6 +2341,15 @@
             "minLength": 1,
             "title": "Message",
             "type": "string"
+          },
+          "web_sources": {
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Web Sources",
+            "type": "array"
           }
         },
         "required": [

@@ -82,22 +82,40 @@ class ChatIn(BaseModel):
     history_generation: Annotated[int, Field(ge=0, le=2147483647)] | None = None
     selection_id: UUID | None = None
     model: ChatModel = "auto"
+    # The user turned on web search for this one message (ADR-0028): Claude may search the
+    # internet; the queries leave the workspace.
+    web: bool = False
 
 
 class ChatAnswer(BaseModel):
     kind: Literal["answer"] = "answer"
     answer: AskOut
+    # The web pages this reply may link (ADR-0028): only URLs its web search returned. The app links
+    # nothing else, whatever the text contains.
+    web_sources: list[Annotated[str, StringConstraints(max_length=2048)]] = Field(
+        default_factory=lambda: list[str](), max_length=50
+    )
 
 
 class ChatDraft(BaseModel):
     kind: Literal["draft"] = "draft"
     draft: ProposalReceipt
     message: str | None = None
+    # The web pages this reply may link (ADR-0028): only URLs its web search returned. The app links
+    # nothing else, whatever the text contains.
+    web_sources: list[Annotated[str, StringConstraints(max_length=2048)]] = Field(
+        default_factory=lambda: list[str](), max_length=50
+    )
 
 
 class ChatMessage(BaseModel):
     kind: Literal["message"] = "message"
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    # The web pages this reply may link (ADR-0028): only URLs its web search returned. The app links
+    # nothing else, whatever the text contains.
+    web_sources: list[Annotated[str, StringConstraints(max_length=2048)]] = Field(
+        default_factory=lambda: list[str](), max_length=50
+    )
 
 
 class TimelineChange(BaseModel):

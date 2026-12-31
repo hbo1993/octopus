@@ -3,7 +3,7 @@
 import json
 from asyncio import timeout
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
@@ -30,6 +30,14 @@ _TIMEOUT_SECONDS = 12
 _BOOTSTRAP_SECONDS = 55
 _BOOTSTRAP_BYTES = 512 * 1024
 _MAX_TOKENS = 2048
+# A turn that may search the web runs searches server-side and returns their (large) results.
+_WEB_SECONDS = 60
+_WEB_BYTES = 1024 * 1024
+WEB_SEARCH_TOOL: dict[str, object] = {
+    "type": "web_search_20250305",
+    "name": "web_search",
+    "max_uses": 5,
+}
 _THINKING = frozenset({"thinking", "redacted_thinking"})
 
 
@@ -50,6 +58,9 @@ class _Block(BaseModel):
     thinking: str | None = None
     signature: str | None = None
     data: str | None = None
+    # Web search result blocks: echoed back unchanged on the next request.
+    tool_use_id: str | None = Field(default=None, max_length=100)
+    content: Any = None
 
 
 class _Reply(BaseModel):
@@ -78,6 +89,7 @@ class AnthropicProvider:
         model: str | None = None,
     ) -> AgentTurn:
         # This model rejects tool_choice types "any" and "tool" (HTTP 400); only "auto" works.
+        web = any(tool.get("type") == WEB_SEARCH_TOOL["type"] for tool in tools)
         reply = await self._call(
             {
                 # A chat may ask for another model from the fixed list in schemas.CHAT_MODELS.
@@ -88,13 +100,16 @@ class AnthropicProvider:
                 # A plain text call (e.g. a rewrite) sends no tools: the API rejects a
                 # tool_choice without them.
                 **({"tools": list(tools), "tool_choice": {"type": "auto"}} if tools else {}),
-            }
+            },
+            **({"seconds": _WEB_SECONDS, "limit": _WEB_BYTES} if web else {}),
         )
-        if reply.stop_reason not in {"tool_use", "end_turn"}:
+        # A search may pause the turn; without the web tool nothing can.
+        if reply.stop_reason not in {"tool_use", "end_turn", *(("pause_turn",) if web else ())}:
             raise ProviderUnavailable()
         content: list[dict[str, object]] = []
         calls: list[ToolCall] = []
         texts: list[str] = []
+        urls: list[str] = []
         for block in reply.content:
             if block.type == "thinking":
                 if block.thinking is None or block.signature is None:
@@ -116,12 +131,43 @@ class AnthropicProvider:
                     {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
                 )
                 calls.append(ToolCall(block.id, block.name, block.input))
-        text = "\n".join(texts).strip()
+            elif block.type == "server_tool_use" and web:
+                if block.id is None or block.name is None or block.input is None:
+                    raise ProviderUnavailable()
+                content.append(
+                    {
+                        "type": "server_tool_use",
+                        "id": block.id,
+                        "name": block.name,
+                        "input": block.input,
+                    }
+                )
+            elif block.type == "web_search_tool_result" and web:
+                if block.tool_use_id is None or block.content is None:
+                    raise ProviderUnavailable()
+                content.append(
+                    {
+                        "type": "web_search_tool_result",
+                        "tool_use_id": block.tool_use_id,
+                        "content": block.content,
+                    }
+                )
+                # A failed search returns one error object instead of a list of results.
+                if isinstance(block.content, list):
+                    for item in cast(list[object], block.content):
+                        if isinstance(item, dict):
+                            url = cast(dict[str, object], item).get("url")
+                            if isinstance(url, str) and url.startswith("https://"):
+                                urls.append(url)
+        # Web answers come in many text blocks (one per cited passage) that form one paragraph.
+        text = ("" if web else "\n").join(texts).strip()
+        if reply.stop_reason == "pause_turn":
+            return AgentTurn(content=content, text=text, paused=True, web_urls=urls)
         if reply.stop_reason == "tool_use" and not calls:
             raise ProviderUnavailable()
         if reply.stop_reason == "end_turn" and (calls or not text):
             raise ProviderUnavailable()
-        return AgentTurn(content=content, calls=calls, text=text)
+        return AgentTurn(content=content, calls=calls, text=text, web_urls=urls)
 
     async def _bootstrap[M: BaseModel](
         self, system: str, content: dict[str, object], schema: dict[str, Any], model: type[M]

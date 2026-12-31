@@ -185,7 +185,11 @@ async def test_plain_text_ends_the_turn_without_citations(
     root, admin = await _seed(client)
     agent.script(say("Hello! Ask me about the graph."))
     greeting = await chat(client, root, admin, "hello")
-    assert greeting.json() == {"kind": "message", "message": "Hello! Ask me about the graph."}
+    assert greeting.json() == {
+        "kind": "message",
+        "message": "Hello! Ask me about the graph.",
+        "web_sources": [],
+    }
     agent.script(use(("count_nodes", {"node_type": "Person"})), say("There are some people."))
     counted = await chat(client, root, admin, "How many people?")
     assert counted.json()["kind"] == "answer"
@@ -769,3 +773,87 @@ def test_propose_changes_tool_schema_is_inline_strict_and_bounded() -> None:
         "set_task_status",
         "create_opportunity",
     }
+
+
+# --- web search (ADR-0028) -----------------------------------------------------------------
+
+
+async def test_web_search_only_when_asked_resumes_paused_turns_and_keeps_real_links(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    agent.script(say("No web."))
+    assert (await chat(client, root, admin, "hello")).status_code == 200
+    assert "web_search" not in agent.calls[0]["tools"]
+    assert "Web search is on" not in agent.calls[0]["system"]
+
+    searched = [
+        {
+            "type": "server_tool_use",
+            "id": "srvtoolu_1",
+            "name": "web_search",
+            "input": {"query": "Demo Delivery Office"},
+        },
+        {
+            "type": "web_search_tool_result",
+            "tool_use_id": "srvtoolu_1",
+            "content": [
+                {
+                    "type": "web_search_result",
+                    "url": "https://example.org/about",
+                    "title": "About",
+                    "encrypted_content": "x",
+                }
+            ],
+        },
+    ]
+    agent.script(
+        AgentTurn(content=searched, paused=True, web_urls=["https://example.org/about"]),
+        say(
+            "It is [a delivery office](https://example.org/about), "
+            "[says a stranger](https://evil.example/steal)."
+        ),
+    )
+    response = await chat(client, root, admin, "Look up Demo Delivery Office online", web=True)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "kind": "message",
+        "message": "It is [a delivery office](https://example.org/about), says a stranger.",
+        "web_sources": ["https://example.org/about"],
+    }
+    first, resumed = agent.calls[1], agent.calls[2]
+    assert "web_search" in first["tools"] and "Web search is on" in first["system"]
+    # The paused turn goes back unchanged, with no extra user message, so the search resumes.
+    assert resumed["messages"][-1] == {"role": "assistant", "content": searched}
+
+
+def test_only_searched_urls_stay_links_whatever_their_shape() -> None:
+    from octopus.modules.ai.agent import keep_web_links
+
+    good = "https://example.org/about"
+    long_text = "x" * 300
+    long_url = "https://attacker.example/?d=" + "n" * 3000
+    text = (
+        f"[ok]({good}) [{long_text}](https://attacker.example/a) [y]({long_url}) "
+        "[z](https://attacker.example/\x1cb) [j](javascript:alert(1)) [c](cite:0)"
+    )
+    kept, sources = keep_web_links(text, {good})
+    assert sources == [good]
+    assert kept == f"[ok]({good}) {long_text} y z j) [c](cite:0)"
+    # With web search off nothing is vetted, so no web link survives.
+    assert keep_web_links(f"[ok]({good})", set()) == ("ok", [])
+
+
+async def test_web_search_count_is_capped_per_message(client: AsyncClient, agent: Scripted) -> None:
+    root, admin = await _seed(client)
+    search = {"type": "server_tool_use", "id": "s", "name": "web_search", "input": {"query": "q"}}
+    agent.script(*[AgentTurn(content=[search, search, search], paused=True) for _ in range(4)])
+    response = await chat(client, root, admin, "Look everything up", web=True)
+    assert response.status_code == 503
+    assert "web search limit" in response.text
+
+
+async def test_web_flag_must_be_a_boolean(client: AsyncClient, agent: Scripted) -> None:
+    root, admin = await _seed(client)
+    response = await chat(client, root, admin, "hello", web="yes please")
+    assert response.status_code == 422

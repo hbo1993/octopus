@@ -37,6 +37,8 @@ from octopus.platform.errors import ForbiddenAction, ValidationFailed
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/ai", tags=["ai"])
 _TURN_SECONDS = 50
+# A turn that searches the web waits for the searches and reads their results.
+_WEB_TURN_SECONDS = 120
 NOT_CONFIGURED = (
     "Octopilot needs Claude to be configured. Set OCTOPUS_LLM=anthropic together with an "
     "Anthropic API key and model, then restart the API."
@@ -103,7 +105,7 @@ async def chat(body: ChatIn, ctx: Member, request: Request, response: Response) 
 
     history = history_messages((await read_history(ctx)).turns)
     try:
-        async with timeout(_TURN_SECONDS):
+        async with timeout(_WEB_TURN_SECONDS if body.web else _TURN_SECONDS):
             result = await run_agent(ctx, body, provider, history)
     except ProviderUnavailable as error:
         raise AiUnavailable(_chat_provider_error(error)) from None
