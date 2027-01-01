@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from tests.test_property_delete_order import PROPS, W, val, w  # noqa: F401 - the fixture
+from tests.test_property_delete_order import PROPS, W, val, w
 
 __all__ = ["w"]
 
