@@ -156,7 +156,7 @@ function activeFilterCount(filters: GraphFilters, eventTypeIds?: ReadonlySet<str
   const events = [...(eventTypeIds ?? [])]
   const typeCount = [...filters.nodeTypes].filter((id) => !eventTypeIds?.has(id)).length
   const eventChanged = events.length > 0 && eventShowMode(filters, events[0]!) !== "channel" ? 1 : 0
-  return typeCount + filters.relationshipTypes.size + (hiddenLanes?.size ?? 0) + (filters.hiddenGroups?.size ?? 0) + eventChanged
+  return typeCount + filters.relationshipTypes.size + (hiddenLanes?.size ?? 0) + (filters.hiddenGroups?.size ?? 0) + eventChanged + (filters.hideUnlinked ? 0 : 1)
 }
 
 /** Every filter in one panel: node types, columns, relationship types. Changes apply at once. */
@@ -169,10 +169,15 @@ export function FiltersPanel({ nodes, relationships, icons, filters, onChange, l
         <h2 className="text-sm font-semibold">Filters</h2>
         {anyFilter ? (
           <button type="button" className={linkButton}
-            onClick={() => onChange({ nodeTypes: new Set(), relationshipTypes: new Set() })}>Clear filters</button>
+            onClick={() => onChange({ nodeTypes: new Set(), relationshipTypes: new Set(), hideUnlinked: true })}>Clear filters</button>
         ) : null}
       </header>
       <div className="min-h-0 overflow-y-auto">
+        <Section title="Records">
+          <LegendPill label="Records with no links" shown={!filters.hideUnlinked}
+            title={filters.hideUnlinked ? "Show records that have no relationship on the graph" : "Hide records that have no relationship on the graph"}
+            onClick={() => onChange({ ...filters, hideUnlinked: !filters.hideUnlinked })}>{null}</LegendPill>
+        </Section>
         {nodes.length ? (
           <Section title="Node types" count={nodes.length}
             action={hiddenTypes ? <button type="button" className={linkButton}

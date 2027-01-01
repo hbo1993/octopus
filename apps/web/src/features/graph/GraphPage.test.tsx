@@ -874,11 +874,17 @@ describe("GraphPage inspector, legend and keyboard", () => {
     expect(canvas.props!.elements.edges.map((edge) => edge.id)).toEqual(["e2"])
     await userEvent.click(leads)
     await userEvent.click(project)
+    // By default a record whose only link is hidden leaves the graph with it.
+    expect(canvas.props!.elements.nodes.map((node) => node.id)).not.toContain(PROJECT)
+    const unlinked = within(legend).getByRole("button", { name: "Records with no links" })
+    expect(unlinked).toHaveAttribute("aria-pressed", "false")
+    await userEvent.click(unlinked)
     expect(canvas.props!.elements.nodes.map((node) => node.id)).toContain(PROJECT)
     expect(leads).toHaveAttribute("aria-pressed", "false")
     expect(canvas.props!.elements.edges.map((edge) => edge.id)).toEqual(["e2"])
     await userEvent.click(within(legend).getByRole("button", { name: "Clear filters" }))
     expect(leads).toHaveAttribute("aria-pressed", "true")
+    expect(unlinked).toHaveAttribute("aria-pressed", "false") // Clear filters restores the default
     expect(canvas.props!.elements.edges.map((edge) => edge.id)).toEqual(["e1", "e2"])
   })
 

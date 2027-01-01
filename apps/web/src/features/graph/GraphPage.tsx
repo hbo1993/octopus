@@ -143,7 +143,7 @@ export function GraphPage({
     if (replayAt) go({ focus, depth, citation, assistant }, true)
   }
   const docked = useSyncExternalStore(subscribeToPanelLayout, panelIsDocked)
-  const [filters, setFilters] = useState<GraphFilters>(() => ({ nodeTypes: new Set(), relationshipTypes: new Set() }))
+  const [filters, setFilters] = useState<GraphFilters>(() => ({ nodeTypes: new Set(), relationshipTypes: new Set(), hideUnlinked: true }))
   const [layoutChoice, setLayoutChoice] = useState<{ opportunityId?: string; layout?: ColumnLayout }>()
   // The group category "By group" shows (a view setting only); unset = the first category.
   const [groupCategoryId, setGroupCategoryId] = useState<string>()
@@ -381,7 +381,9 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
   }, [isolated, hidden, dataKey])
   const isTeam = useIsTeamMember(workspaceId)
   // The team's own people never carry a power / interest badge or lane (display only).
-  const view = useMemo(() => withoutTeamPowerInterest(filterView(fullView, filters, visibility), isTeam), [fullView, filters, visibility, isTeam])
+  // Records kept even without a link: the focus and the records an Octopilot answer cites.
+  const keep = useMemo(() => new Set([focus, ...(answerRecords?.nodes ?? []).map((node) => node.id)]), [focus, answerRecords])
+  const view = useMemo(() => withoutTeamPowerInterest(filterView(fullView, filters, visibility, keep), isTeam), [fullView, filters, visibility, keep, isTeam])
   const teamIds = useMemo(() => new Set([...view.nodes.values()].filter((node) => isTeam(node)).map((node) => node.id)), [view, isTeam])
   const menuNode = menuAction ? fullView.nodes.get(menuAction.ids[0]!) : undefined
   const menuOther = menuAction?.kind === "link" ? fullView.nodes.get(menuAction.ids[1]!) : undefined
@@ -601,7 +603,7 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
   const applyFilters = (next: GraphFilters) => {
     rememberView("graph filters")
     setFilters(next)
-    syncVisibleSelection(filterView(fullView, next, visibility))
+    syncVisibleSelection(filterView(fullView, next, visibility, keep))
   }
 
   const fitVisibilityChange = () => {
@@ -613,11 +615,11 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
     rememberView(action === "isolate" ? "node isolation" : "hiding nodes")
     if (action === "isolate") {
       setIsolated({ ids, expanded: [] })
-      syncVisibleSelection(filterView(fullView, filters, { hidden, allowed: new Set(ids) }))
+      syncVisibleSelection(filterView(fullView, filters, { hidden, allowed: new Set(ids) }, keep))
     } else {
       const next = new Set([...hidden, ...ids])
       setHidden(next)
-      syncVisibleSelection(filterView(fullView, filters, { ...visibility, hidden: next }))
+      syncVisibleSelection(filterView(fullView, filters, { ...visibility, hidden: next }, keep))
     }
     fitVisibilityChange()
   }
@@ -627,7 +629,7 @@ function GraphWorkspace({ workspaceId, focus, depth, citation, answerEvidence, a
     const next = new Set<string>()
     setIsolated(null)
     setHidden(next)
-    syncVisibleSelection(filterView(fullView, filters))
+    syncVisibleSelection(filterView(fullView, filters, undefined, keep))
     fitVisibilityChange()
   }
 
