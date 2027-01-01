@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Neighbourhood, NeighbourhoodEdge, NeighbourhoodNode } from "./api"
-import { collapsible, describeNode, mergeView, toCanvasElements } from "./view"
+import { collapsible, describeNode, filterView, mergeView, toCanvasElements } from "./view"
 
 const INITIATIVE = "61616161-6161-4161-8161-616161616161"
 const PERSON = "62626262-6262-4262-8262-626262626262"
@@ -191,5 +191,25 @@ describe("milestones are drawn like events", () => {
     const drawn = toCanvasElements(view).nodes.find((c) => c.id === "m1")!
     expect(drawn.association).toBeUndefined()
     expect(drawn.hub).toBe(true)
+  })
+})
+
+describe("filterView hideUnlinked", () => {
+  const link: NeighbourhoodEdge = { id: "e1", type_key: "works_on", source_id: "a", target_id: "b", label: "works on", inverse_label: "has", is_symmetric: false }
+  const view = mergeView([{ mode: "all", data: { focus_id: "a", nodes: [n("a", PERSON, "person"), n("b", INITIATIVE, "project"), n("c", PERSON, "person"), n("d", PERSON, "person")], edges: [link], truncated: false, total_nodes: 4 } }])
+  const base = { nodeTypes: new Set<string>(), relationshipTypes: new Set<string>() }
+
+  it("hides records with no relationship in view, except kept ones", () => {
+    const shown = filterView(view, { ...base, hideUnlinked: true }, undefined, new Set(["d"]))
+    expect([...shown.nodes.keys()].sort()).toEqual(["a", "b", "d"])
+  })
+
+  it("counts only relationships still shown after the other filters", () => {
+    const shown = filterView(view, { ...base, relationshipTypes: new Set(["works_on"]), hideUnlinked: true })
+    expect(shown.nodes.size).toBe(0)
+  })
+
+  it("shows every record when the filter is off", () => {
+    expect(filterView(view, base).nodes.size).toBe(4)
   })
 })

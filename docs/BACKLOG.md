@@ -412,3 +412,6 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 
 ### Display labels (2027-01-01)
 - Display 1 is always the record's name (Subject for events and milestones); it can't be switched to another field. Making another field the primary label would mean deriving `display_name` from that field, which needs a data model change. Deferred until pilot users ask for it.
+
+### Hide records with no links (2027-01-01)
+- "No links" counts only relationships still shown after the other filters, so hiding a relationship type or node type can also hide the records it connected. Saved views made before this filter open with it off.

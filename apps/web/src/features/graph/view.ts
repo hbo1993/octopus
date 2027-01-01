@@ -53,6 +53,8 @@ export interface GraphFilters {
    * `groupFilterKey("power", key)` for a power / interest value. A record with any hidden value is hidden.
    */
   hiddenGroups?: ReadonlySet<string>
+  /** Hide records with no relationship shown in the view (on by default; `keep` ids always stay). */
+  hideUnlinked?: boolean
 }
 
 /** The key a group value has in `GraphFilters.hiddenGroups` (group names compare case-insensitively). */
@@ -136,14 +138,20 @@ export function filterView(
   view: GraphView,
   filters: GraphFilters,
   visibility?: { hidden: ReadonlySet<string>; allowed: ReadonlySet<string> | null },
+  keep?: ReadonlySet<string>,
 ): GraphView {
-  if (!filters.nodeTypes.size && !filters.relationshipTypes.size && !filters.hiddenGroups?.size && !visibility?.hidden.size && !visibility?.allowed) return view
+  if (!filters.nodeTypes.size && !filters.relationshipTypes.size && !filters.hiddenGroups?.size && !filters.hideUnlinked && !visibility?.hidden.size && !visibility?.allowed) return view
   const nodes = new Map([...view.nodes].filter(([id, node]) =>
     !hiddenByType(filters, node) && !hiddenByGroup(filters, node) && !visibility?.hidden.has(id) && (!visibility?.allowed || visibility.allowed.has(id)),
   ))
   const edges = new Map([...view.edges].filter(([, edge]) =>
     nodes.has(edge.source_id) && nodes.has(edge.target_id) && !filters.relationshipTypes.has(edge.type_key),
   ))
+  if (filters.hideUnlinked) {
+    const linked = new Set<string>()
+    for (const edge of edges.values()) linked.add(edge.source_id).add(edge.target_id)
+    for (const id of [...nodes.keys()]) if (!linked.has(id) && !keep?.has(id)) nodes.delete(id)
+  }
   // A collapsed association represents its participant edges. Show the node itself
   // if a filter removes one of those edges so the hidden relationship stays hidden.
   for (const [id, node] of nodes) {
