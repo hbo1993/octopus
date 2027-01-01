@@ -149,6 +149,7 @@ class UpdateNodeTypeIn(_In):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    primary_display_property_id: UUID | None = None
     secondary_display_property_id: UUID | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
@@ -251,6 +252,10 @@ class NodeTypeOut(BaseModel):
     appearance: Appearance = Field(
         default_factory=Appearance,
         description="Shape, size, border, fill and label visibility; defaults when never set.",
+    )
+    primary_display_property_id: UUID | None = Field(
+        default=None,
+        description="Display 1: a short text field kept equal to each record's name; null = none.",
     )
     secondary_display_property_id: UUID | None = None
     version: int

@@ -1112,6 +1112,61 @@ describe("NodeTypesPage", () => {
       expect(await patch.clone().json()).toEqual({ secondary_display_property_id: second.id })
     })
 
+    it("offers Display 1 only on short text fields and clears a Display 2 tag", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const acronym: PropertyDef = { ...second, id: "77777777-7777-4777-8777-777777777779", key: "acronym", label: "Acronym", datatype: "short_text", display_order: 3 }
+      const three: NodeType = { ...two, properties: [...two.properties, acronym], secondary_display_property_id: acronym.id }
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...three, primary_display_property_id: acronym.id, secondary_display_property_id: null, version: three.version + 1 }) : jsonResponse([three]))
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [three]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      const list = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` }))
+      expect(list.queryByRole("button", { name: /^Use Size as the record's label/ })).not.toBeInTheDocument()
+      await user.click(list.getByRole("button", { name: /^Display 2: Acronym/ }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json()).toEqual({ secondary_display_property_id: null })
+    })
+
+    it("moves a Display 2 field to Display 1 in one change", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const acronym: PropertyDef = { ...second, id: "77777777-7777-4777-8777-777777777779", key: "acronym", label: "Acronym", datatype: "short_text", display_order: 3 }
+      const three: NodeType = { ...two, properties: [...two.properties, acronym], secondary_display_property_id: acronym.id }
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...three, primary_display_property_id: acronym.id, secondary_display_property_id: null, version: three.version + 1 }) : jsonResponse([three]))
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [three]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      const list = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` }))
+      await user.click(list.getByRole("button", { name: "Use Acronym as the record's label on the graph (Display 1)" }))
+      await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Use as Display 1" }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json())
+        .toEqual({ primary_display_property_id: acronym.id, secondary_display_property_id: null })
+    })
+
+    it("asks before using a field as Display 1", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const acronym: PropertyDef = { ...second, id: "77777777-7777-4777-8777-777777777779", key: "acronym", label: "Acronym", datatype: "short_text", display_order: 3 }
+      const three: NodeType = { ...two, properties: [...two.properties, acronym] }
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...three, primary_display_property_id: acronym.id, version: three.version + 1 }) : jsonResponse([three]))
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [three]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      const list = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` }))
+      await user.click(list.getByRole("button", { name: "Use Acronym as the record's label on the graph (Display 1)" }))
+      const dialog = await screen.findByRole("alertdialog")
+      expect(dialog).toHaveTextContent("take it as their name")
+      expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(0)
+      await user.click(within(dialog).getByRole("button", { name: "Use as Display 1" }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      expect(await fetchMock.mock.calls.find(([r]) => r.method === "PATCH")![0].clone().json()).toEqual({ primary_display_property_id: acronym.id })
+    })
+
     it("lets a viewer see the Display 2 tag without a toggle", async () => {
       const user = userEvent.setup()
       const tagged: NodeType = { ...two, secondary_display_property_id: second.id }

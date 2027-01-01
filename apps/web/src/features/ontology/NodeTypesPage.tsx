@@ -60,7 +60,8 @@ function TypeChip({ nodeType }: { nodeType: NodeType }) {
 }
 
 type RowActions = {
-  onToggleDisplay: () => void
+  /** Show the field as Display 1 or 2, or (null) stop showing it. */
+  onSetDisplay: (slot: 1 | 2 | null) => void
   onEdit: () => void
   onDelete: () => void
   onMoveUp?: () => void
@@ -71,7 +72,7 @@ type RowActions = {
 
 /** Which line of a record's label on the graph a field is shown on: 1 is the name, 2 the line under it. */
 function DisplayTag({ line }: { line: 1 | 2 }) {
-  const hint = line === 1 ? "Always the record's label on the graph" : "Shown under the label on the graph"
+  const hint = line === 1 ? "Shown as the record's label on the graph" : "Shown under the label on the graph"
   return (
     <Badge variant="outline" title={hint} aria-label={`Display ${line}: ${hint}`} className="gap-1 border-primary/40 text-primary">
       <Eye aria-hidden className="size-3" /> Display {line}
@@ -82,19 +83,21 @@ function DisplayTag({ line }: { line: 1 | 2 }) {
 /** The record's own name (Subject for events and milestones): always there, always Display 1. */
 function NameRow({ nodeType }: { nodeType: NodeType }) {
   const subject = nodeType.is_event || nodeType.is_milestone
+  const primary = nodeType.properties.find((p) => p.id === nodeType.primary_display_property_id)
   return (
     <li className="flex items-center gap-3 px-3 py-2 text-sm">
       <div className="min-w-0 flex-1">
         <span className="font-medium">{subject ? "Subject" : "Name"}</span>
+        {primary ? <span className="text-muted-foreground"> · kept equal to {primary.label}</span> : null}
       </div>
-      <DisplayTag line={1} />
+      {primary ? null : <DisplayTag line={1} />}
       <span className="text-muted-foreground">Short text</span>
       <Badge variant="secondary">Required</Badge>
     </li>
   )
 }
 
-function PropertyRow({ property, actions, label, display }: { property: PropertyDef; actions?: RowActions; label: string; display?: 2 }) {
+function PropertyRow({ property, actions, label, display }: { property: PropertyDef; actions?: RowActions; label: string; display?: 1 | 2 }) {
   const options = property.options.filter((o) => !o.deprecated).length
   return (
     <li className="group flex items-center gap-3 px-3 py-2 text-sm">
@@ -102,22 +105,38 @@ function PropertyRow({ property, actions, label, display }: { property: Property
         <span className="font-medium">{property.label}</span>{" "}
       </div>
       {actions ? (
-        <Button
-          variant={display ? "outline" : "ghost"}
-          size="sm"
-          aria-pressed={Boolean(display)}
-          aria-label={display
-            ? `Display 2: ${property.label} is shown under the label on the graph. Click to stop showing it`
-            : `Show ${property.label} under the label on the graph (Display 2)`}
-          title={display ? "Shown under the label on the graph. Click to remove" : "Show under the label on the graph"}
-          disabled={actions.displaying}
-          onClick={actions.onToggleDisplay}
-          className={display
-            ? "h-6 gap-1 border-primary/40 px-2 text-xs text-primary"
-            : "h-6 gap-1 px-2 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}
-        >
-          <Eye aria-hidden className="size-3" /> {display ? "Display 2" : "Set as Display 2"}
-        </Button>
+        display ? (
+          <span className="flex items-center gap-0.5">
+          {display === 2 && property.datatype === "short_text" ? (
+            <Button variant="ghost" size="sm" disabled={actions.displaying} onClick={() => actions.onSetDisplay(1)}
+              aria-label={`Use ${property.label} as the record's label on the graph (Display 1)`} title="Use as the record's label"
+              className="h-6 gap-1 px-2 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+              <Eye aria-hidden className="size-3" /> Display 1
+            </Button>
+          ) : null}
+          <Button variant="outline" size="sm" aria-pressed
+            aria-label={`Display ${display}: ${property.label} is ${display === 1 ? "the record's label" : "shown under the label"} on the graph. Click to stop`}
+            title="Click to stop showing it" disabled={actions.displaying} onClick={() => actions.onSetDisplay(null)}
+            className="h-6 gap-1 border-primary/40 px-2 text-xs text-primary">
+            <Eye aria-hidden className="size-3" /> Display {display}
+          </Button>
+          </span>
+        ) : (
+          <span className="flex gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+            {property.datatype === "short_text" ? (
+              <Button variant="ghost" size="sm" disabled={actions.displaying} onClick={() => actions.onSetDisplay(1)}
+                aria-label={`Use ${property.label} as the record's label on the graph (Display 1)`} title="Use as the record's label"
+                className="h-6 gap-1 px-2 text-xs text-muted-foreground">
+                <Eye aria-hidden className="size-3" /> Display 1
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" disabled={actions.displaying} onClick={() => actions.onSetDisplay(2)}
+              aria-label={`Show ${property.label} under the label on the graph (Display 2)`} title="Show under the label"
+              className="h-6 gap-1 px-2 text-xs text-muted-foreground">
+              <Eye aria-hidden className="size-3" /> Display 2
+            </Button>
+          </span>
+        )
       ) : display ? <DisplayTag line={display} /> : null}
       <span className="text-muted-foreground">
         {datatypeLabel(property.datatype)}
@@ -194,15 +213,17 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
   const [deletingProperty, setDeletingProperty] = useState<{ nodeType: NodeType; property: PropertyDef } | null>(null)
   const reorder = useReorderProperties(workspaceId)
   const updateType = useUpdateNodeType(workspaceId)
-  const toggleDisplay = (nt: NodeType, property: PropertyDef) => {
-    const on = nt.secondary_display_property_id === property.id
-    updateType.mutate(
-      { nodeType: nt, body: { secondary_display_property_id: on ? null : property.id } },
-      {
-        onSuccess: () => toast.success(on ? `${property.label} is no longer shown under the label` : `${property.label} is now shown under the label`),
-        onError: (error) => toast.error(errorMessage(error)),
-      },
-    )
+  const [choosingPrimary, setChoosingPrimary] = useState<{ nodeType: NodeType; property: PropertyDef } | null>(null)
+  const setDisplay = (nt: NodeType, property: PropertyDef, slot: 1 | 2 | null, onDone?: () => void) => {
+    const body: { primary_display_property_id?: string | null; secondary_display_property_id?: string | null } = {}
+    if (slot === 1 || nt.primary_display_property_id === property.id) body.primary_display_property_id = slot === 1 ? property.id : null
+    if (slot === 2 || nt.secondary_display_property_id === property.id) body.secondary_display_property_id = slot === 2 ? property.id : null
+    const message = slot === 1 ? `${property.label} is now the record's label`
+      : slot === 2 ? `${property.label} is now shown under the label` : `${property.label} is no longer shown on the graph`
+    updateType.mutate({ nodeType: nt, body }, {
+      onSuccess: () => { toast.success(message); onDone?.() },
+      onError: (error) => toast.error(errorMessage(error)),
+    })
   }
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -333,11 +354,11 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                           key={p.id}
                           property={p}
                           label={nt.label}
-                          display={p.id === nt.secondary_display_property_id ? 2 : undefined}
+                          display={p.id === nt.primary_display_property_id ? 1 : p.id === nt.secondary_display_property_id ? 2 : undefined}
                           actions={
                             canEdit
                               ? {
-                                  onToggleDisplay: () => toggleDisplay(nt, p),
+                                  onSetDisplay: (slot) => slot === 1 ? setChoosingPrimary({ nodeType: nt, property: p }) : setDisplay(nt, p, slot),
                                   displaying: updateType.isPending,
                                   onEdit: () => setEditingProperty({ nodeType: nt, property: p }),
                                   onDelete: () => setDeletingProperty({ nodeType: nt, property: p }),
@@ -475,6 +496,28 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
               disabled={setArchived.isPending}
             >
               {setArchived.isPending ? "Working…" : archiving?.archived_at ? "Restore" : "Archive"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={choosingPrimary !== null} onOpenChange={(open) => !open && setChoosingPrimary(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Use {choosingPrimary?.property.label} as the label of {choosingPrimary?.nodeType.label} records?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Records that have a {choosingPrimary?.property.label} take it as their name; their old name stays in
+              their history. Records without one get their current name copied into {choosingPrimary?.property.label}.
+              From then on, renaming a record updates {choosingPrimary?.property.label}, and editing it renames the record.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={updateType.isPending}
+              onClick={(event) => {
+                event.preventDefault()
+                if (choosingPrimary) setDisplay(choosingPrimary.nodeType, choosingPrimary.property, 1, () => setChoosingPrimary(null))
+              }}>
+              {updateType.isPending ? "Applying…" : "Use as Display 1"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
