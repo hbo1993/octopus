@@ -857,3 +857,119 @@ async def test_web_flag_must_be_a_boolean(client: AsyncClient, agent: Scripted) 
     root, admin = await _seed(client)
     response = await chat(client, root, admin, "hello", web="yes please")
     assert response.status_code == 422
+
+
+# --- schema discovery ----------------------------------------------------------------------
+
+
+async def _ontology_type(client: AsyncClient, root: str, admin: SignedInUser) -> None:
+    made = await client.post(
+        f"{root}/node-types",
+        headers=admin.headers,
+        json={"label": "Government Organisation Ontology"},
+    )
+    assert made.status_code == 201, made.text
+    for field in (
+        {"label": "Description", "datatype": "long_text"},
+        {"label": "URL", "datatype": "url"},
+        {"label": "Number of objects", "datatype": "number"},
+        {"label": "Example object types", "datatype": "text_list"},
+    ):
+        added = await client.post(
+            f"{root}/node-types/{made.json()['id']}/properties", headers=admin.headers, json=field
+        )
+        assert added.status_code == 201, added.text
+
+
+async def test_schema_is_readable_and_close_names_create_a_full_record(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    await _ontology_type(client, root, admin)
+    # The user's words, not the configured names: Octopilot maps them itself.
+    actions = [
+        {"kind": "create_entity", "entity_type": "Government Entity Ontology", "name": "DCT"},
+        {
+            "kind": "set_attribute",
+            "name": "DCT",
+            "attribute": "URL field",
+            "value": "https://dct.example",
+        },
+        {"kind": "set_attribute", "name": "DCT", "attribute": "number of objects", "value": "41"},
+        {
+            "kind": "set_attribute",
+            "name": "DCT",
+            "attribute": "example objects types",
+            "value": "visitor\nhotel\nattraction",
+        },
+        {"kind": "set_attribute", "name": "DCT", "attribute": "description", "value": "Tourism."},
+    ]
+    agent.script(
+        use(("describe_schema", {}), ("describe_schema", {"node_type": "government ontology"})),
+        use(("propose_changes", {"title": "Create DCT", "actions": actions})),
+        say("Prepared."),
+    )
+    response = await chat(client, root, admin, "Create DCT")
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "draft", agent.tool_results(2)
+    overview, one = (json.loads(r["content"]) for r in agent.tool_results(1))
+    assert "Government Organisation Ontology" in overview["details"]
+    assert "Number of objects (number)" in one["details"]
+    assert "Example object types (list of short texts" in one["details"]
+    assert (
+        "Relationship types" in overview["details"]
+        and "Group category Company" in overview["details"]
+    )
+    draft = (
+        await client.get(
+            f"{root}/change-sets/{response.json()['draft']['change_set_id']}",
+            headers=admin.cookies,
+        )
+    ).json()
+    (created,) = draft["items"]
+    values = {key: prop["value"] for key, prop in created["node"]["properties"].items()}
+    assert sorted(values.values(), key=str) == sorted(
+        ["https://dct.example", "41", ["visitor", "hotel", "attraction"], "Tourism."], key=str
+    )
+    applied = await _apply(client, root, admin, draft)
+    assert applied["status"] == "applied", applied
+
+
+async def test_unknown_field_error_lists_the_types_fields(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    root, admin = await _seed(client)
+    await _ontology_type(client, root, admin)
+    actions = [
+        {"kind": "create_entity", "entity_type": "Government Organisation Ontology", "name": "DCT"},
+        {"kind": "set_attribute", "name": "DCT", "attribute": "Headcount", "value": "3"},
+    ]
+    agent.script(
+        use(("propose_changes", {"title": "Create DCT", "actions": actions})), say("Which field?")
+    )
+    response = await chat(client, root, admin, "Create DCT")
+    assert response.status_code == 200, response.text
+    (result,) = agent.tool_results(1)
+    assert result.get("is_error")
+    assert "Its fields: Description, URL, Number of objects, Example object types" in str(
+        result["content"]
+    )
+
+
+def test_closest_names_prefers_exact_and_refuses_ties() -> None:
+    from octopus.modules.ai.service import closest_names
+
+    names = ["Government Organisation Ontology", "Government Organisation", "Person"]
+
+    def pick(word: str) -> list[str]:
+        return closest_names(word, names, lambda n: [n])
+
+    assert pick("persons") == ["Person"]
+    assert pick("government organisation") == ["Government Organisation"]
+    assert pick("Government Entity Ontology") == ["Government Organisation Ontology"]
+    assert pick("Spaceship") == []
+    assert sorted(pick("government")) == [
+        "Government Organisation",
+        "Government Organisation Ontology",
+    ]
+    assert len(pick("Government Organisations Ontologies")) >= 1

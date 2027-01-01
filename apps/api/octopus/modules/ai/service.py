@@ -1,7 +1,10 @@
 """Read tools for Octopilot: typed, workspace-scoped graph reads that return cited findings."""
 
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from difflib import SequenceMatcher
 from typing import Annotated, Final, Literal
 from uuid import UUID
 
@@ -13,13 +16,14 @@ from octopus.modules.client.service import list_entries
 from octopus.modules.commands.bus import WorkspaceContext
 from octopus.modules.graph import queries
 from octopus.modules.graph.channels import list_channels
+from octopus.modules.graph.groups import list_group_categories, list_groups
 from octopus.modules.graph.milestones import milestone_events
 from octopus.modules.graph.opportunity_details import STAKEHOLDER_ROLES, get_opportunity
 from octopus.modules.graph.schemas import ClaimOut, NodeOut, NodeSummary, RelationshipOut
 from octopus.modules.graph.validity import as_of_certainty, to_columns
 from octopus.modules.notes.service import NoteOut, node_notes
-from octopus.modules.ontology.queries import list_node_types
-from octopus.modules.ontology.schemas import NodeTypeOut
+from octopus.modules.ontology.queries import list_node_types, list_relationship_types
+from octopus.modules.ontology.schemas import NodeTypeOut, PropertyDefOut
 from octopus.modules.tasks.service import list_tasks
 from octopus.platform.db import workspace_session
 from octopus.platform.errors import DomainError, NotFound, ValidationFailed
@@ -46,6 +50,8 @@ class Retrieved:
     truncated: bool = False
     summary: str = ""
     connection: ConnectionView | None = None
+    # Longer plain text that is not a citable fact (the workspace schema).
+    details: str = ""
 
 
 class _ToolInput(BaseModel):
@@ -82,6 +88,55 @@ class _ListTasksInput(_ToolInput):
 
 class _GetOpportunityInput(_ToolInput):
     name: Annotated[str | None, Field(max_length=200)] = None
+
+
+class _DescribeSchemaInput(_ToolInput):
+    node_type: Annotated[str | None, Field(max_length=100)] = None
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^0-9a-z]+", " ", text.casefold()).strip()
+
+
+def closest_names[T](
+    requested: str, choices: list[T], names: "Callable[[T], list[str]]"
+) -> list[T]:
+    """Choices the user's words name: exact (case, spacing, plural, punctuation ignored) first,
+    else the one clearly closest name ("Government Entity Ontology" for "Government Organisation
+    Ontology", "URL field" for "URL"). Several results mean it is ambiguous."""
+    wanted = _plain(requested)
+    if not wanted:
+        return []
+
+    def forms(name: str) -> set[str]:
+        plain = _plain(name)
+        return {plain, f"{plain}s", plain.removesuffix("s")}
+
+    exact = [c for c in choices if any(wanted in forms(n) for n in names(c))]
+    if exact:
+        return exact
+    trimmed = re.sub(r"\b(field|attribute|property|type|entity|record)s?\b", "", wanted).strip()
+    if trimmed and trimmed != wanted:
+        exact = [c for c in choices if any(trimmed in forms(n) for n in names(c))]
+        if exact:
+            return exact
+    words = set((trimmed or wanted).split())
+    covering = [c for c in choices if any(words <= set(_plain(n).split()) for n in names(c))]
+    if covering:
+        return covering
+    scored = sorted(
+        (
+            (max(SequenceMatcher(None, trimmed or wanted, _plain(n)).ratio() for n in names(c)), i)
+            for i, c in enumerate(choices)
+            if names(c)
+        ),
+        reverse=True,
+    )
+    if not scored or scored[0][0] < 0.72:
+        return []
+    if len(scored) > 1 and scored[0][0] - scored[1][0] < 0.08:
+        return [choices[i] for score, i in scored if scored[0][0] - score < 0.08]
+    return [choices[scored[0][1]]]
 
 
 def _object(properties: dict[str, object], required: list[str]) -> dict[str, object]:
@@ -150,6 +205,16 @@ READ_TOOLS: list[dict[str, object]] = [
             "use the selected opportunity."
         ),
         "input_schema": _object({"name": _NAME}, []),
+    },
+    {
+        "name": "describe_schema",
+        "description": (
+            "Read the workspace's configured entity types with their fields (label, kind, "
+            "choices, required), relationship types, group categories and event channels. Call "
+            "it before creating records or setting attributes, and map the user's words to these "
+            "exact names yourself. Give node_type to read one type in detail."
+        ),
+        "input_schema": _object({"node_type": {"type": "string", "maxLength": 100}}, []),
     },
 ]
 
@@ -484,6 +549,109 @@ async def _match_node_types(ctx: WorkspaceContext, requested: str) -> list[NodeT
     ]
 
 
+_KINDS = {
+    "short_text": "short text",
+    "long_text": "long text",
+    "text_list": "list of short texts, one per line",
+    "number": "number",
+    "percentage": "percentage",
+    "boolean": "yes/no",
+    "date": "date YYYY-MM-DD",
+    "url": "web address",
+    "money": 'money as JSON {"amount": "10.00", "currency": "EUR"}',
+    "date_range": "date range YYYY-MM-DD to YYYY-MM-DD",
+    "multi_select": "one or more of the choices, comma-separated",
+    "single_select": "one of the choices",
+    "user_ref": "workspace member, set by people only",
+}
+
+
+def _field_line(prop: PropertyDefOut) -> str:
+    kind = _KINDS.get(prop.datatype, prop.datatype.replace("_", " "))
+    choices = [o.label for o in prop.options if not o.deprecated]
+    if choices:
+        kind += ": " + ", ".join(choices[:30])
+    notes = []
+    if prop.required_for_complete:
+        notes.append("required")
+    if prop.is_temporal:
+        notes.append("history kept, set by people only")
+    return f"{prop.label} ({kind}{'; ' + '; '.join(notes) if notes else ''})"
+
+
+def _type_line(node_type: NodeTypeOut, detailed: bool) -> str:
+    kinds = [
+        label
+        for flag, label in (
+            (node_type.is_person, "built-in Person"),
+            (node_type.is_event, "built-in Event: use create_event"),
+            (node_type.is_milestone, "built-in Milestone: use create_milestone"),
+            (node_type.key == "opportunity", "built-in Opportunity: use create_opportunity"),
+            (node_type.has_notes, "notes on"),
+            (node_type.has_power_interest, "power & interest"),
+        )
+        if flag
+    ]
+    head = f"{node_type.label}{' [' + '; '.join(kinds) + ']' if kinds else ''}"
+    fields = [_field_line(p) for p in node_type.properties]
+    if detailed and node_type.description:
+        head += f" - {node_type.description[:200]}"
+    return f"{head}. Name is the record's title. Fields: " + ("; ".join(fields) or "none")
+
+
+async def _describe_schema(
+    ctx: WorkspaceContext, tool: _DescribeSchemaInput, evidence: Retrieved
+) -> None:
+    node_types = await list_node_types(ctx, include_archived=False)
+    chosen = node_types
+    if tool.node_type:
+        chosen = closest_names(tool.node_type, node_types, lambda t: [t.label, t.key])
+        if not chosen:
+            evidence.summary = (
+                f"No entity type matches {tool.node_type.strip()}. Entity types: "
+                + ", ".join(t.label for t in node_types)
+            )[:500]
+            return
+    ids = {t.id for t in chosen}
+    lines = ["Entity types:"]
+    lines += [f"- {_type_line(t, len(chosen) == 1)}" for t in chosen]
+    relationship_types = [
+        r
+        for r in await list_relationship_types(ctx, include_archived=False)
+        if len(chosen) == len(node_types)
+        or r.source_types is None
+        or r.target_types is None
+        or ids & {e.id for e in [*r.source_types, *r.target_types]}
+    ]
+    if relationship_types:
+        lines.append("Relationship types (from -> to):")
+        for r in relationship_types:
+            ends = [
+                "any type" if e is None else "/".join(x.label for x in e)
+                for e in (r.source_types, r.target_types)
+            ]
+            lines.append(
+                f"- {r.forward_label} ({ends[0]} -> {ends[1]}; reverse: {r.inverse_label})"
+            )
+    categories = await list_group_categories(ctx)
+    values = await list_groups(ctx)
+    for category in categories:
+        if category.built_in == "power_interest":
+            continue
+        applies = [t.label for t in node_types if t.id in category.node_type_ids]
+        names = [v.name for v in values if v.category_id == category.id]
+        lines.append(
+            f"Group category {category.name} (for {', '.join(applies) or 'no type'}): "
+            + (", ".join(names[:40]) or "no values yet")
+        )
+    channels = [c.name for c in await list_channels(ctx) if not c.archived]
+    if channels:
+        lines.append("Event channels: " + ", ".join(channels))
+    evidence.details = "\n".join(lines)[:12000]
+    evidence.truncated = len("\n".join(lines)) > 12000
+    evidence.summary = "The workspace schema is in details."
+
+
 async def _count_node_type(ctx: WorkspaceContext, name: str, evidence: Retrieved) -> None:
     matches = await _match_node_types(ctx, name.strip().casefold())
     if len(matches) != 1:
@@ -659,6 +827,8 @@ async def run_read_tool(
         await _read_tasks(ctx, _ListTasksInput.model_validate(arguments), evidence)
     elif name == "get_client_context":
         await _client_context(ctx, _ClientContextInput.model_validate(arguments).title, evidence)
+    elif name == "describe_schema":
+        await _describe_schema(ctx, _DescribeSchemaInput.model_validate(arguments), evidence)
     elif name == "get_opportunity":
         tool = _GetOpportunityInput.model_validate(arguments)
         entity = await _resolve(ctx, tool.name, focus, type_key="opportunity")

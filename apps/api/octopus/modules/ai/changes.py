@@ -9,7 +9,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from octopus.modules.ai.schemas import ProposalReceipt
-from octopus.modules.ai.service import MAX_CLIENT_TEXT
+from octopus.modules.ai.service import MAX_CLIENT_TEXT, closest_names
 from octopus.modules.changesets.schemas import (
     AddClientEntryItem,
     AddNode,
@@ -499,6 +499,21 @@ def _property_value(definition: PropertyDefOut, value: str) -> ValueInput:
             if _key(raw) in (_key(option.key), _key(option.label))
         ]
         parsed = options[0] if len(options) == 1 else raw
+    elif definition.datatype == "text_list":
+        parsed = [line.strip(" -•\t") for line in value.splitlines() if line.strip(" -•\t")]
+    elif definition.datatype == "multi_select" and not raw.startswith("["):
+        wanted = [part.strip() for part in raw.split(",") if part.strip()]
+        parsed = [
+            next(
+                (o.key for o in definition.options if _key(w) in (_key(o.key), _key(o.label))),
+                w,
+            )
+            for w in wanted
+        ]
+    elif definition.datatype == "date_range" and (
+        found := re.fullmatch(r"(\d{4}-\d{2}-\d{2})\s*(?:to|-|\u2013)\s*(\d{4}-\d{2}-\d{2})", raw)
+    ):
+        parsed = {"from": found[1], "to": found[2]}
     elif definition.datatype in {"money", "date_range", "multi_select"}:
         try:
             parsed = json.loads(value)
@@ -610,18 +625,18 @@ async def _edit_fields(
         node_type = next(
             (typ for typ in await list_node_types(ctx, False) if typ.key == type_key), None
         )
-        choices = (
-            [
-                prop
-                for prop in node_type.properties
-                if _key(_trim(property_name)) in (_key(prop.key), _key(prop.label))
-            ]
+        settable = (
+            [p for p in node_type.properties if not p.is_temporal and p.datatype != "user_ref"]
             if node_type is not None
             else []
         )
-        if len(choices) != 1 or choices[0].is_temporal or choices[0].datatype == "user_ref":
+        choices = closest_names(_trim(property_name), settable, lambda p: [p.label, p.key])
+        if len(choices) != 1:
+            label = node_type.label if node_type is not None else "this type"
             raise ValidationFailed(
-                f"“{property_name}” is not a non-temporal attribute defined for this entity type."
+                f"“{property_name}” is not one field of {label}. Its fields: "
+                + (", ".join(p.label for p in settable) or "none")
+                + ". Use one of these exact names, or describe_schema."
             )
         properties[choices[0].key] = _property_value(choices[0], value)
     if new is not None:
@@ -693,6 +708,10 @@ async def _edit_opportunity(
 ) -> bool:
     key = _key(_trim(field)).replace("_", " ")
     if key not in {*_OPPORTUNITY_NOTES, "champion", "economic buyer"}:
+        return False
+    # A record created earlier in these actions is not an opportunity (create_opportunity adds
+    # those): its "Description" is one of its own fields.
+    if _new_entity(items, name) is not None:
         return False
     matching = [
         item
@@ -878,11 +897,9 @@ async def _add_action(
 ) -> None:
     match action:
         case CreateEntity():
-            found = [
-                record
-                for record in await list_node_types(ctx, False)
-                if _key(action.entity_type) in (_key(record.label), _key(record.key))
-            ]
+            found = closest_names(
+                action.entity_type, await list_node_types(ctx, False), lambda t: [t.label, t.key]
+            )
             if len(found) != 1:
                 raise ValidationFailed(
                     f"“{action.entity_type}” is not one configured entity type. "
