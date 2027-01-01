@@ -405,3 +405,7 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Residual risk (ADR-0028): injected text could make Octopilot put workspace content in a search query. A stronger control would offer only search and name-level read tools in web mode, or split web lookup and graph work into separate turns.
 - A chat retry saved before the web flag existed now hashes differently and gets a version conflict; edge case for in-flight requests during the deploy only.
 
+### Octopilot schema matching (2027-01-01)
+- Close-name matching of types and fields picks the one clearly closest name (reviewed in the Change Set, never applied directly); a field whose label is far from the user's words ("number of objects" for "Objects count") relies on Octopilot reading describe_schema first. No synonym list.
+- describe_schema output is capped at 12,000 characters; a very large schema is marked truncated and Octopilot should ask for one type in detail.
+

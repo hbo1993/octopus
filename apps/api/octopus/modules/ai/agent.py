@@ -50,7 +50,15 @@ numbered lines for lists.
 see and cite everything in the workspace. Do not invent facts, assessments, personal motives, \
 authority or relationship strength. When the user asks about something the workspace does not \
 record, say it is not recorded.
-- Combine several reads when needed. Use search_nodes to find exact names.
+- Combine several reads when needed. Use search_nodes to find exact names of records.
+- Before creating a record or setting attributes, call describe_schema to see the configured \
+entity types and their fields. Map the user's words to them yourself: "Government Entity \
+Ontology" means the type "Government Organisation Ontology" if that is the close one, "URL field" \
+means the type's URL field, "number of objects" means a field such as Objects count. Ask the user \
+only when two choices fit equally well or none fits; never ask for exact names you can read. In \
+one propose_changes, create the record and set every field the user gave (set_attribute works on \
+a record created earlier in the same actions), and link it as they asked. Leave out fields they \
+gave no value for.
 - You can do what the user can do in the graph, but only by calling propose_changes, which \
 PREPARES a Change Set that the user reviews and applies themselves. You can never apply a change. \
 Prepare changes only when the user clearly asks for them, not for questions, hypotheticals or \
@@ -134,6 +142,12 @@ are unverified, and put the source URL in the record's description or note.
 
 _CITE = re.compile(r"\[([^\]\n]{1,200})\]\(cite:(\d{1,4})\)")
 # Any markdown link that is not a graph citation; no length caps, so none slips past unchecked.
+_NO_WEB = """\
+- Web search is off for this message. Earlier replies may hold web facts from a search the user \
+turned on: they are real search results (unverified); keep using them and their links, and never \
+say you could not search. For a new lookup, ask the user to turn on the globe (web search) and \
+send the message again.
+"""
 _LINK = re.compile(r"\[([^\]\n]*)\]\((?!cite:\d)([^)\n]*)\)")
 MAX_WEB_SEARCHES = 10
 
@@ -263,7 +277,7 @@ async def _execute(
     state.truncated |= evidence.truncated
     if evidence.connection is not None:
         state.connections.append((range(start, len(state.findings)), evidence.connection))
-    payload = {
+    payload: dict[str, object] = {
         "facts": [
             {"index": index, "statement": finding.statement}
             for index, finding in enumerate(evidence.findings, start=start)
@@ -271,6 +285,8 @@ async def _execute(
         "message": evidence.summary[:500],
         "truncated": evidence.truncated,
     }
+    if evidence.details:
+        payload["details"] = evidence.details
     return _result(call, json.dumps(payload, ensure_ascii=True))
 
 
@@ -294,7 +310,7 @@ async def run_agent(
         *([WEB_SEARCH_TOOL] if body.web else []),
     ]
     system = (
-        f"{_SYSTEM}{_WEB_RULES if body.web else ''}\nThe user's role is {workspace.role}"
+        f"{_SYSTEM}{_WEB_RULES if body.web else _NO_WEB}\nThe user's role is {workspace.role}"
         f"{'' if can_stage else ' and cannot prepare changes; explain that an editor can'}. "
         f"Today is {datetime.now(UTC).date()}."
     )
