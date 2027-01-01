@@ -411,7 +411,9 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 
 
 ### Display labels (2027-01-01)
-- Display 1 is always the record's name (Subject for events and milestones); it can't be switched to another field. Making another field the primary label would mean deriving `display_name` from that field, which needs a data model change. Deferred until pilot users ask for it.
+- Display 1 can be a short text field only; the record's name and the field are kept equal both ways. Clearing the field keeps the name (a record always has one). Records archived when Display 1 is chosen are synced too; records whose field is "empty" or "none" keep their name unsynced until edited.
+- The one-time sync on choosing Display 1 does not re-check duplicates or aliases, and does not re-evaluate drafts.
+- Octopilot's schema summary does not yet say which field is Display 1; it still works because names and the field stay in sync.
 
 ### Hide records with no links (2027-01-01)
 - "No links" counts only relationships still shown after the other filters, so hiding a relationship type or node type can also hide the records it connected. Saved views made before this filter open with it off.

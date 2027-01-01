@@ -229,6 +229,37 @@ def _raw(inputs: dict[str, PropertyInput] | dict[str, PropertyInput | None]) -> 
     return {k: (None if v is None else v.model_dump()) for k, v in inputs.items()}
 
 
+async def primary_display_key(session: AsyncSession, ws: UUID, node_type_id: UUID) -> str | None:
+    """The key of the type's Display 1 field (kept equal to the record's name), if any."""
+    return (
+        await session.execute(
+            text(
+                "SELECT pd.key FROM node_type nt JOIN property_def pd "
+                "ON pd.workspace_id = nt.workspace_id AND pd.id = nt.primary_display_property_id "
+                "WHERE nt.workspace_id = :ws AND nt.id = :nt AND pd.deprecated_at IS NULL"
+            ),
+            {"ws": ws, "nt": node_type_id},
+        )
+    ).scalar_one_or_none()
+
+
+def name_from_value(parsed: Any) -> str | None:
+    """A Display 1 field value as a record name: the trimmed text, or None when there is none."""
+    if not isinstance(parsed, dict) or parsed.get("state") != "value":
+        return None
+    value = parsed.get("value")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()[:DISPLAY_NAME_MAX]
+
+
+def _with_primary(raw: dict[str, Any], key: str | None, name: str | None) -> dict[str, Any]:
+    """Copy a given name into the Display 1 field when the same request does not set the field."""
+    if key is None or name is None or key in raw:
+        return raw
+    return {**raw, key: {"state": "value", "value": name}}
+
+
 def _same(state: str, old: Any, new: Any) -> bool:
     if state != "value":
         return True
@@ -399,6 +430,67 @@ async def _insert_aliases(
     )
 
 
+async def sync_primary_display(
+    session: AsyncSession, ctx: WorkspaceContext, node_type_id: UUID
+) -> list[UUID]:
+    """Make every record of the type agree with its Display 1 field, once, when the field is chosen:
+    a record with a text value takes it as its name (the old name goes to history); a record
+    without one gets its name copied into the field. Returns the records changed."""
+    ws = _ws(ctx)
+    key = await primary_display_key(session, ws, node_type_id)
+    if key is None:
+        return []
+    definition = (await _defs(session, ws, node_type_id))[key]
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT n.id, n.display_name, n.version, pv.value_state, pv.value "
+                    "FROM node n LEFT JOIN property_value pv ON pv.workspace_id = n.workspace_id "
+                    "AND pv.node_id = n.id AND pv.property_def_id = :def "
+                    "AND pv.lifecycle = 'active' "
+                    "WHERE n.workspace_id = :ws AND n.node_type_id = :nt "
+                    "ORDER BY n.id FOR UPDATE OF n"
+                ),
+                {"ws": ws, "nt": node_type_id, "def": definition.id},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    changed: list[UUID] = []
+    for row in rows:
+        name = name_from_value({"state": row["value_state"], "value": row["value"]})
+        if name is not None and name != row["display_name"]:
+            await session.execute(
+                text(
+                    "UPDATE node SET display_name = :name, version = version + 1, "
+                    "updated_at = now(), updated_by = :uid WHERE workspace_id = :ws AND id = :id"
+                ),
+                {"name": name, "uid": ctx.user_id, "ws": ws, "id": row["id"]},
+            )
+            await _record_change(
+                session,
+                ctx,
+                ClaimRef(kind="node", id=row["id"]),
+                prior={"display_name": row["display_name"]},
+                field_keys=["display_name"],
+                target_version=row["version"],
+            )
+            changed.append(row["id"])
+        elif row["value_state"] is None:
+            await _insert_value(
+                session,
+                ctx,
+                row["id"],
+                node_type_id,
+                definition,
+                {"state": "value", "value": row["display_name"]},
+            )
+            changed.append(row["id"])
+    return changed
+
+
 async def handle_create_node(
     session: AsyncSession, ctx: WorkspaceContext, cmd: CreateNode
 ) -> CommandResult:
@@ -435,12 +527,18 @@ async def handle_create_node(
         await check_assignable_channel(session, ws, cmd.event_channel_id)
     milestone_status = _milestone_status_on_create(cmd, is_milestone=nt["is_milestone"])
     compiled = await get_compiled(session, ws, nt["id"])
+    primary = await primary_display_key(session, ws, nt["id"])
+    raw = _raw(cmd.properties)
+    # Display 1: the field's value is the name; a name given without it fills the field.
+    from_field = name_from_value(raw.get(primary)) if primary else None
     parsed = compiled.validate_inputs(
-        _raw(cmd.properties), mode="draft", member_ids=await _member_ids(session, ws, compiled)
+        _with_primary(raw, primary, cmd.display_name),
+        mode="draft",
+        member_ids=await _member_ids(session, ws, compiled),
     )
     _check_save_mode(compiled, cmd.mode, parsed)
     roles = await _resolve_participants(session, ws, nt["id"], cmd.participants)
-    display_name = await _display_name(session, ws, cmd, roles)
+    display_name = from_field or await _display_name(session, ws, cmd, roles)
     _check_alias_keys(*await _name_keys(session, display_name, cmd.aliases))
     defs = await _defs(session, ws, nt["id"])
     _check_property_validity(cmd.property_validity, defs, dict(parsed), {})
@@ -921,8 +1019,12 @@ async def handle_update_node(
         raise ValidationFailed("Node is archived", code="node_archived")
     compiled: CompiledType = await get_compiled(session, ws, node["node_type_id"])
     active = await _active_values(session, ws, cmd.node_id)
+    primary = await primary_display_key(session, ws, node["node_type_id"])
+    raw = _raw(cmd.properties)
+    if cmd.display_name is not None and cmd.display_name != node["display_name"]:
+        raw = _with_primary(raw, primary, cmd.display_name)  # a rename updates the Display 1 field
     parsed = compiled.validate_inputs(
-        _raw(cmd.properties),
+        raw,
         existing={k: v["value"] for k, v in active.items()},
         mode="draft",
         member_ids=await _member_ids(session, ws, compiled),
@@ -933,6 +1035,10 @@ async def handle_update_node(
             answered.pop(key)
     _check_save_mode(compiled, cmd.mode, answered)
     new_name: str = node["display_name"] if cmd.display_name is None else cmd.display_name
+    if primary is not None and primary in parsed:
+        # Display 1: a new field value renames the record (clearing the field keeps the name).
+        field = parsed[primary]
+        new_name = name_from_value(None if field is None else field.model_dump()) or new_name
     renamed = new_name != node["display_name"]
     aliases_changed = False
     if cmd.aliases is not None or renamed:

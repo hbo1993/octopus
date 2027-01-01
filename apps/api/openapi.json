@@ -7618,6 +7618,19 @@
             "title": "Participants",
             "type": "array"
           },
+          "primary_display_property_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display 1: a short text field kept equal to each record's name; null = none.",
+            "title": "Primary Display Property Id"
+          },
           "properties": {
             "items": {
               "$ref": "#/components/schemas/PropertyDefOut"
@@ -11806,6 +11819,18 @@
               }
             ],
             "title": "Label"
+          },
+          "primary_display_property_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Display Property Id"
           },
           "secondary_display_property_id": {
             "anyOf": [

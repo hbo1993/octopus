@@ -123,6 +123,7 @@ class UpdateNodeType(Command):
     description: Description | None = None
     icon: Icon | None = None
     color: Color | None = None
+    primary_display_property_id: UUID | None = None
     secondary_display_property_id: UUID | None = None
     is_association: bool | None = None
     is_context_capable: bool | None = None
@@ -668,6 +669,7 @@ async def handle_update_node_type(
             "description",
             "icon",
             "color",
+            "primary_display_property_id",
             "secondary_display_property_id",
             "is_association",
             "is_context_capable",
@@ -742,6 +744,19 @@ async def handle_update_node_type(
                 "Choose an attribute defined on this node type.",
                 code="invalid_secondary_display_property",
             ) from None
+    if "primary_display_property_id" in changed and cmd.primary_display_property_id is not None:
+        try:
+            primary = await fetch_property_def(
+                session, ws, cmd.node_type_id, cmd.primary_display_property_id
+            )
+        except NotFound:
+            primary = None
+        if primary is None or primary.datatype != "short_text":
+            raise _field_error(
+                "primary_display_property_id",
+                "invalid_primary_display_property",
+                "Display 1 must be a short text field of this node type.",
+            )
     sets = ", ".join(_set_sql(f) for f in changed)
     await session.execute(
         text(
@@ -766,9 +781,17 @@ async def handle_update_node_type(
         )
         await add_person_fields(session, ws, cmd.node_type_id, ctx.user_id)
         changed += [f for f in (*_PERSON_LOCKED, "properties") if f not in changed]
+    synced: list[UUID] = []
+    if "primary_display_property_id" in changed and cmd.primary_display_property_id is not None:
+        # Imported here: graph.commands imports the ontology package.
+        from octopus.modules.graph.commands import sync_primary_display
+
+        synced = await sync_primary_display(session, ctx, cmd.node_type_id)
+        if synced:
+            changed.append("display_name")
     return CommandResult(
         value=await fetch_node_type(session, ws, cmd.node_type_id),
-        target_ids=[cmd.node_type_id],
+        target_ids=[cmd.node_type_id, *synced],
         field_keys=changed,
     )
 
@@ -1134,19 +1157,19 @@ async def handle_delete_property_def(
     if not hmac.compare_digest(impact.fingerprint, cmd.confirm_fingerprint):
         raise ConfirmationRequired("The property changed since the preview", code="preview_stale")
     fields = [str(row["key"])]
-    cleared = (
-        await session.execute(
-            text(
-                "UPDATE node_type SET secondary_display_property_id = NULL, "
-                "version = version + 1, updated_at = now(), updated_by = :uid "
-                "WHERE workspace_id = :ws AND id = :nt "
-                "AND secondary_display_property_id = :id RETURNING id"
-            ),
-            {"uid": ctx.user_id, "ws": ws, "nt": cmd.node_type_id, "id": cmd.property_def_id},
-        )
-    ).scalar_one_or_none()
-    if cleared is not None:
-        fields.append("secondary_display_property_id")
+    for slot in ("primary_display_property_id", "secondary_display_property_id"):
+        cleared = (
+            await session.execute(
+                text(
+                    f"UPDATE node_type SET {slot} = NULL, "  # noqa: S608 - fixed names
+                    "version = version + 1, updated_at = now(), updated_by = :uid "
+                    f"WHERE workspace_id = :ws AND id = :nt AND {slot} = :id RETURNING id"
+                ),
+                {"uid": ctx.user_id, "ws": ws, "nt": cmd.node_type_id, "id": cmd.property_def_id},
+            )
+        ).scalar_one_or_none()
+        if cleared is not None:
+            fields.append(slot)
     deleted: int = (
         await session.execute(
             text("SELECT octopus_delete_property_def(:nt, :id)"),

@@ -4730,6 +4730,11 @@ export interface components {
              * @description Participant roles of an association type, in creation order; empty for other types.
              */
             participants: components["schemas"]["ParticipantDefOut"][];
+            /**
+             * Primary Display Property Id
+             * @description Display 1: a short text field kept equal to each record's name; null = none.
+             */
+            primary_display_property_id?: string | null;
             /** Properties */
             properties: components["schemas"]["PropertyDefOut"][];
             /** Secondary Display Property Id */
@@ -6252,6 +6257,8 @@ export interface components {
             is_person?: boolean | null;
             /** Label */
             label?: string | null;
+            /** Primary Display Property Id */
+            primary_display_property_id?: string | null;
             /** Secondary Display Property Id */
             secondary_display_property_id?: string | null;
         };

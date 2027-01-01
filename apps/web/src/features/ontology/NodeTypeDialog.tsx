@@ -267,7 +267,7 @@ function NodeTypeForm({
             ))}
           </select>
           <p id={ids.secondaryHint} className="text-xs text-muted-foreground">
-            Display 1 is always the record's name. Pick one field to show under it; records without a value show their type. You can also set it from each field on the Node types page.
+            Pick one field to show under the record's label; records without a value show their type. You can also choose Display 1 and Display 2 from each field on the Node types page.
           </p>
         </div>
       ) : null}
