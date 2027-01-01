@@ -256,18 +256,18 @@ function NodeTypeForm({
 
       {nodeType ? (
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={ids.secondary}>Secondary graph label</Label>
+          <Label htmlFor={ids.secondary}>Display 2 (under the name on the graph)</Label>
           <select id={ids.secondary} value={secondaryProperty}
             onChange={(event) => setSecondaryProperty(event.target.value)}
             aria-describedby={ids.secondaryHint}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-ring">
-            <option value="">Node type (default)</option>
+            <option value="">None: show the type name</option>
             {nodeType.properties.map((property) => (
               <option key={property.id} value={property.id}>{property.label}</option>
             ))}
           </select>
           <p id={ids.secondaryHint} className="text-xs text-muted-foreground">
-            Show one attribute below the name. Nodes without a value show their type.
+            Display 1 is always the record's name. Pick one field to show under it; records without a value show their type. You can also set it from each field on the Node types page.
           </p>
         </div>
       ) : null}

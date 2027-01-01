@@ -35,7 +35,7 @@ import { categoriesFor, useGroupCategories, type GroupCategory } from "@/feature
 import { useWorkspace } from "@/features/workspaces/api"
 import { iconInk } from "@/graph/reactflow/icons"
 
-import { useNodeTypes, useReorderProperties, useSetNodeTypeArchived } from "./api"
+import { useNodeTypes, useReorderProperties, useSetNodeTypeArchived, useUpdateNodeType } from "./api"
 import { datatypeLabel } from "./datatypes"
 import { DeletePropertyDialog } from "./DeletePropertyDialog"
 import { NodeTypeDialog } from "./NodeTypeDialog"
@@ -60,16 +60,18 @@ function TypeChip({ nodeType }: { nodeType: NodeType }) {
 }
 
 type RowActions = {
+  onToggleDisplay: () => void
   onEdit: () => void
   onDelete: () => void
   onMoveUp?: () => void
   onMoveDown?: () => void
   moving: boolean
+  displaying: boolean
 }
 
 /** Which line of a record's label on the graph a field is shown on: 1 is the name, 2 the line under it. */
 function DisplayTag({ line }: { line: 1 | 2 }) {
-  const hint = line === 1 ? "Shown as the record's label on the graph" : "Shown under the label on the graph"
+  const hint = line === 1 ? "Always the record's label on the graph" : "Shown under the label on the graph"
   return (
     <Badge variant="outline" title={hint} aria-label={`Display ${line}: ${hint}`} className="gap-1 border-primary/40 text-primary">
       <Eye aria-hidden className="size-3" /> Display {line}
@@ -95,11 +97,28 @@ function NameRow({ nodeType }: { nodeType: NodeType }) {
 function PropertyRow({ property, actions, label, display }: { property: PropertyDef; actions?: RowActions; label: string; display?: 2 }) {
   const options = property.options.filter((o) => !o.deprecated).length
   return (
-    <li className="flex items-center gap-3 px-3 py-2 text-sm">
+    <li className="group flex items-center gap-3 px-3 py-2 text-sm">
       <div className="min-w-0 flex-1">
         <span className="font-medium">{property.label}</span>{" "}
       </div>
-      {display ? <DisplayTag line={display} /> : null}
+      {actions ? (
+        <Button
+          variant={display ? "outline" : "ghost"}
+          size="sm"
+          aria-pressed={Boolean(display)}
+          aria-label={display
+            ? `Display 2: ${property.label} is shown under the label on the graph. Click to stop showing it`
+            : `Show ${property.label} under the label on the graph (Display 2)`}
+          title={display ? "Shown under the label on the graph. Click to remove" : "Show under the label on the graph"}
+          disabled={actions.displaying}
+          onClick={actions.onToggleDisplay}
+          className={display
+            ? "h-6 gap-1 border-primary/40 px-2 text-xs text-primary"
+            : "h-6 gap-1 px-2 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}
+        >
+          <Eye aria-hidden className="size-3" /> {display ? "Display 2" : "Set as Display 2"}
+        </Button>
+      ) : display ? <DisplayTag line={display} /> : null}
       <span className="text-muted-foreground">
         {datatypeLabel(property.datatype)}
         {property.options.length ? ` · ${options} option${options === 1 ? "" : "s"}` : ""}
@@ -174,6 +193,17 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
   const [archiving, setArchiving] = useState<NodeType | null>(null)
   const [deletingProperty, setDeletingProperty] = useState<{ nodeType: NodeType; property: PropertyDef } | null>(null)
   const reorder = useReorderProperties(workspaceId)
+  const updateType = useUpdateNodeType(workspaceId)
+  const toggleDisplay = (nt: NodeType, property: PropertyDef) => {
+    const on = nt.secondary_display_property_id === property.id
+    updateType.mutate(
+      { nodeType: nt, body: { secondary_display_property_id: on ? null : property.id } },
+      {
+        onSuccess: () => toast.success(on ? `${property.label} is no longer shown under the label` : `${property.label} is now shown under the label`),
+        onError: (error) => toast.error(errorMessage(error)),
+      },
+    )
+  }
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
   if (isApiError(nodeTypes.error, "unauthenticated")) return <RedirectingState />
@@ -307,6 +337,8 @@ export function NodeTypesPage({ workspaceId }: { workspaceId: string }) {
                           actions={
                             canEdit
                               ? {
+                                  onToggleDisplay: () => toggleDisplay(nt, p),
+                                  displaying: updateType.isPending,
                                   onEdit: () => setEditingProperty({ nodeType: nt, property: p }),
                                   onDelete: () => setDeletingProperty({ nodeType: nt, property: p }),
                                   onMoveUp: i > 0 ? () => move(nt, i, i - 1) : undefined,

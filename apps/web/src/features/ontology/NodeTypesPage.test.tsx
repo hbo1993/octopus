@@ -1096,6 +1096,33 @@ describe("NodeTypesPage", () => {
       expect(within(rows[1]!).queryByLabelText(/^Display/)).not.toBeInTheDocument()
     })
 
+    it("sets and clears Display 2 straight from a property row", async () => {
+      const user = userEvent.setup()
+      setCsrfToken("csrf-synthetic-token")
+      const fetchMock = vi.fn(async (request: Request) =>
+        request.method === "PATCH" ? jsonResponse({ ...two, secondary_display_property_id: second.id, version: two.version + 1 }) : jsonResponse([two]))
+      stubFetch(fetchMock)
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("admin", [two]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      const list = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` }))
+      await user.click(list.getByRole("button", { name: "Show Size under the label on the graph (Display 2)" }))
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([r]) => r.method === "PATCH")).toHaveLength(1))
+      const [patch] = fetchMock.mock.calls.find(([r]) => r.method === "PATCH")!
+      expect(new URL(patch.url).pathname).toBe(`/api/v1/workspaces/${WS}/node-types/${nodeType.id}`)
+      expect(await patch.clone().json()).toEqual({ secondary_display_property_id: second.id })
+    })
+
+    it("lets a viewer see the Display 2 tag without a toggle", async () => {
+      const user = userEvent.setup()
+      const tagged: NodeType = { ...two, secondary_display_property_id: second.id }
+      stubFetch(vi.fn(async () => jsonResponse([tagged])))
+      await renderWithProviders(<NodeTypesPage workspaceId={WS} />, { queryClient: seeded("viewer", [tagged]) })
+      await user.click(await screen.findByRole("button", { name: `Show properties of ${nodeType.label}` }))
+      const list = within(screen.getByRole("list", { name: `Properties of ${nodeType.label}` }))
+      expect(list.getByLabelText(/^Display 2/)).toBeInTheDocument()
+      expect(list.queryByRole("button", { name: /Display 2/ })).not.toBeInTheDocument()
+    })
+
     it("shows properties in their saved order and moves one with one request", async () => {
       const user = userEvent.setup()
       setCsrfToken("csrf-synthetic-token")

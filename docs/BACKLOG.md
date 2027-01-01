@@ -409,3 +409,6 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Close-name matching of types and fields picks the one clearly closest name (reviewed in the Change Set, never applied directly); a field whose label is far from the user's words ("number of objects" for "Objects count") relies on Octopilot reading describe_schema first. No synonym list.
 - describe_schema output is capped at 12,000 characters; a very large schema is marked truncated and Octopilot should ask for one type in detail.
 
+
+### Display labels (2027-01-01)
+- Display 1 is always the record's name (Subject for events and milestones); it can't be switched to another field. Making another field the primary label would mean deriving `display_name` from that field, which needs a data model change. Deferred until pilot users ask for it.
