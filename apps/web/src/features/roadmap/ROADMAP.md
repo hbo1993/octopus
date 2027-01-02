@@ -9,6 +9,8 @@ Octopus is available as a pilot. You can try the graph and Octopilot in the DGE 
 
 ## Done
 
+- **Short event subjects from Octopilot.** Octopilot keeps an event's or milestone's title to at most 6 words and 60 characters (longer ones are refused and it shortens them), with the details in the description, so labels fit on the graph. Imports are asked for the same.
+- **Work events.** Events get a new default channel, Work (wrench icon), for dated pieces of work the team delivered, such as a security setup or a rollout, linked to the people who did it. Every workspace gets it at the end of its channel list; administrators can rename or archive it. Octopilot and imports use it, and keep it apart from Octopus tasks (to-dos assigned to a user).
 - **Display 1 from a field.** On Node types, a short text field can be used as Display 1, the record's label on the graph. After a confirmation, records with a value take it as their name (old names stay in history) and the others get their name copied into the field. From then on the name and the field stay equal: renaming a record, from the panel title or anywhere else, updates the field, and editing the field renames the record.
 - **Records with no links hidden by default.** The graph's Filters panel has a Records section; records with no relationship shown on the graph are hidden until you tick Records with no links. The record you focus and records an Octopilot answer cites always stay. Clear filters restores the default.
 - **Display 2 set from the field list.** On Node types, each field has a Set as Display 2 button (shown on hover or keyboard focus); click it to show that field under the record's name on the graph, and click the Display 2 tag to remove it.

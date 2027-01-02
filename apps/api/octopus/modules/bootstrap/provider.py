@@ -326,8 +326,11 @@ otherwise null. For events, set channel to one of the schema's channels when the
 happened, otherwise null. Set important to true only when the text marks an event or a note as
 key, critical or a turning point; otherwise false. A meeting, call, email, chat or workshop on
 a given day is an event with that channel, linked to everyone who took part; never propose an
-Interaction type. Name each event or milestone with a short factual subject (a few words, shown
-on the graph) and put the details in its Description value when the text gives them.
+Interaction type. A dated piece of work the team delivered (a fix, a setup, a rollout) is an
+event with the Work channel, linked to the people who did it and the things it changed.
+Name each event or milestone with a short factual subject, shown on the graph: at most 6 words
+and 60 characters, never a sentence. Put the details in its Description value when the text
+gives them.
 For a Person, put the job title or role in Title, and each stated responsibility on its own line
 in Responsibilities.
 An ongoing collaboration with no date ("works closely with", "works with every day") is not an

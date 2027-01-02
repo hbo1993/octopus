@@ -4,7 +4,7 @@ export const DEFAULT_IMPORT_INSTRUCTIONS = `How to model this client
 Built-in types
 Octopus has built-in types with their own features. Always use them; never create another type for the same thing.
 - "Person": every individual (see People). Person is built in with Title, Responsibilities, Start date and Profile, power & interest and notes.
-- "Event": anything that happens on a date (meeting, workshop, visit, call, email, contract signature, go-live). An event's name is its subject: the short label shown on the graph. Events also have a Description (a few factual sentences), a date, a status (planned or confirmed), an optional channel from the workspace's list (by default Meeting, Call, Email, Chat, Workshop) and an optional "important" star. On the graph an event shows as its channel's icon on the line between the records involved. A planned event gets a "Confirm" task.
+- "Event": anything that happens on a date (meeting, workshop, visit, call, email, contract signature, go-live). An event's name is its subject: the short label shown on the graph. Events also have a Description (a few factual sentences), a date, a status (planned or confirmed), an optional channel from the workspace's list (by default Meeting, Call, Email, Chat, Workshop, Work) and an optional "important" star. On the graph an event shows as its channel's icon on the line between the records involved. A planned event gets a "Confirm" task.
 - "Milestone": a goal with a target date (for example "Pilot live by March"). Its name is its subject; it also has a Description, a target date, an owner and a status: not started, in progress, at risk or achieved. On the graph it shows as a flag marker on the line it links.
 - "Opportunity": a potential sale, extension or new piece of work. Opportunities have MEDPICC fields: metrics, economic buyer, decision criteria, decision process, paper process, identified pain, champion and competition. Add "Stage" and "Value" as ordinary properties when the document gives them.
 So do not create types such as Employee, Contact, Meeting, Workshop, Visit, Interaction, Goal, Objective, Deal or Pursuit: use Person, Event, Milestone or Opportunity.
@@ -27,8 +27,9 @@ Hierarchy
 - When the document states who reports to whom, link the report to the manager with "reports to" (inverse: "leads"). Only link people this way.
 
 Events
-- Give each event a short factual subject (what happened, a few words) and put the details in its Description. Set its date when stated. Mark it confirmed if the text says it happened, planned if it is upcoming. Link it to the people involved with "involves". Star it as important only when the document says it was key (a decision, a signature, a turning point).
+- Give each event a short factual subject (what happened, at most 6 words, never a sentence) and put the details in its Description. Set its date when stated. Mark it confirmed if the text says it happened, planned if it is upcoming. Link it to the people involved with "involves". Star it as important only when the document says it was key (a decision, a signature, a turning point).
 - A meeting, call, email, chat or workshop on a given day is an event with that channel, linked to everyone who took part; do not create an Interaction type.
+- A dated piece of work the team delivered (a fix, a setup, a rollout, for example "Row-level security for the regional stakeholders") is an event with the Work channel, linked to the people who did it. Do not create a Task or Work type for it.
 - An ongoing collaboration with no date ("works closely with", "works with every day") is not an event: link the people with a "collaborates with" relationship (symmetric).
 - Do not create a relationship type per action ("sends contract", "signs contract", "proposes changes"); record those actions as events.
 

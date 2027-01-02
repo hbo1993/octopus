@@ -25,13 +25,14 @@ ChannelName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60), NoControl
 ]
 MAX_CHANNELS: Final = 50
-# Seeded for every new workspace (and by migration 0048 for existing ones).
+# Seeded for every new workspace (and by migrations 0048 and 0055 for existing ones).
 DEFAULT_CHANNELS: Final[tuple[tuple[str, str], ...]] = (
     ("Meeting", "users"),
     ("Call", "phone"),
     ("Email", "mail"),
     ("Chat", "message-square"),
     ("Workshop", "lightbulb"),
+    ("Work", "wrench"),
 )
 
 

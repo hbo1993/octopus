@@ -70,6 +70,7 @@ async def test_new_workspaces_get_the_default_channels_and_event_notes(
         ("Email", "mail", False),
         ("Chat", "message-square", False),
         ("Workshop", "lightbulb", False),
+        ("Work", "wrench", False),
     ]
     types = (await client.get(f"{root}/node-types", headers=admin.cookies)).json()
     (event_type,) = [t for t in types if t["is_event"]]
@@ -82,7 +83,7 @@ async def test_only_admins_manage_channels_and_everyone_reads_them(
     root, admin = await _seed(client)
     viewer = await _viewer(client, root, admin)
     editor = await _editor(client, root, admin)
-    assert len(await _channels(client, root, viewer)) == 5  # viewers read the list
+    assert len(await _channels(client, root, viewer)) == 6  # viewers read the list
 
     body = {"name": "Site visit", "icon_key": "map-pin"}
     for user in (viewer, editor):
@@ -91,7 +92,7 @@ async def test_only_admins_manage_channels_and_everyone_reads_them(
     created = await client.post(f"{root}/event-channels", json=body, headers=admin.headers)
     assert created.status_code == 201, created.text
     visit = created.json()
-    assert visit["position"] == 5 and visit["archived"] is False
+    assert visit["position"] == 6 and visit["archived"] is False
     duplicate = await client.post(
         f"{root}/event-channels",
         json={"name": "site VISIT", "icon_key": "phone"},
