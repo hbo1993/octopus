@@ -414,3 +414,42 @@ async def test_creation_takes_at_most_twenty_entries(client: AsyncClient) -> Non
         headers=alice.headers,
     )
     assert too_many.status_code == 422
+
+
+async def test_ai_finds_the_section_from_a_close_title_and_never_duplicates_one(
+    client: AsyncClient, agent: Scripted
+) -> None:
+    """Octopilot picks the section itself: a close title is enough, and a second section with an
+    existing title is refused so it extends the one there (product owner, 2027-01-02)."""
+    root, admin = await _seed(client)
+    entry = (await _add(client, root, admin)).json()
+    edit = await _stage(
+        client,
+        agent,
+        root,
+        admin,
+        "Status moves to Tuesday",
+        [{"kind": "edit_client_entry", "entry_title": "Rules", "text": "Status on Tuesdays."}],
+    )
+    (change,) = edit["items"]
+    assert change["action"] == "update_client_entry" and change["entry_id"] == entry["id"]
+
+    agent.script(
+        use(
+            (
+                "propose_changes",
+                {
+                    "title": "Add",
+                    "actions": [
+                        {"kind": "add_client_entry", "title": "Rules of Engagement!", "text": "x"}
+                    ],
+                },
+            )
+        ),
+        finish("That section exists."),
+    )
+    response = await chat(client, root, admin, "Add a rules of engagement section")
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] != "draft"
+    result = agent.tool_results(len(agent.calls) - 1)[0]["content"]
+    assert "already has a section “Rules of engagement”" in result

@@ -163,6 +163,14 @@ export function useRecentFocusNodes(workspaceId: string, ids: string[]) {
 
 export type LinkedEvents = components["schemas"]["LinkedEvents"]
 
+/** Every event of the workspace (up to 500): upcoming plans first, then the latest. */
+export function useWorkspaceEvents(workspaceId: string) {
+  return useQuery({
+    queryKey: [...graphKeys.allEvents(workspaceId), "*workspace"],
+    queryFn: () => unwrap(api.GET("/api/v1/workspaces/{workspace_id}/events", { params: { path: { workspace_id: workspaceId } } })),
+  })
+}
+
 /** The latest events linked to a node: upcoming planned ones first, at most 5. */
 /** Events linked to a record: the first 5, or all of them (up to 500) with `all`. */
 export function useLinkedEvents(workspaceId: string, nodeId: string, { all = false }: { all?: boolean } = {}) {

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { EventsPanel } from "./EventsPanel"
+import { EventsPanel, WorkspaceEventsPanel } from "./EventsPanel"
 import { EventsPanelContext, type EventsPanelTarget } from "./eventsPanelContext"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ChevronDown, Crosshair, Expand, Eye, Grid2x2, Hexagon, History, LayoutGrid, Maximize2, Minus, MoreHorizontal, Network, Layers, Plus, Scan, SlidersHorizontal, Sparkles, Tag, Undo2, X, type LucideIcon } from "lucide-react"
@@ -150,8 +150,11 @@ export function GraphPage({
   const columnLayout = layoutChoice && layoutChoice.opportunityId === opportunityId
     ? layoutChoice.layout : opportunityId ? "medpicc" : undefined
   const previousFocus = useRef<string | undefined>(undefined)
+  // Octopilot opens on demand; until then the workspace's events fill the side panel (open by default
+  // where the panel docks beside the graph).
   const [panelPreference, setPanelPreference] = useState<boolean | null>(() => assistant ?? null)
-  const showAi = panelPreference ?? docked
+  const showAi = panelPreference ?? false
+  const [eventsPreference, setEventsPreference] = useState<boolean | null>(null)
   const aiToggle = useRef<HTMLButtonElement>(null)
   // The black header's tool slot (TopBar): Search, Time travel and Octopilot live there while the graph is open.
   const headerSlot = useSyncExternalStore(noSubscription, findHeaderSlot, () => null)
@@ -168,7 +171,8 @@ export function GraphPage({
   const [inspectorOpen, setInspectorOpen] = useState(false)
   // The Events panel takes Octopilot's place while open; closing it brings Octopilot back if it was open.
   const [eventsPanel, setEventsPanel] = useState<EventsPanelTarget | null>(null)
-  const inspectorSize = useInspectorWidth(rowWidth, showAi || eventsPanel !== null)
+  const showWorkspaceEvents = !showAi && !eventsPanel && (eventsPreference ?? docked)
+  const inspectorSize = useInspectorWidth(rowWidth, showAi || eventsPanel !== null || showWorkspaceEvents)
   const graphFocus = focus ?? opportunityId ?? (replay ? replayItem : undefined)
   const viewKey = `${graphFocus ?? ""}:${depth}:${citation ?? ""}:${opportunityId ?? ""}`
   const evidenceContext = JSON.stringify([workspaceId, viewKey])
@@ -182,6 +186,7 @@ export function GraphPage({
 
   function closeAi() {
     setPanelPreference(false)
+    setEventsPreference(null) // closing the chat brings the events back
     aiToggle.current?.focus()
   }
 
@@ -260,6 +265,7 @@ export function GraphPage({
             </>
           )}
         </div>
+        {showWorkspaceEvents ? <WorkspaceEventsPanel workspaceId={workspaceId} onClose={() => setEventsPreference(false)} /> : null}
         {eventsPanel ? <EventsPanel key={`${eventsPanel.nodeId}:${eventsPanel.focusEventId ?? ""}`} workspaceId={workspaceId} target={eventsPanel} onClose={() => setEventsPanel(null)} /> : null}
         <AiPanel key={workspaceId} workspaceId={workspaceId} selection={aiFocus} open={showAi && !eventsPanel} onClose={closeAi} withInspector={inspectorOpen}
           historical={replay} onAnswerEvidence={(answer) => { if (!replay) setEvidenceView({ context: evidenceContext, answer }) }} />

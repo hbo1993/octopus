@@ -14541,6 +14541,50 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/events": {
+      "get": {
+        "description": "Every active event of the workspace (up to 500), upcoming plans first, then latest first.\nViewers can read it.",
+        "operationId": "get_workspace_events_api_v1_workspaces__workspace_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Workspace Events",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/evidence": {
       "post": {
         "description": "Attach one new evidence item to a node, relationship or property value (one evidence\nrow and one link, atomically). Does not change the target's version.",

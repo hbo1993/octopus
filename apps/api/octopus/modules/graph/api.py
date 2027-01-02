@@ -229,6 +229,13 @@ async def get_important(
     return await list_important(ctx, start, end)
 
 
+@router.get("/events")
+async def get_workspace_events(ctx: Member) -> LinkedEvents:
+    """Every active event of the workspace (up to 500), upcoming plans first, then latest first.
+    Viewers can read it."""
+    return await queries.workspace_events(ctx)
+
+
 @router.get("/nodes/{node_id}/events")
 async def get_linked_events(
     node_id: UUID, ctx: Member, all_events: Annotated[bool, Query(alias="all")] = False

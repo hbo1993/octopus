@@ -341,7 +341,7 @@ export function LinkedEventsList({ workspaceId, nodeId, nodeTypeId }: { workspac
  * Edit a linked event in place: title, date, status and Important, saved together through the ordinary
  * node update (validated and audited; confirming closes its Confirm task, a new date moves its due date).
  */
-export function EditEventForm({ workspaceId, eventId, linkedTo, onDone }: { workspaceId: string; eventId: string; linkedTo: string; onDone: () => void }) {
+export function EditEventForm({ workspaceId, eventId, linkedTo, onDone }: { workspaceId: string; eventId: string; linkedTo?: string; onDone: () => void }) {
   const record = useNode(workspaceId, eventId)
   if (record.isPending) return <p className="text-xs text-muted-foreground">Loading the event…</p>
   if (record.isError) return <p role="alert" className="text-xs text-destructive">{errorMessage(record.error)}</p>
@@ -392,7 +392,7 @@ function EventTextFields({ workspaceId, id, title, setTitle, description, setDes
   )
 }
 
-function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: string; node: Node; linkedTo: string; onDone: () => void }) {
+function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: string; node: Node; linkedTo?: string; onDone: () => void }) {
   const id = useId()
   const update = useUpdateNode(workspaceId)
   const queryClient = useQueryClient()
@@ -421,7 +421,7 @@ function EventForm({ workspaceId, node, linkedTo, onDone }: { workspaceId: strin
           ...(descriptionChanged ? { properties: { [DESCRIPTION_KEY]: description.trim() ? { state: "value", value: description.trim() } : null } } : {}),
         } }, {
           onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, linkedTo) })
+            void queryClient.invalidateQueries({ queryKey: linkedTo ? graphKeys.events(workspaceId, linkedTo) : graphKeys.allEvents(workspaceId) })
             void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
             onDone()
           },

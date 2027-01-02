@@ -1948,28 +1948,51 @@ async def linked_events(
     ctx: WorkspaceContext, node_id: UUID, *, all_events: bool = False
 ) -> LinkedEvents:
     """Active events linked to a node by a shown relationship, either direction."""
+    return await _events(
+        ctx, node_id, LINKED_EVENTS_ALL_LIMIT if all_events else LINKED_EVENTS_LIMIT
+    )
+
+
+async def workspace_events(ctx: WorkspaceContext) -> LinkedEvents:
+    """Every active event of the workspace (up to 500), with the records each one involves."""
+    return await _events(ctx, None, LINKED_EVENTS_ALL_LIMIT)
+
+
+_LINKED_TO_NODE = f"""
+    SELECT DISTINCT e.id, e.display_name, e.starts_on, e.is_important, e.event_channel_id,
+        coalesce(e.event_status, 'planned') AS event_status
+    FROM relationship r
+    JOIN node e ON e.workspace_id = r.workspace_id
+        AND e.id = CASE WHEN r.source_id = :id THEN r.target_id ELSE r.source_id END
+    JOIN node_type et ON et.workspace_id = e.workspace_id
+        AND et.id = e.node_type_id AND et.is_event
+    WHERE r.workspace_id = :ws AND (r.source_id = :id OR r.target_id = :id)
+        AND e.id <> :id AND e.lifecycle = 'active' AND {_SHOWN}
+"""  # noqa: S608 - fixed fragments only
+_ALL_EVENTS = """
+    SELECT e.id, e.display_name, e.starts_on, e.is_important, e.event_channel_id,
+        coalesce(e.event_status, 'planned') AS event_status
+    FROM node e
+    JOIN node_type et ON et.workspace_id = e.workspace_id
+        AND et.id = e.node_type_id AND et.is_event
+    WHERE e.workspace_id = :ws AND e.lifecycle = 'active'
+"""
+
+
+async def _events(ctx: WorkspaceContext, node_id: UUID | None, limit: int) -> LinkedEvents:
     ws = ctx.workspace_id
     assert ws is not None
+    linked_sql = _LINKED_TO_NODE if node_id is not None else _ALL_EVENTS
+    not_asked = "p.id <> :id AND " if node_id is not None else ""
     async with workspace_session(ws, ctx.user_id) as s:
-        await fetch_node(s, ws, node_id)  # NotFound for foreign or missing nodes
+        if node_id is not None:
+            await fetch_node(s, ws, node_id)  # NotFound for foreign or missing nodes
         rows = (
             (
                 await s.execute(
                     text(
                         f"""
-                    WITH linked AS (
-                        SELECT DISTINCT e.id, e.display_name, e.starts_on, e.is_important,
-                            e.event_channel_id,
-                            coalesce(e.event_status, 'planned') AS event_status
-                        FROM relationship r
-                        JOIN node e ON e.workspace_id = r.workspace_id
-                            AND e.id = CASE WHEN r.source_id = :id THEN r.target_id
-                                            ELSE r.source_id END
-                        JOIN node_type et ON et.workspace_id = e.workspace_id
-                            AND et.id = e.node_type_id AND et.is_event
-                        WHERE r.workspace_id = :ws AND (r.source_id = :id OR r.target_id = :id)
-                            AND e.id <> :id AND e.lifecycle = 'active' AND {_SHOWN}
-                    ), ranked AS (
+                    WITH linked AS ({linked_sql}), ranked AS (
                         SELECT *, event_status = 'planned' AND starts_on >= current_date
                             AS upcoming
                         FROM linked
@@ -1989,11 +2012,7 @@ async def linked_events(
                     LIMIT :limit
                     """  # noqa: S608 - fixed fragments only
                     ),
-                    {
-                        "ws": ws,
-                        "id": node_id,
-                        "limit": LINKED_EVENTS_ALL_LIMIT if all_events else LINKED_EVENTS_LIMIT,
-                    },
+                    {"ws": ws, "limit": limit} | ({"id": node_id} if node_id is not None else {}),
                 )
             )
             .mappings()
@@ -2014,11 +2033,12 @@ async def linked_events(
                         JOIN node p ON p.workspace_id = r.workspace_id
                             AND p.id = CASE WHEN r.source_id = ev.id THEN r.target_id
                                             ELSE r.source_id END
-                        WHERE p.id <> :id AND p.lifecycle = 'active' AND {_SHOWN}
+                        WHERE {not_asked}p.lifecycle = 'active' AND {_SHOWN}
                         ORDER BY ev.id, p.id
                         """  # noqa: S608 - fixed fragments only
                         ),
-                        {"ws": ws, "id": node_id, "events": [r["id"] for r in rows]},
+                        {"ws": ws, "events": [r["id"] for r in rows]}
+                        | ({"id": node_id} if node_id is not None else {}),
                     )
                 )
                 .mappings()

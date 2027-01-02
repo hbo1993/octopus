@@ -13,7 +13,7 @@ import { taskKey } from "@/features/tasks/api"
 import { useWorkspace } from "@/features/workspaces/api"
 import { cn } from "@/lib/utils"
 
-import { graphKeys, useLinkedEvents } from "./api"
+import { graphKeys, useLinkedEvents, useWorkspaceEvents } from "./api"
 import { EditEventForm, EventCreateForm, ImportantStar, StatusText } from "./EventsSection"
 import type { EventsPanelTarget } from "./eventsPanelContext"
 
@@ -59,6 +59,25 @@ export function EventsPanel({ workspaceId, target, onClose }: {
 }) {
   const record = useNode(workspaceId, target.nodeId)
   const events = useLinkedEvents(workspaceId, target.nodeId, { all: true })
+  return <EventsTimeline workspaceId={workspaceId} target={target} record={record.data} events={events} onClose={onClose} />
+}
+
+/**
+ * Every event of the workspace, the side panel shown by default on the Graph and Client tabs while Octopilot
+ * is closed. Each event lists everyone it involves.
+ */
+export function WorkspaceEventsPanel({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
+  const events = useWorkspaceEvents(workspaceId)
+  return <EventsTimeline workspaceId={workspaceId} events={events} onClose={onClose} />
+}
+
+function EventsTimeline({ workspaceId, target, record, events, onClose }: {
+  workspaceId: string
+  target?: EventsPanelTarget
+  record?: { display_name: string; type: { id: string } }
+  events: ReturnType<typeof useWorkspaceEvents>
+  onClose: () => void
+}) {
   const channels = useChannelMap(workspaceId)
   const nodeTypes = useNodeTypes(workspaceId)
   const workspace = useWorkspace(workspaceId)
@@ -68,10 +87,10 @@ export function EventsPanel({ workspaceId, target, onClose }: {
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<{ id: string; display_name: string } | null>(null)
-  const [highlight, setHighlight] = useState(target.focusEventId)
+  const [highlight, setHighlight] = useState(target?.focusEventId)
   const list = useRef<HTMLDivElement>(null)
   const iconByType = useMemo(() => new Map((nodeTypes.data ?? []).map((t) => [t.id, t.icon])), [nodeTypes.data])
-  const nodeTypeId = target.nodeTypeId ?? record.data?.type.id
+  const nodeTypeId = target ? target.nodeTypeId ?? record?.type.id : undefined
 
   const items = events.data?.items ?? []
   const shown = items.filter((e) =>
@@ -95,7 +114,7 @@ export function EventsPanel({ workspaceId, target, onClose }: {
   }, [highlight, events.data])
 
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: graphKeys.events(workspaceId, target.nodeId) })
+    void queryClient.invalidateQueries({ queryKey: target ? graphKeys.events(workspaceId, target.nodeId) : graphKeys.allEvents(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: taskKey(workspaceId) })
   }
 
@@ -117,11 +136,11 @@ export function EventsPanel({ workspaceId, target, onClose }: {
             Events
           </h2>
           <p className="truncate text-xs text-muted-foreground">
-            {record.data ? <>Involving <span className="font-medium text-foreground">{record.data.display_name}</span></> : "Loading…"}
+            {!target ? "Everything that happened in this workspace" : record ? <>Involving <span className="font-medium text-foreground">{record.display_name}</span></> : "Loading…"}
             {events.data ? ` · ${events.data.total} ${events.data.total === 1 ? "event" : "events"}` : null}
           </p>
         </div>
-        {canEdit && nodeTypeId && !adding ? (
+        {canEdit && target && nodeTypeId && !adding ? (
           <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setAdding(true)}>
             <Plus aria-hidden className="size-3.5" /> Event
           </Button>
@@ -144,7 +163,7 @@ export function EventsPanel({ workspaceId, target, onClose }: {
       </div>
 
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-        {adding && nodeTypeId ? (
+        {adding && target && nodeTypeId ? (
           <div className="mt-3">
             <EventCreateForm workspaceId={workspaceId} targets={[{ id: target.nodeId, nodeTypeId }]}
               onDone={() => { setAdding(false); refresh() }} className="rounded-lg border bg-muted/40 p-3" />
@@ -154,7 +173,7 @@ export function EventsPanel({ workspaceId, target, onClose }: {
         {events.isError ? <p role="alert" className="py-6 text-sm text-destructive">Couldn't load the events.</p> : null}
         {events.data && shown.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
-            {items.length === 0 ? "No events involve this record yet." : "No events match this filter."}
+            {items.length === 0 ? (target ? "No events involve this record yet." : "No events yet. Add one from a record, or ask Octopilot.") : "No events match this filter."}
           </p>
         ) : null}
         {groups.map((group) => (
@@ -181,7 +200,7 @@ export function EventsPanel({ workspaceId, target, onClose }: {
                     </span>
                     {editingId === event.id ? (
                       <div className="rounded-lg border bg-muted/40 p-1">
-                        <EditEventForm workspaceId={workspaceId} eventId={event.id} linkedTo={target.nodeId}
+                        <EditEventForm workspaceId={workspaceId} eventId={event.id} linkedTo={target?.nodeId}
                           onDone={() => { setEditingId(null); refresh() }} />
                       </div>
                     ) : (
