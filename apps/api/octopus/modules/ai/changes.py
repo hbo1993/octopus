@@ -301,10 +301,13 @@ class AddNoteAction(_Action):
     )
 
 
+def _plain_title(title: str) -> str:
+    return " ".join("".join(c if c.isalnum() else " " for c in title.casefold()).split())
+
+
 class AddClientEntryAction(_Action):
-    """Workspace-level information about the client that belongs to no single entity, in at most
-    four sections: Engagement overview, Goals and priorities, Ways of working, Risks and
-    constraints (ADR-0022). Extend an existing section with edit_client_entry instead."""
+    """A new section on the Client page: workspace-level information that belongs to no single
+    entity (ADR-0022). Only when no existing section fits; otherwise use edit_client_entry."""
 
     kind: Literal["add_client_entry"]
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -315,12 +318,13 @@ class AddClientEntryAction(_Action):
 
 
 class EditClientEntryAction(_Action):
-    """Change the title, text or claim type of an existing client entry."""
+    """Add, change or remove information in an existing Client section: send its whole new text.
+    Pick the section yourself from get_client_context; the user need not name it."""
 
     kind: Literal["edit_client_entry"]
     entry_title: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
-    ] = Field(description="The entry's current title, exactly as get_client_context shows it.")
+    ] = Field(description="The section's current title, as get_client_context shows it.")
     new_title: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
         | None
@@ -1013,6 +1017,17 @@ async def _add_action(
                 event_channel=channel,
             )
         case AddClientEntryAction():
+            same = [
+                e
+                for e in await list_entries(ctx)
+                if _plain_title(e.title) == _plain_title(action.title)
+            ]
+            if same:
+                raise ValidationFailed(
+                    f"The Client page already has a section “{same[0].title}”. Add the point to "
+                    "it with edit_client_entry (its whole new text) instead of a second section.",
+                    code="client_entry_exists",
+                )
             items.append(
                 AddClientEntryItem(
                     id=item_id,
@@ -1026,12 +1041,14 @@ async def _add_action(
         case EditClientEntryAction():
             if action.new_title is None and action.text is None and action.claim_type is None:
                 raise ValidationFailed("Say what to change: the title, the text or the claim type.")
-            wanted = action.entry_title.casefold()
-            matches = [e for e in await list_entries(ctx) if e.title.casefold() == wanted]
+            entries = await list_entries(ctx)
+            matches = closest_names(action.entry_title, entries, lambda e: [e.title])
             if len(matches) != 1:
+                titles = ", ".join(f"“{e.title}”" for e in entries) or "none yet"
                 raise ValidationFailed(
-                    f"I couldn't identify one client entry titled “{action.entry_title}”. "
-                    "Use get_client_context to read the exact titles.",
+                    "I couldn't identify one client entry (Client section) called "
+                    f"“{action.entry_title}”. The sections are: {titles}. Pick the one the "
+                    "information belongs to.",
                     code="client_entry_not_found",
                 )
             entry = matches[0]

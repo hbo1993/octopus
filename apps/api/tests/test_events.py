@@ -419,3 +419,28 @@ async def test_a_new_link_to_or_from_an_event_starts_on_its_date(client: AsyncCl
         validity={"from": {"status": "unknown"}, "to": {"status": "open"}},
     )
     assert explicit["validity"]["from"] == {"status": "unknown"}
+
+
+async def test_workspace_events_list_every_event_with_everyone_involved(
+    client: AsyncClient,
+) -> None:
+    """The side panel on the Graph and Client tabs lists every event of the workspace
+    (product owner, 2027-01-02). Viewers read it; other workspaces see none of it."""
+    root, admin = await _seed(client)
+    pm = await _node_id(client, root, admin, "Demo PM")
+    linked = (await _event(client, root, admin, "Kick-off", "2026-11-02")).json()
+    await _involves(client, root, admin, linked["id"], pm)
+    alone = (await _event(client, root, admin, "Steering committee", "2027-03-01")).json()
+    viewer = await _viewer(client, root, admin)
+    listed = (await client.get(f"{root}/events", headers=viewer.cookies)).json()
+    by_id = {e["id"]: e for e in listed["items"]}
+    assert {linked["id"], alone["id"]} <= set(by_id)
+    assert listed["total"] == len(listed["items"])
+    assert [p["id"] for p in by_id[linked["id"]]["participants"]] == [pm]
+    assert by_id[alone["id"]]["participants"] == []
+
+    stranger = await create_test_session("events-list-foreign@synthetic.test")
+    other_root = f"/api/v1/workspaces/{await create_ws(client, stranger)}"
+    theirs = (await client.get(f"{other_root}/events", headers=stranger.cookies)).json()
+    assert not {linked["id"], alone["id"]} & {e["id"] for e in theirs["items"]}
+    assert (await client.get(f"{root}/events", headers=stranger.cookies)).status_code == 404

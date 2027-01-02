@@ -591,6 +591,27 @@ export interface paths {
         patch: operations["patch_event_channel_api_v1_workspaces__workspace_id__event_channels__channel_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Workspace Events
+         * @description Every active event of the workspace (up to 500), upcoming plans first, then latest first.
+         *     Viewers can read it.
+         */
+        get: operations["get_workspace_events_api_v1_workspaces__workspace_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/evidence": {
         parameters: {
             query?: never;
@@ -7757,6 +7778,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workspace_events_api_v1_workspaces__workspace_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkedEvents"];
                 };
             };
             /** @description Validation Error */

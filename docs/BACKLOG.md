@@ -422,3 +422,8 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 - Existing events that describe delivered work keep their channel (or none); nobody reclassifies them automatically. Set the Work channel by hand, or ask Octopilot, when needed.
 - Work is a channel, not a separate built-in type: if work events later need their own fields (effort, outcome), revisit ADR-0026.
 - Event subjects: the 60-character cap applies to Octopilot's proposals only. Imports are asked for short subjects but not held to it, and people can still type longer names by hand.
+
+### Events panel and Octopilot on the Client tab (2027-01-02)
+- Closing the workspace events panel with × hides it until Octopilot is opened and closed again, or the page reloads; there is no separate "show events" button.
+- The workspace events list shows up to 500 events and has no add button (events are added from a record, the graph or Octopilot).
+- Octopilot can't remove a whole Client section through a Change Set; it removes points inside a section. Removing a section stays manual on the Client page.

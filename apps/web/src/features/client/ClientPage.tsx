@@ -19,6 +19,7 @@ import {
   useUpdateClientEntry,
 } from "./api"
 import { ClientEntryForm } from "./ClientEntryForm"
+import { ClientSidePanel } from "./ClientSidePanel"
 
 function EntryItem({ entry, index, count, workspaceId, canEdit }: {
   entry: ClientEntry
@@ -114,11 +115,13 @@ export function ClientPage({ workspaceId }: { workspaceId: string }) {
   ) : null
 
   return (
+    <div className="relative flex h-full min-h-0">
+    <div className="min-w-0 flex-1 overflow-y-auto">
     <Page width="narrow">
       <PageHeader
         title="Client"
         count={entries.data.length || undefined}
-        description="What applies to the whole engagement: overview, rules of engagement, the sponsor's priorities. Octopilot uses these entries as context."
+        description="What applies to the whole engagement: overview, rules of engagement, the sponsor's priorities. Octopilot uses these entries as context and can add or update them for you."
         actions={entries.data.length ? addButton : null}
       />
       {form}
@@ -144,5 +147,8 @@ export function ClientPage({ workspaceId }: { workspaceId: string }) {
         </EmptyState>
       ) : null}
     </Page>
+    </div>
+    <ClientSidePanel workspaceId={workspaceId} />
+    </div>
   )
 }

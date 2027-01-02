@@ -11,4 +11,6 @@ export const graphKeys = {
     [...graphKeys.all(workspaceId), "neighbourhood", { focus, depth, limit: NODE_LIMIT, opportunityId, medpiccOverview, showAll }] as const,
   edges: (workspaceId: string, ids: string[]) => [...graphKeys.all(workspaceId), "edges", ids] as const,
   events: (workspaceId: string, nodeId: string) => [...graphKeys.all(workspaceId), "events", nodeId] as const,
+  /** Every event list of the workspace (a prefix of the per-record keys); the workspace-wide list sits under it. */
+  allEvents: (workspaceId: string) => [...graphKeys.all(workspaceId), "events"] as const,
 }
