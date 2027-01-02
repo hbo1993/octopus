@@ -67,6 +67,20 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 Text = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoControl
 ]
+# An event's or milestone's subject: the label drawn on the graph, so it must stay short.
+SUBJECT_MAX = 60
+Subject = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=SUBJECT_MAX),
+    NoControl,
+    Field(
+        description=(
+            "The subject: the label shown on the graph. At most 6 words and 60 characters, "
+            'for example "RLS for Al Ain" or "Steering committee". Put every detail in '
+            "description, not here."
+        )
+    ),
+]
 
 
 class _Action(BaseModel):
@@ -167,9 +181,7 @@ class CreateEvent(_Action):
     """
 
     kind: Literal["create_event"]
-    title: Annotated[
-        Text, Field(description="The subject: a short title, the label shown on the graph.")
-    ]
+    title: Subject
     description: Annotated[
         str | None,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=4000),
@@ -202,7 +214,8 @@ class CreateEvent(_Action):
         default=None,
         description=(
             "Optional: how it happened, one of the workspace's event channels (for example "
-            "Meeting, Call, Email, Chat, Workshop). Only when the user or the notes say so."
+            "Meeting, Call, Email, Chat, Workshop, Work). Work is a dated piece of work the "
+            "team delivered. Only when the user or the notes say so."
         ),
     )
 
@@ -232,9 +245,7 @@ class CreateMilestone(_Action):
     """
 
     kind: Literal["create_milestone"]
-    title: Annotated[
-        Text, Field(description="The subject: a short title, the label shown on the graph.")
-    ]
+    title: Subject
     description: Annotated[
         str | None,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=4000),

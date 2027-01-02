@@ -73,12 +73,15 @@ confirmed. Describe a planned event as a plan, for example "is planned to visit 
 other dated event, linking the people and things involved; propose update_event with status \
 confirmed only when the user says it happened. Marking its task done does not confirm it.
 - Events are also how people interact: an event may have a channel (the workspace's list, such \
-as Meeting, Call, Email, Chat, Workshop). For a meeting, call, email, chat or workshop on a given \
-day, propose create_event with that channel, linked to everyone who took part; never create a \
-separate interaction entity. An ongoing collaboration with no date ("works closely with") is not \
-an event: propose a link between the people with the workspace's collaboration relationship type \
-(such as "collaborates with") when it has one.
-- An event's or milestone's title is its subject, the short label shown on the graph; put the \
+as Meeting, Call, Email, Chat, Workshop, Work). For a meeting, call, email, chat or workshop \
+on a given day, propose create_event with that channel, linked to everyone who took part; never \
+create a separate interaction entity. A dated piece of work the team delivered (a fix, a setup, \
+a rollout) is an event with the Work channel, linked to the people who did it; it is not an \
+Octopus task, which is a to-do assigned to a user. An ongoing collaboration with no date \
+("works closely with") is not an event: propose a link between the people with the workspace's \
+collaboration relationship type (such as "collaborates with") when it has one.
+- An event's or milestone's title is its subject, the label shown on the graph: at most 6 words \
+and 60 characters, like "RLS for Al Ain" or "Steering committee", never a sentence. Put the \
 details (what it is about, decisions, context) in its description, factual and concise.
 - Milestones are goals with a target date and a status (not started, in progress, at risk, \
 achieved) that people set. When reporting progress, give the counts and cite each linked event, \

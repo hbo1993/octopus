@@ -417,3 +417,8 @@ This is the engineering backlog for deferred functionality, known bugs, UX impro
 
 ### Hide records with no links (2027-01-01)
 - "No links" counts only relationships still shown after the other filters, so hiding a relationship type or node type can also hide the records it connected. Saved views made before this filter open with it off.
+
+### Work channel (2027-01-02)
+- Existing events that describe delivered work keep their channel (or none); nobody reclassifies them automatically. Set the Work channel by hand, or ask Octopilot, when needed.
+- Work is a channel, not a separate built-in type: if work events later need their own fields (effort, outcome), revisit ADR-0026.
+- Event subjects: the 60-character cap applies to Octopilot's proposals only. Imports are asked for short subjects but not held to it, and people can still type longer names by hand.

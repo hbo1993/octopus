@@ -79,3 +79,23 @@ async def test_octopilot_fills_the_subject_and_the_description(
     node = (await client.get(f"{root}/nodes/{event_id}", headers=admin.cookies)).json()
     stored = node["properties"]["description"]
     assert (stored["state"], stored["value"]) == ("value", details)
+
+
+def test_octopilot_event_and_milestone_subjects_stay_short() -> None:
+    """The subject is drawn on the graph: longer than 60 characters is refused, so Octopilot
+    shortens it and moves the rest to the description (product owner, 2027-01-02)."""
+    import pytest
+    from pydantic import ValidationError
+
+    from octopus.modules.ai.changes import SUBJECT_MAX, ProposeChanges
+
+    long_title = "Row-level security rollout for all Al Ain stakeholders during Christmas"
+    assert len(long_title) > SUBJECT_MAX == 60
+    for action in (
+        {"kind": "create_event", "title": long_title, "date": "2026-12-24"},
+        {"kind": "create_milestone", "title": long_title, "target_date": "2027-01-15"},
+    ):
+        with pytest.raises(ValidationError, match="title"):
+            ProposeChanges.model_validate({"title": "Log it", "actions": [action]})
+        short = {**action, "title": "RLS for Al Ain"}
+        ProposeChanges.model_validate({"title": "Log it", "actions": [short]})

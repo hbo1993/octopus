@@ -14,7 +14,7 @@ calling or writing to each other on a day. Two types split the history and the g
   **channel**: how it happened. It is already dated, links to several records, has
   planned/confirmed status, the Important flag and (now on by default) notes.
 - **Channels are a per-workspace list** (`event_channel`: name, curated icon key, position,
-  `archived_at`). Every workspace starts with Meeting, Call, Email, Chat and Workshop. The list is
+  `archived_at`). Every workspace starts with Meeting, Call, Email, Chat, Workshop and Work (added by migration 0055 for dated pieces of work the team delivered). The list is
   schema: administrators create, rename, re-icon, reorder, archive and restore channels
   (`graph.create_event_channel`, `graph.update_event_channel`, `graph.reorder_event_channels`:
   admin, `manual_only`, never AI tools, never in a Change Set). Every member reads it.
